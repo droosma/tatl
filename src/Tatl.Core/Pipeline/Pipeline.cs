@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace Tatl.Core.Pipeline;
 
 public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct);
@@ -44,7 +46,8 @@ public interface IJobQueue
 /// Runs the steps in order. A step is skipped when its stored fingerprint matches and its artifact exists.
 /// After one step runs, every later step runs too, because its input may have changed.
 /// </summary>
-public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore store, IArtifactStore artifacts, IRecordingRepository recordings)
+public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore store, IArtifactStore artifacts, IRecordingRepository recordings,
+    ILogger<PipelineRunner>? logger = null)
 {
     private readonly IPipelineStep[] steps = [.. steps];
 
@@ -60,10 +63,12 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && done.Fingerprint == fingerprint
                     && await ArtifactExists(recording, done.ArtifactName, ct))
                 {
+                    logger?.LogInformation("Recording {Recording}: step {Step} skipped, artifact {Artifact} is still valid", recording.Id, step.Name, done.ArtifactName);
                     continue;
                 }
 
                 rerun = true;
+                logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
                 recording = await SetState(recording, step.RunningState, null, ct);
                 var result = await step.Run(ctx with { Recording = recording });
                 await store.Put(new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);

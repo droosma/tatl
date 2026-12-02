@@ -53,7 +53,7 @@ Lessons from its `HANDOFF.md` that Tatl must keep:
 
 ## Pipeline as a state machine
 
-Slice 1 shipped Converting and Transcribing (step names `convert` and `transcribe`). The rest is Proposed. Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
+Slice 1 code has Converting and Transcribing (step names `convert` and `transcribe`). The rest is Proposed. Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
 The fingerprint idea from the CLI decides when an artifact is still valid.
 
 ```mermaid

@@ -8,7 +8,7 @@
 
 ## Next action
 
-Slice 1 is shipped. Resolve the remaining open questions in `DESIGN.md` with the owner, then cut slice 2 (Correct and Summarize) into factory issues.
+Run the smoke runbook in PR #33 (real phone and Azure Speech key). Then finish #10 (share target) and #11 (audit). After that, resolve the open questions in `DESIGN.md` and cut slice 2 (Correct and Summarize).
 
 ---
 
@@ -33,7 +33,7 @@ Slice 1 is shipped. Resolve the remaining open questions in `DESIGN.md` with the
 ## Current state
 
 - **Repo:** https://github.com/droosma/tatl (private), branch `main`.
-- **Code:** slice 1 is built (issues #1 to #17, audited in #18). The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
+- **Code:** slice 1 code is complete except #10 and #11 (audit in #18). The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
 - **Step names:** `convert` and `transcribe`. **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`.
 - **Not done in slice 1:** Correct, Summarize, questions, tags and the vault. A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
 - **Files:**
