@@ -19,3 +19,8 @@ test('index.html lists recordings and links to the form', () => {
   assert.match(html, /\/api\/recordings/);
   assert.match(html, /recording\.html\?id=/);
 });
+
+test('index.html shows a state badge', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /badge/);
+});

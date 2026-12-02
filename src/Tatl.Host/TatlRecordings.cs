@@ -17,6 +17,17 @@ public static class TatlRecordings
         group.MapGet("/{id:guid}", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording ? Results.Ok(recording) : Results.NotFound());
 
+        // Slice 1 serves one artifact. Any other name is 404, so no file name reaches the store from the URL.
+        group.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, HttpContext context,
+            [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (name != "transcript.raw.txt" || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (await artifacts.OpenRead(recording.Tenant, id, name, ct) is not { } stream) return Results.NotFound();
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(stream, "text/plain; charset=utf-8", $"{recording.Title} {name}");
+        });
+
         group.MapPatch("/{id:guid}", async (Guid id, RecordingPatch patch, HttpContext context, [FromServices] IRecordingRepository repository) =>
         {
             var ct = context.RequestAborted;
