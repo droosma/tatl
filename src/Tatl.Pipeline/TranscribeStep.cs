@@ -8,11 +8,11 @@ namespace Tatl.Pipeline;
 /// <summary>Sends audio.wav to Azure fast transcription and stores transcript.raw.txt.</summary>
 public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTranscriptionClient client) : IPipelineStep
 {
-    public const string AudioArtifact = "audio.wav";
+    public const string AudioArtifact = ConvertStep.ArtifactName;
     public const string TranscriptArtifact = "transcript.raw.txt";
     public const int MaxSpeakers = 10;
 
-    public string Name => "Transcribe";
+    public string Name => "transcribe";
 
     public RecordingState RunningState => RecordingState.Transcribing;
 
@@ -46,7 +46,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     private static async Task<Stream> OpenAudio(StepContext ctx)
     {
         var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, AudioArtifact, ctx.Ct)
-            ?? throw new StepFailedException("audio.wav is missing.");
+            ?? throw new StepFailedException($"{AudioArtifact} is missing.");
         if (s.CanSeek) return s;
         await using (s)
         {
