@@ -102,6 +102,7 @@ public class UploadTests : IDisposable
         Assert.Equal(3000, recording.SizeBytes);
         Assert.Equal("audio/mp4", recording.ContentType);
         Assert.Equal("Standup", recording.Title);
+        Assert.Equal("nl-NL,en-US", recording.Locales);
         var stored = Path.Combine(root, "github", "1", id.ToString("N"), "original.m4a");
         Assert.Equal(SHA256.HashData(data), SHA256.HashData(await File.ReadAllBytesAsync(stored)));
 
@@ -144,5 +145,48 @@ public class UploadTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/recordings/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn(this, "2")).GetAsync($"/api/recordings/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_tenant_gets_404_on_the_upload_and_no_recording()
+    {
+        var owner = await SignedIn(this, "1");
+        var other = await SignedIn(this, "2");
+        var data = Bytes(100);
+        var url = await Create(owner, data.Length, "a.m4a");
+        await Patch(owner, url, data, 0, 50);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.SendAsync(Tus(HttpMethod.Head, url))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Patch(other, url, data, 50, 50)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.SendAsync(Tus(HttpMethod.Delete, url))).StatusCode);
+        Assert.Empty(recordings.Items);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(owner, url, data, 50, 50)).StatusCode);
+        Assert.Equal(new TenantId("github", "1"), Assert.Single(recordings.Items.Values).Tenant);
+    }
+
+    [Fact]
+    public async Task Upload_over_1_GB_is_413()
+    {
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", ((1L << 30) + 1).ToString());
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await (await SignedIn(this, "1")).SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Expired_incomplete_upload_is_removed()
+    {
+        using var short_ = host.WithWebHostBuilder(b => b.UseSetting("Uploads:Expiration", "00:00:01"));
+        var client = short_.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await client.GetAsync("/.auth/login/github?userId=1");
+        var data = Bytes(100);
+        var url = await Create(client, data.Length, "a.m4a");
+        await Patch(client, url, data, 0, 50);
+
+        await Task.Delay(1500);
+        await short_.Services.GetRequiredService<UploadSweeper>().Sweep(default);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Tus(HttpMethod.Head, url))).StatusCode);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus")));
     }
 }
