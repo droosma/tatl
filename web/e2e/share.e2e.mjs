@@ -1,5 +1,5 @@
 // Run: npm run e2e --prefix web. Needs docker (postgres) and a Debug build of Tatl.Host.
-// E2E_VIDEO=<dir> records a video per test. E2E_PG=<connection string> reuses a database.
+// E2E_SHOTS=<dir> saves a screenshot per step. E2E_VIDEO=<dir> records a video per test. E2E_PG=<connection string> reuses a database.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -75,6 +75,7 @@ async function share(page, name, bytes) {
 }
 
 const MB = 1024 * 1024;
+const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` });
 
 test('a multipart POST to /share uploads the file and lists the recording', async () => {
   const { context, page } = await newPage();
@@ -93,14 +94,17 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   await context.route('**/api/uploads/*', async (route) => { await sleep(1000); await route.continue(); });
   await share(page, 'Offsite 2026-12-02 09-30.m4a', 12 * MB);
   await page.waitForFunction(() => Number(document.getElementById('progress').value) > 0, null, { timeout: 30000 });
+  await shot(page, '1-share-progress');
   await page.fill('#title', 'Typed during upload');
   await page.click('button[type=submit]');
   await page.waitForFunction(() => /Kept/.test(document.getElementById('status').textContent));
   await context.setOffline(true);
   await sleep(2000);
+  await shot(page, '2-offline-paused');
   assert.ok(Number(await page.locator('#progress').getAttribute('value')) < 100);
   await context.setOffline(false);
   await page.waitForFunction(() => /Saved/.test(document.getElementById('status').textContent), null, { timeout: 90000 });
+  await shot(page, '3-resumed-saved');
   assert.equal(await page.locator('#title').inputValue(), 'Typed during upload');
   const list = await page.evaluate(() => fetch('/api/recordings').then((r) => r.json()));
   assert.ok(list.some((r) => r.title === 'Typed during upload'));
