@@ -9,6 +9,7 @@ using tusdotnet.Stores;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Host;
 
@@ -33,6 +34,8 @@ public static class TatlUploads
         if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
         {
             builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
+            builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
+            builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
         }
     }
 
@@ -65,6 +68,16 @@ public static class TatlUploads
         app.MapGet("/api/recordings/{id:guid}", async (Guid id, HttpContext context, [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording ? Results.Ok(recording) : Results.NotFound())
             .RequireAuthorization(TatlAuth.AllowedPolicy);
+
+        // Retry only from Failed. A recording of another tenant is a 404.
+        app.MapPost("/api/recordings/{id:guid}/retry", async (Guid id, HttpContext context,
+            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository, [Microsoft.AspNetCore.Mvc.FromServices] IJobQueue jobs) =>
+        {
+            if (await repository.Get(Tenant(context), id, context.RequestAborted) is not { } recording) return Results.NotFound();
+            if (recording.State != RecordingState.Failed) return Results.Conflict();
+            await RecordingQueue.Queue(recording, repository, jobs, context.RequestAborted);
+            return Results.Accepted();
+        }).RequireAuthorization(TatlAuth.AllowedPolicy);
     }
 
     private static TenantId Tenant(HttpContext context)

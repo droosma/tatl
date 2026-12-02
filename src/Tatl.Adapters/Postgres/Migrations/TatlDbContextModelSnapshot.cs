@@ -46,35 +46,59 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("data_protection_keys", (string)null);
                 });
 
-            modelBuilder.Entity("Tatl.Adapters.SpeechConnectionRow", b =>
+            modelBuilder.Entity("Tatl.Adapters.Postgres.PipelineJobRow", b =>
                 {
-                    b.Property<string>("Tenant")
-                        .HasColumnType("text")
-                        .HasColumnName("tenant");
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
 
-                    b.Property<string>("Endpoint")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("endpoint");
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
 
-                    b.Property<string>("KeyLast4")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("key_last4");
-
-                    b.Property<string>("ProtectedKey")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("protected_key");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
+                    b.Property<DateTimeOffset>("EnqueuedAt")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
+                        .HasColumnName("enqueued_at");
 
-                    b.HasKey("Tenant")
-                        .HasName("pk_speech_connections");
+                    b.Property<string>("FailureReason")
+                        .HasColumnType("text")
+                        .HasColumnName("failure_reason");
 
-                    b.ToTable("speech_connections", (string)null);
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_expires_at");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<Guid>("RecordingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recording_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pipeline_jobs");
+
+                    b.HasIndex("Status", "EnqueuedAt")
+                        .HasDatabaseName("ix_pipeline_jobs_status_enqueued_at");
+
+                    b.ToTable("pipeline_jobs", (string)null);
                 });
 
             modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingRow", b =>
@@ -152,6 +176,67 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasDatabaseName("ix_recordings_provider_user_id");
 
                     b.ToTable("recordings", (string)null);
+                });
+
+            modelBuilder.Entity("Tatl.Adapters.Postgres.StepRecordRow", b =>
+                {
+                    b.Property<Guid>("RecordingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recording_id");
+
+                    b.Property<string>("Step")
+                        .HasColumnType("text")
+                        .HasColumnName("step");
+
+                    b.Property<string>("ArtifactName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("artifact_name");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.HasKey("RecordingId", "Step")
+                        .HasName("pk_step_records");
+
+                    b.ToTable("step_records", (string)null);
+                });
+
+            modelBuilder.Entity("Tatl.Adapters.SpeechConnectionRow", b =>
+                {
+                    b.Property<string>("Tenant")
+                        .HasColumnType("text")
+                        .HasColumnName("tenant");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("KeyLast4")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key_last4");
+
+                    b.Property<string>("ProtectedKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_key");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Tenant")
+                        .HasName("pk_speech_connections");
+
+                    b.ToTable("speech_connections", (string)null);
                 });
 #pragma warning restore 612, 618
         }
