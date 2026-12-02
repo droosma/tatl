@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
+using Tatl.Core;
 using Tatl.Host;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,7 +16,9 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
 {
     builder.Services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, connectionString));
     dataProtection.PersistKeysToDbContext<TatlDbContext>();
+    builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
 }
+builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 
 builder.AddTatlAuth();
 var app = builder.Build();
@@ -37,6 +42,31 @@ app.MapTatlAuth();
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
 api.MapGet("/me", (HttpContext context) => context.Caller());
 
+
+// Per-user Azure Speech connection. The key is write-only: GET returns the last 4 characters.
+var speech = api.MapGroup("/settings/speech");
+speech.MapGet("", async (HttpContext context, [FromServices] ISpeechConnectionStore store, CancellationToken ct) =>
+    await store.Get(TenantId.Of(context.Caller()), ct) is { } c
+        ? Results.Json(new { endpoint = c.Endpoint, keyLast4 = c.KeyLast4, updatedAt = c.UpdatedAt })
+        : Results.NotFound());
+speech.MapPut("", async (SpeechPut body, HttpContext context, [FromServices] ISpeechConnectionStore store, CancellationToken ct) =>
+{
+    if (!SpeechSettings.TryParseEndpoint(body.Endpoint, out var endpoint) || !SpeechSettings.IsValidKey(body.Key))
+    {
+        return Results.BadRequest();
+    }
+
+    await store.Save(TenantId.Of(context.Caller()), endpoint, body.Key!, ct);
+    return Results.NoContent();
+});
+speech.MapDelete("", async (HttpContext context, [FromServices] ISpeechConnectionStore store, CancellationToken ct) =>
+{
+    await store.Delete(TenantId.Of(context.Caller()), ct);
+    return Results.NoContent();
+});
+
 app.Run();
 
 public partial class Program;
+
+public sealed record SpeechPut(string? Endpoint, string? Key);
