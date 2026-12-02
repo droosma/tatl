@@ -1,0 +1,186 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
+
+namespace Tatl.Pipeline.Tests;
+
+public class TranscribeTests
+{
+    private const string Key = "super-secret-key-1234";
+    private static readonly TenantId Tenant = new("github", "1");
+    private static readonly Uri Endpoint = new("https://x.cognitiveservices.azure.com/");
+
+    private sealed class Handler(params (HttpStatusCode, string)[] responses) : HttpMessageHandler
+    {
+        public int Calls;
+        public HttpRequestMessage? Last;
+        public string? Definition, AudioType;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var (status, body) = responses[Math.Min(Calls++, responses.Length - 1)];
+            Last = request;
+            var form = (MultipartFormDataContent)request.Content!;
+            foreach (var part in form)
+            {
+                var name = part.Headers.ContentDisposition!.Name!.Trim('"');
+                if (name == "definition") Definition = await part.ReadAsStringAsync(ct);
+                if (name == "audio") AudioType = part.Headers.ContentType!.MediaType;
+                await part.ReadAsByteArrayAsync(ct);
+            }
+
+            return new HttpResponseMessage(status) { Content = new StringContent(body) };
+        }
+    }
+
+    private sealed class Connections(bool configured = true) : ISpeechConnectionStore
+    {
+        public Task Save(TenantId t, Uri e, string k, CancellationToken ct) => Task.CompletedTask;
+        public Task<SpeechConnection?> Get(TenantId t, CancellationToken ct) =>
+            Task.FromResult<SpeechConnection?>(configured ? new SpeechConnection(t, Endpoint, "1234", DateTimeOffset.UtcNow) : null);
+        public Task<string?> UnprotectKey(TenantId t, CancellationToken ct) => Task.FromResult<string?>(configured ? Key : null);
+        public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Store : IArtifactStore, IStepStore, IRecordingRepository
+    {
+        public readonly Dictionary<string, byte[]> Files = [];
+        public readonly Dictionary<string, StepRecord> Records = [];
+        public Recording? Rec;
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
+        public Task Put(StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
+        public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
+        public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Rec);
+        public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);
+        public Task Update(Recording r, CancellationToken ct) { Rec = r; return Task.CompletedTask; }
+    }
+
+    private static byte[] Wav(int seconds)
+    {
+        var data = seconds * 32000;
+        var m = new MemoryStream();
+        var w = new BinaryWriter(m);
+        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+        w.Write(16000); w.Write(32000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(data);
+        w.Write(new byte[data]);
+        return m.ToArray();
+    }
+
+    private static string Response(params (int? spk, int offset, int dur, string text)[] p) => JsonSerializer.Serialize(new
+    {
+        phrases = p.Select(x => new { speaker = x.spk, offsetMilliseconds = x.offset, durationMilliseconds = x.dur, text = x.text }),
+    });
+
+    private static (TranscribeStep step, Handler handler, Store store, Recording rec) Setup(Handler handler, int seconds = 100, bool configured = true)
+    {
+        var store = new Store();
+        store.Files["audio.wav"] = Wav(seconds);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL,en-US", RecordingState.Converting, null);
+        store.Rec = rec;
+        var client = new AzureFastTranscriptionClient(new HttpClient(handler)) { Backoff = [TimeSpan.Zero] };
+        return (new TranscribeStep(new Connections(configured), client), handler, store, rec);
+    }
+
+    private static PipelineRunner Runner(TranscribeStep step, Store store) => new([step], store, store, store);
+
+    private static readonly string Good = Response((1, 0, 30000, "Hello."), (2, 30000, 30000, "Hi."), (null, 60000, 30000, "Bye."));
+
+    [Fact]
+    public async Task Sends_url_key_and_definition_and_writes_the_transcript()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        await Runner(step, store).Run(rec, default);
+
+        Assert.Equal("https://x.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2024-11-15", handler.Last!.RequestUri!.ToString());
+        Assert.Equal(Key, handler.Last.Headers.GetValues("Ocp-Apim-Subscription-Key").Single());
+        Assert.Equal("application/octet-stream", handler.AudioType);
+        using var def = JsonDocument.Parse(handler.Definition!);
+        Assert.Equal(["nl-NL", "en-US"], def.RootElement.GetProperty("locales").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("[Guest-1]: Hello.\n[Guest-2]: Hi.\n[Unknown]: Bye.\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
+        Assert.Equal(RecordingState.Done, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task Truncated_transcript_fails_and_is_not_saved()
+    {
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Response((1, 0, 80000, "x")))));
+        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        Assert.Contains("truncated", store.Rec!.FailureReason);
+        Assert.False(store.Files.ContainsKey("transcript.raw.txt"));
+    }
+
+    [Fact]
+    public void Coverage_of_90_percent_passes_and_80_fails()
+    {
+        TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 90000, "x")], TimeSpan.FromSeconds(100));
+        var e = Assert.Throws<StepFailedException>(() => TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 80000, "x")], TimeSpan.FromSeconds(100)));
+        Assert.Contains("truncated", e.Message);
+    }
+
+    [Fact]
+    public async Task Unauthorized_fails_with_speech_auth_and_never_leaks_the_key()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Unauthorized, "bad key")));
+        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        Assert.Equal("speech-auth", store.Rec!.FailureReason);
+        Assert.Equal(1, handler.Calls);
+        Assert.DoesNotContain(Key, store.Rec.FailureReason);
+    }
+
+    [Fact]
+    public async Task Retries_429_twice_then_succeeds()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.TooManyRequests, ""), (HttpStatusCode.TooManyRequests, ""), (HttpStatusCode.OK, Good)));
+        await Runner(step, store).Run(rec, default);
+        Assert.Equal(3, handler.Calls);
+        Assert.Equal(RecordingState.Done, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task Server_error_three_times_fails()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.InternalServerError, "oops")));
+        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        Assert.Equal(3, handler.Calls);
+        Assert.Equal(RecordingState.Failed, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task Rerun_with_same_wav_and_locales_makes_no_call()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        var runner = Runner(step, store);
+        await runner.Run(rec, default);
+        await runner.Run(rec, default);
+        Assert.Equal(1, handler.Calls);
+
+        await runner.Run(rec with { Locales = "nl-NL" }, default);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
+    public async Task Without_a_connection_fails_with_speech_not_configured()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)), configured: false);
+        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        Assert.Equal("speech-not-configured", store.Rec!.FailureReason);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public async Task Combined_phrases_are_used_when_there_are_no_phrases_and_empty_output_fails()
+    {
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, """{"phrases":[],"combinedPhrases":[{"text":"all text"}]}""")));
+        await Runner(step, store).Run(rec, default);
+        Assert.Equal("[Unknown]: all text\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
+
+        var (step2, _, store2, rec2) = Setup(new Handler((HttpStatusCode.OK, """{"phrases":[],"combinedPhrases":[]}""")));
+        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step2, store2).Run(rec2, default));
+        Assert.Contains("no output", store2.Rec!.FailureReason);
+    }
+}

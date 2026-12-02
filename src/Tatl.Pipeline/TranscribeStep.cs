@@ -1,0 +1,59 @@
+using System.Security.Cryptography;
+using System.Text;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+
+namespace Tatl.Pipeline;
+
+/// <summary>Sends audio.wav to Azure fast transcription and stores transcript.raw.txt.</summary>
+public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTranscriptionClient client) : IPipelineStep
+{
+    public const string AudioArtifact = "audio.wav";
+    public const string TranscriptArtifact = "transcript.raw.txt";
+    public const int MaxSpeakers = 10;
+
+    public string Name => "Transcribe";
+
+    public RecordingState RunningState => RecordingState.Transcribing;
+
+    public async Task<string> Fingerprint(StepContext ctx)
+    {
+        await using var wav = await OpenAudio(ctx);
+        var hash = Convert.ToHexString(await SHA256.HashDataAsync(wav, ctx.Ct));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{hash}|{string.Join(",", Locales(ctx.Recording))}|{AzureFastTranscriptionClient.ApiVersion}|{MaxSpeakers}")));
+    }
+
+    public async Task<StepResult> Run(StepContext ctx)
+    {
+        var rec = ctx.Recording;
+        var connection = await connections.Get(rec.Tenant, ctx.Ct);
+        var key = connection is null ? null : await connections.UnprotectKey(rec.Tenant, ctx.Ct);
+        if (connection is null || key is null) throw new StepFailedException("speech-not-configured");
+
+        await using var wav = await OpenAudio(ctx);
+        var duration = TranscriptFormatter.WavDuration(wav);
+        var phrases = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec), MaxSpeakers), ctx.Ct);
+        TranscriptFormatter.EnsureComplete(phrases, duration);
+
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ctx.Ct);
+        return new StepResult(TranscriptArtifact);
+    }
+
+    private static string[] Locales(Recording r) => r.Locales.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    // The client needs a seekable stream to retry, so copy to a file-backed temp stream when the store gives none.
+    private static async Task<Stream> OpenAudio(StepContext ctx)
+    {
+        var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, AudioArtifact, ctx.Ct)
+            ?? throw new StepFailedException("audio.wav is missing.");
+        if (s.CanSeek) return s;
+        await using (s)
+        {
+            var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+            await s.CopyToAsync(temp, ctx.Ct);
+            temp.Position = 0;
+            return temp;
+        }
+    }
+}
