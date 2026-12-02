@@ -7,6 +7,9 @@
 <p><a href="/settings.html">Settings</a></p>
 <h2>Recordings</h2>
 <ul id="recordings"></ul>
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="/vendor/tus.min.js"></script>
+<script type="module">import { sync } from '/lib/sync-boot.js'; sync();</script>
 <script>
   fetch('/.auth/me').then(async (response) => {
     const user = document.getElementById('user');

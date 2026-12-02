@@ -25,6 +25,13 @@ builder.AddTatlAuth();
 builder.AddTatlRecordings();
 var app = builder.Build();
 
+// Opt-in for the e2e run on a fresh database. Production applies the migrations before start.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStart"))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+}
+
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 // Static files come from web/ (override with Web:Dir); missing dir serves nothing.

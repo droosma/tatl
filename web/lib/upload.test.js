@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { File } from 'node:buffer';
+import { uploadPending } from './upload.js';
+
+const file = new File(['abc'], 'a.m4a', { type: 'audio/mp4', lastModified: 1 });
+
+function setup(finish) {
+  const marked = [];
+  const outbox = { pending: async () => [{ localId: 'L1', file }], markUploaded: async (...a) => marked.push(a) };
+  class Upload {
+    constructor(f, options) { this.options = options; }
+    findPreviousUploads() { return Promise.resolve([]); }
+    start() { finish(this.options); }
+  }
+  return { marked, outbox, tus: { Upload } };
+}
+
+test('success maps the local id to the recording id', async () => {
+  const { marked, outbox, tus } = setup((o) => {
+    assert.equal(o.endpoint, '/api/uploads');
+    assert.equal(o.chunkSize, 5 * 1024 * 1024);
+    assert.equal(o.storeFingerprintForResuming, true);
+    o.onSuccess({ lastResponse: { getHeader: (n) => (n === 'X-Tatl-Recording' ? 'R1' : null) } });
+  });
+  await uploadPending({ tus, outbox });
+  assert.deepEqual(marked, [['L1', 'R1']]);
+});
+
+test('an error keeps the item in the outbox', async () => {
+  const { marked, outbox, tus } = setup((o) => o.onError(new Error('offline')));
+  await uploadPending({ tus, outbox });
+  assert.deepEqual(marked, []);
+});

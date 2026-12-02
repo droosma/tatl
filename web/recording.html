@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title>
+<link rel="manifest" href="/manifest.webmanifest"></head>
 <body>
 <h1>Recording</h1>
 <p><a href="/">Recordings</a></p>
@@ -18,29 +19,39 @@
   <button type="submit">Save</button>
 </form>
 <p id="status" role="status"></p>
+<p id="upload" hidden><progress id="progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+<script src="/vendor/tus.min.js"></script>
 <script type="module">
   import { viewModel } from '/lib/status.js';
   import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
+  import * as outbox from '/lib/outbox.js';
+  import { sync } from '/lib/sync-boot.js';
   const $ = (id) => document.getElementById(id);
   const fields = ['recordedAt', 'title', 'attendees', 'tags', 'locales'];
-  const url = '/api/recordings/' + encodeURIComponent(new URLSearchParams(location.search).get('id'));
+  const params = new URLSearchParams(location.search);
+  const localId = params.get('local');
+  let recordingId = params.get('id');
+  const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
+  // Only fields the user filled in: an empty title or locale would fail validation.
+  const patchOf = () => Object.fromEntries(Object.entries(toPayload(values())).filter(([, v]) => v !== null && v !== '' && v.length !== 0));
+  const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
   let timer;
   const renderStatus = (r) => {
     const vm = viewModel(r);
     $('state').textContent = vm.label;
     $('retry').hidden = !vm.showRetry;
     $('download').hidden = !vm.showDownload;
-    $('download').href = url + '/artifacts/transcript.raw.txt';
+    $('download').href = url() + '/artifacts/transcript.raw.txt';
     clearTimeout(timer);
     if (vm.poll) timer = setTimeout(poll, 5000);
   };
   const poll = async () => {
-    const res = await fetch(url);
+    const res = await fetch(url());
     if (res.ok) renderStatus(await res.json());
     else timer = setTimeout(poll, 5000);
   };
   $('retry').addEventListener('click', async () => {
-    const res = await fetch(url + '/retry', { method: 'POST' });
+    const res = await fetch(url() + '/retry', { method: 'POST' });
     $('status').textContent = res.ok ? '' : 'Retry failed.';
     if (res.ok) poll();
   });
@@ -49,13 +60,54 @@
     const form = toForm(r);
     for (const f of fields) $(f).value = form[f];
   };
-  const response = await fetch(url);
-  if (response.ok) show(await response.json());
-  else $('status').textContent = response.status === 404 ? 'Recording not found.' : 'Sign in on the home page first.';
+  const patch = (body) => fetch(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  async function load() {
+    const response = await fetch(url());
+    if (response.ok) show(await response.json());
+    else $('status').textContent = response.status === 404 ? 'Recording not found.' : 'Sign in on the home page first.';
+  }
+
+  // The recording exists: send the metadata typed during the upload, then show the saved recording.
+  async function uploaded(id) {
+    recordingId = id;
+    $('upload').hidden = true;
+    const typed = (await outbox.get(localId))?.metadata;
+    if (typed && Object.keys(typed).length) {
+      const res = await patch(typed);
+      if (res.ok) { await outbox.remove(localId); $('status').textContent = 'Saved.'; show(await res.json()); return; }
+    }
+    await load();
+  }
+
+  if (localId) {
+    $('upload').hidden = false;
+    $('state').textContent = 'Uploading';
+    const record = await outbox.get(localId);
+    if (record?.recordingId) await uploaded(record.recordingId);
+    const watch = async () => {
+      await sync((id, sent, total) => {
+        if (id !== localId) return;
+        $('progress').value = Math.round((sent / total) * 100);
+        $('uploadText').textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+      });
+      const done = await outbox.get(localId);
+      if (done?.recordingId && !recordingId) await uploaded(done.recordingId);
+    };
+    watch();
+    addEventListener('online', watch);
+  } else {
+    await load();
+  }
+
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const values = Object.fromEntries(fields.map((f) => [f, $(f).value]));
-    const res = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toPayload(values)) });
+    if (!recordingId) {
+      await outbox.setMetadata(localId, patchOf());
+      $('status').textContent = 'Kept. It is saved when the upload is done.';
+      return;
+    }
+    const res = await patch(toPayload(values()));
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of fields) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (res.ok) show(await res.json());

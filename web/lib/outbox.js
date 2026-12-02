@@ -1,0 +1,46 @@
+// IndexedDB outbox: files waiting for upload and metadata typed before the recording exists.
+// Record: { localId, file, metadata, recordingId }. file is null once uploaded.
+const open = () => new Promise((resolve, reject) => {
+  const request = indexedDB.open('tatl', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'localId' });
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+async function run(mode, fn) {
+  const db = await open();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('outbox', mode);
+      const result = fn(tx.objectStore('outbox'));
+      tx.oncomplete = () => resolve(result.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const update = (localId, change) => run('readwrite', (store) => {
+  const get = store.get(localId);
+  get.onsuccess = () => get.result && store.put({ ...get.result, ...change });
+  return get;
+});
+
+export async function addToOutbox(file) {
+  const localId = crypto.randomUUID();
+  await run('readwrite', (store) => store.add({ localId, file, metadata: null, recordingId: null }));
+  return localId;
+}
+
+/** Files not yet uploaded. */
+export async function pending() {
+  return (await run('readonly', (store) => store.getAll())).filter((r) => r.file);
+}
+
+export const get = (localId) => run('readonly', (store) => store.get(localId));
+export const setMetadata = (localId, metadata) => update(localId, { metadata });
+export const remove = (localId) => run('readwrite', (store) => store.delete(localId));
+
+/** Maps the local id to the recording id and drops the file. */
+export const markUploaded = (localId, recordingId) => update(localId, { recordingId, file: null });

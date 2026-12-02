@@ -18,3 +18,5 @@ apm_modules/
 # .NET
 bin/
 obj/
+
+node_modules/
