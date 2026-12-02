@@ -184,12 +184,39 @@ Tatl-specific points:
 - **Token per tenant.** Squirrel's reading of the terms (Squirrel DESIGN.md, "Claude subscription terms") depends on "your own token, at ordinary individual volume". With more than one user, each tenant must connect their own token. Tatl must never run one user's job with another user's token. This is a reading of the docs, not a ruling from Anthropic.
 - **The CLI's "talking to the AI" feature.** The current prompt detects instructions that participants say to the AI. Keep it as text in the summary. It must not give the model tools or actions.
 - **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Proposed: `haiku` for Correcting, `sonnet` or `opus` for Summarizing, set per tenant.
-- **Agentic actions later.** Vault actions need tools, which conflicts with "no tools". Design them as a separate step with a fixed, small tool set when that work starts.
+- **Agentic actions later.** See "AI actions". Claude proposes actions; Tatl code executes them. So the Claude calls keep "no tools".
+
+Decided (owner, 2026-12-02): reuse Squirrel's Claude Code handler code (`ClaudeCodeHeadless`) and its tests, not a new implementation.
+
+## AI actions (later version)
+
+Decided (owner, 2026-12-02): an AI action never runs without a permission step, and a separate step checks whether an action is dangerous.
+The rest of this section is proposed.
+
+```mermaid
+flowchart LR
+    s[Summary + tag instructions] --> p[Propose: claude -p, no tools, JSON schema]
+    p --> r[Rules: action type allowed? target in scope?]
+    r -->|no| x[Rejected, shown on task page]
+    r -->|yes| d[Danger check: second claude -p, no tools]
+    d --> a{Owner approves on task page}
+    a -->|yes| e[Execute: Tatl code, fixed action types]
+    a -->|no| x
+```
+
+- **Propose.** Claude returns a list of actions as JSON, for example "add a task to note X" or "create note Y". Claude has no tools, so it cannot act itself.
+- **Rules first.** Deterministic code checks each action against a fixed list of action types and the tenant's scope (for example: only inside the vault, only in folders the tag allows). This is the main fence.
+- **Danger check.** A second, separate Claude call rates each action: can it be undone, does it delete or overwrite, does it leave Tatl (mail, chat, an external API), does it touch data outside the tag. It sees only the action and its target, not the transcript, so meeting text cannot steer it directly. The check can only raise the approval level, never lower it. The transcript can contain injected text, so this check is the second fence, not the only one.
+- **Approve.** The task page shows each action with its rating and a diff of what changes. You approve or reject each one.
+- **Execute.** Tatl code runs only approved actions, of the fixed types, and logs each one. Proposed: vault changes are Git commits, so you can undo them.
+- **Auto-approve.** Open. Possible later: auto-approve one action type per tenant when the danger check rates it safe and the change can be undone. Delete, overwrite and outward-facing actions always need approval.
 
 ## Hosting and stack
 
 Open. Squirrel's stack is the obvious candidate: .NET 10 ASP.NET Core host, plain-JS PWA, Postgres, worker, Proxmox Alpine LXC installer with signed releases.
 The existing pipeline is Python. Options:
+
+The decision to reuse Squirrel's Claude Code handler makes the worker .NET. What is left: how much of the Python pipeline to port.
 
 | Option | Notes |
 |--------|-------|
@@ -204,7 +231,7 @@ ffmpeg must be on the server in all options.
 - Live recording in the PWA (you record with the phone's recorder app).
 - Speaker identification by voice.
 - Team tenants and sharing.
-- Agentic actions on the vault. Noted as a future direction by the owner.
+- AI actions on the vault. A later version (see "AI actions").
 
 ## Open questions
 
