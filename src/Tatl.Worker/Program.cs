@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.DataProtection;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
 using Tatl.Worker;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -11,7 +13,14 @@ builder.Services.AddSingleton<IArtifactStore>(new DiskArtifactStore(builder.Conf
 builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
 builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
 builder.Services.AddScoped<IStepStore, PostgresStepStore>();
-builder.Services.AddScoped<PipelineRunner>(); // The steps are registered as IPipelineStep, in order. None yet.
+builder.Services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
+builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
+builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
+builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(1800) });
+builder.Services.AddSingleton<IFastTranscriptionClient, AzureFastTranscriptionClient>();
+builder.Services.AddScoped<PipelineRunner>(); // The steps are registered as IPipelineStep, in order.
+// ConvertStep goes before this line when it lands.
+builder.Services.AddScoped<IPipelineStep, TranscribeStep>();
 builder.Services.AddHostedService<Worker>();
 
 builder.Build().Run();
