@@ -155,4 +155,20 @@ public class PostgresTests : IAsyncLifetime
         TatlDbContext.Configure(options, postgres.GetConnectionString());
         return new TatlDbContext(options.Options);
     }
+
+    [Fact]
+    public async Task Repository_stores_a_recorded_at_with_a_local_offset()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repository = new PostgresRecordingRepository(db);
+        var tenant = new TenantId("github", "1");
+        var at = new DateTimeOffset(2026, 10, 22, 14, 8, 22, TimeSpan.FromHours(2));
+        var recording = new Recording(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 10, at, at, "a", [], [], "", RecordingState.Uploaded, null);
+        await repository.Add(recording, default);
+        await repository.Update(recording with { RecordedAt = at.AddHours(1) }, default);
+
+        Assert.Equal(at.AddHours(1), (await repository.Get(tenant, recording.Id, default))!.RecordedAt);
+    }
 }
