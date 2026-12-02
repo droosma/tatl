@@ -24,7 +24,7 @@ public sealed class RecordingRow
     public static RecordingRow From(Recording r) => new()
     {
         Id = r.Id, Provider = r.Tenant.Provider, UserId = r.Tenant.UserId, FileName = r.FileName, ContentType = r.ContentType,
-        SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt, RecordedAt = r.RecordedAt, Title = r.Title,
+        SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt.ToUniversalTime(), RecordedAt = r.RecordedAt?.ToUniversalTime(), Title = r.Title,
         Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason,
     };
 
