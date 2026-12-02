@@ -18,9 +18,12 @@ builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
 builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(1800) });
 builder.Services.AddSingleton<IFastTranscriptionClient, AzureFastTranscriptionClient>();
+builder.Services.Configure<PipelineOptions>(builder.Configuration.GetSection("Pipeline"));
+builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
 builder.Services.AddScoped<PipelineRunner>(); // The steps are registered as IPipelineStep, in order.
-// ConvertStep goes before this line when it lands.
+builder.Services.AddSingleton<IPipelineStep, ConvertStep>();
 builder.Services.AddScoped<IPipelineStep, TranscribeStep>();
+builder.Services.AddHostedService<FfmpegCheck>();
 builder.Services.AddHostedService<Worker>();
 
 builder.Build().Run();

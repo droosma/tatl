@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tatl.Adapters\Tatl.Adapters.csproj" />
+    <ProjectReference Include="..\Tatl.Pipeline\Tatl.Pipeline.csproj" />
     <ProjectReference Include="..\Tatl.Core\Tatl.Core.csproj" />
     <ProjectReference Include="..\Tatl.Pipeline\Tatl.Pipeline.csproj" />
   </ItemGroup>
