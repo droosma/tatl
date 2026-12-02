@@ -1,0 +1,208 @@
+# Tatl: design notes
+
+Status: draft, 2026-12-02. Nothing in this file is decided unless a row says "Decided".
+"Proposed" means a starting point for discussion. "Open" means the owner must choose.
+
+## What Tatl is
+
+Tatl is self-hosted software that turns a meeting recording into a clean transcript and a summary.
+You share a recording from your Android phone to the Tatl PWA. Tatl uploads it, queues the work,
+and runs a pipeline: convert, transcribe, correct, summarize, ask questions, finalize.
+You answer the clarification questions on the task page. You then download the results or copy them into your Obsidian vault.
+
+Tatl follows the model of Squirrel (`~/vibecode/squirrel`, https://github.com/droosma/squirrel):
+a PWA with a share target, a self-hosted web host with GitHub login, and a background worker.
+
+## The problem it removes
+
+The current flow (source: the owner, 2026-12-02):
+
+1. Record on the phone.
+2. Upload the file to Teams or Slack.
+3. Download it on the PC and delete the message.
+4. Copy the file into the `transcription` folder.
+5. Run `transcribe <file>` and answer the questions in the terminal.
+6. Copy the output into the Obsidian vault.
+
+Tatl replaces steps 2 to 5 with one share action and one web page with questions.
+
+## Prior art: the `transcribe` CLI
+
+Source: `/mnt/d/vibecode/transcription` (`droosma/vibe-transcription`), Python 3.10+.
+Read its `README.md` and `HANDOFF.md` before you port any step. Facts below come from its source code.
+
+| Step | Where | What it does |
+|------|-------|--------------|
+| Convert | `src/transcribe_tool/audio.py` `convert_to_wav` | ffmpeg to 16 kHz, mono, `pcm_s16le` WAV. |
+| Transcribe | `src/transcribe_tool/transcriber.py` | Azure AI Speech **fast transcription** REST API, `api-version=2024-11-15`, one multipart POST of the whole file, diarization on, locales `nl-NL,en-US`. Timeout 1800 s. |
+| Completeness guard | `transcriber.py` | Fails when the last phrase ends before 85% of the audio duration. Prevents a silent half transcript. |
+| Auth to Speech | `transcriber.py` | Key (`Ocp-Apim-Subscription-Key`) or `DefaultAzureCredential` with scope `https://cognitiveservices.azure.com/.default`. Entra auth needs the custom `*.cognitiveservices.azure.com` endpoint, not the regional one. Role: Cognitive Services Speech User or Contributor. |
+| Correct | `summarizer.py` `_correct_transcript` | Cheap model returns sparse `L####` line patches. The tool applies them locally, so unchanged text and speaker labels stay as they are. |
+| Summarize | `summarizer.py` | Three stages: fact-ledger extraction per chunk, synthesis, audit for omissions and unsupported claims. Prompt: `src/transcribe_tool/prompt.md`. |
+| Resume | `summarizer.py` `_pipeline_fingerprint`, `*.steps.json` | Each completed stage is saved. A rerun reuses steps with the same fingerprint (transcript, subject, models, prompts, chunk settings). |
+| Questions | `summarizer.py` `extract_clarification_questions` | Only `[MATERIAL]` questions are asked. `[TERM]` (spelling) and `[IDENTITY]` (same person or not) markers. Answers like "unknown" or "weet ik niet" leave the question open. |
+| LLM | `summarizer.py` `_get_client` | OpenAI client on `https://api.githubcopilot.com` with the `gh auth token`. |
+| Output | `cli.py` | `<audio>.txt` transcript with `[Guest-N]` labels, `<name>_summary.md`. Line coordinates are removed from the saved summary. |
+
+Lessons from its `HANDOFF.md` that Tatl must keep:
+
+- The summary is the durable record. The transcript and audio may be deleted later.
+- Do not hardcode a glossary from one meeting. The owner removed one. Uncertain names must be asked. (See "Tags and context" for how this relates to per-tag context.)
+- Ask only questions that change a decision, action, owner, deadline, dependency or major risk. Low-value garble goes to the transcript quality section.
+- A single summary pass loses detail. Keep the multi-stage pipeline.
+
+## Pipeline as a state machine
+
+Proposed. Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
+The fingerprint idea from the CLI decides when an artifact is still valid.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Uploading
+    Uploading --> Uploaded: all bytes stored
+    Uploaded --> Queued: metadata saved
+    Queued --> Converting
+    Converting --> Transcribing: WAV stored
+    Transcribing --> Correcting: raw transcript stored
+    Correcting --> Summarizing: corrected transcript stored
+    Summarizing --> AwaitingAnswers: draft summary + questions stored
+    Summarizing --> Finalizing: no material questions
+    AwaitingAnswers --> Finalizing: owner answers or skips
+    Finalizing --> Done: transcript.md + summary.md stored
+    Converting --> Failed
+    Transcribing --> Failed
+    Correcting --> Failed
+    Summarizing --> Failed
+    Finalizing --> Failed
+    Failed --> Queued: retry from last good artifact
+```
+
+| Artifact | Made by | Reuse rule |
+|----------|---------|------------|
+| Original audio | Upload | Kept until the owner deletes it (retention: open). |
+| `audio.wav` | Converting | Valid while the original's hash is the same. Can be deleted after Transcribing to save disk. |
+| `transcript.raw.txt` | Transcribing | Valid for the same audio hash and locales. This is the expensive Azure call. Never redo it without need. |
+| `transcript.corrected.txt` + patches | Correcting | Valid for the same raw transcript, correction model, correction prompt and tag context. |
+| Ledgers, synthesis, audit | Summarizing | Same fingerprint rule as the CLI. |
+| Questions and answers | AwaitingAnswers | Answers are owner input. Never discard them on a rerun. |
+| `transcript.md`, `summary.md` | Finalizing | Final outputs. |
+
+Notes:
+
+- "Improve transcription" and "Summarize" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
+- A rerun of one step from the task page is useful when you tweak a prompt. Proposed: a "rerun from here" action per state.
+- Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.3 hours fits in 500 MB.
+- Unverified: whether fast transcription accepts M4A/AAC directly. If yes, the convert step could send a smaller file. Check the Azure docs before you remove the WAV step.
+
+## Capture: PWA and share target
+
+Proposed, based on Squirrel's PWA.
+
+- Web App Manifest `share_target` with `method: "POST"`, `enctype: "multipart/form-data"` and a `files` entry that accepts `audio/*`. Squirrel's share target takes text only, so this part is new.
+- The service worker takes the shared file, stores it in IndexedDB, and uploads it in the background. A recording can be large (the sample `Oplevering Kozijnen 261022_140822.m4a` is about 80 MB), so the upload must survive a lost connection. Options: chunked upload with resume (for example the tus protocol), or a simple retry of the whole file. Open.
+- After the share, a form shows the metadata. You can save it later; the upload does not wait for it.
+
+### Metadata
+
+| Field | Source | Notes |
+|-------|--------|-------|
+| Recorded at | Parsed from the file name, editable | Seen patterns: `Name yyMMdd_HHmmss.m4a` (`Oplevering Kozijnen 261022_140822.m4a`), `20 Oct at 13-39.m4a`. Fallback: file `lastModified`, then upload time. |
+| Title / subject | File name without the time stamp, editable | Passed to the summary as `--subject` is today. |
+| Attendees | Manual entry | Helps the model map `[Guest-N]` to names. Proposed: suggest names that you used before for the same tag. |
+| Tags | Manual entry | For example `vertimart`. Selects context for correction and summary. |
+| Language | Default `nl-NL,en-US` | Same default as the CLI. |
+
+## Tags and context (Obsidian vault)
+
+The owner keeps notes in an Obsidian vault. A tag such as a customer name (`vertimart`) can select context
+from that vault: names of people, systems and terms. The correction step uses it to fix misheard words.
+Later, the summary step can use it too, and agentic actions can follow instructions stored per tag.
+
+Tension with the CLI lesson: the owner removed a hardcoded glossary because one meeting's answers must not leak into the next.
+A per-tag glossary is different: the owner curates it on purpose for one customer. Proposed rule:
+tag context is a hint for the correction model, and a low-confidence match still becomes a `[TERM]` question.
+
+How Tatl reads the vault is open:
+
+| Option | Notes |
+|--------|-------|
+| The vault is a Git repo (Obsidian Git plugin). Tatl clones it read-only per user. | Works with a headless server. Needs a deploy key or token per user. Writing results back is a commit. |
+| The owner uploads or pastes context per tag in Tatl. | Simplest. The context lives in Tatl, not in the vault. |
+| Obsidian Local REST API plugin. | Needs the PC with Obsidian to be on. Bad fit for a server. |
+| Obsidian Sync. | No public API known. Unverified. |
+
+## Clarification questions
+
+- When the pipeline reaches AwaitingAnswers, the task page shows only the questions, each with the nearby transcript lines (as the CLI does).
+- You can answer some, all or none. "Unknown" leaves a question open, as in the CLI.
+- Proposed: a Web Push notification when questions are ready. Not in the first version.
+
+## Output
+
+- `transcript.md`: the corrected transcript, speaker labels mapped to names where known.
+- `summary.md`: the summary, without line coordinates.
+- Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
+- Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
+
+## Identity, tenancy and Azure access
+
+### Login
+
+Proposed: GitHub OAuth login, as in Squirrel (Squirrel DESIGN.md D26, D35):
+the app does OAuth itself, a persistent cookie session, and authorization on the immutable GitHub numeric id (`github:<id>`), never on the user name.
+Start with an allow-list, as Squirrel does.
+
+### Tenancy
+
+Proposed: one tenant per GitHub user. Each user owns their recordings, prompts, tags, tag context, vault connection and Azure connection.
+Shared tenants (a team) are not in scope now.
+
+### Azure AI Foundry identity
+
+The CLI uses `DefaultAzureCredential` on the PC (`az login`). A self-hosted server has no managed identity, and each user has their own Foundry resource. Options (open):
+
+| Option | How | Notes |
+|--------|-----|-------|
+| A. One app identity for Tatl | Tatl has one Entra service principal (certificate, or a federated credential). Each user gives that principal the Speech User role on their own resource and enters the endpoint in Tatl. | No secrets per user. Works only for resources in tenants that can grant a role to the principal (multi-tenant app registration for other tenants). |
+| B. Per-user API key | The user pastes the Speech key and endpoint. Tatl stores it encrypted. | Simplest. A key is a long-lived secret. The CLI already supports key auth. |
+| C. Per-user Entra sign-in (delegated) | The user connects an Entra account in Tatl. Tatl keeps a refresh token and calls Speech as that user. | Matches "use my identity" most closely. Needs a multi-tenant app registration and refresh-token storage. Unverified: whether the Speech API accepts delegated user tokens for fast transcription. |
+
+### LLM provider
+
+The CLI uses the GitHub Copilot API with a `gh` token. In a hosted app this needs care. Options (open):
+
+| Option | Notes |
+|--------|-------|
+| Models in Azure AI Foundry with the same identity as Speech | One identity and one bill per user. |
+| GitHub Copilot API with the user's GitHub token | Reuses the GitHub login. Unverified: whether Copilot terms allow a third-party server to use it this way. Check before you build on it. |
+| Claude Code on the server, as Squirrel's worker does | Squirrel has evidence on subscription terms (Squirrel DESIGN.md, "Claude subscription terms"). Read it first. |
+
+## Hosting and stack
+
+Open. Squirrel's stack is the obvious candidate: .NET 10 ASP.NET Core host, plain-JS PWA, Postgres, worker, Proxmox Alpine LXC installer with signed releases.
+The existing pipeline is Python. Options:
+
+| Option | Notes |
+|--------|-------|
+| .NET host and worker, port the pipeline to .NET | One stack with Squirrel. Shared patterns for auth, PWA updates, installer. Porting work. |
+| .NET host, Python worker that reuses `transcribe_tool` | Reuses tested pipeline code. Two runtimes to package. |
+| All Python (for example FastAPI) | Direct reuse. Loses Squirrel's host code. |
+
+ffmpeg must be on the server in all options.
+
+## Not in scope now
+
+- Live recording in the PWA (you record with the phone's recorder app).
+- Speaker identification by voice.
+- Team tenants and sharing.
+- Agentic actions on the vault. Noted as a future direction by the owner.
+
+## Open questions
+
+1. Stack: which option in "Hosting and stack"?
+2. Azure identity: option A, B or C?
+3. LLM provider: which option?
+4. Vault access: which option, and in which version?
+5. Retention: when does Tatl delete the audio and the WAV? After Done, after N days, or never?
+6. Upload: chunked with resume, or retry of the whole file?
+7. Deployment target: the same Proxmox host as Squirrel?

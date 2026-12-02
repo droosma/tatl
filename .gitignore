@@ -1,0 +1,16 @@
+# Local settings and secrets
+.env
+*.local.json
+CLAUDE.local.md
+
+# APM package output (apm install). Generated, do not commit.
+/apm_modules/
+/.agents/skills/
+/.claude/agents/
+/.claude/skills/
+/.github/agents/
+/.github/skills/
+
+
+# APM dependencies
+apm_modules/

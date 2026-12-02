@@ -1,0 +1,98 @@
+# Handoff: Tatl — self-hosted meeting transcription and summary
+
+> **Last updated:** 2026-12-02
+> **Iteration:** 1
+> **Written by:** Claude Code
+
+---
+
+## Next action
+
+Resolve the open questions in `DESIGN.md` ("Open questions") with the owner, starting with the stack (question 1).
+Then cut the first vertical slice into factory issues (see "Proposed first slice").
+
+---
+
+## Goal & success criteria
+
+**Original ask (summary of the owner's words, 2026-12-02):**
+> Build self-hosted software in the spirit of Squirrel. A PWA on Android to share a recording to. It uploads the recording and saves it as "to process", with editable metadata (time stamp from the file name, attendees). It queues transcription when the upload is done. Use the identity to call Azure AI Foundry transcription, with ffmpeg to WAV. Make it a state machine to save extra work. Then an "improve transcription" step that a tag (for example the customer "vertimart") can steer with context from an Obsidian vault. Then a summary step, as the current tool does, to expand later with the vault and agentic actions. It asks clarifying questions, and the task page shows only those questions. The end result is a cleaned transcript and a summary Markdown file to copy to the vault or download. Sign-in with GitHub like Squirrel. Multi-tenancy, with instructions and settings tied to the GitHub user, and the AI Foundry identity connected there.
+
+**Success criteria for v1 (proposed, not confirmed by the owner):**
+- [ ] Share an audio file from Android to the installed PWA. The upload survives a lost connection.
+- [ ] Edit recorded-at (parsed from the file name), title, attendees and tags.
+- [ ] The worker runs Convert → Transcribe → Correct → Summarize without a manual step.
+- [ ] A failed or rerun job skips steps whose artifacts are still valid.
+- [ ] The task page shows the clarification questions. Answers go into the final summary.
+- [ ] Download or copy `transcript.md` and `summary.md`.
+- [ ] GitHub login. Data, prompts, tags and the Azure connection are per GitHub user.
+
+**Out of scope now:** live recording in the PWA, voice-based speaker ID, team tenants, agentic actions on the vault.
+
+---
+
+## Current state
+
+- **Repo:** https://github.com/droosma/tatl (private), branch `main`.
+- **Code:** none yet. The repo has the design docs and the xms-factory setup.
+- **Files:**
+  - `DESIGN.md`: the design draft, the pipeline state machine, options per open question.
+  - `CLAUDE.md`: agent rules.
+  - `factory.toml`, `.factory/`, `apm.yml`, `apm.lock.yaml`: xms-factory setup, copied from Squirrel's values.
+- **factory.toml has no `[verify] steps` and no `[worktrees] warmup`.** Add them when the stack is chosen.
+
+---
+
+## Decisions & rejected approaches
+
+### Decisions made
+
+- **Name:** Tatl.
+- **Repo:** private, under `droosma`, like Squirrel.
+- **Factory:** xms-factory with Claude Code workers, herdr launcher, `sonnet` model. Same settings as Squirrel.
+
+### Approaches tried and rejected
+
+- None yet.
+
+### Constraints known
+
+- The pipeline must not lose the lessons in the CLI's `HANDOFF.md` (see `DESIGN.md`, "Prior art").
+- Entra auth to Speech needs the custom `*.cognitiveservices.azure.com` endpoint (source: CLI `README.md`).
+- Recordings are large. The sample file is about 80 MB.
+
+---
+
+## Open questions
+
+See `DESIGN.md`, "Open questions". The ones that block code: stack, Azure identity, LLM provider.
+
+---
+
+## Proposed first slice
+
+Not confirmed. A thin path through every layer, with the stack still to choose:
+
+1. Host with GitHub login and allow-list (copy from Squirrel S1).
+2. PWA with a file share target and a resumable upload.
+3. Recording list and metadata form (file-name time stamp parser with tests for the two known patterns).
+4. Worker with the state machine and artifact store. Steps Convert and Transcribe only, with key auth (option B) to start.
+5. Task page with status and the raw transcript download.
+
+Correction, summary, questions, tags and the vault follow in later slices.
+
+---
+
+## Environment & references
+
+- **Current CLI:** `/mnt/d/vibecode/transcription` (`droosma/vibe-transcription`). Pipeline code in `src/transcribe_tool/`. Read its `HANDOFF.md`.
+- **Pattern source:** `~/vibecode/squirrel` (`droosma/squirrel`). Read its `DESIGN.md` (D24–D28 hosts, D26 and D35 login, D54–D55 installer) and `factory.toml`.
+- **Factory:** https://github.com/xebia/xms-factory. Start the Chief of Staff from a herdr pane: `claude --agent chief-of-staff`.
+
+---
+
+## User preferences observed
+
+- Wants less manual work between the phone and the vault.
+- Wants steps that can be tweaked (correction and summary prompts) and reruns that do not repeat expensive work.
+- Wants clarification questions on a web page, not in a terminal.
