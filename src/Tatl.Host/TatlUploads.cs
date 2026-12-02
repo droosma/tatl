@@ -64,11 +64,6 @@ public static class TatlUploads
             },
         })).RequireAuthorization(TatlAuth.AllowedPolicy);
 
-        // Only the owner sees a recording: the tenant comes from the login, never from the request.
-        app.MapGet("/api/recordings/{id:guid}", async (Guid id, HttpContext context, [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository) =>
-            await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording ? Results.Ok(recording) : Results.NotFound())
-            .RequireAuthorization(TatlAuth.AllowedPolicy);
-
         // Retry only from Failed. A recording of another tenant is a 404.
         app.MapPost("/api/recordings/{id:guid}/retry", async (Guid id, HttpContext context,
             [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository, [Microsoft.AspNetCore.Mvc.FromServices] IJobQueue jobs) =>
@@ -106,7 +101,7 @@ public static class TatlUploads
             TimeZoneInfo.FindSystemTimeZoneById(http.RequestServices.GetRequiredService<IConfiguration>()["Recordings:TimeZone"] ?? "Europe/Amsterdam"));
         var recordedAt = parsed.RecordedAt
             ?? (long.TryParse(Meta("lastModified"), NumberStyles.None, CultureInfo.InvariantCulture, out var ms) && ms > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null);
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : now);
 
         var id = Guid.NewGuid();
         await using (var content = await file.GetContentAsync(ct))

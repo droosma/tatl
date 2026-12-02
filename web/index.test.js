@@ -13,3 +13,9 @@ test('index.html links to GitHub sign-in and shows the user', () => {
   assert.match(html, /\/\.auth\/me/);
   assert.match(html, /displayName/);
 });
+
+test('index.html lists recordings and links to the form', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /\/api\/recordings/);
+  assert.match(html, /recording\.html\?id=/);
+});
