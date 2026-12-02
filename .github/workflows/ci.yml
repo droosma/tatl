@@ -18,6 +18,7 @@ jobs:
       - run: dotnet build Tatl.slnx
       # Runs all traits; Testcontainers uses the Docker on the runner.
       - run: dotnet test Tatl.slnx --no-build
+      - run: npm ci --prefix web
       - run: npm test --prefix web
-      - run: npm ci --prefix web && npx --prefix web playwright install --with-deps chromium
+      - run: npx --prefix web playwright install --with-deps chromium
       - run: npm run e2e --prefix web
