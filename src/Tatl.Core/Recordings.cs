@@ -1,0 +1,33 @@
+namespace Tatl.Core;
+
+public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Done, Failed }
+
+public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
+    DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
+    IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason);
+
+/// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
+public interface IRecordingRepository
+{
+    Task Add(Recording recording, CancellationToken ct);
+    Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct);
+    Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct);
+    Task Update(Recording recording, CancellationToken ct);
+}
+
+public interface IArtifactStore
+{
+    Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct);
+    Task<Stream?> OpenRead(TenantId tenant, Guid recordingId, string name, CancellationToken ct);
+    string LocalPath(TenantId tenant, Guid recordingId, string name); // for ffmpeg
+}
+
+public interface IRecordingEvents
+{
+    Task UploadCompleted(Recording recording, CancellationToken ct);
+}
+
+public sealed class NoopRecordingEvents : IRecordingEvents
+{
+    public Task UploadCompleted(Recording recording, CancellationToken ct) => Task.CompletedTask;
+}

@@ -1,0 +1,50 @@
+using Tatl.Core;
+
+namespace Tatl.Adapters;
+
+/// <summary>Layout: {root}/{provider}/{userId}/{recordingId}/{name}. A write goes to a temp file, then an atomic rename.</summary>
+public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
+{
+    public async Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct)
+    {
+        var path = LocalPath(tenant, recordingId, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await content.CopyToAsync(file, ct);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    public Task<Stream?> OpenRead(TenantId tenant, Guid recordingId, string name, CancellationToken ct)
+    {
+        var path = LocalPath(tenant, recordingId, name);
+        return Task.FromResult<Stream?>(File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true) : null);
+    }
+
+    public string LocalPath(TenantId tenant, Guid recordingId, string name) =>
+        Path.Combine(Root(dataRoot), Segment(tenant.Provider), Segment(tenant.UserId), recordingId.ToString("N"), Segment(name));
+
+    private static string Root(string root) => Path.GetFullPath(root);
+
+    /// <summary>Rejects an empty segment, "." and "..", and any path separator.</summary>
+    private static string Segment(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value is "." or ".." || value.Contains("..")
+            || value.IndexOfAny(['/', '\\', '\0', ':']) >= 0)
+        {
+            throw new ArgumentException($"Invalid path segment: '{value}'.");
+        }
+
+        return value;
+    }
+}
