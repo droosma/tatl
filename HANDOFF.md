@@ -50,6 +50,8 @@ Then cut the first vertical slice into factory issues (see "Proposed first slice
 - **Name:** Tatl.
 - **Repo:** private, under `droosma`, like Squirrel.
 - **Factory:** xms-factory with Claude Code workers, herdr launcher, `sonnet` model. Same settings as Squirrel.
+- **WAV conversion stays** (owner, 2026-12-02).
+- **LLM = Claude Code on the server**, as in Squirrel, with one token per tenant (owner, 2026-12-02). See `DESIGN.md`, "LLM provider".
 
 ### Approaches tried and rejected
 
@@ -65,7 +67,7 @@ Then cut the first vertical slice into factory issues (see "Proposed first slice
 
 ## Open questions
 
-See `DESIGN.md`, "Open questions". The ones that block code: stack, Azure identity, LLM provider.
+See `DESIGN.md`, "Open questions". The ones that block code: stack, Azure identity for Speech.
 
 ---
 

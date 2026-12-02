@@ -92,7 +92,7 @@ Notes:
 - "Improve transcription" and "Summarize" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
 - A rerun of one step from the task page is useful when you tweak a prompt. Proposed: a "rerun from here" action per state.
 - Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.3 hours fits in 500 MB.
-- Unverified: whether fast transcription accepts M4A/AAC directly. If yes, the convert step could send a smaller file. Check the Azure docs before you remove the WAV step.
+- Decided (owner, 2026-12-02): keep the WAV conversion. The owner's experience is that the transcription needs WAV.
 
 ## Capture: PWA and share target
 
@@ -169,13 +169,22 @@ The CLI uses `DefaultAzureCredential` on the PC (`az login`). A self-hosted serv
 
 ### LLM provider
 
-The CLI uses the GitHub Copilot API with a `gh` token. In a hosted app this needs care. Options (open):
+Decided (owner, 2026-12-02): Claude Code on the server, as Squirrel's worker does. This replaces the GitHub Copilot API of the CLI.
+Azure AI Foundry is then used for Speech only.
 
-| Option | Notes |
-|--------|-------|
-| Models in Azure AI Foundry with the same identity as Speech | One identity and one bill per user. |
-| GitHub Copilot API with the user's GitHub token | Reuses the GitHub login. Unverified: whether Copilot terms allow a third-party server to use it this way. Check before you build on it. |
-| Claude Code on the server, as Squirrel's worker does | Squirrel has evidence on subscription terms (Squirrel DESIGN.md, "Claude subscription terms"). Read it first. |
+Copy these Squirrel decisions (Squirrel DESIGN.md):
+
+- D12: the unmodified Claude Code CLI with a `claude setup-token` token in `CLAUDE_CODE_OAUTH_TOKEN`. Pin the CLI version. Do not use `--bare`, because bare mode does not read the OAuth token.
+- D20, D52: an auth failure gives the state `blocked-auth`, a usage limit gives `blocked-quota`. A usage limit does not count as a failed attempt. Record the token expiry date (one year).
+- D21, D46: `claude -p` with the input on stdin, in a new empty folder, with a fixed system prompt, no tools, no settings files, no MCP servers, `--output-format json` and a JSON schema where the step has structured output. Treat the transcript as untrusted input: anyone in the meeting can say text that looks like an instruction.
+- D54: only the worker service user can read the token.
+
+Tatl-specific points:
+
+- **Token per tenant.** Squirrel's reading of the terms (Squirrel DESIGN.md, "Claude subscription terms") depends on "your own token, at ordinary individual volume". With more than one user, each tenant must connect their own token. Tatl must never run one user's job with another user's token. This is a reading of the docs, not a ruling from Anthropic.
+- **The CLI's "talking to the AI" feature.** The current prompt detects instructions that participants say to the AI. Keep it as text in the summary. It must not give the model tools or actions.
+- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Proposed: `haiku` for Correcting, `sonnet` or `opus` for Summarizing, set per tenant.
+- **Agentic actions later.** Vault actions need tools, which conflicts with "no tools". Design them as a separate step with a fixed, small tool set when that work starts.
 
 ## Hosting and stack
 
@@ -200,9 +209,10 @@ ffmpeg must be on the server in all options.
 ## Open questions
 
 1. Stack: which option in "Hosting and stack"?
-2. Azure identity: option A, B or C?
-3. LLM provider: which option?
-4. Vault access: which option, and in which version?
-5. Retention: when does Tatl delete the audio and the WAV? After Done, after N days, or never?
-6. Upload: chunked with resume, or retry of the whole file?
-7. Deployment target: the same Proxmox host as Squirrel?
+2. Azure identity for Speech: option A, B or C?
+3. Vault access: which option, and in which version?
+4. Retention: when does Tatl delete the audio and the WAV? After Done, after N days, or never?
+5. Upload: chunked with resume, or retry of the whole file?
+6. Deployment target: the same Proxmox host as Squirrel?
+
+Closed: the LLM provider is Claude Code (see "LLM provider").
