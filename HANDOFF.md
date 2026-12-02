@@ -53,6 +53,9 @@ Then cut the first vertical slice into factory issues (see "Proposed first slice
 - **WAV conversion stays** (owner, 2026-12-02).
 - **LLM = Claude Code on the server**, as in Squirrel, with one token per tenant (owner, 2026-12-02). See `DESIGN.md`, "LLM provider".
 - **Reuse Squirrel's Claude Code handler** (`ClaudeCodeHeadless`). This makes the worker .NET (owner, 2026-12-02).
+- **Stack: .NET host and worker, port the pipeline to .NET** (owner, 2026-12-02).
+- **Speech auth starts with option B, per-user key** (owner, 2026-12-02).
+- **Upload: chunked with resume (tus)** (owner, 2026-12-02).
 - **AI actions need owner approval and a danger check** before they run (owner, 2026-12-02). See `DESIGN.md`, "AI actions".
 
 ### Approaches tried and rejected

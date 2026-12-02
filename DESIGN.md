@@ -60,7 +60,7 @@ The fingerprint idea from the CLI decides when an artifact is still valid.
 stateDiagram-v2
     [*] --> Uploading
     Uploading --> Uploaded: all bytes stored
-    Uploaded --> Queued: metadata saved
+    Uploaded --> Queued: upload complete
     Queued --> Converting
     Converting --> Transcribing: WAV stored
     Transcribing --> Correcting: raw transcript stored
@@ -99,7 +99,7 @@ Notes:
 Proposed, based on Squirrel's PWA.
 
 - Web App Manifest `share_target` with `method: "POST"`, `enctype: "multipart/form-data"` and a `files` entry that accepts `audio/*`. Squirrel's share target takes text only, so this part is new.
-- The service worker takes the shared file, stores it in IndexedDB, and uploads it in the background. A recording can be large (the sample `Oplevering Kozijnen 261022_140822.m4a` is about 80 MB), so the upload must survive a lost connection. Options: chunked upload with resume (for example the tus protocol), or a simple retry of the whole file. Open.
+- The service worker takes the shared file, stores it in IndexedDB, and uploads it in the background. A recording can be large (the sample `Oplevering Kozijnen 261022_140822.m4a` is about 80 MB), so the upload must survive a lost connection. Decided (owner, 2026-12-02): chunked upload with resume, with the tus protocol.
 - After the share, a form shows the metadata. You can save it later; the upload does not wait for it.
 
 ### Metadata
@@ -159,6 +159,8 @@ Shared tenants (a team) are not in scope now.
 
 ### Azure AI Foundry identity
 
+Decided (owner, 2026-12-02): start with option B (per-user key, stored encrypted). Option A or C can follow later.
+
 The CLI uses `DefaultAzureCredential` on the PC (`az login`). A self-hosted server has no managed identity, and each user has their own Foundry resource. Options (open):
 
 | Option | How | Notes |
@@ -213,7 +215,9 @@ flowchart LR
 
 ## Hosting and stack
 
-Open. Squirrel's stack is the obvious candidate: .NET 10 ASP.NET Core host, plain-JS PWA, Postgres, worker, Proxmox Alpine LXC installer with signed releases.
+Decided (owner, 2026-12-02): .NET host and worker, port the pipeline to .NET. Same stack as Squirrel.
+
+Squirrel's stack: .NET 10 ASP.NET Core host, plain-JS PWA, Postgres, worker, Proxmox Alpine LXC installer with signed releases.
 The existing pipeline is Python. Options:
 
 The decision to reuse Squirrel's Claude Code handler makes the worker .NET. What is left: how much of the Python pipeline to port.
@@ -235,11 +239,8 @@ ffmpeg must be on the server in all options.
 
 ## Open questions
 
-1. Stack: which option in "Hosting and stack"?
-2. Azure identity for Speech: option A, B or C?
 3. Vault access: which option, and in which version?
 4. Retention: when does Tatl delete the audio and the WAV? After Done, after N days, or never?
-5. Upload: chunked with resume, or retry of the whole file?
 6. Deployment target: the same Proxmox host as Squirrel?
 
-Closed: the LLM provider is Claude Code (see "LLM provider").
+Closed: the LLM provider is Claude Code (see "LLM provider"). The stack is .NET (see "Hosting and stack"). Speech auth starts with option B. Upload uses tus.
