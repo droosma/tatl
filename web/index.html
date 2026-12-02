@@ -25,7 +25,11 @@
         const a = document.createElement('a');
         a.href = '/recording.html?id=' + encodeURIComponent(r.id);
         a.textContent = r.title;
-        li.append(a, ` — ${new Date(r.recordedAt ?? r.uploadedAt).toLocaleString()} — ${r.state}`);
+        li.append(a, ` — ${new Date(r.recordedAt ?? r.uploadedAt).toLocaleString()} — `);
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = r.state;
+        li.append(badge);
         ul.append(li);
       }
     }

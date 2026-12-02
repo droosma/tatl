@@ -3,7 +3,12 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title></head>
 <body>
 <h1>Recording</h1>
-<p><a href="/">Recordings</a> <span id="state"></span></p>
+<p><a href="/">Recordings</a></p>
+<section id="pipeline" aria-live="polite">
+  <p>State: <strong id="state"></strong></p>
+  <button id="retry" type="button" hidden>Retry</button>
+  <a id="download" hidden>Download raw transcript</a>
+</section>
 <form id="form">
   <p><label>Recorded at <input id="recordedAt" type="datetime-local"></label></p>
   <p><label>Title <input id="title" size="50"></label> <span id="e-title" role="alert"></span></p>
@@ -14,12 +19,33 @@
 </form>
 <p id="status" role="status"></p>
 <script type="module">
+  import { viewModel } from '/lib/status.js';
   import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
   const $ = (id) => document.getElementById(id);
   const fields = ['recordedAt', 'title', 'attendees', 'tags', 'locales'];
   const url = '/api/recordings/' + encodeURIComponent(new URLSearchParams(location.search).get('id'));
+  let timer;
+  const renderStatus = (r) => {
+    const vm = viewModel(r);
+    $('state').textContent = vm.label;
+    $('retry').hidden = !vm.showRetry;
+    $('download').hidden = !vm.showDownload;
+    $('download').href = url + '/artifacts/transcript.raw.txt';
+    clearTimeout(timer);
+    if (vm.poll) timer = setTimeout(poll, 5000);
+  };
+  const poll = async () => {
+    const res = await fetch(url);
+    if (res.ok) renderStatus(await res.json());
+    else timer = setTimeout(poll, 5000);
+  };
+  $('retry').addEventListener('click', async () => {
+    const res = await fetch(url + '/retry', { method: 'POST' });
+    $('status').textContent = res.ok ? '' : 'Retry failed.';
+    if (res.ok) poll();
+  });
   const show = (r) => {
-    $('state').textContent = `(${r.state})`;
+    renderStatus(r);
     const form = toForm(r);
     for (const f of fields) $(f).value = form[f];
   };
