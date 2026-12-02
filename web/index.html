@@ -1,5 +1,22 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tatl</title></head>
-<body><h1>Tatl</h1></body>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl</title></head>
+<body>
+<h1>Tatl</h1>
+<p id="user"></p>
+<script>
+  fetch('/.auth/me').then(async (response) => {
+    const user = document.getElementById('user');
+    if (response.status === 401) {
+      const link = document.createElement('a');
+      link.href = '/.auth/login/github?post_login_redirect_uri=/';
+      link.textContent = 'Sign in with GitHub';
+      user.append(link);
+    } else if (response.ok) {
+      const me = await response.json();
+      user.textContent = me.displayName ?? me.userId;
+    }
+  });
+</script>
+</body>
 </html>

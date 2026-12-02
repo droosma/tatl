@@ -6,3 +6,10 @@ test('index.html has a title', () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   assert.match(html, /<title>Tatl<\/title>/);
 });
+
+test('index.html links to GitHub sign-in and shows the user', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(html, /\/\.auth\/login\/github/);
+  assert.match(html, /\/\.auth\/me/);
+  assert.match(html, /displayName/);
+});
