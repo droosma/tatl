@@ -4,10 +4,15 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables so far: data_protection_keys (cookie keys).</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
+    public DbSet<SpeechConnectionRow> SpeechConnections => Set<SpeechConnectionRow>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => r.Tenant);
 
     /// <summary>Npgsql with snake_case names. The host and the design-time factory both use this.</summary>
     public static void Configure(DbContextOptionsBuilder builder, string connectionString) =>
