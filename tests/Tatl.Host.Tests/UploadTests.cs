@@ -111,6 +111,30 @@ public class UploadTests : IDisposable
     }
 
     [Fact]
+    public async Task Upload_prefills_title_and_recorded_at_from_the_file_name()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var url = await Create(client, data.Length, "Oplevering Kozijnen 261022_140822.m4a");
+        await Patch(client, url, data, 0, 10);
+
+        var recording = Assert.Single(recordings.Items.Values);
+        Assert.Equal("Oplevering Kozijnen", recording.Title);
+        Assert.Equal(new DateTimeOffset(2026, 10, 22, 14, 8, 22, TimeSpan.FromHours(2)), recording.RecordedAt);
+    }
+
+    [Fact]
+    public async Task Upload_without_a_date_in_the_name_falls_back_to_the_upload_time()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        await Patch(client, await Create(client, data.Length, "call.m4a"), data, 0, 10);
+
+        var recording = Assert.Single(recordings.Items.Values);
+        Assert.Equal(recording.UploadedAt, recording.RecordedAt);
+    }
+
+    [Fact]
     public async Task Interrupted_upload_resumes_from_the_head_offset()
     {
         var client = await SignedIn(this, "1");

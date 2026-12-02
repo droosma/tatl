@@ -39,6 +39,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapTatlAuth();
 app.MapTatlUploads();
+app.MapTatlRecordings();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
