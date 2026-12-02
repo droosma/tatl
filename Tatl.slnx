@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tatl.Adapters/Tatl.Adapters.csproj" />
+    <Project Path="src/Tatl.Core/Tatl.Core.csproj" />
+    <Project Path="src/Tatl.Host/Tatl.Host.csproj" />
+    <Project Path="src/Tatl.Pipeline/Tatl.Pipeline.csproj" />
+    <Project Path="src/Tatl.Worker/Tatl.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tatl.Adapters.Tests/Tatl.Adapters.Tests.csproj" />
+    <Project Path="tests/Tatl.Core.Tests/Tatl.Core.Tests.csproj" />
+    <Project Path="tests/Tatl.Host.Tests/Tatl.Host.Tests.csproj" />
+    <Project Path="tests/Tatl.Pipeline.Tests/Tatl.Pipeline.Tests.csproj" />
+    <Project Path="tests/Tatl.Worker.Tests/Tatl.Worker.Tests.csproj" />
+  </Folder>
+</Solution>
