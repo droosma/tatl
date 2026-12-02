@@ -8,8 +8,7 @@
 
 ## Next action
 
-Resolve the open questions in `DESIGN.md` ("Open questions") with the owner, starting with the stack (question 1).
-Then cut the first vertical slice into factory issues (see "Proposed first slice").
+Slice 1 is shipped. Resolve the remaining open questions in `DESIGN.md` with the owner, then cut slice 2 (Correct and Summarize) into factory issues.
 
 ---
 
@@ -34,12 +33,14 @@ Then cut the first vertical slice into factory issues (see "Proposed first slice
 ## Current state
 
 - **Repo:** https://github.com/droosma/tatl (private), branch `main`.
-- **Code:** none yet. The repo has the design docs and the xms-factory setup.
+- **Code:** slice 1 is built (issues #1 to #17, audited in #18). The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
+- **Step names:** `convert` and `transcribe`. **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`.
+- **Not done in slice 1:** Correct, Summarize, questions, tags and the vault. A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
 - **Files:**
+  - `src/Tatl.Core`: records, ports and `PipelineRunner`. `src/Tatl.Adapters`: Postgres and disk. `src/Tatl.Pipeline`: steps. `src/Tatl.Host`, `src/Tatl.Worker`, `web/`.
   - `DESIGN.md`: the design draft, the pipeline state machine, options per open question.
   - `CLAUDE.md`: agent rules.
   - `factory.toml`, `.factory/`, `apm.yml`, `apm.lock.yaml`: xms-factory setup, copied from Squirrel's values.
-- **factory.toml has no `[verify] steps` and no `[worktrees] warmup`.** Add them when the stack is chosen.
 
 ---
 

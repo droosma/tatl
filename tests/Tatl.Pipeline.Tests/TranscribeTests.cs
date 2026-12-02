@@ -183,4 +183,37 @@ public class TranscribeTests
         await Assert.ThrowsAsync<StepFailedException>(() => Runner(step2, store2).Run(rec2, default));
         Assert.Contains("no output", store2.Rec!.FailureReason);
     }
+
+    private sealed class WavWriter(byte[] wav) : IProcessRunner
+    {
+        public int Calls;
+        public Task<ProcessResult> Run(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
+        {
+            Calls++;
+            File.WriteAllBytes(args[^1], wav);
+            return Task.FromResult(new ProcessResult(0, ""));
+        }
+    }
+
+    [Fact]
+    public async Task Convert_then_transcribe_then_retry_makes_one_speech_call_and_no_second_convert()
+    {
+        var (_, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        store.Files.Clear();
+        store.Files["original.m4a"] = [1, 2, 3];
+        var ffmpeg = new WavWriter(Wav(100));
+        var convert = new ConvertStep(ffmpeg, Microsoft.Extensions.Options.Options.Create(new PipelineOptions()));
+        var transcribe = new TranscribeStep(new Connections(), new AzureFastTranscriptionClient(new HttpClient(handler)));
+        var runner = new PipelineRunner([convert, transcribe], store, store, store);
+
+        await runner.Run(rec, default);
+        Assert.Equal(RecordingState.Done, store.Rec!.State);
+        Assert.Equal(["convert", "transcribe"], store.Records.Keys.Order());
+
+        // Retry after Failed: same inputs, so both steps are skipped.
+        await runner.Run(store.Rec with { State = RecordingState.Queued }, default);
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(1, ffmpeg.Calls);
+        Assert.Equal(RecordingState.Done, store.Rec.State);
+    }
 }
