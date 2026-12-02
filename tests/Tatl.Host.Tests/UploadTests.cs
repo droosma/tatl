@@ -1,0 +1,148 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Tatl.Core;
+
+namespace Tatl.Host.Tests;
+
+public sealed class MemoryRecordings : IRecordingRepository
+{
+    public readonly ConcurrentDictionary<Guid, Recording> Items = new();
+    public Task Add(Recording recording, CancellationToken ct) { Items[recording.Id] = recording; return Task.CompletedTask; }
+    public Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct) =>
+        Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant ? r : null);
+    public Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Recording>>(Items.Values.Where(r => r.Tenant == tenant).ToList());
+    public Task Update(Recording recording, CancellationToken ct) { Items[recording.Id] = recording; return Task.CompletedTask; }
+}
+
+public class UploadTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "tatl-test-" + Guid.NewGuid().ToString("N"));
+    private readonly MemoryRecordings recordings = new();
+    private readonly WebApplicationFactory<Program> host;
+
+    public UploadTests() =>
+        host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("Auth:AllowedUsers", "github:1, github:2")
+            .UseSetting("Auth:FakeLogin:Enabled", "true")
+            .UseSetting("Storage:DataRoot", root)
+            .ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings))));
+
+    public void Dispose()
+    {
+        host.Dispose();
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+    }
+
+    private HttpClient Client() =>
+        host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+
+    private static async Task<HttpClient> SignedIn(UploadTests t, string userId)
+    {
+        var client = t.Client();
+        await client.GetAsync($"/.auth/login/github?userId={userId}");
+        return client;
+    }
+
+    private static HttpRequestMessage Tus(HttpMethod method, string url) =>
+        new(method, url) { Headers = { { "Tus-Resumable", "1.0.0" } } };
+
+    private static async Task<string> Create(HttpClient client, int length, string fileName)
+    {
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", length.ToString());
+        request.Headers.Add("Upload-Metadata",
+            $"filename {Convert.ToBase64String(Encoding.UTF8.GetBytes(fileName))},filetype {Convert.ToBase64String("audio/mp4"u8.ToArray())}");
+        var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return response.Headers.Location!.ToString();
+    }
+
+    private static Task<HttpResponseMessage> Patch(HttpClient client, string url, byte[] data, int offset, int count)
+    {
+        var request = Tus(HttpMethod.Patch, url);
+        request.Headers.Add("Upload-Offset", offset.ToString());
+        request.Content = new ByteArrayContent(data, offset, count);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/offset+octet-stream");
+        return client.SendAsync(request);
+    }
+
+    private static async Task<long> Offset(HttpClient client, string url) =>
+        long.Parse((await client.SendAsync(Tus(HttpMethod.Head, url))).Headers.GetValues("Upload-Offset").Single());
+
+    private static byte[] Bytes(int length) => RandomNumberGenerator.GetBytes(length);
+
+    [Fact]
+    public async Task Chunked_upload_creates_an_uploaded_recording_with_the_same_bytes()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(3000);
+        var url = await Create(client, data.Length, "Standup 261202_090000.m4a");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(client, url, data, 0, 1000)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(client, url, data, 1000, 1000)).StatusCode);
+        var last = await Patch(client, url, data, 2000, 1000);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Tus(HttpMethod.Head, url))).StatusCode); // the finished tus file is gone
+
+        var id = Guid.Parse(last.Headers.GetValues("X-Tatl-Recording").Single());
+        var recording = Assert.Single(recordings.Items.Values);
+        Assert.Equal(id, recording.Id);
+        Assert.Equal(new TenantId("github", "1"), recording.Tenant);
+        Assert.Equal(RecordingState.Uploaded, recording.State);
+        Assert.Equal(3000, recording.SizeBytes);
+        Assert.Equal("audio/mp4", recording.ContentType);
+        Assert.Equal("Standup", recording.Title);
+        var stored = Path.Combine(root, "github", "1", id.ToString("N"), "original.m4a");
+        Assert.Equal(SHA256.HashData(data), SHA256.HashData(await File.ReadAllBytesAsync(stored)));
+
+        var json = await (await client.GetAsync($"/api/recordings/{id}")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(id, json.GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Interrupted_upload_resumes_from_the_head_offset()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(2500);
+        var url = await Create(client, data.Length, "call.m4a");
+        await Patch(client, url, data, 0, 1000);
+
+        var offset = (int)await Offset(client, url);
+        Assert.Equal(1000, offset);
+        Assert.Empty(recordings.Items);
+        var last = await Patch(client, url, data, offset, data.Length - offset);
+
+        Assert.Equal(HttpStatusCode.NoContent, last.StatusCode);
+        Assert.Single(recordings.Items);
+    }
+
+    [Fact]
+    public async Task Anonymous_upload_is_401_and_unlisted_user_is_403()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client().SendAsync(Tus(HttpMethod.Options, "/api/uploads"))).StatusCode);
+        var stranger = await SignedIn(this, "3");
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.SendAsync(Tus(HttpMethod.Options, "/api/uploads"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_tenant_cannot_read_the_recording()
+    {
+        var owner = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var url = await Create(owner, data.Length, "a.m4a");
+        var id = Guid.Parse((await Patch(owner, url, data, 0, 10)).Headers.GetValues("X-Tatl-Recording").Single());
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/recordings/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn(this, "2")).GetAsync($"/api/recordings/{id}")).StatusCode);
+    }
+}

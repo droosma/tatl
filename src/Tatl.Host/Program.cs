@@ -21,6 +21,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
 builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 
 builder.AddTatlAuth();
+builder.AddTatlRecordings();
 var app = builder.Build();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
@@ -37,6 +38,7 @@ if (Directory.Exists(webDir))
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapTatlAuth();
+app.MapTatlUploads();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
