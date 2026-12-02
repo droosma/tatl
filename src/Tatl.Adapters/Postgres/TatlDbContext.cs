@@ -4,17 +4,27 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, recordings.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, recordings, pipeline_jobs, step_records.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<RecordingRow> Recordings => Set<RecordingRow>();
+
+    public DbSet<PipelineJobRow> PipelineJobs => Set<PipelineJobRow>();
+    public DbSet<StepRecordRow> StepRecords => Set<StepRecordRow>();
 
     public DbSet<SpeechConnectionRow> SpeechConnections => Set<SpeechConnectionRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => r.Tenant);
+        modelBuilder.Entity<PipelineJobRow>(e =>
+        {
+            e.ToTable("pipeline_jobs");
+            e.HasKey(r => r.Id);
+            e.HasIndex(r => new { r.Status, r.EnqueuedAt });
+        });
+        modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.RecordingId, r.Step });
         modelBuilder.Entity<RecordingRow>(e =>
         {
             e.ToTable("recordings");

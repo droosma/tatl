@@ -1,0 +1,108 @@
+namespace Tatl.Core.Pipeline;
+
+public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct);
+
+public sealed record StepResult(string ArtifactName);
+
+public interface IPipelineStep
+{
+    string Name { get; }
+    RecordingState RunningState { get; }
+
+    /// <summary>A hash over the inputs of the step.</summary>
+    Task<string> Fingerprint(StepContext ctx);
+
+    /// <summary>Must write its artifact before it returns.</summary>
+    Task<StepResult> Run(StepContext ctx);
+}
+
+public sealed record StepRecord(Guid RecordingId, string Step, string Fingerprint, string ArtifactName, DateTimeOffset CompletedAt);
+
+public interface IStepStore
+{
+    Task<StepRecord?> Get(Guid recordingId, string step, CancellationToken ct);
+
+    Task Put(StepRecord record, CancellationToken ct);
+}
+
+/// <summary>A leased job. The token stops a slow worker from completing a job that another worker now holds.</summary>
+public sealed record Lease(Guid JobId, Guid Token, TenantId Tenant, Guid RecordingId);
+
+public interface IJobQueue
+{
+    Task Enqueue(TenantId tenant, Guid recordingId, CancellationToken ct);
+
+    /// <summary>The next waiting job, or one whose lease expired. Null when there is none.</summary>
+    Task<Lease?> Lease(TimeSpan duration, CancellationToken ct);
+
+    Task Complete(Lease lease, CancellationToken ct);
+
+    Task Fail(Lease lease, string reason, CancellationToken ct);
+}
+
+/// <summary>
+/// Runs the steps in order. A step is skipped when its stored fingerprint matches and its artifact exists.
+/// After one step runs, every later step runs too, because its input may have changed.
+/// </summary>
+public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore store, IArtifactStore artifacts, IRecordingRepository recordings)
+{
+    private readonly IPipelineStep[] steps = [.. steps];
+
+    public async Task Run(Recording recording, CancellationToken ct)
+    {
+        var rerun = false;
+        try
+        {
+            foreach (var step in steps)
+            {
+                var ctx = new StepContext(recording, artifacts, ct);
+                var fingerprint = await step.Fingerprint(ctx);
+                if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && done.Fingerprint == fingerprint
+                    && await ArtifactExists(recording, done.ArtifactName, ct))
+                {
+                    continue;
+                }
+
+                rerun = true;
+                recording = await SetState(recording, step.RunningState, null, ct);
+                var result = await step.Run(ctx with { Recording = recording });
+                await store.Put(new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
+            }
+
+            await SetState(recording, RecordingState.Done, null, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await SetState(recording, RecordingState.Failed, e.Message, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<bool> ArtifactExists(Recording recording, string name, CancellationToken ct)
+    {
+        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct);
+        return stream is not null;
+    }
+
+    private async Task<Recording> SetState(Recording recording, RecordingState state, string? reason, CancellationToken ct)
+    {
+        recording = recording with { State = state, FailureReason = reason };
+        await recordings.Update(recording, ct);
+        return recording;
+    }
+}
+
+/// <summary>Moves a recording to Queued and enqueues a job.</summary>
+public static class RecordingQueue
+{
+    public static async Task Queue(Recording recording, IRecordingRepository recordings, IJobQueue jobs, CancellationToken ct)
+    {
+        await recordings.Update(recording with { State = RecordingState.Queued, FailureReason = null }, ct);
+        await jobs.Enqueue(recording.Tenant, recording.Id, ct);
+    }
+}
+
+public sealed class QueueingRecordingEvents(IRecordingRepository recordings, IJobQueue jobs) : IRecordingEvents
+{
+    public Task UploadCompleted(Recording recording, CancellationToken ct) => RecordingQueue.Queue(recording, recordings, jobs, ct);
+}

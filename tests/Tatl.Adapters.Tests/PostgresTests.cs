@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
 using Testcontainers.PostgreSql;
 
 namespace Tatl.Adapters.Tests;
@@ -92,5 +93,66 @@ public class PostgresTests : IAsyncLifetime
         Assert.Equal(RecordingState.Queued, updated.State);
         Assert.Equal(["x", "y"], updated.Tags);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => repository.Update(recording with { Tenant = b }, default));
+    }
+
+    [Fact]
+    public async Task Concurrent_leases_never_return_the_same_job()
+    {
+        using var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+        var tenant = new TenantId("github", "1");
+        var ids = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid()).ToList();
+        foreach (var id in ids) await new PostgresJobQueue(NewDb()).Enqueue(tenant, id, default);
+
+        var leases = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => Task.Run(
+            () => new PostgresJobQueue(NewDb()).Lease(TimeSpan.FromMinutes(1), default))));
+
+        var got = leases.Where(l => l is not null).Select(l => l!.JobId).ToList();
+        Assert.Equal(20, got.Count);
+        Assert.Equal(got.Count, got.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Expired_lease_is_leasable_again_and_the_old_lease_cannot_complete()
+    {
+        using var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+        var queue = new PostgresJobQueue(NewDb());
+        var recordingId = Guid.NewGuid();
+        await queue.Enqueue(new TenantId("github", "1"), recordingId, default);
+
+        var first = (await queue.Lease(TimeSpan.FromMilliseconds(50), default))!;
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+        await Task.Delay(200);
+        var second = (await queue.Lease(TimeSpan.FromMinutes(1), default))!;
+
+        Assert.Equal(first.JobId, second.JobId);
+        Assert.Equal(recordingId, second.RecordingId);
+        await queue.Complete(first, default); // stale token: no effect
+        Assert.Equal("Leased", (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Status);
+        await queue.Complete(second, default);
+        Assert.Equal("Done", (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Status);
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+    }
+
+    [Fact]
+    public async Task Step_store_upserts()
+    {
+        using var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+        var store = new PostgresStepStore(NewDb());
+        var id = Guid.NewGuid();
+        Assert.Null(await store.Get(id, "convert", default));
+        await store.Put(new StepRecord(id, "convert", "f1", "a.wav", DateTimeOffset.UtcNow), default);
+        await store.Put(new StepRecord(id, "convert", "f2", "b.wav", DateTimeOffset.UtcNow), default);
+        var got = (await store.Get(id, "convert", default))!;
+        Assert.Equal(("f2", "b.wav"), (got.Fingerprint, got.ArtifactName));
+    }
+
+    private TatlDbContext NewDb()
+    {
+        var options = new DbContextOptionsBuilder<TatlDbContext>();
+        TatlDbContext.Configure(options, postgres.GetConnectionString());
+        return new TatlDbContext(options.Options);
     }
 }
