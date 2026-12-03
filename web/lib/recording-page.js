@@ -1,0 +1,104 @@
+import { viewModel, loadError } from '/lib/status.js';
+import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
+import * as outbox from '/lib/outbox.js';
+import { sync } from '/lib/sync-boot.js';
+const $ = (id) => document.getElementById(id);
+const fields = ['recordedAt', 'title', 'attendees', 'tags', 'locales'];
+const params = new URLSearchParams(location.search);
+const localId = params.get('local');
+let recordingId = params.get('id');
+const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
+// Only fields the user filled in: an empty title or locale would fail validation.
+const patchOf = () => Object.fromEntries(Object.entries(toPayload(values())).filter(([, v]) => v !== null && v !== '' && v.length !== 0));
+const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
+let timer;
+const renderStatus = (r) => {
+  const vm = viewModel(r);
+  $('state').textContent = vm.label;
+  $('retry').hidden = !vm.showRetry;
+  $('reason').hidden = !vm.reason;
+  if (vm.reason) {
+    $('reasonText').textContent = vm.reason.text;
+    $('reasonAction').hidden = !vm.reason.action;
+    if (vm.reason.action) { $('reasonAction').textContent = vm.reason.action.label; $('reasonAction').href = vm.reason.action.href; }
+  }
+  $('download').hidden = !vm.showDownload;
+  $('download').href = url() + '/artifacts/transcript.raw.txt';
+  clearTimeout(timer);
+  if (vm.poll) timer = setTimeout(poll, 5000);
+};
+const poll = async () => {
+  const res = await fetch(url());
+  if (res.ok) renderStatus(await res.json());
+  else if (res.status === 401 || res.status === 404) { $('status').textContent = loadError(res.status); setFormEnabled(false); }
+  else timer = setTimeout(poll, 5000);
+};
+const setFormEnabled = (on) => { for (const el of $('form').elements) el.disabled = !on; };
+$('retry').addEventListener('click', async () => {
+  $('retry').disabled = true;
+  try {
+    const res = await fetch(url() + '/retry', { method: 'POST' });
+    $('status').textContent = res.ok ? '' : 'Retry failed.';
+    if (res.ok) await poll();
+  } finally {
+    $('retry').disabled = false;
+  }
+});
+const show = (r) => {
+  renderStatus(r);
+  const form = toForm(r);
+  for (const f of fields) $(f).value = form[f];
+};
+const patch = (body) => fetch(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function load() {
+  const response = await fetch(url());
+  if (response.ok) show(await response.json());
+  else { $('status').textContent = loadError(response.status); setFormEnabled(false); }
+}
+
+// The recording exists: send the metadata typed during the upload, then show the saved recording.
+async function uploaded(id) {
+  recordingId = id;
+  $('upload').hidden = true;
+  const typed = (await outbox.get(localId))?.metadata;
+  if (typed && Object.keys(typed).length) {
+    const res = await patch(typed);
+    if (res.ok) { await outbox.remove(localId); $('status').textContent = 'Saved.'; show(await res.json()); return; }
+  }
+  await load();
+}
+
+if (localId) {
+  $('upload').hidden = false;
+  $('state').textContent = 'Uploading';
+  const record = await outbox.get(localId);
+  if (record?.recordingId) await uploaded(record.recordingId);
+  const watch = async () => {
+    await sync((id, sent, total) => {
+      if (id !== localId) return;
+      $('progress').value = Math.round((sent / total) * 100);
+      $('uploadText').textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+    });
+    const done = await outbox.get(localId);
+    if (done?.recordingId && !recordingId) await uploaded(done.recordingId);
+  };
+  watch();
+  addEventListener('online', watch);
+} else {
+  await load();
+}
+
+$('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!recordingId) {
+    await outbox.setMetadata(localId, patchOf());
+    $('status').textContent = 'Kept. It is saved when the upload is done.';
+    return;
+  }
+  const res = await patch(toPayload(values()));
+  const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
+  for (const f of fields) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
+  if (res.ok) show(await res.json());
+  $('status').textContent = res.ok ? 'Saved.' : res.status === 400 ? 'Fix the errors above.' : 'Save failed.';
+});

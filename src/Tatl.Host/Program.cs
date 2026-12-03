@@ -35,6 +35,7 @@ if (app.Configuration.GetValue("Database:MigrateOnStart", app.Environment.IsDeve
     await scope.ServiceProvider.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
 }
 
+app.UseTatlEdge();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 // Static files come from web/ (override with Web:Dir); missing dir serves nothing.
