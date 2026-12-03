@@ -14,12 +14,12 @@ public class PipelineTests
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([.. Items.Values]);
         public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
-        public Task<bool> SetState(Guid id, RecordingState s, string? reason, RecordingState? expected, CancellationToken ct)
+        public Task<bool> SetState(Guid id, RecordingState s, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
         {
             if (expected is { } e && Items[id].State != e) return Task.FromResult(false);
-            Items[id] = Items[id] with { State = s, FailureReason = reason }; States.Add(s); return Task.FromResult(true);
+            Items[id] = Items[id] with { State = s, FailureReason = reason, FailureDetail = detail }; States.Add(s); return Task.FromResult(true);
         }
-        public Task QueueUploaded(Recording r, CancellationToken ct) => SetState(r.Id, RecordingState.Queued, null, null, ct);
+        public Task QueueUploaded(Recording r, CancellationToken ct) => SetState(r.Id, RecordingState.Queued, null, null, null, ct);
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }
 

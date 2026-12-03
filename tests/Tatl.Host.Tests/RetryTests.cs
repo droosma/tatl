@@ -103,6 +103,14 @@ public class RetryTests : IDisposable
     }
 
     [Fact]
+    public async Task Retry_from_Done_after_Accept_anyway_with_unchanged_locales_is_409()
+    {
+        var r = await DoneWithTranscript("nl-NL");
+        steps.Records["transcribe"] = steps.Records["transcribe"] with { Fingerprint = steps.Records["transcribe"].Fingerprint + StepRecord.AcceptedSuffix };
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task Retry_from_Done_with_changed_locales_is_202_and_the_flag_is_set_after_a_patch()
     {
         var r = await DoneWithTranscript("nl-NL,en-US");
