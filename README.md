@@ -89,6 +89,12 @@ A failed recording shows one of these reasons on the task page, with a Retry but
 | `ffmpeg-missing` | The server has no ffmpeg. Install it. |
 | `ffmpeg-failed` | ffmpeg could not convert the file. The file may be damaged. |
 | `original-missing` | The uploaded file is gone. Upload again. |
+| `claude-not-configured` | No Claude token. Open Settings. |
+| `claude-auth` | Claude rejected the token, or it expired. Save a new token in Settings. |
+| `claude-quota` | The Claude usage limit is reached. Tatl tries again in about an hour. |
+| `claude-missing` | The server has no Claude Code CLI. Install it. |
+| `claude-unavailable` | Claude did not answer in time. Retry later. |
+| `claude-failed` | Claude could not correct the transcript. The server log has details. |
 | `internal` | Unexpected error, or three expired leases. The server log has details. |
 
 ### Migrations
