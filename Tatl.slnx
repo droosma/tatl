@@ -9,6 +9,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Tatl.Adapters.Tests/Tatl.Adapters.Tests.csproj" />
     <Project Path="tests/Tatl.Core.Tests/Tatl.Core.Tests.csproj" />
+    <Project Path="tests/Tatl.EndToEnd.Tests/Tatl.EndToEnd.Tests.csproj" />
     <Project Path="tests/Tatl.Host.Tests/Tatl.Host.Tests.csproj" />
     <Project Path="tests/Tatl.Pipeline.Tests/Tatl.Pipeline.Tests.csproj" />
     <Project Path="tests/Tatl.Worker.Tests/Tatl.Worker.Tests.csproj" />
