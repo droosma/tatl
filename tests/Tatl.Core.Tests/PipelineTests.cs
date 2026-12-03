@@ -30,6 +30,7 @@ public class PipelineTests
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) =>
             Task.FromResult<Stream?>(Names.Contains(name) ? new MemoryStream() : null);
         public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
     }
 
     private sealed class Step(string name, RecordingState state, Artifacts artifacts, List<string> calls) : IPipelineStep

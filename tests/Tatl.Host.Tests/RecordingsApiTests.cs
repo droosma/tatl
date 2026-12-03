@@ -69,6 +69,18 @@ public class RecordingsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Patch_normalizes_locales_and_clears_recorded_at()
+    {
+        var client = await SignedIn("1");
+        var id = Add("1", "t", T0).Id;
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/recordings/{id}", new { locales = "nl-NL, en-US" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/recordings/{id}", new { clearRecordedAt = true })).StatusCode);
+        var json = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{id}");
+        Assert.Equal("nl-NL,en-US", json.GetProperty("locales").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("recordedAt").ValueKind);
+    }
+
+    [Fact]
     public async Task Patch_invalid_returns_400_with_the_field_and_changes_nothing()
     {
         var client = await SignedIn("1");

@@ -16,7 +16,7 @@ builder.Services.AddScoped<IStepStore, PostgresStepStore>();
 builder.Services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
 builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
-builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(1800) });
+builder.Services.AddSingleton(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(1800) });
 builder.Services.AddSingleton<IFastTranscriptionClient, AzureFastTranscriptionClient>();
 builder.Services.Configure<PipelineOptions>(builder.Configuration.GetSection("Pipeline"));
 builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();

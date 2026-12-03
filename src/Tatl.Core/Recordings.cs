@@ -20,6 +20,9 @@ public interface IArtifactStore
     Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct);
     Task<Stream?> OpenRead(TenantId tenant, Guid recordingId, string name, CancellationToken ct);
     string LocalPath(TenantId tenant, Guid recordingId, string name); // for ffmpeg
+
+    /// <summary>A unique temp file in the artifact folder: <c>&lt;dir&gt;/&lt;name&gt;.&lt;guid&gt;.tmp</c>. Same volume as the artifact, so a rename is atomic.</summary>
+    string TempPath(TenantId tenant, Guid recordingId, string name);
 }
 
 public interface IRecordingEvents

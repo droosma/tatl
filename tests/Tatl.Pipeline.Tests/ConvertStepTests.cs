@@ -42,9 +42,10 @@ public sealed class ConvertStepTests : IDisposable
 
         Assert.Equal("audio.wav", result.ArtifactName);
         Assert.Equal("ff", fake.File);
-        Assert.Equal(["-y", "-i", store.LocalPath(tenant, id, "original.m4a"), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"], fake.Args!.Take(9));
-        Assert.EndsWith(".wav", fake.Args![^1]);
-        Assert.Equal(10, fake.Args.Count);
+        Assert.Equal(["-y", "-protocol_whitelist", "file", "-i", store.LocalPath(tenant, id, "original.m4a"), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"], fake.Args!.Take(11));
+        Assert.EndsWith(".tmp", fake.Args![^1]);
+        Assert.Equal(Path.GetDirectoryName(store.LocalPath(tenant, id, "audio.wav")), Path.GetDirectoryName(fake.Args[^1]));
+        Assert.Equal(12, fake.Args.Count);
         Assert.False(File.Exists(fake.Args[^1]));
         await using var stored = await store.OpenRead(tenant, id, "audio.wav", default);
         Assert.NotNull(stored);

@@ -77,11 +77,12 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     {
         var r = ctx.Recording;
         var input = ctx.Artifacts.LocalPath(r.Tenant, r.Id, OriginalName(r));
-        var temp = Path.Combine(Path.GetTempPath(), "tatl-" + Guid.NewGuid().ToString("N") + ".wav");
+        var temp = ctx.Artifacts.TempPath(r.Tenant, r.Id, ArtifactName);
+        Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
         try
         {
             var o = options.Value;
-            var args = new[] { "-y", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", temp };
+            var args = new[] { "-y", "-protocol_whitelist", "file", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", temp };
             // WaitAsync also stops a runner that ignores the token.
             var result = await process.Run(o.Ffmpeg, args, o.ConvertTimeout, ctx.Ct).WaitAsync(o.ConvertTimeout, ctx.Ct);
             if (result.ExitCode != 0)

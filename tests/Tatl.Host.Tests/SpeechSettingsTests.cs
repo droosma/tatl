@@ -91,6 +91,11 @@ public class SpeechSettingsTests
     [InlineData("http://mine.cognitiveservices.azure.com/", Key)]
     [InlineData("https://evil.example.com/", Key)]
     [InlineData("https://evilcognitiveservices.azure.com/", Key)]
+    [InlineData("https://mine.cognitiveservices.azure.com/path", Key)]
+    [InlineData("https://mine.cognitiveservices.azure.com/?a=1", Key)]
+    [InlineData("https://mine.cognitiveservices.azure.com/#f", Key)]
+    [InlineData("https://u:p@mine.cognitiveservices.azure.com/", Key)]
+    [InlineData("https://mine.cognitiveservices.azure.com:8443/", Key)]
     [InlineData(Endpoint, "")]
     [InlineData(Endpoint, "short")]
     [InlineData(Endpoint, "0123456789 abcdefABCD")]
@@ -101,6 +106,17 @@ public class SpeechSettingsTests
         var client = await SignedIn(host, "1");
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/settings/speech", new { endpoint, key })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Endpoint_without_trailing_slash_is_stored_with_one()
+    {
+        var (host, _) = Host();
+        using var _h = host;
+        var client = await SignedIn(host, "1");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/settings/speech", new { endpoint = "https://mine.cognitiveservices.azure.com", key = Key })).StatusCode);
+        var body = await client.GetFromJsonAsync<JsonElement>("/api/settings/speech");
+        Assert.Equal(Endpoint, body.GetProperty("endpoint").GetString());
     }
 
     [Fact]

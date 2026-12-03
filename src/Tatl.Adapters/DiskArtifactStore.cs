@@ -9,7 +9,7 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
     {
         var path = LocalPath(tenant, recordingId, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var temp = TempPath(tenant, recordingId, name);
         try
         {
             await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
@@ -33,6 +33,9 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
 
     public string LocalPath(TenantId tenant, Guid recordingId, string name) =>
         Path.Combine(Root(dataRoot), Segment(tenant.Provider), Segment(tenant.UserId), recordingId.ToString("N"), Segment(name));
+
+    public string TempPath(TenantId tenant, Guid recordingId, string name) =>
+        LocalPath(tenant, recordingId, name) + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
     private static string Root(string root) => Path.GetFullPath(root);
 
