@@ -13,6 +13,16 @@
   <button type="button" id="delete">Delete</button>
 </form>
 <p id="status" role="status"></p>
-<script src="/lib/settings-page.js"></script>
+<h2>Claude Code</h2>
+<p id="claude-current">Loading…</p>
+<p id="claude-warning" role="alert"></p>
+<form id="claude-form">
+  <p><label for="claude-token">Token</label><input id="claude-token" type="password" minlength="20" maxlength="512" pattern="\S+" autocomplete="off"></p>
+  <p><label for="claude-model">Model</label><input id="claude-model" type="text" value="haiku" maxlength="64" pattern="[a-z0-9][a-z0-9.\-]*" required></p>
+  <button type="submit">Save</button>
+  <button type="button" id="claude-delete">Delete</button>
+</form>
+<p id="claude-status" role="status"></p>
+<script type="module" src="/lib/settings-page.js"></script>
 </body>
 </html>

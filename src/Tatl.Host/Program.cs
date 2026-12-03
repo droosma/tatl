@@ -15,6 +15,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, connectionString));
     builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
+    builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -83,8 +84,36 @@ speech.MapDelete("", async (HttpContext context, [FromServices] ISpeechConnectio
     return Results.NoContent();
 });
 
+// Per-user Claude token and model. The token is write-only: GET returns the last 4 characters.
+var claude = api.MapGroup("/settings/claude");
+claude.MapGet("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, CancellationToken ct) =>
+    await store.Get(TenantId.Of(context.Caller()), ct) is { } c
+        ? Results.Json(new { tokenLast4 = c.TokenLast4, model = c.Model, savedAt = c.SavedAt, expiresAbout = c.ExpiresAbout })
+        : Results.NotFound());
+claude.MapPut("", async (ClaudePut body, HttpContext context, [FromServices] IClaudeConnectionStore store,
+    [FromServices] IRecordingRepository recordings, CancellationToken ct) =>
+{
+    var tenant = TenantId.Of(context.Caller());
+    var stored = await store.Get(tenant, ct);
+    var model = body.Model ?? stored?.Model ?? ClaudeSettings.DefaultModel;
+    if (!ClaudeSettings.IsValidModel(model)
+        || (body.Token is null ? stored is null : !ClaudeSettings.IsValidToken(body.Token)))
+    {
+        return Results.BadRequest();
+    }
+
+    await store.Save(tenant, body.Token, model, ct);
+    return Results.Json(new { requeued = await recordings.RequeueForCorrection(tenant, ct) });
+});
+claude.MapDelete("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, CancellationToken ct) =>
+{
+    await store.Delete(TenantId.Of(context.Caller()), ct);
+    return Results.NoContent();
+});
+
 app.Run();
 
 public partial class Program;
 
 public sealed record SpeechPut(string? Endpoint, string? Key);
+public sealed record ClaudePut(string? Token, string? Model);
