@@ -78,7 +78,6 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
         var r = ctx.Recording;
         var input = ctx.Artifacts.LocalPath(r.Tenant, r.Id, OriginalName(r));
         var temp = ctx.Artifacts.TempPath(r.Tenant, r.Id, ArtifactName);
-        Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
         try
         {
             var o = options.Value;

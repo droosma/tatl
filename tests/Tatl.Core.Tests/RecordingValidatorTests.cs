@@ -5,7 +5,7 @@ namespace Tatl.Core.Tests;
 public class RecordingValidatorTests
 {
     private static RecordingPatch P(string? title = null, string[]? attendees = null, string[]? tags = null, string? locales = null) =>
-        new(null, title, attendees, tags, locales);
+        new(null, false, title, attendees, tags, locales);
 
     [Fact]
     public void Valid_patch_and_empty_patch_pass()
