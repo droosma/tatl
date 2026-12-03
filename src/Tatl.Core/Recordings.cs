@@ -4,7 +4,8 @@ public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Done, F
 
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
-    IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason);
+    IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
+    double? FailureDetail = null);
 
 /// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
 public interface IRecordingRepository

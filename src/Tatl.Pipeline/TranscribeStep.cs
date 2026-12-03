@@ -9,6 +9,7 @@ namespace Tatl.Pipeline;
 public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTranscriptionClient client) : IPipelineStep
 {
     public const string AudioArtifact = ConvertStep.ArtifactName;
+    public const string ResponseArtifact = "speech.response.json";
     public const string TranscriptArtifact = "transcript.raw.txt";
     public const int MaxSpeakers = 10;
 
@@ -19,9 +20,14 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     public async Task<string> Fingerprint(StepContext ctx)
     {
         await using var wav = await OpenAudio(ctx);
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(wav, ctx.Ct));
+        return await ComputeFingerprint(wav, ctx.Recording, ctx.Ct);
+    }
+
+    public static async Task<string> ComputeFingerprint(Stream wav, Recording rec, CancellationToken ct)
+    {
+        var hash = Convert.ToHexString(await SHA256.HashDataAsync(wav, ct));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{hash}|{string.Join(",", Locales(ctx.Recording))}|{AzureFastTranscriptionClient.ApiVersion}|{MaxSpeakers}")));
+            $"{hash}|{string.Join(",", Locales(rec))}|{AzureFastTranscriptionClient.ApiVersion}|{MaxSpeakers}")));
     }
 
     public async Task<StepResult> Run(StepContext ctx)
@@ -33,17 +39,23 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
 
         await using var wav = await OpenAudio(ctx);
         var duration = TranscriptFormatter.WavDuration(wav);
-        var phrases = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec), MaxSpeakers), ctx.Ct);
+        var json = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec), MaxSpeakers), ctx.Ct);
+        // Store the response first: a truncated transcript can then be accepted without a second Azure call.
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, ResponseArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(json)), ctx.Ct);
+        var phrases = TranscriptFormatter.ParseResponse(json);
         TranscriptFormatter.EnsureComplete(phrases, duration);
 
-        await ctx.Artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ctx.Ct);
+        await WriteTranscript(ctx.Artifacts, rec, phrases, ctx.Ct);
         return new StepResult(TranscriptArtifact);
     }
+
+    public static Task WriteTranscript(IArtifactStore artifacts, Recording rec, IReadOnlyList<Phrase> phrases, CancellationToken ct) =>
+        artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ct);
 
     private static string[] Locales(Recording r) => r.Locales.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // The client needs a seekable stream to retry, so copy to a file-backed temp stream when the store gives none.
-    private static async Task<Stream> OpenAudio(StepContext ctx)
+    public static async Task<Stream> OpenAudio(StepContext ctx)
     {
         var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, AudioArtifact, ctx.Ct)
             ?? throw new PipelineFailure(FailureCode.Internal, $"{AudioArtifact} is missing.");

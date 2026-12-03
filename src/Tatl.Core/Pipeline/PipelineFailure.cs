@@ -7,7 +7,7 @@ public enum FailureCode
 }
 
 /// <summary>A step failure with a known code. The detail goes to the log, never to the recording.</summary>
-public sealed class PipelineFailure(FailureCode code, string detail, Exception? inner = null) : Exception(detail, inner)
+public class PipelineFailure(FailureCode code, string detail, Exception? inner = null) : Exception(detail, inner)
 {
     public FailureCode Code { get; } = code;
 
@@ -18,6 +18,13 @@ public sealed class PipelineFailure(FailureCode code, string detail, Exception? 
         OperationCanceledException => FailureCode.SpeechUnavailable.ToReason(), // an HttpClient timeout
         _ => FailureCode.Internal.ToReason(),
     };
+}
+
+/// <summary>The Speech response ends before the audio does. Coverage is the fraction of the audio that the phrases reach (0.72 = 72%).</summary>
+public sealed class TruncatedTranscript(double coverage) : PipelineFailure(FailureCode.SpeechTruncated,
+    $"Transcription appears truncated: speech covers {coverage:P0} of the audio.")
+{
+    public double Coverage { get; } = coverage;
 }
 
 public static class FailureCodes

@@ -122,16 +122,45 @@ public class TranscribeTests
     public async Task Truncated_transcript_fails_and_is_not_saved()
     {
         var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Response((1, 0, 80000, "x")))));
-        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
+        await Assert.ThrowsAsync<TruncatedTranscript>(() => Runner(step, store).Run(rec, default));
         Assert.Equal("speech-truncated", store.Rec!.FailureReason);
+        Assert.Equal(0.8, store.Rec.FailureDetail);
         Assert.False(store.Files.ContainsKey("transcript.raw.txt"));
+        Assert.True(store.Files.ContainsKey("speech.response.json"));
+    }
+
+    [Fact]
+    public async Task Accept_builds_the_transcript_from_the_stored_response_and_a_rerun_makes_no_call()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Response((1, 0, 72000, "Hello."), (2, 72000, 100, "Hi.")))));
+        var runner = Runner(step, store);
+        await Assert.ThrowsAsync<TruncatedTranscript>(() => runner.Run(rec, default));
+        Assert.Equal(0.721, store.Rec!.FailureDetail);
+
+        Assert.True(await TranscriptAcceptance.Accept(store.Rec, store, store, store, default));
+        Assert.Equal("[Guest-1]: Hello.\n[Guest-2]: Hi.\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
+        Assert.Equal(RecordingState.Done, store.Rec.State);
+        Assert.Null(store.Rec.FailureDetail);
+        Assert.EndsWith("|accepted", store.Records["transcribe"].Fingerprint);
+
+        await runner.Run(store.Rec with { State = RecordingState.Queued }, default);
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(RecordingState.Done, store.Rec.State);
+    }
+
+    [Fact]
+    public async Task Accept_without_a_stored_response_is_false()
+    {
+        var (_, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        Assert.False(await TranscriptAcceptance.Accept(rec, store, store, store, default));
     }
 
     [Fact]
     public void Coverage_of_90_percent_passes_and_80_fails()
     {
         TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 90000, "x")], TimeSpan.FromSeconds(100));
-        var e = Assert.Throws<PipelineFailure>(() => TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 80000, "x")], TimeSpan.FromSeconds(100)));
+        var e = Assert.Throws<TruncatedTranscript>(() => TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 80000, "x")], TimeSpan.FromSeconds(100)));
+        Assert.Equal(0.8, e.Coverage);
         Assert.Equal(FailureCode.SpeechTruncated, e.Code);
     }
 

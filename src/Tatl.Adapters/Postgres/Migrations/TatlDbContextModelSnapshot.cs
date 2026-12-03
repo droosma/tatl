@@ -123,6 +123,10 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("content_type");
 
+                    b.Property<double?>("FailureDetail")
+                        .HasColumnType("double precision")
+                        .HasColumnName("failure_detail");
+
                     b.Property<string>("FailureReason")
                         .HasColumnType("text")
                         .HasColumnName("failure_reason");

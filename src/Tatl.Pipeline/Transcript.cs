@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
 
@@ -10,7 +11,8 @@ public sealed record Phrase(int? Speaker, long OffsetMs, long DurationMs, string
 
 public interface IFastTranscriptionClient
 {
-    Task<IReadOnlyList<Phrase>> Transcribe(FastTranscriptionRequest request, CancellationToken ct);
+    /// <summary>The raw JSON of the Speech response.</summary>
+    Task<string> Transcribe(FastTranscriptionRequest request, CancellationToken ct);
 }
 
 public static class TranscriptFormatter
@@ -28,16 +30,29 @@ public static class TranscriptFormatter
         return sb.ToString();
     }
 
-    /// <summary>Throws when the last phrase ends before <paramref name="threshold"/> of the audio. Phrases without timing are not checked.</summary>
+    /// <summary>The fraction of the audio that the last phrase end reaches. 1 when the phrases have no timing.</summary>
+    public static double Coverage(IReadOnlyList<Phrase> phrases, TimeSpan audio) =>
+        audio <= TimeSpan.Zero || phrases.All(p => p.DurationMs == 0) ? 1 : phrases.Max(p => p.OffsetMs + p.DurationMs) / 1000.0 / audio.TotalSeconds;
+
+    /// <summary>Throws <see cref="TruncatedTranscript"/> when the coverage is below <paramref name="threshold"/>.</summary>
     public static void EnsureComplete(IReadOnlyList<Phrase> phrases, TimeSpan audioDuration, double threshold = 0.85)
     {
-        if (audioDuration <= TimeSpan.Zero || phrases.All(p => p.DurationMs == 0)) return;
-        var lastEnd = phrases.Max(p => p.OffsetMs + p.DurationMs) / 1000.0;
-        var covered = lastEnd / audioDuration.TotalSeconds;
-        if (covered < threshold)
-        {
-            throw new PipelineFailure(FailureCode.SpeechTruncated, $"Transcription appears truncated: speech ends at {lastEnd / 60:F1} min of {audioDuration.TotalMinutes:F1} min ({covered:P0} covered). Refusing to save a partial transcript.");
-        }
+        var coverage = Coverage(phrases, audioDuration);
+        if (coverage < threshold) throw new TruncatedTranscript(coverage);
+    }
+
+    /// <summary>The phrases of a Speech response. Falls back to the combined phrases, and throws SpeechEmpty when there is no text.</summary>
+    public static IReadOnlyList<Phrase> ParseResponse(string json)
+    {
+        var root = JsonNode.Parse(json)?.AsObject() ?? [];
+        var phrases = (root["phrases"] as JsonArray ?? [])
+            .Select(p => new Phrase((int?)p?["speaker"], (long?)p?["offsetMilliseconds"] ?? 0, (long?)p?["durationMilliseconds"] ?? 0, (string?)p?["text"] ?? ""))
+            .ToList();
+        if (phrases.Count > 0) return phrases;
+
+        var combined = string.Join("\n", (root["combinedPhrases"] as JsonArray ?? []).Select(c => (string?)c?["text"] ?? "")).Trim();
+        if (combined.Length == 0) throw new PipelineFailure(FailureCode.SpeechEmpty, "Transcription produced no output.");
+        return [new Phrase(null, 0, 0, combined)];
     }
 
     /// <summary>Duration of a 16 kHz mono 16-bit WAV: data bytes / (16000 × 2).</summary>

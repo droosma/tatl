@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
@@ -14,7 +13,7 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
 
     public TimeSpan[] Backoff { get; init; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)];
 
-    public async Task<IReadOnlyList<Phrase>> Transcribe(FastTranscriptionRequest request, CancellationToken ct)
+    public async Task<string> Transcribe(FastTranscriptionRequest request, CancellationToken ct)
     {
         var url = $"{request.Endpoint.AbsoluteUri.TrimEnd('/')}/speechtotext/transcriptions:transcribe?api-version={ApiVersion}";
         var definition = JsonSerializer.Serialize(new
@@ -35,7 +34,7 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
             message.Content = new MultipartFormDataContent { { audio, "audio", "audio.wav" }, { def, "definition" } };
 
             using var response = await http.SendAsync(message, ct);
-            if (response.StatusCode == HttpStatusCode.OK) return Parse(await response.Content.ReadAsStringAsync(ct));
+            if (response.StatusCode == HttpStatusCode.OK) return await response.Content.ReadAsStringAsync(ct);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new PipelineFailure(FailureCode.SpeechAuth, $"Speech returned HTTP {(int)response.StatusCode}.");
 
             var retryable = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
@@ -47,19 +46,6 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
 
             await Task.Delay(Backoff[Math.Min(attempt - 1, Backoff.Length - 1)], ct);
         }
-    }
-
-    private static IReadOnlyList<Phrase> Parse(string json)
-    {
-        var root = JsonNode.Parse(json)?.AsObject() ?? [];
-        var phrases = (root["phrases"] as JsonArray ?? [])
-            .Select(p => new Phrase((int?)p?["speaker"], (long?)p?["offsetMilliseconds"] ?? 0, (long?)p?["durationMilliseconds"] ?? 0, (string?)p?["text"] ?? ""))
-            .ToList();
-        if (phrases.Count > 0) return phrases;
-
-        var combined = string.Join("\n", (root["combinedPhrases"] as JsonArray ?? []).Select(c => (string?)c?["text"] ?? "")).Trim();
-        if (combined.Length == 0) throw new PipelineFailure(FailureCode.SpeechEmpty, "Transcription produced no output.");
-        return [new Phrase(null, 0, 0, combined)];
     }
 }
 
