@@ -38,6 +38,28 @@ Config keys:
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
 
+### Data Protection certificate
+
+The Data Protection key ring (cookie keys and Speech key encryption) is encrypted with a PFX certificate.
+Host and worker must use the same PFX. Outside Development, startup fails when the certificate is missing or unreadable.
+In Development without a certificate, the key ring stays unprotected and one warning is logged.
+
+| Key | Meaning |
+|---|---|
+| `DataProtection:CertificatePath` | Path to the PFX file. |
+| `DataProtection:CertificatePassword` | PFX password. Use an env var (`DataProtection__CertificatePassword`) or user secrets. Never a file in the repository. |
+
+Make a self-signed PFX and restrict it to the service user:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -keyout tatl-dp.key -out tatl-dp.crt -days 3650 -subj "/CN=tatl-data-protection"
+openssl pkcs12 -export -inkey tatl-dp.key -in tatl-dp.crt -out /etc/tatl/dp.pfx -passout env:DP_PASSWORD
+shred -u tatl-dp.key tatl-dp.crt
+chown tatl:tatl /etc/tatl/dp.pfx && chmod 600 /etc/tatl/dp.pfx
+```
+
+Back up the PFX. Without it the stored Speech keys and sessions cannot be read.
+
 ### Migrations
 
 In Development the host applies the migrations at start (`Database:MigrateOnStart`). Run the host once before the worker.
