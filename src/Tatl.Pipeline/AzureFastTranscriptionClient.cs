@@ -42,7 +42,7 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
             if (!retryable || attempt == Attempts)
             {
                 var detail = (await response.Content.ReadAsStringAsync(ct)).Trim();
-                throw new PipelineFailure(retryable ? FailureCode.SpeechUnavailable : FailureCode.Internal, $"Transcription failed: HTTP {(int)response.StatusCode} {detail[..Math.Min(detail.Length, 500)]}");
+                throw new PipelineFailure(FailureCode.SpeechUnavailable, $"Transcription failed: HTTP {(int)response.StatusCode} {detail[..Math.Min(detail.Length, 500)]}");
             }
 
             await Task.Delay(Backoff[Math.Min(attempt - 1, Backoff.Length - 1)], ct);

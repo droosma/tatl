@@ -112,7 +112,7 @@ public class TranscribeTests
         var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Found, "")));
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
         Assert.Contains("302", e.Message);
-        Assert.Equal("internal", store.Rec!.FailureReason);
+        Assert.Equal("speech-unavailable", store.Rec!.FailureReason);
         Assert.Equal(1, handler.Calls);
     }
 
