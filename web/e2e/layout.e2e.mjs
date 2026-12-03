@@ -10,9 +10,13 @@ const FAILED = {
   uploadedAt: '2026-12-01T10:05:00Z', attendees: ['Ann', 'Bob'], tags: ['weekly'], locales: 'nl-NL,en-US',
 };
 
+// Done, then the locales changed: the page offers "Transcribe again".
+const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, locales: 'en-US', transcriptOutdated: true };
+
 const pages = [
   ['index', '/'],
   ['recording-failed', '/recording.html?id=f1'],
+  ['recording-outdated', '/recording.html?id=f2'],
   ['settings', '/settings.html'],
 ];
 
@@ -23,11 +27,13 @@ for (const scheme of ['light', 'dark']) {
       const page = await context.newPage();
       await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
       await page.route('**/api/recordings/f1', (route) => route.fulfill({ json: FAILED }));
+      await page.route('**/api/recordings/f2', (route) => route.fulfill({ json: OUTDATED }));
       if (name === 'index') await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED] }));
       await page.goto(base + path);
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
+      if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360), 'horizontal scroll');
       const small = await page.$$eval('a, button', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() }))
         .filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));
