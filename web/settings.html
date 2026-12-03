@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title>
+<link rel="stylesheet" href="/app.css"></head>
 <body>
 <h1>Azure Speech</h1>
-<div><a href="/">Home</a> · <form method="post" action="/.auth/logout" style="display:inline"><button type="submit">Sign out</button></form></div>
+<nav><a href="/">Home</a><form method="post" action="/.auth/logout"><button type="submit">Sign out</button></form></nav>
 <p id="current">Loading…</p>
 <form id="form">
-  <p><label>Endpoint <input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/" size="50"></label></p>
-  <p><label>Key <input id="key" type="password" required minlength="16" maxlength="128" pattern="\S+" autocomplete="off"></label></p>
+  <p><label for="endpoint">Endpoint</label><input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/"></p>
+  <p><label for="key">Key</label><input id="key" type="password" required minlength="16" maxlength="128" pattern="\S+" autocomplete="off"></p>
   <button type="submit">Save</button>
   <button type="button" id="delete">Delete</button>
 </form>
