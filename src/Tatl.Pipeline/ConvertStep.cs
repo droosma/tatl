@@ -15,6 +15,14 @@ public sealed class PipelineOptions
     public string Ffmpeg { get; set; } = "ffmpeg";
 
     public TimeSpan ConvertTimeout { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>Path of the Claude Code CLI. The default finds it on PATH.</summary>
+    public string Claude { get; set; } = "claude";
+
+    /// <summary>The CLI version the worker expects. Empty means no pin.</summary>
+    public string ClaudeVersion { get; set; } = "";
+
+    public TimeSpan ClaudeTimeout { get; set; } = TimeSpan.FromMinutes(3);
 }
 
 public sealed record ProcessResult(int ExitCode, string StdErrTail);
