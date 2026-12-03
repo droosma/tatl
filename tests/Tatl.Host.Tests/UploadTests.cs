@@ -207,10 +207,17 @@ public class UploadTests : IDisposable
         var url = await Create(client, data.Length, "a.m4a");
         await Patch(client, url, data, 0, 50);
 
-        await Task.Delay(1500);
-        await short_.Services.GetRequiredService<UploadSweeper>().Sweep(default);
+        var sweeper = short_.Services.GetRequiredService<UploadSweeper>();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        HttpStatusCode status;
+        do
+        {
+            await Task.Delay(250);
+            await sweeper.Sweep(default);
+            status = (await client.SendAsync(Tus(HttpMethod.Head, url))).StatusCode;
+        } while (status != HttpStatusCode.NotFound && DateTime.UtcNow < deadline);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Tus(HttpMethod.Head, url))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, status);
         Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus")));
     }
 }
