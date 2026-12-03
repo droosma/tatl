@@ -26,6 +26,20 @@ dotnet run --project src/Tatl.Worker       # in a second terminal, same environm
 Sign in with the fake login: open `http://localhost:5023/.auth/login/github?userId=1&userDetails=me&post_login_redirect_uri=/`.
 The user id must be in `Auth:AllowedUsers`.
 
+### Run behind an HTTPS tunnel
+
+A tunnel gives the phone an `https://` address and forwards to `http://localhost:5023`.
+The tunnel client runs on the same machine, so the default `ForwardedHeaders:KnownProxies` (loopback) is right.
+The host then sees the `https` scheme and builds an `https://` GitHub `redirect_uri`.
+
+```
+devtunnel host -p 5023 --allow-anonymous      # or: tailscale funnel 5023
+```
+
+Register this callback URL in the GitHub OAuth app: `https://<tunnel host>/signin-github`.
+The fake login answers only direct loopback calls without `X-Forwarded-*` headers, so it does not work through the tunnel. Use GitHub login there.
+The host rejects a `POST`, `PUT`, `PATCH` or `DELETE` whose `Origin` differs from its own scheme and host.
+
 Config keys:
 
 | Key | Used by | Notes |
@@ -35,6 +49,7 @@ Config keys:
 | `Auth:AllowedUsers` | host | Comma-separated `provider:id` list, for example `github:123`. |
 | `Auth:GitHub:ClientId`, `Auth:GitHub:ClientSecret` | host | GitHub sign-in. Not needed with the fake login. |
 | `Auth:FakeLogin:Enabled` | host | Development and Debug build only. |
+| `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
 

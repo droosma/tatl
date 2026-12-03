@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync as read } from 'node:fs';
+
+const scripts = { 'index.html': 'index-page', 'recording.html': 'recording-page', 'settings.html': 'settings-page' };
+// The page scripts live in lib/*.js (the CSP forbids inline scripts), so a page's text is its html plus its script.
+const readFileSync = (url, enc) => {
+  const name = url.pathname.split('/').pop();
+  return read(url, enc) + (scripts[name] ? read(new URL(`./lib/${scripts[name]}.js`, url), enc) : '');
+};
 
 test('index.html has a title', () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');

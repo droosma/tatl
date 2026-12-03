@@ -34,6 +34,11 @@ public static class TatlAuth
             throw new InvalidOperationException("Auth:FakeLogin:Enabled is allowed only in the Development environment.");
         }
 
+        if (FakeLoginEnabled(config))
+        {
+            TatlEdge.ThrowIfFakeLoginExposed(config);
+        }
+
         var auth = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
@@ -87,6 +92,11 @@ public static class TatlAuth
 #if DEBUG
             if (fakeLogin)
             {
+                if (!TatlEdge.IsDirectLoopback(context))
+                {
+                    return Results.NotFound();
+                }
+
                 // Development only (checked at startup), not in a Release build: sign in as any user.
                 var query = context.Request.Query;
                 var principal = Principal(provider, query["userId"].FirstOrDefault() ?? "1", query["userDetails"].FirstOrDefault() ?? "dev-user");
