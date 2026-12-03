@@ -110,8 +110,9 @@ public class TranscribeTests
     public async Task Redirect_is_not_followed_and_fails_the_step()
     {
         var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Found, "")));
-        var e = await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        var e = await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
         Assert.Contains("302", e.Message);
+        Assert.Equal("internal", store.Rec!.FailureReason);
         Assert.Equal(1, handler.Calls);
     }
 
