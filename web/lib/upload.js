@@ -34,9 +34,11 @@ function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
   });
 }
 
-/** Retry the outbox now and whenever the connection returns. */
+let listening = false;
+
+/** Retry the outbox now and whenever the connection returns. Registers one "online" listener, however often it is called. */
 export function startSync({ tus, outbox, onProgress }) {
   const run = () => uploadPending({ tus, outbox, onProgress });
-  addEventListener('online', run);
+  if (!listening) { listening = true; addEventListener('online', run); }
   return run();
 }

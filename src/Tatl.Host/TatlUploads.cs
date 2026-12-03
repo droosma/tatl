@@ -83,8 +83,9 @@ public static class TatlUploads
 
     internal static string OwnerPath(string dir, string fileId) => Path.Combine(dir, fileId + ".owner");
 
+    // The id comes from the URL. Only a plain id may reach the file system.
     internal static async Task<TenantId?> ReadOwner(string dir, string fileId, CancellationToken ct) =>
-        File.Exists(OwnerPath(dir, fileId)) ? new TenantId(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
+        fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? new TenantId(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
 
     private static async Task Complete(FileCompleteContext ctx, TusDiskStore store, string dir)
     {

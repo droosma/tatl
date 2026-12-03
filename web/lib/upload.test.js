@@ -32,3 +32,14 @@ test('an error keeps the item in the outbox', async () => {
   await uploadPending({ tus, outbox });
   assert.deepEqual(marked, []);
 });
+
+test('startSync registers one online listener across calls', async () => {
+  const { startSync } = await import('./upload.js');
+  const added = [];
+  globalThis.addEventListener = (type) => added.push(type);
+  const { outbox, tus } = setup(() => {});
+  outbox.pending = async () => [];
+  await startSync({ tus, outbox });
+  await startSync({ tus, outbox });
+  assert.deepEqual(added, ['online']);
+});
