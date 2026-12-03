@@ -46,6 +46,41 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("data_protection_keys", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.ClaudeConnectionRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ProtectedToken")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_token");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.Property<string>("TokenLast4")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_last4");
+
+                    b.HasKey("Provider", "UserId")
+                        .HasName("pk_claude_connections");
+
+                    b.ToTable("claude_connections", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.Postgres.PipelineJobRow", b =>
                 {
                     b.Property<Guid>("Id")
