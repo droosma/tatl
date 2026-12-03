@@ -20,6 +20,8 @@ public sealed class PipelineJobRow
 
 public sealed class StepRecordRow
 {
+    public string Provider { get; set; } = "";
+    public string UserId { get; set; } = "";
     public Guid RecordingId { get; set; }
     public string Step { get; set; } = "";
     public string Fingerprint { get; set; } = "";
@@ -29,14 +31,14 @@ public sealed class StepRecordRow
 
 public sealed class PostgresStepStore(TatlDbContext db) : IStepStore
 {
-    public async Task<StepRecord?> Get(Guid recordingId, string step, CancellationToken ct) =>
-        await db.StepRecords.AsNoTracking().Where(r => r.RecordingId == recordingId && r.Step == step)
+    public async Task<StepRecord?> Get(TenantId tenant, Guid recordingId, string step, CancellationToken ct) =>
+        await db.StepRecords.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.RecordingId == recordingId && r.Step == step)
             .Select(r => new StepRecord(r.RecordingId, r.Step, r.Fingerprint, r.ArtifactName, r.CompletedAt)).FirstOrDefaultAsync(ct);
 
-    public Task Put(StepRecord r, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
-        INSERT INTO step_records (recording_id, step, fingerprint, artifact_name, completed_at)
-        VALUES ({r.RecordingId}, {r.Step}, {r.Fingerprint}, {r.ArtifactName}, {r.CompletedAt})
-        ON CONFLICT (recording_id, step) DO UPDATE
+    public Task Put(TenantId tenant, StepRecord r, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        INSERT INTO step_records (provider, user_id, recording_id, step, fingerprint, artifact_name, completed_at)
+        VALUES ({tenant.Provider}, {tenant.UserId}, {r.RecordingId}, {r.Step}, {r.Fingerprint}, {r.ArtifactName}, {r.CompletedAt})
+        ON CONFLICT (provider, user_id, recording_id, step) DO UPDATE
         SET fingerprint = EXCLUDED.fingerprint, artifact_name = EXCLUDED.artifact_name, completed_at = EXCLUDED.completed_at
         """, ct);
 }

@@ -21,7 +21,7 @@ public static class TranscriptAcceptance
         var fingerprint = await TranscribeStep.ComputeFingerprint(wav, rec.Locales, ct);
 
         await TranscribeStep.WriteTranscript(artifacts, rec, TranscriptFormatter.ParseResponse(json), ct);
-        await steps.Put(new StepRecord(rec.Id, "transcribe", fingerprint + StepRecord.AcceptedSuffix, TranscribeStep.TranscriptArtifact, DateTimeOffset.UtcNow), ct);
+        await steps.Put(rec.Tenant, new StepRecord(rec.Id, "transcribe", fingerprint + StepRecord.AcceptedSuffix, TranscribeStep.TranscriptArtifact, DateTimeOffset.UtcNow), ct);
         // Only a still-Failed recording: a Retry that started in between wins.
         return await recordings.SetState(rec.Id, RecordingState.Done, null, null, RecordingState.Failed, ct);
     }

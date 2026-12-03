@@ -17,7 +17,7 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => r.Tenant);
+        modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
         modelBuilder.Entity<PipelineJobRow>(e =>
         {
             e.ToTable("pipeline_jobs");
@@ -25,7 +25,7 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
             e.HasIndex(r => new { r.Status, r.EnqueuedAt });
             e.HasIndex(r => r.RecordingId).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
         });
-        modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.RecordingId, r.Step });
+        modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Step });
         modelBuilder.Entity<RecordingRow>(e =>
         {
             e.ToTable("recordings");

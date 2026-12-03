@@ -26,9 +26,9 @@ public sealed record StepRecord(Guid RecordingId, string Step, string Fingerprin
 
 public interface IStepStore
 {
-    Task<StepRecord?> Get(Guid recordingId, string step, CancellationToken ct);
+    Task<StepRecord?> Get(TenantId tenant, Guid recordingId, string step, CancellationToken ct);
 
-    Task Put(StepRecord record, CancellationToken ct);
+    Task Put(TenantId tenant, StepRecord record, CancellationToken ct);
 }
 
 /// <summary>A leased job. The token stops a slow worker from completing a job that another worker now holds.</summary>
@@ -73,7 +73,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 recording = await recordings.Get(recording.Tenant, recording.Id, ct) ?? recording;
                 var ctx = new StepContext(recording, artifacts, ct);
                 var fingerprint = await step.Fingerprint(ctx);
-                if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
+                if (!rerun && await store.Get(recording.Tenant, recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
                     && await ArtifactExists(recording, done.ArtifactName, ct))
                 {
                     logger?.LogInformation("Recording {Recording}: step {Step} skipped, artifact {Artifact} is still valid", recording.Id, step.Name, done.ArtifactName);
@@ -84,7 +84,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
                 recording = await SetState(recording, step.RunningState, null, null, ct);
                 var result = await step.Run(ctx with { Recording = recording });
-                await store.Put(new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
+                await store.Put(recording.Tenant, new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
             }
 
             await SetState(recording, RecordingState.Done, null, null, ct);

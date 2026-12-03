@@ -59,7 +59,7 @@ public sealed class ProcessRunner : IProcessRunner
 /// <summary>Converts the original recording to 16 kHz mono pcm_s16le WAV and stores it as audio.wav.</summary>
 public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions> options) : IPipelineStep
 {
-    public const string ArtifactName = "audio.wav";
+    public const string ArtifactName = ArtifactNames.Wav;
     private const string Format = "|ffmpeg:16000:1:pcm_s16le";
 
     public string Name => "convert";
@@ -68,7 +68,7 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
 
     public async Task<string> Fingerprint(StepContext ctx)
     {
-        await using var original = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, OriginalName(ctx.Recording), ctx.Ct)
+        await using var original = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, ArtifactNames.Original(ctx.Recording.FileName), ctx.Ct)
             ?? throw new PipelineFailure(FailureCode.OriginalMissing, "The original recording is missing.");
         return Convert.ToHexString(await SHA256.HashDataAsync(original, ctx.Ct)).ToLowerInvariant() + Format;
     }
@@ -76,7 +76,7 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     public async Task<StepResult> Run(StepContext ctx)
     {
         var r = ctx.Recording;
-        var input = ctx.Artifacts.LocalPath(r.Tenant, r.Id, OriginalName(r));
+        var input = ctx.Artifacts.LocalPath(r.Tenant, r.Id, ArtifactNames.Original(r.FileName));
         var temp = ctx.Artifacts.TempPath(r.Tenant, r.Id, ArtifactName);
         try
         {
@@ -112,10 +112,6 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
             File.Delete(temp);
         }
     }
-
-    // Same rule as the upload: "original" plus the lower-case extension.
-    private static string OriginalName(Recording r) =>
-        "original" + (Path.GetExtension(r.FileName) is { Length: > 1 and <= 10 } ext && ext.Skip(1).All(char.IsAsciiLetterOrDigit) ? ext.ToLowerInvariant() : "");
 }
 
 /// <summary>Logs an error at startup when ffmpeg is missing. The worker keeps running.</summary>

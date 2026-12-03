@@ -18,8 +18,8 @@ public class RetryTests : IDisposable
     private sealed class FakeSteps : IStepStore, IArtifactStore
     {
         public readonly Dictionary<string, StepRecord> Records = [];
-        public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
-        public Task Put(StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
+        public Task<StepRecord?> Get(TenantId t, Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
+        public Task Put(TenantId t, StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) => Task.CompletedTask;
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(new MemoryStream([1, 2, 3]));
         public string LocalPath(TenantId t, Guid id, string name) => name;

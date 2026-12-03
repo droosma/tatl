@@ -1,19 +1,5 @@
 namespace Tatl.Core;
 
-/// <summary>The owner of data: one per user. The value is <c>provider:userId</c>.</summary>
-public readonly record struct TenantId(string Value)
-{
-    public TenantId(string provider, string userId) : this($"{provider}:{userId}") { }
-
-    public string Provider => Value[..Value.IndexOf(':')];
-
-    public string UserId => Value[(Value.IndexOf(':') + 1)..];
-
-    public static TenantId Of(CallerIdentity caller) => new($"{caller.Provider}:{caller.UserId}");
-
-    public override string ToString() => Value;
-}
-
 public sealed record SpeechConnection(TenantId Tenant, Uri Endpoint, string KeyLast4, DateTimeOffset UpdatedAt);
 
 /// <summary>Encrypts the Speech key at rest.</summary>

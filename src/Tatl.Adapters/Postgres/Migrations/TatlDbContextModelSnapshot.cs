@@ -189,6 +189,14 @@ namespace Tatl.Adapters.Postgres.Migrations
 
             modelBuilder.Entity("Tatl.Adapters.Postgres.StepRecordRow", b =>
                 {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
                     b.Property<Guid>("RecordingId")
                         .HasColumnType("uuid")
                         .HasColumnName("recording_id");
@@ -211,7 +219,7 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("fingerprint");
 
-                    b.HasKey("RecordingId", "Step")
+                    b.HasKey("Provider", "UserId", "RecordingId", "Step")
                         .HasName("pk_step_records");
 
                     b.ToTable("step_records", (string)null);
@@ -219,9 +227,13 @@ namespace Tatl.Adapters.Postgres.Migrations
 
             modelBuilder.Entity("Tatl.Adapters.SpeechConnectionRow", b =>
                 {
-                    b.Property<string>("Tenant")
+                    b.Property<string>("Provider")
                         .HasColumnType("text")
-                        .HasColumnName("tenant");
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Endpoint")
                         .IsRequired()
@@ -242,7 +254,7 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
-                    b.HasKey("Tenant")
+                    b.HasKey("Provider", "UserId")
                         .HasName("pk_speech_connections");
 
                     b.ToTable("speech_connections", (string)null);
