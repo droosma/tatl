@@ -16,7 +16,12 @@ namespace Tatl.Host.Tests;
 public sealed class MemoryRecordings : IRecordingRepository
 {
     public readonly ConcurrentDictionary<Guid, Recording> Items = new();
-    public Task Add(Recording recording, CancellationToken ct) { Items[recording.Id] = recording; return Task.CompletedTask; }
+    public bool FailNextAdd;
+    public Task Add(Recording recording, CancellationToken ct)
+    {
+        if (FailNextAdd) { FailNextAdd = false; throw new IOException("disk full"); }
+        Items[recording.Id] = recording; return Task.CompletedTask;
+    }
     public Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct) =>
         Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant ? r : null);
     public Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct) =>
@@ -218,6 +223,79 @@ public class UploadTests : IDisposable
         } while (status != HttpStatusCode.NotFound && DateTime.UtcNow < deadline);
 
         Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus")));
+    }
+
+    private static async Task<string> CreateWith(HttpClient client, int length, string fileName, string? lastModified = null)
+    {
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", length.ToString());
+        var meta = $"filename {Convert.ToBase64String(Encoding.UTF8.GetBytes(fileName))}";
+        if (lastModified is not null) meta += $",lastModified {Convert.ToBase64String(Encoding.UTF8.GetBytes(lastModified))}";
+        request.Headers.Add("Upload-Metadata", meta);
+        return (await client.SendAsync(request)).Headers.Location!.ToString();
+    }
+
+    [Theory]
+    [InlineData(".m4a", null, "recording")]
+    [InlineData("x.m4a", "99999999999999999", "x")]
+    public async Task Odd_file_names_and_dates_still_make_a_valid_recording(string fileName, string? lastModified, string title)
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var url = await CreateWith(client, data.Length, fileName, lastModified);
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(client, url, data, 0, 10)).StatusCode);
+        Assert.Equal(title, Assert.Single(recordings.Items.Values).Title);
+    }
+
+    [Fact]
+    public async Task A_long_file_name_gives_a_title_the_form_can_save()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        await Patch(client, await CreateWith(client, data.Length, new string('a', 300) + ".m4a"), data, 0, 10);
+        Assert.Equal(200, Assert.Single(recordings.Items.Values).Title.Length);
+    }
+
+    [Fact]
+    public async Task An_empty_upload_is_rejected()
+    {
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", "0");
+        Assert.Equal(HttpStatusCode.BadRequest, (await (await SignedIn(this, "1")).SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Concatenation_is_not_offered_and_a_final_upload_cannot_join_another_tenant_partial()
+    {
+        var other = await SignedIn(this, "2");
+        var partial = Tus(HttpMethod.Post, "/api/uploads");
+        partial.Headers.Add("Upload-Length", "10");
+        partial.Headers.Add("Upload-Concat", "partial");
+        var partialUrl = (await other.SendAsync(partial)).Headers.Location?.ToString() ?? "/api/uploads/none";
+        await Patch(other, partialUrl, Bytes(10), 0, 10);
+
+        var final = Tus(HttpMethod.Post, "/api/uploads");
+        final.Headers.Add("Upload-Concat", $"final;{partialUrl}");
+        Assert.NotEqual(HttpStatusCode.Created, (await (await SignedIn(this, "1")).SendAsync(final)).StatusCode);
+        Assert.Empty(recordings.Items);
+        var options = await other.SendAsync(Tus(HttpMethod.Options, "/api/uploads"));
+        Assert.DoesNotContain("concatenation", options.Headers.GetValues("Tus-Extension").Single());
+    }
+
+    [Fact]
+    public async Task A_failed_completion_is_finished_by_the_sweep()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var url = await Create(client, data.Length, "a.m4a");
+        recordings.FailNextAdd = true;
+        Assert.Equal(HttpStatusCode.InternalServerError, (await Patch(client, url, data, 0, 10)).StatusCode);
+        Assert.Empty(recordings.Items);
+
+        await host.Services.GetRequiredService<UploadSweeper>().Sweep(default);
+
+        Assert.Single(recordings.Items);
         Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus")));
     }
 }
