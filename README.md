@@ -44,7 +44,7 @@ Config keys:
 
 | Key | Used by | Notes |
 |-----|---------|-------|
-| `ConnectionStrings:Tatl` | host, worker | Required for the worker. The host runs without it, with no database. |
+| `ConnectionStrings:Tatl` | host, worker | Required for the worker. The host runs without it only in Development, with no database. |
 | `Storage:DataRoot` | host, worker | Required, absolute path. Both processes fail at start when it is missing or relative. |
 | `Auth:AllowedUsers` | host | Comma-separated `provider:id` list, for example `github:123`. |
 | `Auth:GitHub:ClientId`, `Auth:GitHub:ClientSecret` | host | GitHub sign-in. Not needed with the fake login. |
@@ -74,6 +74,22 @@ chown tatl:tatl /etc/tatl/dp.pfx && chmod 600 /etc/tatl/dp.pfx
 ```
 
 Back up the PFX. Without it the stored Speech keys and sessions cannot be read.
+
+### Failure reasons
+
+A failed recording shows one of these reasons on the task page, with a Retry button.
+
+| Reason | Meaning and action |
+|---|---|
+| `speech-not-configured` | No Azure Speech connection. Open Settings. |
+| `speech-auth` | Azure rejected the key. Check the key and endpoint in Settings. |
+| `speech-unavailable` | Azure Speech is not available or timed out. Retry later. |
+| `speech-truncated` | The transcript ends before the audio. Accept it, or transcribe again (calls Azure again). |
+| `speech-empty` | Azure found no speech. Check the audio and locales. |
+| `ffmpeg-missing` | The server has no ffmpeg. Install it. |
+| `ffmpeg-failed` | ffmpeg could not convert the file. The file may be damaged. |
+| `original-missing` | The uploaded file is gone. Upload again. |
+| `internal` | Unexpected error, or three expired leases. The server log has details. |
 
 ### Migrations
 

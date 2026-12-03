@@ -75,6 +75,25 @@ public class EdgeTests
     }
 
     [Fact]
+    public void Null_remote_address_is_not_local_outside_the_test_server()
+    {
+        var services = new ServiceCollection().AddSingleton<Microsoft.AspNetCore.Hosting.Server.IServer, FakeKestrel>().BuildServiceProvider();
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+
+        Assert.False(TatlEdge.IsDirectLoopback(context));
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        Assert.True(TatlEdge.IsDirectLoopback(context));
+    }
+
+    private sealed class FakeKestrel : Microsoft.AspNetCore.Hosting.Server.IServer
+    {
+        public Microsoft.AspNetCore.Http.Features.IFeatureCollection Features { get; } = new Microsoft.AspNetCore.Http.Features.FeatureCollection();
+        public Task StartAsync<T>(Microsoft.AspNetCore.Hosting.Server.IHttpApplication<T> application, CancellationToken ct) where T : notnull => Task.CompletedTask;
+        public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    [Fact]
     public async Task Fake_login_works_only_from_loopback_without_forwarded_headers()
     {
         using var host = Host(fakeLogin: true);

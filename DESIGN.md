@@ -77,6 +77,15 @@ stateDiagram-v2
     Failed --> Queued: retry from last good artifact
 ```
 
+Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
+
+- One live job (Pending or Leased) per recording. A second enqueue is a no-op.
+- A worker leases a job for 30 minutes and renews it every 5 minutes. Each lease counts as an attempt. Three attempts at most.
+- A step error fails the job and the recording at once, with a reason code. Only an expired lease gives another attempt.
+- A job whose lease expired after the third attempt fails for good with reason `internal`, and so does its recording.
+- A worker that stops (shutdown) hands the job back as Pending. That attempt does not count.
+- Retry works from `Failed`, from a running or `Queued` state with no live job, and from `Done` with an outdated transcript. A retry resets the attempts. The step fingerprints still skip valid artifacts.
+
 | Artifact | Made by | Reuse rule |
 |----------|---------|------------|
 | Original audio | Upload | Kept until the owner deletes it (retention: open). |

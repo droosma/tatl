@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.HttpOverrides;
 
 namespace Tatl.Host;
@@ -67,10 +68,13 @@ public static class TatlEdge
 
     /// <summary>
     /// True for a direct local call: loopback remote address and no proxy headers. The forwarded-headers middleware
-    /// moves X-Forwarded-* to X-Original-*, so both are checked. A null address happens only in the in-memory test server.
+    /// moves X-Forwarded-* to X-Original-*, so both are checked. A null address (Unix socket, in-memory test server)
+    /// is local only on the test server: a socket proxy could hide a remote caller.
     /// </summary>
     internal static bool IsDirectLoopback(HttpContext context) =>
-        (context.Connection.RemoteIpAddress is null || IPAddress.IsLoopback(context.Connection.RemoteIpAddress))
+        (context.Connection.RemoteIpAddress is null
+            ? context.RequestServices.GetService<IServer>()?.GetType().Name == "TestServer"
+            : IPAddress.IsLoopback(context.Connection.RemoteIpAddress))
         && !context.Request.Headers.Keys.Any(k => k.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
             || k.StartsWith("X-Original-", StringComparison.OrdinalIgnoreCase));
 }
