@@ -21,6 +21,7 @@ public class PipelineTests
         }
         public Task QueueUploaded(Recording r, CancellationToken ct) => SetState(r.Id, RecordingState.Queued, null, null, null, ct);
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
+        public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class Steps : IStepStore

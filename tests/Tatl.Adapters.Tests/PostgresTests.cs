@@ -267,6 +267,72 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Deferred_job_is_not_leased_before_its_time_and_the_attempt_does_not_count()
+    {
+        await Migrate();
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, Guid.NewGuid(), default);
+        var lease = (await queue.Lease(TimeSpan.FromMinutes(1), default))!;
+        await queue.Defer(lease with { Token = Guid.NewGuid() }, DateTimeOffset.UtcNow.AddHours(1), default); // stale token: no change
+        Assert.Equal("Leased", (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Status);
+        await queue.Defer(lease, DateTimeOffset.UtcNow.AddHours(1), default);
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+        Assert.Equal(0, (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Attempts);
+        await queue.Defer(lease, DateTimeOffset.UtcNow.AddSeconds(-1), default); // lease token is cleared: no change
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+        await NewDb().Database.ExecuteSqlRawAsync("UPDATE pipeline_jobs SET not_before = now() - interval '1 second'");
+        Assert.Equal(lease.JobId, (await queue.Lease(TimeSpan.FromMinutes(1), default))!.JobId);
+    }
+
+    [Fact]
+    public async Task Retry_from_BlockedAuth_queues_a_new_job_after_the_failed_one()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.BlockedAuth);
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, r.Id, default);
+        await queue.Fail((await queue.Lease(TimeSpan.FromMinutes(1), default))!, "auth", default);
+        Assert.True(await new PostgresRecordingRepository(NewDb()).TryMarkQueuedForRetry(One, r.Id, default));
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync(j => j.RecordingId == r.Id && j.Status == "Pending"));
+        Assert.Equal("Queued", (await NewDb().Recordings.AsNoTracking().SingleAsync(x => x.Id == r.Id)).State);
+    }
+
+    [Fact]
+    public async Task Retry_from_BlockedQuota_reuses_the_deferred_job()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.BlockedQuota);
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, r.Id, default);
+        var lease = (await queue.Lease(TimeSpan.FromMinutes(1), default))!;
+        await queue.Defer(lease, DateTimeOffset.UtcNow.AddHours(1), default);
+        Assert.True(await new PostgresRecordingRepository(NewDb()).TryMarkQueuedForRetry(One, r.Id, default));
+        var job = await NewDb().PipelineJobs.AsNoTracking().SingleAsync(j => j.RecordingId == r.Id);
+        Assert.Equal((lease.JobId, null), (job.Id, job.NotBefore));
+        Assert.Equal("Queued", (await NewDb().Recordings.AsNoTracking().SingleAsync(x => x.Id == r.Id)).State);
+    }
+
+    [Fact]
+    public async Task RequeueForCorrection_queues_only_blocked_and_uncorrected_recordings_of_the_tenant()
+    {
+        await Migrate();
+        var blocked = await AddRecording(RecordingState.BlockedAuth);
+        var uncorrected = await AddRecording(RecordingState.Done);
+        var corrected = await AddRecording(RecordingState.Done);
+        await new PostgresStepStore(NewDb()).Put(One, new StepRecord(corrected.Id, PipelineSteps.Correct, "f", "a", DateTimeOffset.UtcNow), default);
+        var other = new Recording(Guid.NewGuid(), new TenantId("github", "2"), "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "", RecordingState.BlockedAuth, null);
+        await new PostgresRecordingRepository(NewDb()).Add(other, default);
+
+        var repo = new PostgresRecordingRepository(NewDb());
+        Assert.Equal(2, await repo.RequeueForCorrection(One, default));
+        Assert.Equal(0, await repo.RequeueForCorrection(One, default));
+        var states = await NewDb().Recordings.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.State);
+        Assert.Equal(("Queued", "Queued", "Done", "BlockedAuth"), (states[blocked.Id], states[uncorrected.Id], states[corrected.Id], states[other.Id]));
+        var jobs = await NewDb().PipelineJobs.AsNoTracking().Select(j => j.RecordingId).ToListAsync();
+        Assert.Equal(new[] { blocked.Id, uncorrected.Id }.Order(), jobs.Order());
+    }
+
+    [Fact]
     public async Task After_three_attempts_the_job_and_the_recording_fail_for_good()
     {
         await Migrate();

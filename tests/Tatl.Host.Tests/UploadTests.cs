@@ -43,6 +43,7 @@ public sealed class MemoryRecordings : IRecordingRepository
         return Task.FromResult(true);
     }
     public Task QueueUploaded(Recording recording, CancellationToken ct) => SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
+    public Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct) => Task.FromResult(0);
     public bool LiveJob;
     public readonly List<Guid> Retried = [];
     public Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)

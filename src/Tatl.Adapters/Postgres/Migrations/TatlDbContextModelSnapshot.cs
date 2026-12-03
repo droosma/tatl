@@ -73,6 +73,10 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("lease_token");
 
+                    b.Property<DateTimeOffset?>("NotBefore")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("not_before");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasColumnType("text")

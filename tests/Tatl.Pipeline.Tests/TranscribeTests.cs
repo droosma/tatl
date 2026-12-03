@@ -65,6 +65,7 @@ public class TranscribeTests
         }
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
+        public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
     }
 
     private static byte[] Wav(int seconds)

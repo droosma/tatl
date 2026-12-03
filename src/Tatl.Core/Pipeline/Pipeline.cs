@@ -4,6 +4,8 @@ namespace Tatl.Core.Pipeline;
 
 public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct);
 
+public static class PipelineSteps { public const string Correct = "correct"; }
+
 public sealed record StepResult(string ArtifactName);
 
 public interface IPipelineStep
@@ -47,6 +49,9 @@ public interface IJobQueue
 
     /// <summary>Gives the job back (Pending) so the next lease takes it at once. The attempt does not count.</summary>
     Task Release(Lease lease, CancellationToken ct);
+
+    /// <summary>Gives the job back as Pending, not leased before <paramref name="notBefore"/>. The attempt does not count.</summary>
+    Task Defer(Lease lease, DateTimeOffset notBefore, CancellationToken ct);
 
     Task Complete(Lease lease, CancellationToken ct);
 
