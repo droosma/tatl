@@ -20,3 +20,6 @@ bin/
 obj/
 
 node_modules/
+
+# Local data root (uploads and artifacts)
+data/
