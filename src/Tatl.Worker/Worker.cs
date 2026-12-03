@@ -7,6 +7,7 @@ namespace Tatl.Worker;
 public class Worker(IServiceScopeFactory scopes, ILogger<Worker> logger) : BackgroundService
 {
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan QuotaDelay = TimeSpan.FromHours(1);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan RenewInterval { get; init; } = TimeSpan.FromMinutes(5);
 
@@ -50,6 +51,11 @@ public class Worker(IServiceScopeFactory scopes, ILogger<Worker> logger) : Backg
         {
             await queue.Release(lease, CancellationToken.None); // The next worker takes the job at once.
             throw;
+        }
+        catch (PipelineBlocked b) when (b.State == RecordingState.BlockedQuota)
+        {
+            logger.LogWarning(b, "Job {Job} blocked by the usage limit", lease.JobId);
+            await queue.Defer(lease, DateTimeOffset.UtcNow + QuotaDelay, CancellationToken.None);
         }
         catch (Exception e)
         {
