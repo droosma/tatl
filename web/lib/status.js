@@ -33,7 +33,8 @@ export function loadError(status) {
 export function viewModel(recording) {
   const failed = recording.state === 'Failed';
   const truncated = failed && recording.failureReason === 'speech-truncated';
-  const reason = failed ? { ...reasonView(recording.failureReason) } : null;
+  const blocked = recording.state === 'BlockedAuth' || recording.state === 'BlockedQuota';
+  const reason = failed || blocked ? { ...reasonView(recording.failureReason) } : null;
   if (truncated && typeof recording.failureDetail === 'number') {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
