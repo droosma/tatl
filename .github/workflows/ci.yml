@@ -18,6 +18,9 @@ jobs:
       - run: dotnet build Tatl.slnx
       # Runs all traits; Testcontainers uses the Docker on the runner.
       - run: dotnet test Tatl.slnx --no-build
+      # A Release build has no fake login: the host must refuse to start with it on.
+      - run: dotnet build -c Release Tatl.slnx
+      - run: dotnet test tests/Tatl.Host.Tests -c Release --no-build --filter FullyQualifiedName~ReleaseGuardTests
       - run: npm ci --prefix web
       - run: npm test --prefix web
       - run: npx --prefix web playwright install --with-deps chromium
