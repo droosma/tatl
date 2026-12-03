@@ -45,3 +45,9 @@ test('recording.html stops polling on 401 and 404 and disables the form', () => 
   assert.match(html, /setFormEnabled\(false\)/);
   assert.match(html, /\$\('retry'\)\.disabled = true/);
 });
+
+test('sign-out is a POST form, because GET /.auth/logout does not sign out', () => {
+  for (const page of ['index.html', 'recording.html', 'settings.html']) {
+    assert.match(readFileSync(new URL('./' + page, import.meta.url), 'utf8'), /<form method="post" action="\/\.auth\/logout"/, page);
+  }
+});
