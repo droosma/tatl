@@ -1,5 +1,7 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using tusdotnet;
 using tusdotnet.Models;
@@ -19,6 +21,7 @@ public static class TatlUploads
     public const string RecordingHeader = "X-Tatl-Recording";
     public const long MaxUploadBytes = 1L << 30;
     public const string DefaultLocales = "nl-NL,en-US";
+    private const int MaxTitleLength = 200;
 
     public static void AddTatlRecordings(this WebApplicationBuilder builder)
     {
@@ -29,7 +32,7 @@ public static class TatlUploads
         var tusDir = Directory.CreateDirectory(Path.Combine(dataRootFull, ".tus")).FullName;
         var store = new TusDiskStore(tusDir);
         builder.Services.AddSingleton(store);
-        builder.Services.AddSingleton(new UploadSweeper(store, tusDir));
+        builder.Services.AddSingleton(sp => new UploadSweeper(store, tusDir, sp));
         builder.Services.AddHostedService<UploadSweepService>();
         if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
         {
@@ -50,8 +53,15 @@ public static class TatlUploads
             Store = store,
             MaxAllowedUploadSizeInBytesLong = MaxUploadBytes,
             Expiration = new AbsoluteExpiration(expiration),
+            // Concatenation would let a final upload join the partial uploads of another tenant.
+            AllowedExtensions = TusExtensions.All.Except(TusExtensions.Concatenation),
             Events = new Events
             {
+                OnBeforeCreateAsync = ctx =>
+                {
+                    if (ctx.UploadLength == 0) ctx.FailRequest("An empty upload is not allowed.");
+                    return Task.CompletedTask;
+                },
                 // The creator owns the upload. Anyone else gets 404, as if it did not exist.
                 OnCreateCompleteAsync = ctx => File.WriteAllTextAsync(OwnerPath(dir, ctx.FileId), Tenant(ctx.HttpContext).Value, ctx.CancellationToken),
                 OnAuthorizeAsync = async ctx =>
@@ -87,36 +97,49 @@ public static class TatlUploads
     internal static async Task<TenantId?> ReadOwner(string dir, string fileId, CancellationToken ct) =>
         fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? new TenantId(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
 
+    // The request token is not used: a client disconnect must not leave a complete upload without a recording.
     private static async Task Complete(FileCompleteContext ctx, TusDiskStore store, string dir)
     {
-        var http = ctx.HttpContext;
-        var ct = ctx.CancellationToken;
-        var tenant = await ReadOwner(dir, ctx.FileId, ct) ?? Tenant(http);
-        var file = await ctx.GetFileAsync();
+        var id = await Finalize(ctx.FileId, ctx.HttpContext.RequestServices, store, dir, CancellationToken.None);
+        if (id is { } recordingId) ctx.HttpContext.Response.Headers[RecordingHeader] = recordingId.ToString();
+    }
+
+    /// <summary>The recording id is derived from the upload id, so a repeat run finds the first result. Returns null when the upload is gone.</summary>
+    internal static async Task<Guid?> Finalize(string fileId, IServiceProvider services, TusDiskStore store, string dir, CancellationToken ct)
+    {
+        if (await ReadOwner(dir, fileId, ct) is not { } tenant || await store.GetFileAsync(fileId, ct) is not { } file) return null;
         var metadata = await file.GetMetadataAsync(ct);
         string? Meta(string key) => metadata.TryGetValue(key, out var value) ? value.GetString(Encoding.UTF8) : null;
 
         var fileName = Path.GetFileName(Meta("filename") ?? "") is { Length: > 0 } n ? n : "recording";
         var now = DateTimeOffset.UtcNow;
         var parsed = RecordingFileName.Parse(fileName, now,
-            TimeZoneInfo.FindSystemTimeZoneById(http.RequestServices.GetRequiredService<IConfiguration>()["Recordings:TimeZone"] ?? "Europe/Amsterdam"));
+            TimeZoneInfo.FindSystemTimeZoneById(services.GetRequiredService<IConfiguration>()["Recordings:TimeZone"] ?? "Europe/Amsterdam"));
+        // A browser sends milliseconds; a value outside the range of DateTimeOffset is ignored.
         var recordedAt = parsed.RecordedAt
-            ?? (long.TryParse(Meta("lastModified"), NumberStyles.None, CultureInfo.InvariantCulture, out var ms) && ms > 0
+            ?? (long.TryParse(Meta("lastModified"), NumberStyles.None, CultureInfo.InvariantCulture, out var ms) && ms is > 0 and < 253402300799000
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : now);
+        var title = parsed.Title.Trim() is { Length: > 0 } t ? t[..Math.Min(t.Length, MaxTitleLength)] : "recording";
 
-        var id = Guid.NewGuid();
-        await using (var content = await file.GetContentAsync(ct))
+        var id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes(fileId)));
+        var repository = services.GetRequiredService<IRecordingRepository>();
+        var recording = await repository.Get(tenant, id, ct);
+        if (recording is null)
         {
-            await http.RequestServices.GetRequiredService<IArtifactStore>().Write(tenant, id, "original" + Extension(fileName), content, ct);
+            await using (var content = await file.GetContentAsync(ct))
+            {
+                await services.GetRequiredService<IArtifactStore>().Write(tenant, id, "original" + Extension(fileName), content, ct);
+            }
+
+            recording = new Recording(id, tenant, fileName, Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream",
+                await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales, RecordingState.Uploaded, null);
+            await repository.Add(recording, ct);
         }
 
-        var recording = new Recording(id, tenant, fileName, Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream",
-            await store.GetUploadLengthAsync(ctx.FileId, ct) ?? 0, now, recordedAt, parsed.Title, [], [], DefaultLocales, RecordingState.Uploaded, null);
-        await http.RequestServices.GetRequiredService<IRecordingRepository>().Add(recording, ct);
-        await store.DeleteFileAsync(ctx.FileId, ct);
-        File.Delete(OwnerPath(dir, ctx.FileId));
-        await http.RequestServices.GetRequiredService<IRecordingEvents>().UploadCompleted(recording, ct);
-        http.Response.Headers[RecordingHeader] = id.ToString();
+        if (recording.State == RecordingState.Uploaded) await services.GetRequiredService<IRecordingEvents>().UploadCompleted(recording, ct);
+        await store.DeleteFileAsync(fileId, ct);
+        File.Delete(OwnerPath(dir, fileId));
+        return id;
     }
 
     /// <summary>A short alphanumeric extension from the client file name, or none.</summary>
@@ -124,15 +147,28 @@ public static class TatlUploads
         Path.GetExtension(fileName) is { Length: > 1 and <= 10 } ext && ext.Skip(1).All(char.IsAsciiLetterOrDigit) ? ext.ToLowerInvariant() : "";
 }
 
-/// <summary>Removes expired incomplete uploads and their owner files.</summary>
-public sealed class UploadSweeper(TusDiskStore store, string directory)
+/// <summary>Finishes complete uploads that have no recording yet, then removes expired incomplete uploads and their owner files.</summary>
+public sealed class UploadSweeper(TusDiskStore store, string directory, IServiceProvider services)
 {
     public string Directory { get; } = directory;
 
     public async Task Sweep(CancellationToken ct)
     {
+        await Recover(ct);
         foreach (var id in await store.GetExpiredFilesAsync(ct)) File.Delete(TatlUploads.OwnerPath(Directory, id));
         await store.RemoveExpiredFilesAsync(ct);
+    }
+
+    private async Task Recover(CancellationToken ct)
+    {
+        foreach (var owner in System.IO.Directory.GetFiles(Directory, "*.owner"))
+        {
+            var fileId = Path.GetFileNameWithoutExtension(owner);
+            if (await store.GetUploadLengthAsync(fileId, ct) is not { } length || await store.GetUploadOffsetAsync(fileId, ct) != length) continue;
+            using var scope = services.CreateScope();
+            try { await TatlUploads.Finalize(fileId, scope.ServiceProvider, store, Directory, CancellationToken.None); }
+            catch (Exception e) when (e is IOException or InvalidOperationException or DbException) { scope.ServiceProvider.GetService<ILogger<UploadSweeper>>()?.LogError(e, "Could not finish upload {FileId}.", fileId); }
+        }
     }
 }
 
@@ -140,6 +176,7 @@ public sealed class UploadSweepService(UploadSweeper sweeper, IConfiguration con
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await sweeper.Sweep(stoppingToken);
         using var timer = new PeriodicTimer(configuration.GetValue("Uploads:SweepInterval", TimeSpan.FromHours(1)));
         while (await timer.WaitForNextTickAsync(stoppingToken)) await sweeper.Sweep(stoppingToken);
     }
