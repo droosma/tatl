@@ -121,6 +121,26 @@ public class PipelineTests
         Assert.Null(repo.Items[recording.Id].FailureReason);
     }
 
+    [Theory]
+    [InlineData(FailureCode.ClaudeAuth, RecordingState.BlockedAuth, "claude-auth")]
+    [InlineData(FailureCode.ClaudeNotConfigured, RecordingState.BlockedAuth, "claude-not-configured")]
+    [InlineData(FailureCode.ClaudeQuota, RecordingState.BlockedQuota, "claude-quota")]
+    public async Task Blocked_step_sets_the_blocked_state_and_keeps_earlier_records(FailureCode code, RecordingState state, string reason)
+    {
+        b.Throw = new PipelineBlocked(code, "detail");
+        await Assert.ThrowsAsync<PipelineBlocked>(Run);
+        Assert.Equal((state, reason), (repo.Items[recording.Id].State, repo.Items[recording.Id].FailureReason));
+        Assert.NotNull(await store.Get(recording.Tenant, recording.Id, "a", default));
+    }
+
+    [Fact]
+    public async Task Claude_failed_gives_Failed()
+    {
+        b.Throw = new PipelineFailure(FailureCode.ClaudeFailed, "detail");
+        await Assert.ThrowsAsync<PipelineFailure>(Run);
+        Assert.Equal((RecordingState.Failed, "claude-failed"), (repo.Items[recording.Id].State, repo.Items[recording.Id].FailureReason));
+    }
+
     [Fact]
     public async Task Changed_fingerprint_reruns_that_step_and_the_steps_after_it()
     {

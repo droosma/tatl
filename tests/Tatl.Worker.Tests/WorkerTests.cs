@@ -11,12 +11,13 @@ public class WorkerTests
     {
         public readonly Queue<Lease> Waiting = new();
         public string? Completed, Failed;
+        public DateTimeOffset? Deferred;
         public int Released, Renewed;
         public Task<bool> Enqueue(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(true);
         public Task Renew(Lease l, TimeSpan d, CancellationToken ct) { Interlocked.Increment(ref Renewed); return Task.CompletedTask; }
         public Task Release(Lease l, CancellationToken ct) { Released++; return Task.CompletedTask; }
         public Task<Lease?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult(Waiting.TryDequeue(out var l) ? l : null);
-        public Task Defer(Lease l, DateTimeOffset notBefore, CancellationToken ct) => Task.CompletedTask;
+        public Task Defer(Lease l, DateTimeOffset notBefore, CancellationToken ct) { Deferred = notBefore; return Task.CompletedTask; }
         public Task Complete(Lease l, CancellationToken ct) { Completed = "yes"; return Task.CompletedTask; }
         public Task Fail(Lease l, string reason, CancellationToken ct) { Failed = reason; return Task.CompletedTask; }
     }
@@ -53,6 +54,14 @@ public class WorkerTests
         public RecordingState RunningState => RecordingState.Converting;
         public Task<string> Fingerprint(StepContext ctx) => Task.FromResult("f");
         public Task<StepResult> Run(StepContext ctx) => throw new InvalidOperationException("boom");
+    }
+
+    private sealed class Blocked(FailureCode code) : IPipelineStep
+    {
+        public string Name => "blocked";
+        public RecordingState RunningState => RecordingState.Correcting;
+        public Task<string> Fingerprint(StepContext ctx) => Task.FromResult("f");
+        public Task<StepResult> Run(StepContext ctx) => throw new PipelineBlocked(code, "detail");
     }
 
     private sealed class Hang : IPipelineStep
@@ -101,6 +110,26 @@ public class WorkerTests
         await worker.ProcessOne(default);
         Assert.Equal("internal", jobs.Failed);
         Assert.Equal(RecordingState.Failed, repo.Item!.State);
+    }
+
+    [Fact]
+    public async Task A_quota_block_defers_the_job_by_an_hour()
+    {
+        var (worker, jobs, repo) = Setup(new Blocked(FailureCode.ClaudeQuota));
+        await worker.ProcessOne(default);
+        Assert.Null(jobs.Failed);
+        Assert.InRange(jobs.Deferred!.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(59), TimeSpan.FromMinutes(61));
+        Assert.Equal(RecordingState.BlockedQuota, repo.Item!.State);
+    }
+
+    [Fact]
+    public async Task An_auth_block_fails_the_job()
+    {
+        var (worker, jobs, repo) = Setup(new Blocked(FailureCode.ClaudeAuth));
+        await worker.ProcessOne(default);
+        Assert.Equal("claude-auth", jobs.Failed);
+        Assert.Null(jobs.Deferred);
+        Assert.Equal(RecordingState.BlockedAuth, repo.Item!.State);
     }
 
     [Fact]

@@ -94,6 +94,12 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
 
             await SetState(recording, RecordingState.Done, null, null, ct);
         }
+        catch (PipelineBlocked b)
+        {
+            logger?.LogWarning(b, "Recording {Recording}: pipeline blocked", recording.Id);
+            await SetState(recording, b.State, b.Code.ToReason(), null, CancellationToken.None);
+            throw;
+        }
         catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
         {
             // A cancellation that the worker token did not cause is a timeout: it fails the recording like any other error.

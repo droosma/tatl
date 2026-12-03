@@ -14,7 +14,17 @@ public class FailureCodeTests
     [InlineData(FailureCode.FfmpegFailed, "ffmpeg-failed")]
     [InlineData(FailureCode.OriginalMissing, "original-missing")]
     [InlineData(FailureCode.Internal, "internal")]
+    [InlineData(FailureCode.ClaudeNotConfigured, "claude-not-configured")]
+    [InlineData(FailureCode.ClaudeAuth, "claude-auth")]
+    [InlineData(FailureCode.ClaudeQuota, "claude-quota")]
+    [InlineData(FailureCode.ClaudeMissing, "claude-missing")]
+    [InlineData(FailureCode.ClaudeUnavailable, "claude-unavailable")]
+    [InlineData(FailureCode.ClaudeFailed, "claude-failed")]
     public void Every_code_has_its_reason(FailureCode code, string reason) => Assert.Equal(reason, code.ToReason());
+
+    [Fact]
+    public void Every_code_has_a_distinct_reason() =>
+        Assert.Equal(Enum.GetValues<FailureCode>().Length, Enum.GetValues<FailureCode>().Select(c => c.ToReason()).Distinct().Count());
 
     [Fact]
     public void Unknown_exception_gives_internal_and_hides_the_message() =>

@@ -4,6 +4,7 @@ public enum FailureCode
 {
     SpeechNotConfigured, SpeechAuth, SpeechUnavailable, SpeechTruncated, SpeechEmpty,
     FfmpegMissing, FfmpegFailed, OriginalMissing, Internal,
+    ClaudeNotConfigured, ClaudeAuth, ClaudeQuota, ClaudeMissing, ClaudeUnavailable, ClaudeFailed,
 }
 
 /// <summary>A step failure with a known code. The detail goes to the log, never to the recording.</summary>
@@ -18,6 +19,12 @@ public class PipelineFailure(FailureCode code, string detail, Exception? inner =
         OperationCanceledException => FailureCode.SpeechUnavailable.ToReason(), // an HttpClient timeout
         _ => FailureCode.Internal.ToReason(),
     };
+}
+
+/// <summary>The job cannot go on until something outside it changes: a token, or the usage limit.</summary>
+public sealed class PipelineBlocked(FailureCode code, string detail) : PipelineFailure(code, detail)
+{
+    public RecordingState State => Code == FailureCode.ClaudeQuota ? RecordingState.BlockedQuota : RecordingState.BlockedAuth;
 }
 
 /// <summary>The Speech response ends before the audio does. Coverage is the fraction of the audio that the phrases reach (0.72 = 72%).</summary>
@@ -39,6 +46,12 @@ public static class FailureCodes
         FailureCode.FfmpegMissing => "ffmpeg-missing",
         FailureCode.FfmpegFailed => "ffmpeg-failed",
         FailureCode.OriginalMissing => "original-missing",
+        FailureCode.ClaudeNotConfigured => "claude-not-configured",
+        FailureCode.ClaudeAuth => "claude-auth",
+        FailureCode.ClaudeQuota => "claude-quota",
+        FailureCode.ClaudeMissing => "claude-missing",
+        FailureCode.ClaudeUnavailable => "claude-unavailable",
+        FailureCode.ClaudeFailed => "claude-failed",
         _ => "internal",
     };
 }

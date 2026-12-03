@@ -10,6 +10,12 @@ const REASONS = {
   'ffmpeg-missing': { text: 'The server cannot find ffmpeg. Ask the server owner to install it.' },
   'ffmpeg-failed': { text: 'ffmpeg could not convert the audio. The file may be damaged.' },
   'original-missing': { text: 'The uploaded file is missing. Upload the recording again.' },
+  'claude-not-configured': { text: 'No Claude token is set up.', action: SETTINGS },
+  'claude-auth': { text: 'The Claude token was rejected or has expired. Save a new token.', action: SETTINGS },
+  'claude-quota': { text: 'The Claude usage limit is reached. Tatl tries again in about an hour.' },
+  'claude-missing': { text: 'The server cannot find the Claude Code CLI. Ask the server owner to install it.' },
+  'claude-unavailable': { text: 'Claude did not answer in time. Try again later.' },
+  'claude-failed': { text: 'Claude could not correct the transcript. Try again. The server log has details.' },
   internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
 };
 
