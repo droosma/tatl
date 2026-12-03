@@ -11,11 +11,14 @@ const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(toPayload(values())).filter(([, v]) => v !== null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
-let timer;
+let timer, retryConfirm;
 const renderStatus = (r) => {
   const vm = viewModel(r);
   $('state').textContent = vm.label;
   $('retry').hidden = !vm.showRetry;
+  $('retry').textContent = vm.retryLabel;
+  retryConfirm = vm.retryConfirm;
+  $('accept').hidden = !vm.showAccept;
   $('reason').hidden = !vm.reason;
   if (vm.reason) {
     $('reasonText').textContent = vm.reason.text;
@@ -34,7 +37,18 @@ const poll = async () => {
   else timer = setTimeout(poll, 5000);
 };
 const setFormEnabled = (on) => { for (const el of $('form').elements) el.disabled = !on; };
+$('accept').addEventListener('click', async () => {
+  $('accept').disabled = true;
+  try {
+    const res = await fetch(url() + '/accept-transcript', { method: 'POST' });
+    $('status').textContent = res.ok ? '' : 'Accept failed.';
+    if (res.ok) await poll();
+  } finally {
+    $('accept').disabled = false;
+  }
+});
 $('retry').addEventListener('click', async () => {
+  if (retryConfirm && !confirm(retryConfirm)) return;
   $('retry').disabled = true;
   try {
     const res = await fetch(url() + '/retry', { method: 'POST' });

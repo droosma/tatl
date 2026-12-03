@@ -35,6 +35,7 @@ public static class TatlUploads
         {
             builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
             builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
+            builder.Services.AddScoped<IStepStore, PostgresStepStore>();
             builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
         }
     }

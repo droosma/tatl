@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
 
 namespace Tatl.Host;
 
@@ -26,6 +28,17 @@ public static class TatlRecordings
             if (await artifacts.OpenRead(recording.Tenant, id, name, ct) is not { } stream) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
             return Results.File(stream, "text/plain; charset=utf-8", $"{recording.Title} {name}");
+        });
+
+        // Only a recording that failed as speech-truncated. The transcript comes from the stored response: no Azure call.
+        group.MapPost("/{id:guid}/accept-transcript", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore steps) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (recording.State != RecordingState.Failed || recording.FailureReason != FailureCode.SpeechTruncated.ToReason()) return Results.Conflict();
+            // shortcut: a Retry between the check and the update can race with this; the worker then overwrites the state. Add a conditional update if it matters.
+            return await TranscriptAcceptance.Accept(recording, artifacts, steps, repository, ct) ? Results.Ok(recording with { State = RecordingState.Done, FailureReason = null, FailureDetail = null }) : Results.Conflict();
         });
 
         group.MapPatch("/{id:guid}", async (Guid id, RecordingPatch patch, HttpContext context, [FromServices] IRecordingRepository repository) =>

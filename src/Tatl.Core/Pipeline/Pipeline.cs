@@ -18,7 +18,11 @@ public interface IPipelineStep
     Task<StepResult> Run(StepContext ctx);
 }
 
-public sealed record StepRecord(Guid RecordingId, string Step, string Fingerprint, string ArtifactName, DateTimeOffset CompletedAt);
+public sealed record StepRecord(Guid RecordingId, string Step, string Fingerprint, string ArtifactName, DateTimeOffset CompletedAt)
+{
+    /// <summary>Added to the fingerprint when the owner accepted a truncated transcript. The step stays valid for the same inputs.</summary>
+    public const string AcceptedSuffix = "|accepted";
+}
 
 public interface IStepStore
 {
@@ -67,7 +71,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
             {
                 var ctx = new StepContext(recording, artifacts, ct);
                 var fingerprint = await step.Fingerprint(ctx);
-                if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && done.Fingerprint == fingerprint
+                if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
                     && await ArtifactExists(recording, done.ArtifactName, ct))
                 {
                     logger?.LogInformation("Recording {Recording}: step {Step} skipped, artifact {Artifact} is still valid", recording.Id, step.Name, done.ArtifactName);
@@ -76,18 +80,18 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
 
                 rerun = true;
                 logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
-                recording = await SetState(recording, step.RunningState, null, ct);
+                recording = await SetState(recording, step.RunningState, null, null, ct);
                 var result = await step.Run(ctx with { Recording = recording });
                 await store.Put(new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
             }
 
-            await SetState(recording, RecordingState.Done, null, ct);
+            await SetState(recording, RecordingState.Done, null, null, ct);
         }
         catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
         {
             // A cancellation that the worker token did not cause is a timeout: it fails the recording like any other error.
             logger?.LogError(e, "Recording {Recording}: pipeline failed", recording.Id);
-            await SetState(recording, RecordingState.Failed, PipelineFailure.ReasonOf(e), CancellationToken.None);
+            await SetState(recording, RecordingState.Failed, PipelineFailure.ReasonOf(e), (e as TruncatedTranscript)?.Coverage, CancellationToken.None);
             throw;
         }
     }
@@ -98,9 +102,9 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
         return stream is not null;
     }
 
-    private async Task<Recording> SetState(Recording recording, RecordingState state, string? reason, CancellationToken ct)
+    private async Task<Recording> SetState(Recording recording, RecordingState state, string? reason, double? detail, CancellationToken ct)
     {
-        recording = recording with { State = state, FailureReason = reason };
+        recording = recording with { State = state, FailureReason = reason, FailureDetail = detail };
         await recordings.Update(recording, ct);
         return recording;
     }

@@ -6,16 +6,16 @@ const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'sp
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { label: 'Queued', reason: null, showRetry: false, showDownload: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { label: 'Queued', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-auth' });
-  assert.deepEqual(vm, { label: 'Failed', reason: reasonView('speech-auth'), showRetry: true, showDownload: false, poll: false });
+  assert.deepEqual(vm, { label: 'Failed', reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: false, poll: false });
 });
 
 test('Done shows download and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done' }), { label: 'Done', reason: null, showRetry: false, showDownload: true, poll: false });
+  assert.deepEqual(viewModel({ state: 'Done' }), { label: 'Done', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: true, poll: false });
 });
 
 test('reasonView covers every code with text', () => {
@@ -38,4 +38,14 @@ test('loadError tells 401, 404 and other apart', () => {
   assert.match(loadError(401), /not signed in/);
   assert.match(loadError(404), /not found/);
   assert.match(loadError(500), /HTTP 500/);
+});
+
+test('speech-truncated shows the coverage, Accept anyway and Transcribe again with a confirm', () => {
+  const vm = viewModel({ state: 'Failed', failureReason: 'speech-truncated', failureDetail: 0.72 });
+  assert.match(vm.reason.text, /^Speech covers 72% of the recording/);
+  assert.equal(vm.showAccept, true);
+  assert.equal(vm.showRetry, true);
+  assert.equal(vm.retryLabel, 'Transcribe again');
+  assert.match(vm.retryConfirm, /calls Azure again/);
+  assert.equal(reasonView('speech-truncated').text.startsWith('Speech covers'), false, 'the shared reason text is not changed');
 });

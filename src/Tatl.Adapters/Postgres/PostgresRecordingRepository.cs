@@ -20,16 +20,17 @@ public sealed class RecordingRow
     public string Locales { get; set; } = "";
     public string State { get; set; } = "";
     public string? FailureReason { get; set; }
+    public double? FailureDetail { get; set; }
 
     public static RecordingRow From(Recording r) => new()
     {
         Id = r.Id, Provider = r.Tenant.Provider, UserId = r.Tenant.UserId, FileName = r.FileName, ContentType = r.ContentType,
         SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt.ToUniversalTime(), RecordedAt = r.RecordedAt?.ToUniversalTime(), Title = r.Title,
-        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason,
+        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail,
     };
 
     public Recording ToRecording() => new(Id, new TenantId(Provider, UserId), FileName, ContentType, SizeBytes, UploadedAt,
-        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason);
+        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail);
 }
 
 public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRepository
@@ -62,7 +63,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
     public async Task QueueUploaded(Recording recording, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await Update(recording with { State = RecordingState.Queued, FailureReason = null }, ct);
+        await Update(recording with { State = RecordingState.Queued, FailureReason = null, FailureDetail = null }, ct);
         await PostgresJobQueue.Insert(db, recording.Tenant, recording.Id, ct);
         await tx.CommitAsync(ct);
     }
@@ -73,7 +74,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         // The row lock makes concurrent retries take turns, so the second one sees the job the first one made.
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE", ct);
         var changed = await db.Database.ExecuteSqlAsync($"""
-            UPDATE recordings SET state = 'Queued', failure_reason = NULL
+            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
               AND (state = 'Failed' OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
