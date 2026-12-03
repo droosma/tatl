@@ -57,6 +57,13 @@ public sealed class FakeProcessRunner : IProcessRunner
     }
 }
 
+/// <summary>Answers every Claude call with NO_CORRECTIONS.</summary>
+public sealed class FakeClaudeCli : IClaudeCli
+{
+    public Task<ClaudeCliResult> RunAsync(IReadOnlyList<string> arguments, string stdin, IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct) =>
+        Task.FromResult(new ClaudeCliResult(0, """{"result":"NO_CORRECTIONS"}""", ""));
+}
+
 /// <summary>Postgres (Testcontainers), the real host and the real worker wiring in one process.</summary>
 public sealed class TatlStack : IAsyncLifetime
 {
@@ -93,7 +100,11 @@ public sealed class TatlStack : IAsyncLifetime
         builder.Services.RemoveAll<HttpClient>();
         builder.Services.AddSingleton(new HttpClient(Speech));
         builder.Services.Replace(ServiceDescriptor.Singleton<IProcessRunner>(Convert));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IClaudeCli>(new FakeClaudeCli()));
         worker = builder.Build();
+        using (var scope = worker.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IClaudeConnectionStore>()
+                .Save(new TenantId("github", "1"), "claude-oauth-token-0001-test", ClaudeSettings.DefaultModel, default);
         await worker.StartAsync();
     }
 
