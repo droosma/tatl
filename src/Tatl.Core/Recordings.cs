@@ -13,13 +13,18 @@ public interface IRecordingRepository
     Task Add(Recording recording, CancellationToken ct);
     Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct);
     Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct);
-    Task Update(Recording recording, CancellationToken ct);
+
+    /// <summary>Writes only title, recorded-at, attendees, tags and locales. Null fields of the patch stay as they are. False when the recording is not found.</summary>
+    Task<bool> UpdateMetadata(TenantId tenant, Guid id, RecordingPatch patch, CancellationToken ct);
+
+    /// <summary>Writes only state, failure reason and failure detail. With <paramref name="expected"/> it changes nothing unless the state still matches. False when nothing changed.</summary>
+    Task<bool> SetState(Guid id, RecordingState state, string? reason, double? detail, RecordingState? expected, CancellationToken ct);
 
     /// <summary>Sets Queued and enqueues a job in one transaction.</summary>
     Task QueueUploaded(Recording recording, CancellationToken ct);
 
     /// <summary>
-    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, Converting or Transcribing
+    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, Converting, Transcribing or Done
     /// when no live job exists. False when not allowed; concurrent calls give one true.
     /// </summary>
     Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);

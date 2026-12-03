@@ -58,7 +58,11 @@ public class TranscribeTests
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Rec);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);
-        public Task Update(Recording r, CancellationToken ct) { Rec = r; return Task.CompletedTask; }
+        public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> SetState(Guid id, RecordingState s, string? reason, RecordingState? expected, CancellationToken ct)
+        {
+            Rec = Rec! with { State = s, FailureReason = reason }; return Task.FromResult(true);
+        }
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }
@@ -202,7 +206,8 @@ public class TranscribeTests
         await runner.Run(rec, default);
         Assert.Equal(1, handler.Calls);
 
-        await runner.Run(rec with { Locales = "nl-NL" }, default);
+        store.Rec = store.Rec! with { Locales = "nl-NL" }; // the PATCH; the runner reads it fresh
+        await runner.Run(rec, default);
         Assert.Equal(2, handler.Calls);
     }
 

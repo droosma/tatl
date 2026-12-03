@@ -76,12 +76,16 @@ public static class TatlUploads
             },
         })).RequireAuthorization(TatlAuth.AllowedPolicy);
 
-        // Retry from Failed, or from a running state with no live job. A recording of another tenant is a 404.
+        // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
         app.MapPost("/api/recordings/{id:guid}/retry", async (Guid id, HttpContext context,
-            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository) =>
+            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository, [Microsoft.AspNetCore.Mvc.FromServices] IArtifactStore artifacts,
+            [Microsoft.AspNetCore.Mvc.FromServices] IStepStore? steps) =>
         {
             var tenant = Tenant(context);
-            if (await repository.Get(tenant, id, context.RequestAborted) is null) return Results.NotFound();
+            if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
+            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed).
+            if (recording.State == RecordingState.Done && !await TatlRecordings.TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
+                return Results.Conflict();
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         }).RequireAuthorization(TatlAuth.AllowedPolicy);
     }

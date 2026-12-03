@@ -20,14 +20,15 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     public async Task<string> Fingerprint(StepContext ctx)
     {
         await using var wav = await OpenAudio(ctx);
-        return await ComputeFingerprint(wav, ctx.Recording, ctx.Ct);
+        return await ComputeFingerprint(wav, ctx.Recording.Locales, ctx.Ct);
     }
 
-    public static async Task<string> ComputeFingerprint(Stream wav, Recording rec, CancellationToken ct)
+    /// <summary>The one formula for the Transcribe fingerprint. The web host uses it to tell whether a transcript is outdated.</summary>
+    public static async Task<string> ComputeFingerprint(Stream wav, string locales, CancellationToken ct)
     {
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(wav, ct));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{hash}|{string.Join(",", Locales(rec))}|{AzureFastTranscriptionClient.ApiVersion}|{MaxSpeakers}")));
+            $"{hash}|{string.Join(",", Locales(locales))}|{AzureFastTranscriptionClient.ApiVersion}|{MaxSpeakers}")));
     }
 
     public async Task<StepResult> Run(StepContext ctx)
@@ -39,7 +40,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
 
         await using var wav = await OpenAudio(ctx);
         var duration = TranscriptFormatter.WavDuration(wav);
-        var json = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec), MaxSpeakers), ctx.Ct);
+        var json = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec.Locales), MaxSpeakers), ctx.Ct);
         // Store the response first: a truncated transcript can then be accepted without a second Azure call.
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, ResponseArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(json)), ctx.Ct);
         var phrases = TranscriptFormatter.ParseResponse(json);
@@ -52,7 +53,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     public static Task WriteTranscript(IArtifactStore artifacts, Recording rec, IReadOnlyList<Phrase> phrases, CancellationToken ct) =>
         artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ct);
 
-    private static string[] Locales(Recording r) => r.Locales.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static string[] Locales(string locales) => locales.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // The client needs a seekable stream to retry, so copy to a file-backed temp stream when the store gives none.
     public static async Task<Stream> OpenAudio(StepContext ctx)

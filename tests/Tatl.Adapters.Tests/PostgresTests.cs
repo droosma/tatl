@@ -88,11 +88,12 @@ public class PostgresTests : IAsyncLifetime
         Assert.Empty(await repository.List(b, default));
         Assert.Single(await repository.List(a, default));
 
-        await repository.Update(recording with { State = RecordingState.Queued, Tags = ["x", "y"] }, default);
+        Assert.True(await repository.UpdateMetadata(a, recording.Id, new RecordingPatch(null, false, null, null, ["x", "y"], null), default));
         var updated = (await repository.Get(a, recording.Id, default))!;
-        Assert.Equal(RecordingState.Queued, updated.State);
         Assert.Equal(["x", "y"], updated.Tags);
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => repository.Update(recording with { Tenant = b }, default));
+        Assert.Equal("a", updated.Title);
+        Assert.False(await repository.UpdateMetadata(b, recording.Id, new RecordingPatch(null, false, "hijack", null, null, null), default));
+        Assert.Equal("a", (await repository.Get(a, recording.Id, default))!.Title);
     }
 
     [Fact]
@@ -267,8 +268,57 @@ public class PostgresTests : IAsyncLifetime
         var at = new DateTimeOffset(2026, 10, 22, 14, 8, 22, TimeSpan.FromHours(2));
         var recording = new Recording(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 10, at, at, "a", [], [], "", RecordingState.Uploaded, null);
         await repository.Add(recording, default);
-        await repository.Update(recording with { RecordedAt = at.AddHours(1) }, default);
+        await repository.UpdateMetadata(tenant, recording.Id, new RecordingPatch(at.AddHours(1), false, null, null, null, null), default);
 
         Assert.Equal(at.AddHours(1), (await repository.Get(tenant, recording.Id, default))!.RecordedAt);
+    }
+
+    private async Task<(PostgresRecordingRepository Repo, TenantId Tenant, Recording Recording)> Seeded(RecordingState state = RecordingState.Uploaded)
+    {
+        var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repository = new PostgresRecordingRepository(db);
+        var tenant = new TenantId("github", "1");
+        var recording = new Recording(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 10, DateTimeOffset.UtcNow, null, "old", [], [], "nl-NL", state, null);
+        await repository.Add(recording, default);
+        return (repository, tenant, recording);
+    }
+
+    // A second context: the form and the worker are different processes.
+    private Task<PostgresRecordingRepository> OtherContext() => Task.FromResult(new PostgresRecordingRepository(NewDb()));
+
+    [Fact]
+    public async Task A_state_change_and_a_title_edit_at_the_same_time_both_survive()
+    {
+        var (worker, tenant, recording) = await Seeded();
+        var form = await OtherContext();
+        var stale = (await worker.Get(tenant, recording.Id, default))!; // the worker holds this snapshot
+        await form.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, "new title", null, null, "en-US"), default);
+        Assert.True(await worker.SetState(stale.Id, RecordingState.Converting, null, null, default));
+
+        var result = (await form.Get(tenant, recording.Id, default))!;
+        Assert.Equal(RecordingState.Converting, result.State);
+        Assert.Equal("new title", result.Title);
+        Assert.Equal("en-US", result.Locales);
+    }
+
+    [Fact]
+    public async Task A_metadata_edit_after_Done_leaves_the_state_alone()
+    {
+        var (repo, tenant, recording) = await Seeded();
+        await repo.SetState(recording.Id, RecordingState.Done, null, null, default);
+        await (await OtherContext()).UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, "x", null, null, null), default);
+        Assert.Equal(RecordingState.Done, (await repo.Get(tenant, recording.Id, default))!.State);
+    }
+
+    [Fact]
+    public async Task SetState_with_a_wrong_expected_state_changes_nothing()
+    {
+        var (repo, tenant, recording) = await Seeded();
+        Assert.False(await repo.SetState(recording.Id, RecordingState.Done, null, RecordingState.Transcribing, default));
+        Assert.Equal(RecordingState.Uploaded, (await repo.Get(tenant, recording.Id, default))!.State);
+        Assert.True(await repo.SetState(recording.Id, RecordingState.Failed, "boom", RecordingState.Uploaded, default));
+        Assert.Equal("boom", (await repo.Get(tenant, recording.Id, default))!.FailureReason);
     }
 }
