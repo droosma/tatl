@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Adapters.Postgres;
 
@@ -90,15 +91,33 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
-              AND (state = 'Failed' OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Done')
+              AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Done')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
             """, ct);
         if (changed == 0) return false;
         // A Leased row left here has an expired lease: hand it back with fresh attempts instead of adding a second job.
         await db.Database.ExecuteSqlAsync($"UPDATE pipeline_jobs SET status = 'Pending', attempts = 0, lease_token = NULL, lease_expires_at = NULL WHERE recording_id = {id} AND status = 'Leased'", ct);
+        // A BlockedQuota recording waits on a deferred job: let it run now instead of adding a second job.
+        await db.Database.ExecuteSqlAsync($"UPDATE pipeline_jobs SET not_before = NULL WHERE recording_id = {id} AND status = 'Pending'", ct);
         await PostgresJobQueue.Insert(db, tenant, id, ct);
         await tx.CommitAsync(ct);
         return true;
+    }
+
+    public async Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
+            WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId}
+              AND (state = 'BlockedAuth' OR (state = 'Done' AND NOT EXISTS (
+                SELECT 1 FROM step_records s WHERE s.provider = recordings.provider AND s.user_id = recordings.user_id
+                    AND s.recording_id = recordings.id AND s.step = {PipelineSteps.Correct})))
+            RETURNING id AS "Value"
+            """).ToListAsync(ct);
+        foreach (var id in ids) await PostgresJobQueue.Insert(db, tenant, id, ct);
+        await tx.CommitAsync(ct);
+        return ids.Count;
     }
 }

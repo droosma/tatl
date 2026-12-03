@@ -16,6 +16,7 @@ public class WorkerTests
         public Task Renew(Lease l, TimeSpan d, CancellationToken ct) { Interlocked.Increment(ref Renewed); return Task.CompletedTask; }
         public Task Release(Lease l, CancellationToken ct) { Released++; return Task.CompletedTask; }
         public Task<Lease?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult(Waiting.TryDequeue(out var l) ? l : null);
+        public Task Defer(Lease l, DateTimeOffset notBefore, CancellationToken ct) => Task.CompletedTask;
         public Task Complete(Lease l, CancellationToken ct) { Completed = "yes"; return Task.CompletedTask; }
         public Task Fail(Lease l, string reason, CancellationToken ct) { Failed = reason; return Task.CompletedTask; }
     }
@@ -33,6 +34,7 @@ public class WorkerTests
         }
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
+        public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class NoSteps : IStepStore, IArtifactStore

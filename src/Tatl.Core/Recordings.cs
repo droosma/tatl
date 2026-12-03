@@ -1,6 +1,6 @@
 namespace Tatl.Core;
 
-public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Done, Failed }
+public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota }
 
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
@@ -25,9 +25,12 @@ public interface IRecordingRepository
 
     /// <summary>
     /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, Converting, Transcribing or Done
-    /// when no live job exists. False when not allowed; concurrent calls give one true.
+    /// when no live job exists. BlockedAuth counts as Failed. BlockedQuota clears the not-before time of its waiting job. False when not allowed; concurrent calls give one true.
     /// </summary>
     Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);
+
+    /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
+    Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);
 }
 
 public interface IArtifactStore

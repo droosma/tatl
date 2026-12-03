@@ -16,6 +16,7 @@ public sealed class PipelineJobRow
     public int Attempts { get; set; }
     public string? FailureReason { get; set; }
     public DateTimeOffset EnqueuedAt { get; set; }
+    public DateTimeOffset? NotBefore { get; set; }
 }
 
 public sealed class StepRecordRow
@@ -75,7 +76,7 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
                 lease_expires_at = now() + make_interval(secs => {seconds})
             WHERE id = (
                 SELECT id FROM pipeline_jobs
-                WHERE status = 'Pending' OR (status = 'Leased' AND lease_expires_at < now())
+                WHERE (status = 'Pending' AND (not_before IS NULL OR not_before <= now())) OR (status = 'Leased' AND lease_expires_at < now())
                 ORDER BY enqueued_at
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1)
@@ -95,6 +96,11 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
 
     public Task Release(Lease lease, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         UPDATE pipeline_jobs SET status = 'Pending', lease_token = NULL, lease_expires_at = NULL, attempts = GREATEST(attempts - 1, 0)
+        WHERE id = {lease.JobId} AND lease_token = {lease.Token} AND status = 'Leased'
+        """, ct);
+
+    public Task Defer(Lease lease, DateTimeOffset notBefore, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        UPDATE pipeline_jobs SET status = 'Pending', not_before = {notBefore.ToUniversalTime()}, lease_token = NULL, lease_expires_at = NULL, attempts = GREATEST(attempts - 1, 0)
         WHERE id = {lease.JobId} AND lease_token = {lease.Token} AND status = 'Leased'
         """, ct);
 
