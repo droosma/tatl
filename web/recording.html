@@ -4,7 +4,7 @@
 <link rel="manifest" href="/manifest.webmanifest"></head>
 <body>
 <h1>Recording</h1>
-<p><a href="/">Recordings</a> · <a href="/.auth/logout">Sign out</a></p>
+<div><a href="/">Recordings</a> · <form method="post" action="/.auth/logout" style="display:inline"><button type="submit">Sign out</button></form></div>
 <section id="pipeline" aria-live="polite">
   <p>State: <strong id="state"></strong></p>
   <p id="reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
