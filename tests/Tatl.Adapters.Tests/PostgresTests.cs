@@ -264,7 +264,7 @@ public class PostgresTests : IAsyncLifetime
             """);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO recordings (id, provider, user_id, file_name, content_type, size_bytes, uploaded_at, title, attendees, tags, state, locales)
-            VALUES ({recording}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', '{}', '{}', 'Done', 'nl-NL')
+            VALUES ({recording}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', ARRAY[]::text[], ARRAY[]::text[], 'Done', 'nl-NL')
             """);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO step_records (recording_id, step, fingerprint, artifact_name, completed_at) VALUES ({recording}, 'convert', 'f', 'audio.wav', now())
