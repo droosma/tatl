@@ -44,15 +44,30 @@ public sealed class PostgresStepStore(TatlDbContext db) : IStepStore
 /// <summary>A job queue with leases. FOR UPDATE SKIP LOCKED makes concurrent workers pick different jobs.</summary>
 public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
 {
-    public Task Enqueue(TenantId tenant, Guid recordingId, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+    public const int MaxAttempts = 3;
+
+    /// <summary>The partial unique index on live jobs makes a second insert a no-op.</summary>
+    public async Task<bool> Enqueue(TenantId tenant, Guid recordingId, CancellationToken ct) => await Insert(db, tenant, recordingId, ct) > 0;
+
+    internal static Task<int> Insert(TatlDbContext db, TenantId tenant, Guid recordingId, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         INSERT INTO pipeline_jobs (id, provider, user_id, recording_id, status, attempts, enqueued_at)
         VALUES ({Guid.NewGuid()}, {tenant.Provider}, {tenant.UserId}, {recordingId}, 'Pending', 0, now())
+        ON CONFLICT (recording_id) WHERE status IN ('Pending', 'Leased') DO NOTHING
         """, ct);
 
     public async Task<Lease?> Lease(TimeSpan duration, CancellationToken ct)
     {
         var token = Guid.NewGuid();
         var seconds = duration.TotalSeconds;
+        // A job whose lease expired after the last attempt fails for good, and so does its recording.
+        await db.Database.ExecuteSqlAsync($"""
+            WITH dead AS (
+                UPDATE pipeline_jobs SET status = 'Failed', failure_reason = 'internal', lease_token = NULL, lease_expires_at = NULL
+                WHERE status = 'Leased' AND lease_expires_at < now() AND attempts >= {MaxAttempts}
+                RETURNING provider, user_id, recording_id)
+            UPDATE recordings r SET state = 'Failed', failure_reason = 'internal'
+            FROM dead d WHERE r.id = d.recording_id AND r.provider = d.provider AND r.user_id = d.user_id
+            """, ct);
         var rows = await db.Database.SqlQuery<LeasedRow>($"""
             UPDATE pipeline_jobs SET status = 'Leased', lease_token = {token}, attempts = attempts + 1,
                 lease_expires_at = now() + make_interval(secs => {seconds})
@@ -66,6 +81,20 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
             """).ToListAsync(ct);
         return rows.Count == 0 ? null : new Lease(rows[0].Id, token, new TenantId(rows[0].Provider, rows[0].UserId), rows[0].RecordingId);
     }
+
+    public Task Renew(Lease lease, TimeSpan duration, CancellationToken ct)
+    {
+        var seconds = duration.TotalSeconds;
+        return db.Database.ExecuteSqlAsync($"""
+            UPDATE pipeline_jobs SET lease_expires_at = now() + make_interval(secs => {seconds})
+            WHERE id = {lease.JobId} AND lease_token = {lease.Token} AND status = 'Leased'
+            """, ct);
+    }
+
+    public Task Release(Lease lease, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
+        UPDATE pipeline_jobs SET status = 'Pending', lease_token = NULL, lease_expires_at = NULL, attempts = GREATEST(attempts - 1, 0)
+        WHERE id = {lease.JobId} AND lease_token = {lease.Token} AND status = 'Leased'
+        """, ct);
 
     public Task Complete(Lease lease, CancellationToken ct) => Finish(lease, "Done", null, ct);
 

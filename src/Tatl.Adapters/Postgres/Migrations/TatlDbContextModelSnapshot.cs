@@ -95,6 +95,11 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.HasKey("Id")
                         .HasName("pk_pipeline_jobs");
 
+                    b.HasIndex("RecordingId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pipeline_jobs_recording_id")
+                        .HasFilter("status IN ('Pending', 'Leased')");
+
                     b.HasIndex("Status", "EnqueuedAt")
                         .HasDatabaseName("ix_pipeline_jobs_status_enqueued_at");
 

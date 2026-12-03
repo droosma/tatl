@@ -10,17 +10,7 @@ namespace Tatl.Host.Tests;
 
 public class RetryTests : IDisposable
 {
-    private sealed class Jobs : IJobQueue
-    {
-        public readonly List<Guid> Enqueued = [];
-        public Task Enqueue(TenantId t, Guid id, CancellationToken ct) { Enqueued.Add(id); return Task.CompletedTask; }
-        public Task<Lease?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult<Lease?>(null);
-        public Task Complete(Lease l, CancellationToken ct) => Task.CompletedTask;
-        public Task Fail(Lease l, string r, CancellationToken ct) => Task.CompletedTask;
-    }
-
     private readonly MemoryRecordings recordings = new();
-    private readonly Jobs jobs = new();
     private readonly WebApplicationFactory<Program> host;
 
     public RetryTests() =>
@@ -31,7 +21,6 @@ public class RetryTests : IDisposable
             .ConfigureServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
-                services.AddSingleton<IJobQueue>(jobs);
             }));
 
     public void Dispose() => host.Dispose();
@@ -59,7 +48,18 @@ public class RetryTests : IDisposable
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal(RecordingState.Queued, recordings.Items[r.Id].State);
         Assert.Null(recordings.Items[r.Id].FailureReason);
-        Assert.Equal([r.Id], jobs.Enqueued);
+        Assert.Equal([r.Id], recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Retry_from_Transcribing_is_202_without_a_live_job_and_409_with_one()
+    {
+        var r = Add(RecordingState.Transcribing);
+        var client = await SignedIn("1");
+        recordings.LiveJob = true;
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+        recordings.LiveJob = false;
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class RetryTests : IDisposable
     {
         var r = Add(RecordingState.Done);
         Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
-        Assert.Empty(jobs.Enqueued);
+        Assert.Empty(recordings.Retried);
     }
 
     [Fact]

@@ -27,6 +27,17 @@ public sealed class MemoryRecordings : IRecordingRepository
     public Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Recording>>(Items.Values.Where(r => r.Tenant == tenant).ToList());
     public Task Update(Recording recording, CancellationToken ct) { Items[recording.Id] = recording; return Task.CompletedTask; }
+    public Task QueueUploaded(Recording recording, CancellationToken ct) => Update(recording with { State = RecordingState.Queued, FailureReason = null }, ct);
+    public bool LiveJob;
+    public readonly List<Guid> Retried = [];
+    public Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(false);
+        if (r.State != RecordingState.Failed && (LiveJob || r.State is RecordingState.Done)) return Task.FromResult(false);
+        Items[id] = r with { State = RecordingState.Queued, FailureReason = null };
+        Retried.Add(id);
+        return Task.FromResult(true);
+    }
 }
 
 public class UploadTests : IDisposable

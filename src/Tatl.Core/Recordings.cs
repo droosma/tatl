@@ -13,6 +13,15 @@ public interface IRecordingRepository
     Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct);
     Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct);
     Task Update(Recording recording, CancellationToken ct);
+
+    /// <summary>Sets Queued and enqueues a job in one transaction.</summary>
+    Task QueueUploaded(Recording recording, CancellationToken ct);
+
+    /// <summary>
+    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, Converting or Transcribing
+    /// when no live job exists. False when not allowed; concurrent calls give one true.
+    /// </summary>
+    Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);
 }
 
 public interface IArtifactStore

@@ -135,6 +135,106 @@ public class PostgresTests : IAsyncLifetime
         Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
     }
 
+    private static readonly TenantId One = new("github", "1");
+
+    private async Task<Recording> AddRecording(RecordingState state)
+    {
+        var r = new Recording(Guid.NewGuid(), One, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "", state, null);
+        await new PostgresRecordingRepository(NewDb()).Add(r, default);
+        return r;
+    }
+
+    private async Task Migrate()
+    {
+        using var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+    }
+
+    [Fact]
+    public async Task Enqueue_twice_leaves_one_live_job()
+    {
+        await Migrate();
+        var queue = new PostgresJobQueue(NewDb());
+        var id = Guid.NewGuid();
+        Assert.True(await queue.Enqueue(One, id, default));
+        Assert.False(await queue.Enqueue(One, id, default));
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync(j => j.RecordingId == id));
+    }
+
+    [Fact]
+    public async Task Concurrent_retries_give_one_success_and_one_live_job()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.Failed);
+        var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(
+            () => new PostgresRecordingRepository(NewDb()).TryMarkQueuedForRetry(One, r.Id, default))));
+        Assert.Equal(1, results.Count(x => x));
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync(j => j.RecordingId == r.Id && (j.Status == "Pending" || j.Status == "Leased")));
+        Assert.Equal("Queued", (await NewDb().Recordings.AsNoTracking().SingleAsync(x => x.Id == r.Id)).State);
+    }
+
+    [Fact]
+    public async Task Retry_from_Transcribing_needs_no_live_job()
+    {
+        await Migrate();
+        var stuck = await AddRecording(RecordingState.Transcribing);
+        var repo = new PostgresRecordingRepository(NewDb());
+        Assert.True(await repo.TryMarkQueuedForRetry(One, stuck.Id, default));   // no job: stuck
+        Assert.False(await repo.TryMarkQueuedForRetry(One, stuck.Id, default));  // live Pending job
+
+        var queue = new PostgresJobQueue(NewDb());
+        var lease = (await queue.Lease(TimeSpan.FromMilliseconds(50), default))!;
+        await Task.Delay(200); // lease expired: the worker is gone
+        Assert.True(await repo.TryMarkQueuedForRetry(One, stuck.Id, default));
+        var job = await NewDb().PipelineJobs.AsNoTracking().SingleAsync(j => j.RecordingId == stuck.Id);
+        Assert.Equal(("Pending", lease.JobId), (job.Status, job.Id));
+        Assert.False(await repo.TryMarkQueuedForRetry(One, (await AddRecording(RecordingState.Done)).Id, default));
+    }
+
+    [Fact]
+    public async Task Renewed_lease_is_not_leased_by_a_second_worker()
+    {
+        await Migrate();
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, Guid.NewGuid(), default);
+        var lease = (await queue.Lease(TimeSpan.FromMilliseconds(300), default))!;
+        await Task.Delay(150);
+        await queue.Renew(lease, TimeSpan.FromMinutes(1), default);
+        await Task.Delay(300); // past the first expiry
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+    }
+
+    [Fact]
+    public async Task Released_job_is_leased_at_once_without_using_an_attempt()
+    {
+        await Migrate();
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, Guid.NewGuid(), default);
+        var lease = (await queue.Lease(TimeSpan.FromMinutes(1), default))!;
+        await queue.Release(lease, default);
+        Assert.NotNull(await queue.Lease(TimeSpan.FromMinutes(1), default));
+        Assert.Equal(1, (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Attempts);
+    }
+
+    [Fact]
+    public async Task After_three_attempts_the_job_and_the_recording_fail_for_good()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.Transcribing);
+        var queue = new PostgresJobQueue(NewDb());
+        await queue.Enqueue(One, r.Id, default);
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.NotNull(await queue.Lease(TimeSpan.FromMilliseconds(30), default));
+            await Task.Delay(100);
+        }
+
+        Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
+        Assert.Equal("Failed", (await NewDb().PipelineJobs.AsNoTracking().SingleAsync()).Status);
+        var row = await NewDb().Recordings.AsNoTracking().SingleAsync(x => x.Id == r.Id);
+        Assert.Equal(("Failed", "internal"), (row.State, row.FailureReason));
+    }
+
     [Fact]
     public async Task Step_store_upserts()
     {

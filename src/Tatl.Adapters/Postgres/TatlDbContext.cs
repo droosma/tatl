@@ -23,6 +23,7 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
             e.ToTable("pipeline_jobs");
             e.HasKey(r => r.Id);
             e.HasIndex(r => new { r.Status, r.EnqueuedAt });
+            e.HasIndex(r => r.RecordingId).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
         });
         modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.RecordingId, r.Step });
         modelBuilder.Entity<RecordingRow>(e =>
