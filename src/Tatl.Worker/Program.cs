@@ -9,7 +9,7 @@ using Tatl.Worker;
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddDbContext<TatlDbContext>(options =>
     TatlDbContext.Configure(options, builder.Configuration.GetConnectionString("Tatl") ?? throw new InvalidOperationException("ConnectionStrings:Tatl is required.")));
-builder.Services.AddSingleton<IArtifactStore>(new DiskArtifactStore(builder.Configuration["Storage:DataRoot"] ?? "data"));
+TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
 builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
 builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
 builder.Services.AddScoped<IStepStore, PostgresStepStore>();

@@ -10,7 +10,6 @@ using Tatl.Host;
 var builder = WebApplication.CreateBuilder(args);
 
 // Cookie keys must survive restarts. They go to Postgres when ConnectionStrings:Tatl is set.
-// The host does not migrate the schema: apply the migrations before start.
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("tatl");
 if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connectionString)
 {
@@ -25,8 +24,9 @@ builder.AddTatlAuth();
 builder.AddTatlRecordings();
 var app = builder.Build();
 
-// Opt-in for the e2e run on a fresh database. Production applies the migrations before start.
-if (app.Configuration.GetValue<bool>("Database:MigrateOnStart"))
+// Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
+if (app.Configuration.GetValue("Database:MigrateOnStart", app.Environment.IsDevelopment())
+    && app.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<TatlDbContext>().Database.MigrateAsync();

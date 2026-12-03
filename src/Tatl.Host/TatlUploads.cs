@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Options;
 using tusdotnet;
 using tusdotnet.Models;
 using tusdotnet.Models.Configuration;
@@ -25,14 +26,10 @@ public static class TatlUploads
 
     public static void AddTatlRecordings(this WebApplicationBuilder builder)
     {
-        var dataRoot = builder.Configuration["Storage:DataRoot"] ?? "data";
-        builder.Services.AddSingleton<IArtifactStore>(new DiskArtifactStore(dataRoot));
+        TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
         builder.Services.AddSingleton<IRecordingEvents, NoopRecordingEvents>();
-        var dataRootFull = Path.GetFullPath(dataRoot, builder.Environment.ContentRootPath);
-        var tusDir = Directory.CreateDirectory(Path.Combine(dataRootFull, ".tus")).FullName;
-        var store = new TusDiskStore(tusDir);
-        builder.Services.AddSingleton(store);
-        builder.Services.AddSingleton(sp => new UploadSweeper(store, tusDir, sp));
+        builder.Services.AddSingleton(sp => new TusDiskStore(TusDir(sp)));
+        builder.Services.AddSingleton(sp => new UploadSweeper(sp.GetRequiredService<TusDiskStore>(), TusDir(sp), sp));
         builder.Services.AddHostedService<UploadSweepService>();
         if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
         {
@@ -41,6 +38,10 @@ public static class TatlUploads
             builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
         }
     }
+
+    // Reading the options value throws OptionsValidationException when Storage:DataRoot is missing or relative.
+    private static string TusDir(IServiceProvider sp) =>
+        Directory.CreateDirectory(Path.Combine(sp.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot, ".tus")).FullName;
 
     public static void MapTatlUploads(this WebApplication app)
     {
