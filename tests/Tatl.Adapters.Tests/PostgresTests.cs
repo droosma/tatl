@@ -175,7 +175,7 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Retry_from_Transcribing_needs_no_live_job()
+    public async Task Retry_from_Transcribing_or_Done_needs_no_live_job()
     {
         await Migrate();
         var stuck = await AddRecording(RecordingState.Transcribing);
@@ -189,7 +189,7 @@ public class PostgresTests : IAsyncLifetime
         Assert.True(await repo.TryMarkQueuedForRetry(One, stuck.Id, default));
         var job = await NewDb().PipelineJobs.AsNoTracking().SingleAsync(j => j.RecordingId == stuck.Id);
         Assert.Equal(("Pending", lease.JobId), (job.Status, job.Id));
-        Assert.False(await repo.TryMarkQueuedForRetry(One, (await AddRecording(RecordingState.Done)).Id, default));
+        Assert.True(await repo.TryMarkQueuedForRetry(One, (await AddRecording(RecordingState.Done)).Id, default)); // the host allows Done only for an outdated transcript
     }
 
     [Fact]
