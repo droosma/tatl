@@ -8,7 +8,7 @@
 
 ## Next action
 
-Run the smoke runbook in PR #33 (real phone and Azure Speech key). Then finish #10 (share target) and #11 (audit). After that, resolve the open questions in `DESIGN.md` and cut slice 2 (Correct and Summarize).
+Run the smoke runbook below with a real phone and a real Azure Speech key (issues #31 and #36). Then resolve the open questions in `DESIGN.md` and cut slice 2 (Correct and Summarize).
 
 ---
 
@@ -33,8 +33,18 @@ Run the smoke runbook in PR #33 (real phone and Azure Speech key). Then finish #
 ## Current state
 
 - **Repo:** https://github.com/droosma/tatl (private), branch `main`.
-- **Code:** slice 1 code is complete except #10 and #11 (audit in #18). The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
+- **Code:** slice 1 and its hardening (#38, audit #50) are complete. The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
 - **Step names:** `convert` and `transcribe`. **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`.
+- **Smoke runbook** (owner):
+  1. Follow `README.md`: `.env`, `docker compose up -d`, a Data Protection PFX, `Storage__DataRoot`, GitHub OAuth app with the tunnel callback URL. Set `Auth__AllowedUsers=github:<your numeric id>`.
+  2. Start the host once (it migrates in Development), then the worker. Both need the same PFX and data root.
+  3. Open the tunnel (`devtunnel host -p 5023 --allow-anonymous`). The fake login does not work through it. Sign in with GitHub.
+  4. In Settings, save the Speech endpoint and key.
+  5. Share an audio file from Android to Tatl. Check the upload resumes after you switch the network off and on.
+  6. Check the recording reaches `Done` and `transcript.raw.txt` downloads.
+  7. Check a failure: remove the key and retry. The task page shows `speech-not-configured` or `speech-auth` with the Settings link. Fix it and Retry.
+  8. Check the database dump holds no readable Speech key or cookie key.
+  Report any reason `internal`: the worker log has the detail.
 - **Not done in slice 1:** Correct, Summarize, questions, tags and the vault. A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
 - **Files:**
   - `src/Tatl.Core`: records, ports and `PipelineRunner`. `src/Tatl.Adapters`: Postgres and disk. `src/Tatl.Pipeline`: steps. `src/Tatl.Host`, `src/Tatl.Worker`, `web/`.

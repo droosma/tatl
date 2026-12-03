@@ -16,6 +16,10 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
 }
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("ConnectionStrings:Tatl is required outside Development: the Data Protection key ring lives in Postgres.");
+}
 else
 {
     builder.Services.AddDataProtection().SetApplicationName("tatl");
