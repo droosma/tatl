@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title>
-<link rel="manifest" href="/manifest.webmanifest"></head>
+<link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body>
 <h1>Recording</h1>
-<div><a href="/">Recordings</a> · <form method="post" action="/.auth/logout" style="display:inline"><button type="submit">Sign out</button></form></div>
+<nav><a href="/">Recordings</a><form method="post" action="/.auth/logout"><button type="submit">Sign out</button></form></nav>
 <section id="pipeline" aria-live="polite">
   <p>State: <strong id="state"></strong></p>
   <p id="reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
@@ -12,15 +12,15 @@
   <a id="download" hidden>Download raw transcript</a>
 </section>
 <form id="form">
-  <p><label>Recorded at <input id="recordedAt" type="datetime-local" step="1"></label></p>
-  <p><label>Title <input id="title" size="50"></label> <span id="e-title" role="alert"></span></p>
-  <p><label>Attendees (comma separated) <input id="attendees" size="50"></label> <span id="e-attendees" role="alert"></span></p>
-  <p><label>Tags (comma separated) <input id="tags" size="50"></label> <span id="e-tags" role="alert"></span></p>
-  <p><label>Locales <input id="locales" placeholder="nl-NL,en-US"></label> <span id="e-locales" role="alert"></span></p>
+  <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
+  <p><label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></p>
+  <p><label for="attendees">Attendees (comma separated)</label><input id="attendees"> <span id="e-attendees" role="alert"></span></p>
+  <p><label for="tags">Tags (comma separated)</label><input id="tags"> <span id="e-tags" role="alert"></span></p>
+  <p><label for="locales">Locales</label><input id="locales" placeholder="nl-NL,en-US"> <span id="e-locales" role="alert"></span></p>
   <button type="submit">Save</button>
 </form>
 <p id="status" role="status"></p>
-<p id="upload" hidden><progress id="progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+<p id="upload" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module">
   import { viewModel, loadError } from '/lib/status.js';
