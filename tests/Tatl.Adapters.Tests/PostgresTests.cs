@@ -27,6 +27,7 @@ public class PostgresTests : IAsyncLifetime
         services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, postgres.GetConnectionString()));
         services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
         services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
+        services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
         return services.BuildServiceProvider();
     }
 
@@ -70,6 +71,41 @@ public class PostgresTests : IAsyncLifetime
 
         await store.Delete(one, default);
         Assert.Null(await store.Get(one, default));
+    }
+
+    [Fact]
+    public async Task Claude_store_encrypts_per_tenant_and_model_only_save_keeps_token_and_saved_at()
+    {
+        const string token = "sk-ant-oat01-0123456789abcdefWXYZ";
+        var a = TenantId.Parse("github:1");
+        var b = TenantId.Parse("github:2");
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var store = services.GetRequiredService<IClaudeConnectionStore>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(a, null, "haiku", default));
+        await store.Save(a, token, "haiku", default);
+        Assert.Equal(token, await store.UnprotectToken(a, default));
+        Assert.DoesNotContain(token, (await db.ClaudeConnections.AsNoTracking().SingleAsync()).ProtectedToken);
+        var first = (await store.Get(a, default))!;
+        Assert.Equal("WXYZ", first.TokenLast4);
+
+        await store.Save(a, null, "sonnet", default);
+        var second = (await store.Get(a, default))!;
+        Assert.Equal("sonnet", second.Model);
+        Assert.Equal(first.SavedAt, second.SavedAt);
+        Assert.Equal(token, await store.UnprotectToken(a, default));
+
+        // A token copied to another tenant's row does not decrypt there.
+        await store.Save(b, token, "haiku", default);
+        var copied = (await db.ClaudeConnections.AsNoTracking().SingleAsync(r => r.UserId == "1")).ProtectedToken;
+        await db.ClaudeConnections.Where(r => r.UserId == "2").ExecuteUpdateAsync(u => u.SetProperty(r => r.ProtectedToken, copied));
+        Assert.Null(await store.UnprotectToken(b, default));
+
+        await store.Delete(a, default);
+        Assert.Null(await store.Get(a, default));
+        Assert.Null(await store.UnprotectToken(a, default));
     }
 
     private sealed class CountingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
