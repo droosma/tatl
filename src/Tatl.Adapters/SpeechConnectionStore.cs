@@ -16,7 +16,8 @@ public sealed class SpeechKeyProtector(IDataProtectionProvider provider) : ISpee
 
 public sealed class SpeechConnectionRow
 {
-    public string Tenant { get; set; } = "";
+    public string Provider { get; set; } = "";
+    public string UserId { get; set; } = "";
     public string Endpoint { get; set; } = "";
     public string ProtectedKey { get; set; } = "";
     public string KeyLast4 { get; set; } = "";
@@ -27,10 +28,10 @@ public sealed class SpeechConnectionStore(TatlDbContext db, ISpeechKeyProtector 
 {
     public async Task Save(TenantId tenant, Uri endpoint, string plainKey, CancellationToken ct)
     {
-        var row = await db.SpeechConnections.FindAsync([tenant.Value], ct);
+        var row = await db.SpeechConnections.FindAsync([tenant.Provider, tenant.UserId], ct);
         if (row is null)
         {
-            db.SpeechConnections.Add(row = new SpeechConnectionRow { Tenant = tenant.Value });
+            db.SpeechConnections.Add(row = new SpeechConnectionRow { Provider = tenant.Provider, UserId = tenant.UserId });
         }
 
         row.Endpoint = endpoint.AbsoluteUri;
@@ -41,15 +42,15 @@ public sealed class SpeechConnectionStore(TatlDbContext db, ISpeechKeyProtector 
     }
 
     public async Task<SpeechConnection?> Get(TenantId tenant, CancellationToken ct) =>
-        await db.SpeechConnections.AsNoTracking().Where(r => r.Tenant == tenant.Value).FirstOrDefaultAsync(ct) is { } r
+        await db.SpeechConnections.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).FirstOrDefaultAsync(ct) is { } r
             ? new SpeechConnection(tenant, new Uri(r.Endpoint), r.KeyLast4, r.UpdatedAt)
             : null;
 
     public async Task<string?> UnprotectKey(TenantId tenant, CancellationToken ct) =>
-        await db.SpeechConnections.AsNoTracking().Where(r => r.Tenant == tenant.Value).Select(r => r.ProtectedKey).FirstOrDefaultAsync(ct) is { } p
+        await db.SpeechConnections.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).Select(r => r.ProtectedKey).FirstOrDefaultAsync(ct) is { } p
             ? protector.Unprotect(p)
             : null;
 
     public async Task Delete(TenantId tenant, CancellationToken ct) =>
-        await db.SpeechConnections.Where(r => r.Tenant == tenant.Value).ExecuteDeleteAsync(ct);
+        await db.SpeechConnections.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).ExecuteDeleteAsync(ct);
 }

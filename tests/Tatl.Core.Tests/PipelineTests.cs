@@ -26,8 +26,8 @@ public class PipelineTests
     private sealed class Steps : IStepStore
     {
         public readonly Dictionary<string, StepRecord> Items = new();
-        public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Items.GetValueOrDefault(step));
-        public Task Put(StepRecord r, CancellationToken ct) { Items[r.Step] = r; return Task.CompletedTask; }
+        public Task<StepRecord?> Get(TenantId t, Guid id, string step, CancellationToken ct) => Task.FromResult(Items.GetValueOrDefault(step));
+        public Task Put(TenantId t, StepRecord r, CancellationToken ct) { Items[r.Step] = r; return Task.CompletedTask; }
     }
 
     private sealed class Artifacts : IArtifactStore
@@ -65,7 +65,7 @@ public class PipelineTests
     private readonly Artifacts artifacts = new();
     private readonly List<string> calls = [];
     private readonly Step a, b;
-    private readonly Recording recording = new(Guid.NewGuid(), new TenantId("github:1"), "a.m4a", "audio/mp4", 1,
+    private readonly Recording recording = new(Guid.NewGuid(), TenantId.Parse("github:1"), "a.m4a", "audio/mp4", 1,
         DateTimeOffset.UtcNow, null, "t", [], [], "", RecordingState.Queued, null);
 
     public PipelineTests()

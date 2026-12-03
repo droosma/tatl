@@ -24,24 +24,8 @@ public static class TatlUploads
     public const string DefaultLocales = "nl-NL,en-US";
     private const int MaxTitleLength = 200;
 
-    public static void AddTatlRecordings(this WebApplicationBuilder builder)
-    {
-        TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
-        builder.Services.AddSingleton<IRecordingEvents, NoopRecordingEvents>();
-        builder.Services.AddSingleton(sp => new TusDiskStore(TusDir(sp)));
-        builder.Services.AddSingleton(sp => new UploadSweeper(sp.GetRequiredService<TusDiskStore>(), TusDir(sp), sp));
-        builder.Services.AddHostedService<UploadSweepService>();
-        if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
-        {
-            builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
-            builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
-            builder.Services.AddScoped<IStepStore, PostgresStepStore>();
-            builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
-        }
-    }
-
     // Reading the options value throws OptionsValidationException when Storage:DataRoot is missing or relative.
-    private static string TusDir(IServiceProvider sp) =>
+    internal static string TusDir(IServiceProvider sp) =>
         Directory.CreateDirectory(Path.Combine(sp.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot, ".tus")).FullName;
 
     public static void MapTatlUploads(this WebApplication app)
@@ -65,42 +49,25 @@ public static class TatlUploads
                     return Task.CompletedTask;
                 },
                 // The creator owns the upload. Anyone else gets 404, as if it did not exist.
-                OnCreateCompleteAsync = ctx => File.WriteAllTextAsync(OwnerPath(dir, ctx.FileId), Tenant(ctx.HttpContext).Value, ctx.CancellationToken),
+                OnCreateCompleteAsync = ctx => File.WriteAllTextAsync(OwnerPath(dir, ctx.FileId), Tenant(ctx.HttpContext).ToString(), ctx.CancellationToken),
                 OnAuthorizeAsync = async ctx =>
                 {
                     if (ctx.FileId is null) return;
                     var owner = await ReadOwner(dir, ctx.FileId, ctx.CancellationToken);
-                    if (owner is null || owner.Value != Tenant(ctx.HttpContext)) ctx.FailRequest(HttpStatusCode.NotFound);
+                    if (owner is null || owner != Tenant(ctx.HttpContext)) ctx.FailRequest(HttpStatusCode.NotFound);
                 },
                 OnFileCompleteAsync = ctx => Complete(ctx, store, dir),
             },
         })).RequireAuthorization(TatlAuth.AllowedPolicy);
-
-        // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
-        app.MapPost("/api/recordings/{id:guid}/retry", async (Guid id, HttpContext context,
-            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository, [Microsoft.AspNetCore.Mvc.FromServices] IArtifactStore artifacts,
-            [Microsoft.AspNetCore.Mvc.FromServices] IStepStore? steps) =>
-        {
-            var tenant = Tenant(context);
-            if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
-            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed).
-            if (recording.State == RecordingState.Done && !await TatlRecordings.TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
-                return Results.Conflict();
-            return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
-        }).RequireAuthorization(TatlAuth.AllowedPolicy);
     }
 
-    private static TenantId Tenant(HttpContext context)
-    {
-        var caller = context.Caller();
-        return new TenantId(caller.Provider, caller.UserId);
-    }
+    private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());
 
     internal static string OwnerPath(string dir, string fileId) => Path.Combine(dir, fileId + ".owner");
 
     // The id comes from the URL. Only a plain id may reach the file system.
     internal static async Task<TenantId?> ReadOwner(string dir, string fileId, CancellationToken ct) =>
-        fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? new TenantId(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
+        fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? TenantId.Parse(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
 
     // The request token is not used: a client disconnect must not leave a complete upload without a recording.
     private static async Task Complete(FileCompleteContext ctx, TusDiskStore store, string dir)
@@ -133,7 +100,7 @@ public static class TatlUploads
         {
             await using (var content = await file.GetContentAsync(ct))
             {
-                await services.GetRequiredService<IArtifactStore>().Write(tenant, id, "original" + Extension(fileName), content, ct);
+                await services.GetRequiredService<IArtifactStore>().Write(tenant, id, ArtifactNames.Original(fileName), content, ct);
             }
 
             recording = new Recording(id, tenant, fileName, Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream",
@@ -146,10 +113,6 @@ public static class TatlUploads
         File.Delete(OwnerPath(dir, fileId));
         return id;
     }
-
-    /// <summary>A short alphanumeric extension from the client file name, or none.</summary>
-    private static string Extension(string fileName) =>
-        Path.GetExtension(fileName) is { Length: > 1 and <= 10 } ext && ext.Skip(1).All(char.IsAsciiLetterOrDigit) ? ext.ToLowerInvariant() : "";
 }
 
 /// <summary>Finishes complete uploads that have no recording yet, then removes expired incomplete uploads and their owner files.</summary>

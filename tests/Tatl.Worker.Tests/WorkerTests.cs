@@ -37,8 +37,8 @@ public class WorkerTests
 
     private sealed class NoSteps : IStepStore, IArtifactStore
     {
-        public Task<StepRecord?> Get(Guid id, string s, CancellationToken ct) => Task.FromResult<StepRecord?>(null);
-        public Task Put(StepRecord r, CancellationToken ct) => Task.CompletedTask;
+        public Task<StepRecord?> Get(TenantId t, Guid id, string s, CancellationToken ct) => Task.FromResult<StepRecord?>(null);
+        public Task Put(TenantId t, StepRecord r, CancellationToken ct) => Task.CompletedTask;
         public Task Write(TenantId t, Guid id, string n, Stream c, CancellationToken ct) => Task.CompletedTask;
         public Task<Stream?> OpenRead(TenantId t, Guid id, string n, CancellationToken ct) => Task.FromResult<Stream?>(null);
         public string LocalPath(TenantId t, Guid id, string n) => n;
@@ -69,7 +69,7 @@ public class WorkerTests
 
     private (Worker, Jobs, Repo) Setup(params IPipelineStep[] steps)
     {
-        var tenant = new TenantId("github:1");
+        var tenant = TenantId.Parse("github:1");
         var recording = new Recording(Guid.NewGuid(), tenant, "a", "a", 1, DateTimeOffset.UtcNow, null, "t", [], [], "", RecordingState.Queued, null);
         var jobs = new Jobs();
         jobs.Waiting.Enqueue(new Lease(Guid.NewGuid(), Guid.NewGuid(), tenant, recording.Id));

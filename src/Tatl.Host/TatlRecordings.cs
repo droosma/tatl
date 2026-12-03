@@ -2,15 +2,34 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Tatl.Adapters;
+using Tatl.Adapters.Postgres;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
 using Tatl.Pipeline;
+using tusdotnet.Stores;
 
 namespace Tatl.Host;
 
 /// <summary>Recording list, detail and metadata edit. The tenant comes from the login, never from the request.</summary>
 public static class TatlRecordings
 {
+    public static void AddTatlRecordings(this WebApplicationBuilder builder)
+    {
+        TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
+        builder.Services.AddSingleton<IRecordingEvents, NoopRecordingEvents>();
+        builder.Services.AddSingleton(sp => new TusDiskStore(TatlUploads.TusDir(sp)));
+        builder.Services.AddSingleton(sp => new UploadSweeper(sp.GetRequiredService<TusDiskStore>(), TatlUploads.TusDir(sp), sp));
+        builder.Services.AddHostedService<UploadSweepService>();
+        if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
+        {
+            builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
+            builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
+            builder.Services.AddScoped<IStepStore, PostgresStepStore>();
+            builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
+        }
+    }
+
     public static void MapTatlRecordings(this WebApplication app)
     {
         var group = app.MapGroup("/api/recordings").RequireAuthorization(TatlAuth.AllowedPolicy);
@@ -60,13 +79,26 @@ public static class TatlRecordings
             if (!await repository.UpdateMetadata(tenant, id, patch, ct)) return Results.NotFound();
             return await repository.Get(tenant, id, ct) is { } updated ? await View(context, updated, artifacts, steps) : Results.NotFound();
         });
+
+        // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
+        group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
+            [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+            [FromServices] IStepStore? steps) =>
+        {
+            var tenant = Tenant(context);
+            if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
+            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed).
+            if (recording.State == RecordingState.Done && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
+                return Results.Conflict();
+            return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
+        });
     }
 
     /// <summary>True when the recording is Done and its stored Transcribe fingerprint differs from the current one (for example after a locale change).</summary>
     internal static async Task<bool> TranscriptOutdated(Recording recording, IArtifactStore artifacts, IStepStore? steps, CancellationToken ct)
     {
         if (recording.State != RecordingState.Done || steps is null
-            || await steps.Get(recording.Id, "transcribe", ct) is not { } stored
+            || await steps.Get(recording.Tenant, recording.Id, "transcribe", ct) is not { } stored
             || await artifacts.OpenRead(recording.Tenant, recording.Id, TranscribeStep.AudioArtifact, ct) is not { } wav) return false;
         await using (wav) return await TranscribeStep.ComputeFingerprint(wav, recording.Locales, ct) is var current
             && current != stored.Fingerprint && current + StepRecord.AcceptedSuffix != stored.Fingerprint;

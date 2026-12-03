@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,7 +52,7 @@ public class PostgresTests : IAsyncLifetime
     public async Task Speech_store_encrypts_the_key_and_isolates_tenants()
     {
         const string key = "0123456789abcdefABCD";
-        var one = new TenantId("github:1");
+        var one = TenantId.Parse("github:1");
         var endpoint = new Uri("https://mine.cognitiveservices.azure.com/");
         using var services = Services();
         await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
@@ -63,8 +65,8 @@ public class PostgresTests : IAsyncLifetime
         Assert.DoesNotContain(key, raw.ProtectedKey);
         Assert.Equal("ABCD", (await store.Get(one, default))!.KeyLast4);
         Assert.Equal(key, await store.UnprotectKey(one, default));
-        Assert.Null(await store.Get(new TenantId("github:2"), default));
-        Assert.Null(await store.UnprotectKey(new TenantId("github:2"), default));
+        Assert.Null(await store.Get(TenantId.Parse("github:2"), default));
+        Assert.Null(await store.UnprotectKey(TenantId.Parse("github:2"), default));
 
         await store.Delete(one, default);
         Assert.Null(await store.Get(one, default));
@@ -243,11 +245,35 @@ public class PostgresTests : IAsyncLifetime
         await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
         var store = new PostgresStepStore(NewDb());
         var id = Guid.NewGuid();
-        Assert.Null(await store.Get(id, "convert", default));
-        await store.Put(new StepRecord(id, "convert", "f1", "a.wav", DateTimeOffset.UtcNow), default);
-        await store.Put(new StepRecord(id, "convert", "f2", "b.wav", DateTimeOffset.UtcNow), default);
-        var got = (await store.Get(id, "convert", default))!;
+        Assert.Null(await store.Get(One, id, "convert", default));
+        await store.Put(One, new StepRecord(id, "convert", "f1", "a.wav", DateTimeOffset.UtcNow), default);
+        await store.Put(One, new StepRecord(id, "convert", "f2", "b.wav", DateTimeOffset.UtcNow), default);
+        var got = (await store.Get(One, id, "convert", default))!;
         Assert.Equal(("f2", "b.wav"), (got.Fingerprint, got.ArtifactName));
+    }
+
+    [Fact]
+    public async Task Tenant_columns_migration_keeps_speech_connections_and_step_records()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await ((IInfrastructure<IServiceProvider>)db).Instance.GetRequiredService<IMigrator>().MigrateAsync("20261203084446_FailureDetail");
+        var recording = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO speech_connections (tenant, endpoint, protected_key, key_last4, updated_at) VALUES ('github:1', 'https://x.cognitiveservices.azure.com/', 'p', 'ABCD', now())
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO recordings (id, provider, user_id, file_name, content_type, size_bytes, uploaded_at, title, attendees, tags, state, locales)
+            VALUES ({recording}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', '{}', '{}', 'Done', 'nl-NL')
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO step_records (recording_id, step, fingerprint, artifact_name, completed_at) VALUES ({recording}, 'convert', 'f', 'audio.wav', now())
+            """);
+
+        await db.Database.MigrateAsync();
+
+        Assert.Equal("ABCD", (await services.GetRequiredService<ISpeechConnectionStore>().Get(TenantId.Parse("github:1"), default))!.KeyLast4);
+        Assert.Equal("f", (await new PostgresStepStore(NewDb()).Get(One, recording, "convert", default))!.Fingerprint);
     }
 
     private TatlDbContext NewDb()

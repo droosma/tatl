@@ -14,8 +14,8 @@ public class AcceptTranscriptTests : IDisposable
     private sealed class MemorySteps : IStepStore
     {
         public readonly Dictionary<string, StepRecord> Records = [];
-        public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
-        public Task Put(StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
+        public Task<StepRecord?> Get(TenantId t, Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
+        public Task Put(TenantId t, StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
     }
 
     private static readonly TenantId Owner = new("github", "1");
