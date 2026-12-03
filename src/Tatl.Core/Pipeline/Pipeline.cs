@@ -32,10 +32,17 @@ public sealed record Lease(Guid JobId, Guid Token, TenantId Tenant, Guid Recordi
 
 public interface IJobQueue
 {
-    Task Enqueue(TenantId tenant, Guid recordingId, CancellationToken ct);
+    /// <summary>False when the recording already has a live job (Pending or Leased).</summary>
+    Task<bool> Enqueue(TenantId tenant, Guid recordingId, CancellationToken ct);
 
     /// <summary>The next waiting job, or one whose lease expired. Null when there is none.</summary>
     Task<Lease?> Lease(TimeSpan duration, CancellationToken ct);
+
+    /// <summary>Extends the lease while a long step runs.</summary>
+    Task Renew(Lease lease, TimeSpan duration, CancellationToken ct);
+
+    /// <summary>Gives the job back (Pending) so the next lease takes it at once. The attempt does not count.</summary>
+    Task Release(Lease lease, CancellationToken ct);
 
     Task Complete(Lease lease, CancellationToken ct);
 
@@ -76,8 +83,9 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
 
             await SetState(recording, RecordingState.Done, null, ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
         {
+            // A cancellation that the worker token did not cause is a timeout: it fails the recording like any other error.
             logger?.LogError(e, "Recording {Recording}: pipeline failed", recording.Id);
             await SetState(recording, RecordingState.Failed, PipelineFailure.ReasonOf(e), CancellationToken.None);
             throw;
@@ -98,17 +106,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
     }
 }
 
-/// <summary>Moves a recording to Queued and enqueues a job.</summary>
-public static class RecordingQueue
+public sealed class QueueingRecordingEvents(IRecordingRepository recordings) : IRecordingEvents
 {
-    public static async Task Queue(Recording recording, IRecordingRepository recordings, IJobQueue jobs, CancellationToken ct)
-    {
-        await recordings.Update(recording with { State = RecordingState.Queued, FailureReason = null }, ct);
-        await jobs.Enqueue(recording.Tenant, recording.Id, ct);
-    }
-}
-
-public sealed class QueueingRecordingEvents(IRecordingRepository recordings, IJobQueue jobs) : IRecordingEvents
-{
-    public Task UploadCompleted(Recording recording, CancellationToken ct) => RecordingQueue.Queue(recording, recordings, jobs, ct);
+    public Task UploadCompleted(Recording recording, CancellationToken ct) => recordings.QueueUploaded(recording, ct);
 }

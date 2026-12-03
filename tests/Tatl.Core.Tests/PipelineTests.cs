@@ -14,6 +14,8 @@ public class PipelineTests
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([.. Items.Values]);
         public Task Update(Recording r, CancellationToken ct) { Items[r.Id] = r; States.Add(r.State); return Task.CompletedTask; }
+        public Task QueueUploaded(Recording r, CancellationToken ct) => Update(r with { State = RecordingState.Queued, FailureReason = null }, ct);
+        public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }
 
     private sealed class Steps : IStepStore
@@ -36,14 +38,14 @@ public class PipelineTests
     private sealed class Step(string name, RecordingState state, Artifacts artifacts, List<string> calls) : IPipelineStep
     {
         public string Fingerprint1 = "v1";
-        public bool Throw;
+        public Exception? Throw;
         public string Name => name;
         public RecordingState RunningState => state;
         public Task<string> Fingerprint(StepContext ctx) => Task.FromResult(Fingerprint1);
         public async Task<StepResult> Run(StepContext ctx)
         {
             calls.Add(name);
-            if (Throw) throw new InvalidOperationException("boom");
+            if (Throw is not null) throw Throw;
             await artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, name + ".txt", Stream.Null, ctx.Ct);
             return new StepResult(name + ".txt");
         }
@@ -87,14 +89,14 @@ public class PipelineTests
     [Fact]
     public async Task Failed_step_sets_Failed_with_reason_and_retry_resumes_there()
     {
-        b.Throw = true;
+        b.Throw = new InvalidOperationException("boom");
         await Assert.ThrowsAsync<InvalidOperationException>(Run);
         var failed = repo.Items[recording.Id];
         Assert.Equal(RecordingState.Failed, failed.State);
         Assert.Equal("internal", failed.FailureReason);
 
         calls.Clear();
-        b.Throw = false;
+        b.Throw = null;
         await Run();
         Assert.Equal(["b"], calls);
         Assert.Null(repo.Items[recording.Id].FailureReason);
@@ -121,22 +123,30 @@ public class PipelineTests
     }
 
     [Fact]
-    public async Task UploadCompleted_sets_Queued_and_enqueues()
+    public async Task UploadCompleted_sets_Queued()
     {
-        var jobs = new Jobs();
         var uploaded = recording with { State = RecordingState.Uploaded };
         repo.Items[uploaded.Id] = uploaded;
-        await new QueueingRecordingEvents(repo, jobs).UploadCompleted(uploaded, default);
+        await new QueueingRecordingEvents(repo).UploadCompleted(uploaded, default);
         Assert.Equal(RecordingState.Queued, repo.Items[uploaded.Id].State);
-        Assert.Equal([uploaded.Id], jobs.Enqueued);
     }
 
-    private sealed class Jobs : IJobQueue
+    [Fact]
+    public async Task A_timeout_fails_the_recording_with_speech_unavailable()
     {
-        public readonly List<Guid> Enqueued = [];
-        public Task Enqueue(TenantId t, Guid id, CancellationToken ct) { Enqueued.Add(id); return Task.CompletedTask; }
-        public Task<Lease?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult<Lease?>(null);
-        public Task Complete(Lease l, CancellationToken ct) => Task.CompletedTask;
-        public Task Fail(Lease l, string r, CancellationToken ct) => Task.CompletedTask;
+        a.Throw = new TaskCanceledException("timeout");
+        await Assert.ThrowsAsync<TaskCanceledException>(Run);
+        Assert.Equal(RecordingState.Failed, repo.Items[recording.Id].State);
+        Assert.Equal("speech-unavailable", repo.Items[recording.Id].FailureReason);
+    }
+
+    [Fact]
+    public async Task Cancellation_by_the_worker_token_leaves_the_state_alone()
+    {
+        using var cts = new CancellationTokenSource();
+        a.Throw = new OperationCanceledException(cts.Token);
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => new PipelineRunner([a, b], store, artifacts, repo).Run(repo.Items[recording.Id], cts.Token));
+        Assert.Equal(RecordingState.Converting, repo.Items[recording.Id].State);
     }
 }

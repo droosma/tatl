@@ -12,7 +12,12 @@ public sealed class PipelineFailure(FailureCode code, string detail, Exception? 
     public FailureCode Code { get; } = code;
 
     /// <summary>The reason code for any exception. Unknown exceptions give "internal".</summary>
-    public static string ReasonOf(Exception e) => (e as PipelineFailure)?.Code.ToReason() ?? FailureCode.Internal.ToReason();
+    public static string ReasonOf(Exception e) => e switch
+    {
+        PipelineFailure f => f.Code.ToReason(),
+        OperationCanceledException => FailureCode.SpeechUnavailable.ToReason(), // an HttpClient timeout
+        _ => FailureCode.Internal.ToReason(),
+    };
 }
 
 public static class FailureCodes

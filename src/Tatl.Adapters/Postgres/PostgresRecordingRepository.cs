@@ -58,4 +58,32 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         row.Tags = [.. recording.Tags];
         await db.SaveChangesAsync(ct);
     }
+
+    public async Task QueueUploaded(Recording recording, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await Update(recording with { State = RecordingState.Queued, FailureReason = null }, ct);
+        await PostgresJobQueue.Insert(db, recording.Tenant, recording.Id, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The row lock makes concurrent retries take turns, so the second one sees the job the first one made.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE", ct);
+        var changed = await db.Database.ExecuteSqlAsync($"""
+            UPDATE recordings SET state = 'Queued', failure_reason = NULL
+            WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
+              AND (state = 'Failed' OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing')
+                AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
+                    AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
+            """, ct);
+        if (changed == 0) return false;
+        // A Leased row left here has an expired lease: hand it back with fresh attempts instead of adding a second job.
+        await db.Database.ExecuteSqlAsync($"UPDATE pipeline_jobs SET status = 'Pending', attempts = 0, lease_token = NULL, lease_expires_at = NULL WHERE recording_id = {id} AND status = 'Leased'", ct);
+        await PostgresJobQueue.Insert(db, tenant, id, ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
 }

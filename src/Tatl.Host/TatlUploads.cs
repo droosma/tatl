@@ -75,14 +75,13 @@ public static class TatlUploads
             },
         })).RequireAuthorization(TatlAuth.AllowedPolicy);
 
-        // Retry only from Failed. A recording of another tenant is a 404.
+        // Retry from Failed, or from a running state with no live job. A recording of another tenant is a 404.
         app.MapPost("/api/recordings/{id:guid}/retry", async (Guid id, HttpContext context,
-            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository, [Microsoft.AspNetCore.Mvc.FromServices] IJobQueue jobs) =>
+            [Microsoft.AspNetCore.Mvc.FromServices] IRecordingRepository repository) =>
         {
-            if (await repository.Get(Tenant(context), id, context.RequestAborted) is not { } recording) return Results.NotFound();
-            if (recording.State != RecordingState.Failed) return Results.Conflict();
-            await RecordingQueue.Queue(recording, repository, jobs, context.RequestAborted);
-            return Results.Accepted();
+            var tenant = Tenant(context);
+            if (await repository.Get(tenant, id, context.RequestAborted) is null) return Results.NotFound();
+            return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         }).RequireAuthorization(TatlAuth.AllowedPolicy);
     }
 
@@ -149,11 +148,11 @@ public static class TatlUploads
 }
 
 /// <summary>Finishes complete uploads that have no recording yet, then removes expired incomplete uploads and their owner files.</summary>
-public sealed class UploadSweeper(TusDiskStore store, string directory, IServiceProvider services)
+public class UploadSweeper(TusDiskStore store, string directory, IServiceProvider services)
 {
     public string Directory { get; } = directory;
 
-    public async Task Sweep(CancellationToken ct)
+    public virtual async Task Sweep(CancellationToken ct)
     {
         await Recover(ct);
         foreach (var id in await store.GetExpiredFilesAsync(ct)) File.Delete(TatlUploads.OwnerPath(Directory, id));
@@ -173,12 +172,19 @@ public sealed class UploadSweeper(TusDiskStore store, string directory, IService
     }
 }
 
-public sealed class UploadSweepService(UploadSweeper sweeper, IConfiguration configuration) : BackgroundService
+public sealed class UploadSweepService(UploadSweeper sweeper, IConfiguration configuration, ILogger<UploadSweepService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await sweeper.Sweep(stoppingToken);
+        await SweepOnce(stoppingToken);
         using var timer = new PeriodicTimer(configuration.GetValue("Uploads:SweepInterval", TimeSpan.FromHours(1)));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await sweeper.Sweep(stoppingToken);
+        while (await timer.WaitForNextTickAsync(stoppingToken)) await SweepOnce(stoppingToken);
+    }
+
+    // One I/O error must not stop the host.
+    private async Task SweepOnce(CancellationToken ct)
+    {
+        try { await sweeper.Sweep(ct); }
+        catch (Exception e) when (!ct.IsCancellationRequested) { logger.LogError(e, "Upload sweep failed."); }
     }
 }

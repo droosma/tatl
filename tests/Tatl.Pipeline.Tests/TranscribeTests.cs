@@ -59,6 +59,8 @@ public class TranscribeTests
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Rec);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);
         public Task Update(Recording r, CancellationToken ct) { Rec = r; return Task.CompletedTask; }
+        public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }
 
     private static byte[] Wav(int seconds)
