@@ -10,12 +10,15 @@ using Tatl.Host;
 var builder = WebApplication.CreateBuilder(args);
 
 // Cookie keys must survive restarts. They go to Postgres when ConnectionStrings:Tatl is set.
-var dataProtection = builder.Services.AddDataProtection().SetApplicationName("tatl");
 if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connectionString)
 {
     builder.Services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, connectionString));
-    dataProtection.PersistKeysToDbContext<TatlDbContext>();
+    builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
+}
+else
+{
+    builder.Services.AddDataProtection().SetApplicationName("tatl");
 }
 builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 
