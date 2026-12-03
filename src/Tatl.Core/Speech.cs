@@ -2,14 +2,6 @@ namespace Tatl.Core;
 
 public sealed record SpeechConnection(TenantId Tenant, Uri Endpoint, string KeyLast4, DateTimeOffset UpdatedAt);
 
-/// <summary>Encrypts the Speech key at rest.</summary>
-public interface ISpeechKeyProtector
-{
-    string Protect(string plainKey);
-
-    string Unprotect(string protectedKey);
-}
-
 public interface ISpeechConnectionStore
 {
     /// <summary>Protects the key before it is stored.</summary>
