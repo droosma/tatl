@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
@@ -27,7 +28,11 @@ public static class WorkerServices
         builder.Services.AddScoped<PipelineRunner>(); // The steps are registered as IPipelineStep, in order.
         builder.Services.AddSingleton<IPipelineStep, ConvertStep>();
         builder.Services.AddScoped<IPipelineStep, TranscribeStep>();
+        builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
+        builder.Services.AddSingleton<IClaudeCli>(sp => new ProcessClaudeCli(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.Claude));
+        builder.Services.AddScoped<IPipelineStep, CorrectStep>();
         builder.Services.AddHostedService<FfmpegCheck>();
+        builder.Services.AddHostedService<ClaudeCheck>();
         builder.Services.AddHostedService<Worker>();
         return builder;
     }

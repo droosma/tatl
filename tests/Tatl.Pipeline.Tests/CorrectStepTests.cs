@@ -1,0 +1,185 @@
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
+
+namespace Tatl.Pipeline.Tests;
+
+public class CorrectStepTests
+{
+    private const string Token = "oauth-token-0123456789abcdef";
+    private static readonly TenantId Tenant = new("github", "1");
+
+    private sealed class Connections(bool configured = true, string model = "haiku") : IClaudeConnectionStore
+    {
+        public string Model = model;
+        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) =>
+            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", Model, DateTimeOffset.UtcNow) : null);
+        public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>(configured ? Token : null);
+        public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Cli(Func<int, string, ClaudeCliResult> reply) : IClaudeCli
+    {
+        public readonly List<(IReadOnlyList<string> Args, string Stdin, IReadOnlyDictionary<string, string> Env)> Calls = [];
+        public Task<ClaudeCliResult> RunAsync(IReadOnlyList<string> arguments, string stdin, IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct)
+        {
+            Calls.Add((arguments, stdin, environment));
+            return Task.FromResult(reply(Calls.Count, stdin));
+        }
+    }
+
+    private sealed class Artifacts : IArtifactStore
+    {
+        public readonly Dictionary<string, byte[]> Files = [];
+        public readonly List<string> Order = [];
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); Order.Add(name); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
+
+    private static ClaudeCliResult Ok(string text) => new(0, JsonSerializer.Serialize(new { result = text }), "");
+    private static ClaudeCliResult NoChange(int _, string __) => Ok("NO_CORRECTIONS");
+
+    // 2 chunks: each line is about 2000 chars, so 24000 chars hold 11 lines.
+    private static string TwoChunkRaw() => string.Concat(Enumerable.Range(1, 14).Select(i => $"[Guest-1]: {new string('x', 2000)} {i}\n"));
+
+    private static (CorrectStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string raw, Connections? connections = null)
+    {
+        var store = new Artifacts();
+        store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(raw);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
+        var step = new CorrectStep(connections ?? new Connections(), cli, Options.Create(new PipelineOptions()), NullLogger<CorrectStep>.Instance);
+        return (step, new StepContext(rec, store, default), store);
+    }
+
+    [Fact]
+    public async Task No_connection_blocks_with_no_process()
+    {
+        var cli = new Cli(NoChange);
+        var (step, ctx, _) = Setup(cli, "a\n", new Connections(configured: false));
+        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => step.Run(ctx));
+        Assert.Equal(FailureCode.ClaudeNotConfigured, e.Code);
+        Assert.Empty(cli.Calls);
+    }
+
+    [Fact]
+    public async Task Happy_path_calls_per_chunk_and_writes_corrections_before_corrected()
+    {
+        var cli = new Cli(NoChange);
+        var (step, ctx, store) = Setup(cli, TwoChunkRaw());
+        var result = await step.Run(ctx);
+
+        Assert.Equal("transcript.corrected.txt", result.ArtifactName);
+        Assert.Equal(2, cli.Calls.Count);
+        Assert.Equal(TwoChunkRaw(), Encoding.UTF8.GetString(store.Files["transcript.corrected.txt"]));
+        Assert.True(store.Order.IndexOf("transcript.corrections.json") < store.Order.IndexOf("transcript.corrected.txt"));
+        Assert.Equal("transcript.corrected.txt", store.Order[^1]);
+    }
+
+    [Fact]
+    public async Task Call_passes_token_in_the_environment_and_model_in_the_arguments()
+    {
+        var cli = new Cli((_, stdin) => Ok("L0001: [Guest-1]: fixed"));
+        var (step, ctx, store) = Setup(cli, "[Guest-1]: hello\n");
+        await step.Run(ctx);
+
+        var call = cli.Calls.Single();
+        Assert.Equal(Token, call.Env["CLAUDE_CODE_OAUTH_TOKEN"]);
+        Assert.DoesNotContain(Token, call.Args);
+        Assert.DoesNotContain("--json-schema", call.Args);
+        Assert.Equal("haiku", call.Args[call.Args.ToList().IndexOf("--model") + 1]);
+        Assert.Equal("L0001: [Guest-1]: hello", call.Stdin);
+        Assert.Equal("[Guest-1]: fixed\n", Encoding.UTF8.GetString(store.Files["transcript.corrected.txt"]));
+    }
+
+    [Fact]
+    public async Task Rerun_after_a_failure_at_chunk_2_makes_no_call_for_chunk_1()
+    {
+        var failing = true;
+        var cli = new Cli((n, _) => n == 2 && failing ? new ClaudeCliResult(1, "", "boom") : Ok("NO_CORRECTIONS"));
+        var (step, ctx, store) = Setup(cli, TwoChunkRaw());
+        var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
+        Assert.Equal("claude-failed", e.Code.ToReason());
+        Assert.False(store.Files.ContainsKey("transcript.corrected.txt"));
+
+        failing = false;
+        cli.Calls.Clear();
+        await step.Run(ctx);
+        Assert.Single(cli.Calls);
+        Assert.DoesNotContain("L0001:", cli.Calls[0].Stdin);
+        Assert.Equal(TwoChunkRaw(), Encoding.UTF8.GetString(store.Files["transcript.corrected.txt"]));
+    }
+
+    [Fact]
+    public async Task State_with_another_fingerprint_is_discarded()
+    {
+        var cli = new Cli(NoChange);
+        var (step, ctx, store) = Setup(cli, TwoChunkRaw());
+        store.Files["correct.state.json"] = JsonSerializer.SerializeToUtf8Bytes(new CorrectionState("other", [new ChunkResult(["L0001: x"], [], [])]));
+        await step.Run(ctx);
+        Assert.Equal(2, cli.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData("Not logged in", FailureCode.ClaudeAuth, true)]
+    [InlineData("rate limit reached", FailureCode.ClaudeQuota, true)]
+    public async Task Auth_and_quota_results_block(string stderr, FailureCode code, bool blocked)
+    {
+        var cli = new Cli((_, _) => new ClaudeCliResult(1, "", stderr));
+        var (step, ctx, _) = Setup(cli, "a\n");
+        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => step.Run(ctx));
+        Assert.Equal(code, e.Code);
+        Assert.True(blocked);
+    }
+
+    [Fact]
+    public async Task Timeout_and_missing_cli_map_to_their_codes()
+    {
+        foreach (var (ex, code) in new (Exception, FailureCode)[] { (new TimeoutException("t"), FailureCode.ClaudeUnavailable), (new Win32Exception("x"), FailureCode.ClaudeMissing) })
+        {
+            var (step, ctx, _) = Setup(new Throwing(ex), "a\n");
+            var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
+            Assert.Equal(code, e.Code);
+        }
+    }
+
+    private sealed class Throwing(Exception e) : IClaudeCli
+    {
+        public Task<ClaudeCliResult> RunAsync(IReadOnlyList<string> a, string s, IReadOnlyDictionary<string, string> env, TimeSpan t, CancellationToken ct) => throw e;
+    }
+
+    [Fact]
+    public async Task Empty_transcript_writes_empty_artifacts_with_no_call()
+    {
+        var cli = new Cli(NoChange);
+        var (step, ctx, store) = Setup(cli, "");
+        await step.Run(ctx);
+        Assert.Empty(cli.Calls);
+        Assert.Empty(store.Files["transcript.corrected.txt"]);
+        Assert.True(store.Files.ContainsKey("transcript.corrections.json"));
+    }
+
+    [Fact]
+    public async Task Model_change_changes_the_fingerprint()
+    {
+        var connections = new Connections();
+        var (step, ctx, _) = Setup(new Cli(NoChange), "a\n", connections);
+        var before = await step.Fingerprint(ctx);
+        connections.Model = "sonnet";
+        Assert.NotEqual(before, await step.Fingerprint(ctx));
+    }
+
+    [Fact]
+    public void System_prompt_is_the_cli_prompt()
+    {
+        Assert.StartsWith("You are correcting a machine-generated meeting transcript\nbefore it is summarized.", CorrectStep.SystemPrompt);
+        Assert.EndsWith("Return no heading, explanation, bullet marker, or code fence.", CorrectStep.SystemPrompt);
+    }
+}
