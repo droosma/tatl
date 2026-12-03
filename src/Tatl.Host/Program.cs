@@ -24,7 +24,6 @@ else
 {
     builder.Services.AddDataProtection().SetApplicationName("tatl");
 }
-builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.AddTatlAuth();

@@ -25,7 +25,6 @@ public class PostgresTests : IAsyncLifetime
         var services = new ServiceCollection();
         services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, postgres.GetConnectionString()));
         services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
-        services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
         services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
         return services.BuildServiceProvider();
     }
@@ -70,6 +69,53 @@ public class PostgresTests : IAsyncLifetime
 
         await store.Delete(one, default);
         Assert.Null(await store.Get(one, default));
+    }
+
+    private sealed class CountingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public int Warnings;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings++;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Speech_key_is_bound_to_its_tenant_and_v1_keys_do_not_decrypt()
+    {
+        const string key = "0123456789abcdefABCD";
+        var a = TenantId.Parse("github:1");
+        var b = TenantId.Parse("github:2");
+        var endpoint = new Uri("https://mine.cognitiveservices.azure.com/");
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var provider = new EphemeralDataProtectionProvider();
+        var logger = new CountingLogger<SpeechConnectionStore>();
+        var store = new SpeechConnectionStore(db, provider, logger);
+
+        await store.Save(a, endpoint, key, default);
+        Assert.Equal(key, await store.UnprotectKey(a, default));
+
+        // Copy A's ciphertext into B's row.
+        await store.Save(b, endpoint, key, default);
+        var copied = (await db.SpeechConnections.AsNoTracking().SingleAsync(r => r.UserId == "1")).ProtectedKey;
+        await db.SpeechConnections.Where(r => r.UserId == "2").ExecuteUpdateAsync(u => u.SetProperty(r => r.ProtectedKey, copied));
+        Assert.Null(await store.UnprotectKey(b, default));
+        Assert.Equal(1, logger.Warnings);
+
+        // A v1 row (old shared purpose) no longer decrypts.
+        var v1 = provider.CreateProtector("Tatl.SpeechKey.v1").Protect(key);
+        await db.SpeechConnections.Where(r => r.UserId == "1").ExecuteUpdateAsync(u => u.SetProperty(r => r.ProtectedKey, v1));
+        Assert.Null(await store.UnprotectKey(a, default));
+
+        await store.Delete(a, default);
+        Assert.Null(await store.UnprotectKey(a, default));
     }
 
     [Fact]

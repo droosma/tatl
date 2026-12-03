@@ -19,7 +19,6 @@ public static class WorkerServices
         builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
         builder.Services.AddScoped<IStepStore, PostgresStepStore>();
         builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
-        builder.Services.AddSingleton<ISpeechKeyProtector, SpeechKeyProtector>();
         builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
         builder.Services.AddSingleton(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(1800) });
         builder.Services.AddSingleton<IFastTranscriptionClient, AzureFastTranscriptionClient>();
