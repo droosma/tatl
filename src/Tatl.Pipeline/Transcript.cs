@@ -1,5 +1,6 @@
 using System.Text;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
@@ -11,9 +12,6 @@ public interface IFastTranscriptionClient
 {
     Task<IReadOnlyList<Phrase>> Transcribe(FastTranscriptionRequest request, CancellationToken ct);
 }
-
-/// <summary>A step failure with a short reason code. The reason becomes the recording's failure reason.</summary>
-public sealed class StepFailedException(string reason) : Exception(reason);
 
 public static class TranscriptFormatter
 {
@@ -38,7 +36,7 @@ public static class TranscriptFormatter
         var covered = lastEnd / audioDuration.TotalSeconds;
         if (covered < threshold)
         {
-            throw new StepFailedException($"Transcription appears truncated: speech ends at {lastEnd / 60:F1} min of {audioDuration.TotalMinutes:F1} min ({covered:P0} covered). Refusing to save a partial transcript.");
+            throw new PipelineFailure(FailureCode.SpeechTruncated, $"Transcription appears truncated: speech ends at {lastEnd / 60:F1} min of {audioDuration.TotalMinutes:F1} min ({covered:P0} covered). Refusing to save a partial transcript.");
         }
     }
 
@@ -61,6 +59,6 @@ public static class TranscriptFormatter
             wav.Seek(size + (size & 1), SeekOrigin.Current);
         }
 
-        throw new StepFailedException("audio.wav has no data chunk.");
+        throw new PipelineFailure(FailureCode.Internal, "audio.wav has no data chunk.");
     }
 }

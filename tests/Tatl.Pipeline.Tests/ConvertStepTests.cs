@@ -56,9 +56,10 @@ public sealed class ConvertStepTests : IDisposable
     {
         var (store, ctx) = await Setup();
         var stderr = new string('a', 300) + new string('b', 500);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAsync<PipelineFailure>(() =>
             Step(new Fake((_, _) => Task.FromResult(new ProcessResult(1, stderr)))).Run(ctx));
 
+        Assert.Equal(FailureCode.FfmpegFailed, ex.Code);
         Assert.Contains(new string('b', 500), ex.Message);
         Assert.DoesNotContain("a", ex.Message.Split(": ", 2)[1]);
         Assert.Null(await store.OpenRead(tenant, id, "audio.wav", default));
@@ -69,7 +70,25 @@ public sealed class ConvertStepTests : IDisposable
     {
         var (_, ctx) = await Setup();
         var hang = new Fake(async (_, _) => { await Task.Delay(Timeout.Infinite); return new ProcessResult(0, ""); });
-        await Assert.ThrowsAsync<TimeoutException>(() => Step(hang, TimeSpan.FromMilliseconds(100)).Run(ctx));
+        var ex = await Assert.ThrowsAsync<PipelineFailure>(() => Step(hang, TimeSpan.FromMilliseconds(100)).Run(ctx));
+        Assert.Equal(FailureCode.FfmpegFailed, ex.Code);
+    }
+
+    [Fact]
+    public async Task Missing_ffmpeg_binary_is_ffmpeg_missing()
+    {
+        var (_, ctx) = await Setup();
+        var gone = new Fake((_, _) => throw new System.ComponentModel.Win32Exception("An error occurred trying to start process 'ffmpeg' with working directory '/secret'"));
+        var ex = await Assert.ThrowsAsync<PipelineFailure>(() => Step(gone).Run(ctx));
+        Assert.Equal(FailureCode.FfmpegMissing, ex.Code);
+    }
+
+    [Fact]
+    public async Task Missing_original_is_original_missing()
+    {
+        var (store, ctx) = await Setup("Other.mp3");
+        var ex = await Assert.ThrowsAsync<PipelineFailure>(() => Step(new Fake((_, _) => throw new InvalidOperationException())).Fingerprint(ctx));
+        Assert.Equal(FailureCode.OriginalMissing, ex.Code);
     }
 
     [Fact]

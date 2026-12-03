@@ -50,7 +50,7 @@ public class Worker(IServiceScopeFactory scopes, ILogger<Worker> logger) : Backg
         catch (Exception e)
         {
             logger.LogWarning(e, "Job {Job} failed", lease.JobId);
-            await queue.Fail(lease, e.Message, CancellationToken.None);
+            await queue.Fail(lease, PipelineFailure.ReasonOf(e), CancellationToken.None);
         }
 
         return true;

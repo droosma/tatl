@@ -4,9 +4,10 @@
 <link rel="manifest" href="/manifest.webmanifest"></head>
 <body>
 <h1>Recording</h1>
-<p><a href="/">Recordings</a></p>
+<p><a href="/">Recordings</a> · <a href="/.auth/logout">Sign out</a></p>
 <section id="pipeline" aria-live="polite">
   <p>State: <strong id="state"></strong></p>
+  <p id="reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
   <button id="retry" type="button" hidden>Retry</button>
   <a id="download" hidden>Download raw transcript</a>
 </section>
@@ -22,7 +23,7 @@
 <p id="upload" hidden><progress id="progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module">
-  import { viewModel } from '/lib/status.js';
+  import { viewModel, loadError } from '/lib/status.js';
   import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
   import * as outbox from '/lib/outbox.js';
   import { sync } from '/lib/sync-boot.js';
@@ -40,6 +41,12 @@
     const vm = viewModel(r);
     $('state').textContent = vm.label;
     $('retry').hidden = !vm.showRetry;
+    $('reason').hidden = !vm.reason;
+    if (vm.reason) {
+      $('reasonText').textContent = vm.reason.text;
+      $('reasonAction').hidden = !vm.reason.action;
+      if (vm.reason.action) { $('reasonAction').textContent = vm.reason.action.label; $('reasonAction').href = vm.reason.action.href; }
+    }
     $('download').hidden = !vm.showDownload;
     $('download').href = url() + '/artifacts/transcript.raw.txt';
     clearTimeout(timer);
@@ -48,12 +55,19 @@
   const poll = async () => {
     const res = await fetch(url());
     if (res.ok) renderStatus(await res.json());
+    else if (res.status === 401 || res.status === 404) { $('status').textContent = loadError(res.status); setFormEnabled(false); }
     else timer = setTimeout(poll, 5000);
   };
+  const setFormEnabled = (on) => { for (const el of $('form').elements) el.disabled = !on; };
   $('retry').addEventListener('click', async () => {
-    const res = await fetch(url() + '/retry', { method: 'POST' });
-    $('status').textContent = res.ok ? '' : 'Retry failed.';
-    if (res.ok) poll();
+    $('retry').disabled = true;
+    try {
+      const res = await fetch(url() + '/retry', { method: 'POST' });
+      $('status').textContent = res.ok ? '' : 'Retry failed.';
+      if (res.ok) await poll();
+    } finally {
+      $('retry').disabled = false;
+    }
   });
   const show = (r) => {
     renderStatus(r);
@@ -65,7 +79,7 @@
   async function load() {
     const response = await fetch(url());
     if (response.ok) show(await response.json());
-    else $('status').textContent = response.status === 404 ? 'Recording not found.' : 'Sign in on the home page first.';
+    else { $('status').textContent = loadError(response.status); setFormEnabled(false); }
   }
 
   // The recording exists: send the metadata typed during the upload, then show the saved recording.

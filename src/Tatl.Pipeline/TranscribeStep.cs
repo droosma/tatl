@@ -29,7 +29,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
         var rec = ctx.Recording;
         var connection = await connections.Get(rec.Tenant, ctx.Ct);
         var key = connection is null ? null : await connections.UnprotectKey(rec.Tenant, ctx.Ct);
-        if (connection is null || key is null) throw new StepFailedException("speech-not-configured");
+        if (connection is null || key is null) throw new PipelineFailure(FailureCode.SpeechNotConfigured, "No Speech connection or key.");
 
         await using var wav = await OpenAudio(ctx);
         var duration = TranscriptFormatter.WavDuration(wav);
@@ -46,7 +46,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     private static async Task<Stream> OpenAudio(StepContext ctx)
     {
         var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, AudioArtifact, ctx.Ct)
-            ?? throw new StepFailedException($"{AudioArtifact} is missing.");
+            ?? throw new PipelineFailure(FailureCode.Internal, $"{AudioArtifact} is missing.");
         if (s.CanSeek) return s;
         await using (s)
         {

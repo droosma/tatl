@@ -74,7 +74,7 @@ public class WorkerTests
     {
         var (worker, jobs, repo) = Setup(new Boom());
         await worker.ProcessOne(default);
-        Assert.Equal("boom", jobs.Failed);
+        Assert.Equal("internal", jobs.Failed);
         Assert.Equal(RecordingState.Failed, repo.Item!.State);
     }
 }

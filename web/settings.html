@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title></head>
 <body>
 <h1>Azure Speech</h1>
-<p><a href="/">Home</a></p>
+<p><a href="/">Home</a> · <a href="/.auth/logout">Sign out</a></p>
 <p id="current">Loading…</p>
 <form id="form">
   <p><label>Endpoint <input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/" size="50"></label></p>
@@ -34,6 +34,7 @@
     if (response.ok) { $('key').value = ''; await load(); }
   });
   $('delete').addEventListener('click', async () => {
+    if (!confirm('Delete the Speech connection and key?')) return;
     const response = await fetch('/api/settings/speech', { method: 'DELETE' });
     $('status').textContent = response.ok ? 'Deleted.' : 'Delete failed.';
     if (response.ok) { $('endpoint').value = ''; await load(); }
