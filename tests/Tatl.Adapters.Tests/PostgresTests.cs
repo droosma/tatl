@@ -23,6 +23,7 @@ public class PostgresTests : IAsyncLifetime
     private ServiceProvider Services()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, postgres.GetConnectionString()));
         services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
         services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
