@@ -69,7 +69,7 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     public async Task<string> Fingerprint(StepContext ctx)
     {
         await using var original = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, OriginalName(ctx.Recording), ctx.Ct)
-            ?? throw new InvalidOperationException("The original recording is missing.");
+            ?? throw new PipelineFailure(FailureCode.OriginalMissing, "The original recording is missing.");
         return Convert.ToHexString(await SHA256.HashDataAsync(original, ctx.Ct)).ToLowerInvariant() + Format;
     }
 
@@ -83,11 +83,24 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
             var o = options.Value;
             var args = new[] { "-y", "-protocol_whitelist", "file", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", temp };
             // WaitAsync also stops a runner that ignores the token.
-            var result = await process.Run(o.Ffmpeg, args, o.ConvertTimeout, ctx.Ct).WaitAsync(o.ConvertTimeout, ctx.Ct);
+            ProcessResult result;
+            try
+            {
+                result = await process.Run(o.Ffmpeg, args, o.ConvertTimeout, ctx.Ct).WaitAsync(o.ConvertTimeout, ctx.Ct);
+            }
+            catch (Win32Exception e)
+            {
+                throw new PipelineFailure(FailureCode.FfmpegMissing, $"Cannot start ffmpeg '{o.Ffmpeg}'.", e);
+            }
+            catch (TimeoutException e)
+            {
+                throw new PipelineFailure(FailureCode.FfmpegFailed, "ffmpeg timed out.", e);
+            }
+
             if (result.ExitCode != 0)
             {
                 var tail = result.StdErrTail.Length > 500 ? result.StdErrTail[^500..] : result.StdErrTail;
-                throw new InvalidOperationException($"ffmpeg failed with exit code {result.ExitCode}: {tail}");
+                throw new PipelineFailure(FailureCode.FfmpegFailed, $"ffmpeg failed with exit code {result.ExitCode}: {tail}");
             }
 
             await using var wav = File.OpenRead(temp);

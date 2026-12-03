@@ -78,7 +78,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            await SetState(recording, RecordingState.Failed, e.Message, CancellationToken.None);
+            logger?.LogError(e, "Recording {Recording}: pipeline failed", recording.Id);
+            await SetState(recording, RecordingState.Failed, PipelineFailure.ReasonOf(e), CancellationToken.None);
             throw;
         }
     }

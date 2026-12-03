@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
@@ -35,13 +36,13 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
 
             using var response = await http.SendAsync(message, ct);
             if (response.StatusCode == HttpStatusCode.OK) return Parse(await response.Content.ReadAsStringAsync(ct));
-            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new StepFailedException("speech-auth");
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new PipelineFailure(FailureCode.SpeechAuth, $"Speech returned HTTP {(int)response.StatusCode}.");
 
             var retryable = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
             if (!retryable || attempt == Attempts)
             {
                 var detail = (await response.Content.ReadAsStringAsync(ct)).Trim();
-                throw new StepFailedException($"Transcription failed: HTTP {(int)response.StatusCode} {detail[..Math.Min(detail.Length, 500)]}");
+                throw new PipelineFailure(retryable ? FailureCode.SpeechUnavailable : FailureCode.Internal, $"Transcription failed: HTTP {(int)response.StatusCode} {detail[..Math.Min(detail.Length, 500)]}");
             }
 
             await Task.Delay(Backoff[Math.Min(attempt - 1, Backoff.Length - 1)], ct);
@@ -57,7 +58,7 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
         if (phrases.Count > 0) return phrases;
 
         var combined = string.Join("\n", (root["combinedPhrases"] as JsonArray ?? []).Select(c => (string?)c?["text"] ?? "")).Trim();
-        if (combined.Length == 0) throw new StepFailedException("Transcription produced no output. Check audio quality and language setting.");
+        if (combined.Length == 0) throw new PipelineFailure(FailureCode.SpeechEmpty, "Transcription produced no output.");
         return [new Phrase(null, 0, 0, combined)];
     }
 }

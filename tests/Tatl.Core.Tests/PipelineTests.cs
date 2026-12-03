@@ -91,7 +91,7 @@ public class PipelineTests
         await Assert.ThrowsAsync<InvalidOperationException>(Run);
         var failed = repo.Items[recording.Id];
         Assert.Equal(RecordingState.Failed, failed.State);
-        Assert.Equal("boom", failed.FailureReason);
+        Assert.Equal("internal", failed.FailureReason);
 
         calls.Clear();
         b.Throw = false;

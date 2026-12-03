@@ -5,7 +5,8 @@
 <body>
 <h1>Tatl</h1>
 <p id="user"></p>
-<p><a href="/settings.html">Settings</a></p>
+<p><a href="/settings.html">Settings</a> · <a href="/.auth/logout">Sign out</a></p>
+<p id="denied" role="alert" hidden>Your GitHub account is not on the allow-list. Sign out and use another account, or ask the owner to add you.</p>
 <h2>Recordings</h2>
 <ul id="recordings"></ul>
 <script src="/vendor/tus.min.js"></script>
@@ -21,7 +22,10 @@
     } else if (response.ok) {
       const me = await response.json();
       user.textContent = me.displayName ?? me.userId;
-      const rows = await (await fetch('/api/recordings')).json();
+      const list = await fetch('/api/recordings');
+      if (list.status === 403) { document.getElementById('denied').hidden = false; return; }
+      if (!list.ok) { user.append(' (recordings did not load)'); return; }
+      const rows = await list.json();
       const ul = document.getElementById('recordings');
       for (const r of rows) {
         const li = document.createElement('li');

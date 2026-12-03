@@ -119,8 +119,8 @@ public class TranscribeTests
     public async Task Truncated_transcript_fails_and_is_not_saved()
     {
         var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Response((1, 0, 80000, "x")))));
-        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
-        Assert.Contains("truncated", store.Rec!.FailureReason);
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
+        Assert.Equal("speech-truncated", store.Rec!.FailureReason);
         Assert.False(store.Files.ContainsKey("transcript.raw.txt"));
     }
 
@@ -128,15 +128,15 @@ public class TranscribeTests
     public void Coverage_of_90_percent_passes_and_80_fails()
     {
         TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 90000, "x")], TimeSpan.FromSeconds(100));
-        var e = Assert.Throws<StepFailedException>(() => TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 80000, "x")], TimeSpan.FromSeconds(100)));
-        Assert.Contains("truncated", e.Message);
+        var e = Assert.Throws<PipelineFailure>(() => TranscriptFormatter.EnsureComplete([new Phrase(1, 0, 80000, "x")], TimeSpan.FromSeconds(100)));
+        Assert.Equal(FailureCode.SpeechTruncated, e.Code);
     }
 
     [Fact]
     public async Task Unauthorized_fails_with_speech_auth_and_never_leaks_the_key()
     {
-        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Unauthorized, "bad key")));
-        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Unauthorized, "bad key " + Key)));
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
         Assert.Equal("speech-auth", store.Rec!.FailureReason);
         Assert.Equal(1, handler.Calls);
         Assert.DoesNotContain(Key, store.Rec.FailureReason);
@@ -155,9 +155,10 @@ public class TranscribeTests
     public async Task Server_error_three_times_fails()
     {
         var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.InternalServerError, "oops")));
-        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
         Assert.Equal(3, handler.Calls);
         Assert.Equal(RecordingState.Failed, store.Rec!.State);
+        Assert.Equal("speech-unavailable", store.Rec.FailureReason);
     }
 
     [Fact]
@@ -177,7 +178,7 @@ public class TranscribeTests
     public async Task Without_a_connection_fails_with_speech_not_configured()
     {
         var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)), configured: false);
-        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
         Assert.Equal("speech-not-configured", store.Rec!.FailureReason);
         Assert.Equal(0, handler.Calls);
     }
@@ -190,8 +191,8 @@ public class TranscribeTests
         Assert.Equal("[Unknown]: all text\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
 
         var (step2, _, store2, rec2) = Setup(new Handler((HttpStatusCode.OK, """{"phrases":[],"combinedPhrases":[]}""")));
-        await Assert.ThrowsAsync<StepFailedException>(() => Runner(step2, store2).Run(rec2, default));
-        Assert.Contains("no output", store2.Rec!.FailureReason);
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step2, store2).Run(rec2, default));
+        Assert.Equal("speech-empty", store2.Rec!.FailureReason);
     }
 
     private sealed class WavWriter(byte[] wav) : IProcessRunner
