@@ -96,7 +96,7 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   await page.waitForFunction(() => Number(document.getElementById('progress').value) > 0, null, { timeout: 30000 });
   await shot(page, '1-share-progress');
   await page.fill('#title', 'Typed during upload');
-  await page.click('button[type=submit]');
+  await page.click('#form button[type=submit]');
   await page.waitForFunction(() => /Kept/.test(document.getElementById('status').textContent));
   await context.setOffline(true);
   await sleep(2000);
