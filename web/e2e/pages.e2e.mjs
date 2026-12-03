@@ -73,7 +73,7 @@ test('Delete on the settings page asks to confirm and keeps the connection on Ca
   let message = '';
   page.on('dialog', (d) => { message = d.message(); d.dismiss(); });
   await page.goto(`${base}/settings.html`);
-  await page.getByRole('button', { name: /delete/i }).click();
+  await page.locator('#delete').click();
   assert.match(message, /Delete the Speech connection/);
   assert.equal(deleted, 0);
   await context.close();
