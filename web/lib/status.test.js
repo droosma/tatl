@@ -54,3 +54,10 @@ test('Done with an outdated transcript offers a new run', () => {
   assert.equal(viewModel({ state: 'Done', transcriptOutdated: true }).showRetry, true);
   assert.equal(viewModel({ state: 'Done', transcriptOutdated: false }).showRetry, false);
 });
+
+test('BlockedAuth shows the reason with the Settings action and keeps polling', () => {
+  const vm = viewModel({ state: 'BlockedAuth', failureReason: 'claude-not-configured' });
+  assert.deepEqual(vm.reason, reasonView('claude-not-configured'));
+  assert.equal(vm.showRetry, false);
+  assert.equal(vm.poll, true);
+});
