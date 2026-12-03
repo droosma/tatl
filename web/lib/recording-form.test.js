@@ -24,7 +24,7 @@ test('toForm and toPayload round-trip', () => {
   const form = toForm(rec);
   assert.equal(form.attendees, 'A, B');
   assert.deepEqual(toPayload(form).attendees, ['A', 'B']);
-  assert.equal(new Date(toPayload(form).recordedAt).getTime(), new Date('2026-10-22T14:08:00+02:00').getTime());
+  assert.equal(new Date(toPayload(form).recordedAt).getTime(), new Date('2026-10-22T14:08:22+02:00').getTime());
 });
 
 test('fieldErrors maps a ValidationProblem to one message per lower-case field', () => {

@@ -33,6 +33,7 @@ public class WorkerTests
         public Task Write(TenantId t, Guid id, string n, Stream c, CancellationToken ct) => Task.CompletedTask;
         public Task<Stream?> OpenRead(TenantId t, Guid id, string n, CancellationToken ct) => Task.FromResult<Stream?>(null);
         public string LocalPath(TenantId t, Guid id, string n) => n;
+        public string TempPath(TenantId t, Guid id, string n) => n + ".tmp";
     }
 
     private sealed class Boom : IPipelineStep
