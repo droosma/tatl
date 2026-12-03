@@ -16,6 +16,7 @@ test('toPayload sends an empty list for empty inputs', () => {
   assert.deepEqual(p.attendees, []);
   assert.deepEqual(p.tags, []);
   assert.equal(p.recordedAt, null);
+  assert.equal(p.clearRecordedAt, true);
 });
 
 test('toForm and toPayload round-trip', () => {
@@ -29,4 +30,12 @@ test('toForm and toPayload round-trip', () => {
 test('fieldErrors maps a ValidationProblem to one message per lower-case field', () => {
   assert.deepEqual(fieldErrors({ errors: { title: ['bad'], tags: ['a', 'b'] } }), { title: 'bad', tags: 'a b' });
   assert.deepEqual(fieldErrors(null), {});
+});
+
+test('toForm keeps seconds and toPayload normalizes locales', () => {
+  const rec = { recordedAt: '2026-10-22T14:08:22+02:00', title: 'T', attendees: [], tags: [], locales: 'nl-NL,en-US' };
+  assert.match(toForm(rec).recordedAt, /T\d\d:\d\d:22$/);
+  const p = toPayload({ ...toForm(rec), locales: 'nl-NL, en-US' });
+  assert.equal(p.locales, 'nl-NL,en-US');
+  assert.equal(p.clearRecordedAt, false);
 });

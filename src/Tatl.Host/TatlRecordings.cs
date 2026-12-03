@@ -39,11 +39,11 @@ public static class TatlRecordings
 
             var updated = recording with
             {
-                RecordedAt = patch.RecordedAt ?? recording.RecordedAt,
+                RecordedAt = patch.ClearRecordedAt ? null : patch.RecordedAt ?? recording.RecordedAt,
                 Title = patch.Title ?? recording.Title,
                 Attendees = patch.Attendees ?? recording.Attendees,
                 Tags = patch.Tags ?? recording.Tags,
-                Locales = patch.Locales ?? recording.Locales,
+                Locales = patch.Locales is { } l ? RecordingValidator.NormalizeLocales(l) : recording.Locales,
             };
             await repository.Update(updated, ct);
             return Results.Ok(updated);

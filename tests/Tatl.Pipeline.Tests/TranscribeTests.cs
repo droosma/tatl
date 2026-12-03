@@ -52,6 +52,7 @@ public class TranscribeTests
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
         public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
         public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
         public Task Put(StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
@@ -103,6 +104,15 @@ public class TranscribeTests
         Assert.Equal(["nl-NL", "en-US"], def.RootElement.GetProperty("locales").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal("[Guest-1]: Hello.\n[Guest-2]: Hi.\n[Unknown]: Bye.\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
         Assert.Equal(RecordingState.Done, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task Redirect_is_not_followed_and_fails_the_step()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.Found, "")));
+        var e = await Assert.ThrowsAsync<StepFailedException>(() => Runner(step, store).Run(rec, default));
+        Assert.Contains("302", e.Message);
+        Assert.Equal(1, handler.Calls);
     }
 
     [Fact]

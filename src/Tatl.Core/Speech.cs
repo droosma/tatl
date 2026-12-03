@@ -41,7 +41,7 @@ public static class SpeechSettings
 {
     private static readonly string[] HostSuffixes = [".cognitiveservices.azure.com", ".api.cognitive.microsoft.com"];
 
-    /// <summary>The endpoint must be an absolute https URL on an Azure Speech host.</summary>
+    /// <summary>The endpoint must be an absolute https URL on an Azure Speech host, with no path, query, fragment, user info or port. Output is <c>https://host/</c>.</summary>
     public static bool TryParseEndpoint(string? value, out Uri endpoint)
     {
         endpoint = null!;
@@ -51,7 +51,13 @@ public static class SpeechSettings
             return false;
         }
 
-        endpoint = uri;
+        // Scheme and host only: a path, query, fragment, user info or port is refused.
+        if (uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0 || !uri.IsDefaultPort)
+        {
+            return false;
+        }
+
+        endpoint = new Uri($"https://{uri.Host}/");
         return true;
     }
 
