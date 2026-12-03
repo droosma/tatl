@@ -81,7 +81,7 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
         try
         {
             var o = options.Value;
-            var args = new[] { "-y", "-protocol_whitelist", "file", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", temp };
+            var args = new[] { "-y", "-protocol_whitelist", "file", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", temp };
             // WaitAsync also stops a runner that ignores the token.
             var result = await process.Run(o.Ffmpeg, args, o.ConvertTimeout, ctx.Ct).WaitAsync(o.ConvertTimeout, ctx.Ct);
             if (result.ExitCode != 0)
