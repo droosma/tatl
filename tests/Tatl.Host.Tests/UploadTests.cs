@@ -36,13 +36,13 @@ public sealed class MemoryRecordings : IRecordingRepository
         };
         return Task.FromResult(true);
     }
-    public Task<bool> SetState(Guid id, RecordingState state, string? reason, RecordingState? expected, CancellationToken ct)
+    public Task<bool> SetState(Guid id, RecordingState state, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
     {
         if (!Items.TryGetValue(id, out var r) || (expected is { } e && r.State != e)) return Task.FromResult(false);
-        Items[id] = r with { State = state, FailureReason = reason };
+        Items[id] = r with { State = state, FailureReason = reason, FailureDetail = detail };
         return Task.FromResult(true);
     }
-    public Task QueueUploaded(Recording recording, CancellationToken ct) => SetState(recording.Id, RecordingState.Queued, null, null, ct);
+    public Task QueueUploaded(Recording recording, CancellationToken ct) => SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
     public bool LiveJob;
     public readonly List<Guid> Retried = [];
     public Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)

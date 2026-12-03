@@ -35,7 +35,7 @@ export function viewModel(recording) {
     label: recording.state,
     reason,
     showRetry: failed || recording.transcriptOutdated === true,
-    retryLabel: failed && !truncated ? 'Retry' : 'Transcribe again',
+    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
     showAccept: truncated,

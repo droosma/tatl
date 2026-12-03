@@ -295,7 +295,7 @@ public class PostgresTests : IAsyncLifetime
         var form = await OtherContext();
         var stale = (await worker.Get(tenant, recording.Id, default))!; // the worker holds this snapshot
         await form.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, "new title", null, null, "en-US"), default);
-        Assert.True(await worker.SetState(stale.Id, RecordingState.Converting, null, null, default));
+        Assert.True(await worker.SetState(stale.Id, RecordingState.Converting, null, null, null, default));
 
         var result = (await form.Get(tenant, recording.Id, default))!;
         Assert.Equal(RecordingState.Converting, result.State);
@@ -307,7 +307,7 @@ public class PostgresTests : IAsyncLifetime
     public async Task A_metadata_edit_after_Done_leaves_the_state_alone()
     {
         var (repo, tenant, recording) = await Seeded();
-        await repo.SetState(recording.Id, RecordingState.Done, null, null, default);
+        await repo.SetState(recording.Id, RecordingState.Done, null, null, null, default);
         await (await OtherContext()).UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, "x", null, null, null), default);
         Assert.Equal(RecordingState.Done, (await repo.Get(tenant, recording.Id, default))!.State);
     }
@@ -316,9 +316,10 @@ public class PostgresTests : IAsyncLifetime
     public async Task SetState_with_a_wrong_expected_state_changes_nothing()
     {
         var (repo, tenant, recording) = await Seeded();
-        Assert.False(await repo.SetState(recording.Id, RecordingState.Done, null, RecordingState.Transcribing, default));
+        Assert.False(await repo.SetState(recording.Id, RecordingState.Done, null, null, RecordingState.Transcribing, default));
         Assert.Equal(RecordingState.Uploaded, (await repo.Get(tenant, recording.Id, default))!.State);
-        Assert.True(await repo.SetState(recording.Id, RecordingState.Failed, "boom", RecordingState.Uploaded, default));
+        Assert.True(await repo.SetState(recording.Id, RecordingState.Failed, "boom", 0.72, RecordingState.Uploaded, default));
         Assert.Equal("boom", (await repo.Get(tenant, recording.Id, default))!.FailureReason);
+        Assert.Equal(0.72, (await repo.Get(tenant, recording.Id, default))!.FailureDetail);
     }
 }
