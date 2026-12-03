@@ -26,7 +26,11 @@ public class WorkerTests
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Item is { } r && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);
-        public Task Update(Recording r, CancellationToken ct) { Item = r; return Task.CompletedTask; }
+        public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> SetState(Guid id, RecordingState s, string? reason, RecordingState? expected, CancellationToken ct)
+        {
+            Item = Item! with { State = s, FailureReason = reason }; return Task.FromResult(true);
+        }
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }

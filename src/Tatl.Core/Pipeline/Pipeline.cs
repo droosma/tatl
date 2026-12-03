@@ -69,6 +69,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
         {
             foreach (var step in steps)
             {
+                // Read fresh: a metadata edit (the locales) made since the lease must reach this step.
+                recording = await recordings.Get(recording.Tenant, recording.Id, ct) ?? recording;
                 var ctx = new StepContext(recording, artifacts, ct);
                 var fingerprint = await step.Fingerprint(ctx);
                 if (!rerun && await store.Get(recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
@@ -104,9 +106,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
 
     private async Task<Recording> SetState(Recording recording, RecordingState state, string? reason, double? detail, CancellationToken ct)
     {
-        recording = recording with { State = state, FailureReason = reason, FailureDetail = detail };
-        await recordings.Update(recording, ct);
-        return recording;
+        await recordings.SetState(recording.Id, state, reason, detail, null, ct);
+        return recording with { State = state, FailureReason = reason, FailureDetail = detail };
     }
 }
 

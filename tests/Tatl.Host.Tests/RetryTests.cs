@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,18 @@ public class RetryTests : IDisposable
 {
     private readonly MemoryRecordings recordings = new();
     private readonly WebApplicationFactory<Program> host;
+    private readonly FakeSteps steps = new();
+
+    private sealed class FakeSteps : IStepStore, IArtifactStore
+    {
+        public readonly Dictionary<string, StepRecord> Records = [];
+        public Task<StepRecord?> Get(Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
+        public Task Put(StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) => Task.CompletedTask;
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(new MemoryStream([1, 2, 3]));
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
 
     public RetryTests() =>
         host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
@@ -21,6 +34,8 @@ public class RetryTests : IDisposable
             .ConfigureServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
+                services.Replace(ServiceDescriptor.Singleton<IArtifactStore>(steps));
+                services.AddSingleton<IStepStore>(steps);
             }));
 
     public void Dispose() => host.Dispose();
@@ -68,6 +83,34 @@ public class RetryTests : IDisposable
         var r = Add(RecordingState.Done);
         Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
         Assert.Empty(recordings.Retried);
+    }
+
+    private async Task<Recording> DoneWithTranscript(string storedLocales)
+    {
+        var r = Add(RecordingState.Done) with { Locales = "nl-NL" };
+        recordings.Items[r.Id] = r;
+        steps.Records["transcribe"] = new StepRecord(r.Id, "transcribe",
+            await Tatl.Pipeline.TranscribeStep.ComputeFingerprint(new MemoryStream([1, 2, 3]), storedLocales, default), "transcript.raw.txt", DateTimeOffset.UtcNow);
+        return r;
+    }
+
+    [Fact]
+    public async Task Retry_from_Done_with_unchanged_locales_is_409()
+    {
+        var r = await DoneWithTranscript("nl-NL");
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+        Assert.Empty(recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Retry_from_Done_with_changed_locales_is_202_and_the_flag_is_set_after_a_patch()
+    {
+        var r = await DoneWithTranscript("nl-NL,en-US");
+        var client = await SignedIn("1");
+        var patched = await client.PatchAsJsonAsync($"/api/recordings/{r.Id}", new { locales = "nl-NL" });
+        Assert.True((await patched.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("transcriptOutdated").GetBoolean());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+        Assert.Equal(RecordingState.Queued, recordings.Items[r.Id].State);
     }
 
     [Fact]

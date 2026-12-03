@@ -49,21 +49,35 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         (await db.Recordings.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId)
             .OrderByDescending(r => r.UploadedAt).ToListAsync(ct)).Select(r => r.ToRecording()).ToList();
 
-    public async Task Update(Recording recording, CancellationToken ct)
+    public async Task<bool> UpdateMetadata(TenantId tenant, Guid id, RecordingPatch patch, CancellationToken ct)
     {
-        var row = await db.Recordings.FirstOrDefaultAsync(
-            r => r.Id == recording.Id && r.Provider == recording.Tenant.Provider && r.UserId == recording.Tenant.UserId, ct)
-            ?? throw new KeyNotFoundException($"Recording {recording.Id} not found for this tenant.");
-        db.Entry(row).CurrentValues.SetValues(RecordingRow.From(recording));
-        row.Attendees = [.. recording.Attendees];
-        row.Tags = [.. recording.Tags];
-        await db.SaveChangesAsync(ct);
+        var row = db.Recordings.Where(r => r.Id == id && r.Provider == tenant.Provider && r.UserId == tenant.UserId);
+        // An empty patch has nothing to SET, so only check that the recording exists.
+        if (!patch.ClearRecordedAt && patch.RecordedAt is null && patch.Title is null && patch.Attendees is null && patch.Tags is null && patch.Locales is null)
+            return await row.AnyAsync(ct);
+        return await row.ExecuteUpdateAsync(s =>
+        {
+            if (patch.ClearRecordedAt) s.SetProperty(r => r.RecordedAt, (DateTimeOffset?)null);
+            else if (patch.RecordedAt is { } at) s.SetProperty(r => r.RecordedAt, (DateTimeOffset?)at.ToUniversalTime());
+            if (patch.Title is { } title) s.SetProperty(r => r.Title, title);
+            if (patch.Attendees is { } attendees) s.SetProperty(r => r.Attendees, [.. attendees]);
+            if (patch.Tags is { } tags) s.SetProperty(r => r.Tags, [.. tags]);
+            if (patch.Locales is { } locales) s.SetProperty(r => r.Locales, locales);
+        }, ct) > 0;
+    }
+
+    public async Task<bool> SetState(Guid id, RecordingState state, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
+    {
+        var name = state.ToString();
+        var expectedName = expected?.ToString();
+        return await db.Recordings.Where(r => r.Id == id && (expectedName == null || r.State == expectedName))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.State, name).SetProperty(r => r.FailureReason, reason).SetProperty(r => r.FailureDetail, detail), ct) > 0;
     }
 
     public async Task QueueUploaded(Recording recording, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await Update(recording with { State = RecordingState.Queued, FailureReason = null, FailureDetail = null }, ct);
+        await SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
         await PostgresJobQueue.Insert(db, recording.Tenant, recording.Id, ct);
         await tx.CommitAsync(ct);
     }
@@ -76,7 +90,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
-              AND (state = 'Failed' OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing')
+              AND (state = 'Failed' OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Done')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
             """, ct);

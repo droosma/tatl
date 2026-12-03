@@ -13,8 +13,13 @@ public class PipelineTests
         public Task Add(Recording r, CancellationToken ct) { Items[r.Id] = r; return Task.CompletedTask; }
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([.. Items.Values]);
-        public Task Update(Recording r, CancellationToken ct) { Items[r.Id] = r; States.Add(r.State); return Task.CompletedTask; }
-        public Task QueueUploaded(Recording r, CancellationToken ct) => Update(r with { State = RecordingState.Queued, FailureReason = null }, ct);
+        public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> SetState(Guid id, RecordingState s, string? reason, RecordingState? expected, CancellationToken ct)
+        {
+            if (expected is { } e && Items[id].State != e) return Task.FromResult(false);
+            Items[id] = Items[id] with { State = s, FailureReason = reason }; States.Add(s); return Task.FromResult(true);
+        }
+        public Task QueueUploaded(Recording r, CancellationToken ct) => SetState(r.Id, RecordingState.Queued, null, null, ct);
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
     }
 
@@ -39,12 +44,16 @@ public class PipelineTests
     {
         public string Fingerprint1 = "v1";
         public Exception? Throw;
+        public Action? OnRun;
+        public string? SeenLocales;
         public string Name => name;
         public RecordingState RunningState => state;
         public Task<string> Fingerprint(StepContext ctx) => Task.FromResult(Fingerprint1);
         public async Task<StepResult> Run(StepContext ctx)
         {
             calls.Add(name);
+            SeenLocales = ctx.Recording.Locales;
+            OnRun?.Invoke();
             if (Throw is not null) throw Throw;
             await artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, name + ".txt", Stream.Null, ctx.Ct);
             return new StepResult(name + ".txt");
@@ -74,6 +83,15 @@ public class PipelineTests
         await Run();
         Assert.Equal(["a", "b"], calls);
         Assert.Equal([RecordingState.Converting, RecordingState.Transcribing, RecordingState.Done], repo.States);
+    }
+
+    [Fact]
+    public async Task A_step_reads_the_locales_fresh_and_the_state_writes_keep_the_edit()
+    {
+        a.OnRun = () => repo.Items[recording.Id] = repo.Items[recording.Id] with { Locales = "en-US" }; // a PATCH while step a runs
+        await Run();
+        Assert.Equal("en-US", b.SeenLocales);
+        Assert.Equal(("en-US", RecordingState.Done), (repo.Items[recording.Id].Locales, repo.Items[recording.Id].State));
     }
 
     [Fact]

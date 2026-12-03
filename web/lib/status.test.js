@@ -49,3 +49,8 @@ test('speech-truncated shows the coverage, Accept anyway and Transcribe again wi
   assert.match(vm.retryConfirm, /calls Azure again/);
   assert.equal(reasonView('speech-truncated').text.startsWith('Speech covers'), false, 'the shared reason text is not changed');
 });
+
+test('Done with an outdated transcript offers a new run', () => {
+  assert.equal(viewModel({ state: 'Done', transcriptOutdated: true }).showRetry, true);
+  assert.equal(viewModel({ state: 'Done', transcriptOutdated: false }).showRetry, false);
+});
