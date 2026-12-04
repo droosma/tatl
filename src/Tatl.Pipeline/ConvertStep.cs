@@ -23,6 +23,12 @@ public sealed class PipelineOptions
     public string ClaudeVersion { get; set; } = "";
 
     public TimeSpan ClaudeTimeout { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>The model of the Summarize step (owner decision 2026-12-04).</summary>
+    public string SummaryModel { get; set; } = "sonnet";
+
+    /// <summary>The timeout of one Summarize call.</summary>
+    public TimeSpan SummaryTimeout { get; set; } = TimeSpan.FromMinutes(15);
 }
 
 public sealed record ProcessResult(int ExitCode, string StdErrTail);

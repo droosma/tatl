@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Prompts\summary.md" LogicalName="Tatl.Pipeline.Prompts.summary.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Tatl.Core\Tatl.Core.csproj" />
   </ItemGroup>
 

@@ -55,7 +55,7 @@ public class CorrectStepTests
         var store = new Artifacts();
         store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(raw);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new CorrectStep(connections ?? new Connections(), cli, Options.Create(new PipelineOptions()), NullLogger<CorrectStep>.Instance);
+        var step = new CorrectStep(connections ?? new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
         return (step, new StepContext(rec, store, default), store);
     }
 

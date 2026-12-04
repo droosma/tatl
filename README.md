@@ -94,7 +94,7 @@ A failed recording shows one of these reasons on the task page, with a Retry but
 | `claude-quota` | The Claude usage limit is reached. Tatl tries again in about an hour. |
 | `claude-missing` | The server has no Claude Code CLI. Install it. |
 | `claude-unavailable` | Claude did not answer in time. Retry later. |
-| `claude-failed` | Claude could not correct the transcript. The server log has details. |
+| `claude-failed` | Claude could not finish the step. The server log has details. |
 | `internal` | Unexpected error, or three expired leases. The server log has details. |
 
 ### Migrations

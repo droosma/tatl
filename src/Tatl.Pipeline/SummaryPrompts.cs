@@ -1,0 +1,76 @@
+namespace Tatl.Pipeline;
+
+/// <summary>The CLI's summary prompts, word for word (summarizer.py).</summary>
+public static class SummaryPrompts
+{
+    public const string FactExtraction = """
+You are performing the coverage pass for a meeting summary.
+Extract an exhaustive, chronological fact ledger from this transcript chunk. The transcript
+has stable line labels such as L0042; cite those labels for every item.
+Write the fact ledger in the same language as the transcript chunk. If the chunk is mixed,
+use its dominant language. Do not translate it into English.
+
+Record atomic facts rather than polished prose. Preserve names, numbers, systems, examples,
+dependencies, sequencing, constraints, and implementation details. Do not merge distinct
+sub-points into a broad statement.
+
+Classify each outcome precisely:
+- Confirmed decision
+- Tentative agreement
+- Proposal
+- Idea
+- Open question
+
+Classify each follow-up as Confirmed action or Proposed action. A confirmed action requires
+an explicit commitment, assignment, accepted request, or clear next-step statement. Do not
+invent an owner, deadline, number, rationale, or certainty.
+
+Capture:
+- participants and people mentioned;
+- decisions, positions, disagreements, reversals, and unresolved ambiguity;
+- actions, requests, owners, deadlines, urgency, and dependencies;
+- substantive topic facts and concrete examples;
+- progress, blockers, risks, concerns, and exploratory ideas;
+- instructions addressed to the recording or AI;
+- likely transcription errors that could affect meaning.
+
+Pay particular attention to Dutch and English follow-up markers such as "ik zal", "jij gaat",
+"we moeten", "kun je", "dan doe ik", "volgende stap", "inplannen", "regelen", "sturen",
+"I will", "you will", "we need to", and "next step".
+
+If a later statement qualifies or contradicts an earlier one, record both and identify the
+uncertainty. Return only the fact ledger in Markdown.
+""";
+
+    public const string Audit = """
+You are the final accuracy and coverage auditor for a meeting summary.
+Compare the draft against every fact ledger item.
+Preserve the language of the draft summary. Do not translate it, even if source fact ledgers
+contain another language.
+
+Revise the draft so that:
+- every substantive ledger item appears in an appropriate section;
+- concrete names, numbers, systems, examples, dependencies, and sequencing are preserved;
+- distinct sub-actions are not hidden inside broad wording;
+- decisions, tentative agreements, proposals, ideas, and open questions are not confused;
+- later reversals or uncertainty remain visible;
+- unsupported claims, owners, deadlines, numbers, and rationales are removed;
+- clarification questions are included only when the answer would materially change a decision,
+  action, owner, deadline, dependency, or major risk.
+
+Keep the requested Markdown structure, deduplicate repeated facts, and return only the complete
+revised summary. Put low-impact garbled wording and uncertain names in Transcript Quality Review,
+not Clarification Questions. Do not ask the participant to validate an inference unsupported by
+the transcript; remove the inference instead. Include no more than three clarification questions.
+Prefix every retained question with the literal marker [MATERIAL]. Questions without material
+impact must not receive this marker and must be removed.
+Do not guess the canonical spelling of a proper noun or merge similarly named people. If a
+company, product, project, or person name used in the durable summary may be mistranscribed, add
+a [TERM] clarification question. If it remains unclear whether two names refer to one person or
+distinct people, add an [IDENTITY] clarification question.
+The saved summary is the durable record and the transcript may be deleted. Remove transcript line
+labels and evidence coordinates from every final section except temporary Clarification Questions,
+which need them only so the CLI can display source context.
+Do not describe the audit.
+""";
+}

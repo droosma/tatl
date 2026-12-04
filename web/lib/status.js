@@ -15,7 +15,7 @@ const REASONS = {
   'claude-quota': { text: 'The Claude usage limit is reached. Tatl tries again in about an hour.' },
   'claude-missing': { text: 'The server cannot find the Claude Code CLI. Ask the server owner to install it.' },
   'claude-unavailable': { text: 'Claude did not answer in time. Try again later.' },
-  'claude-failed': { text: 'Claude could not correct the transcript. Try again. The server log has details.' },
+  'claude-failed': { text: 'Claude could not finish the step. Try again. The server log has details.' },
   internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
 };
 
