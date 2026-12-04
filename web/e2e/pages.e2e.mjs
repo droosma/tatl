@@ -108,7 +108,7 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-1-questions.png`, fullPage: true });
   await page.locator('textarea').first().fill('Ann');
   await page.getByRole('button', { name: 'Save answers and finish' }).click();
-  await page.getByText('Finalizing').first().waitFor();
+  await page.getByText('Writing it up').first().waitFor();
   assert.deepEqual(posts, [{ answers: ['Ann', null] }]);
   await context.close();
 });
