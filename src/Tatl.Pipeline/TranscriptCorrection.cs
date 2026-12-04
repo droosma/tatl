@@ -28,7 +28,7 @@ public static partial class TranscriptCorrection
         return text.Split('\n').Select((l, i) => $"L{i + 1:D4}: {l}").ToList();
     }
 
-    public static IReadOnlyList<IReadOnlyList<string>> Split(IReadOnlyList<string> numbered, int maxChars = ChunkChars)
+    public static IReadOnlyList<IReadOnlyList<string>> Split(IReadOnlyList<string> numbered, int maxChars = ChunkChars, int overlapLines = 0)
     {
         var chunks = new List<IReadOnlyList<string>>();
         var current = new List<string>();
@@ -38,8 +38,8 @@ public static partial class TranscriptCorrection
             if (len + line.Length + 1 > maxChars && current.Count > 0)
             {
                 chunks.Add(current);
-                current = [];
-                len = 0;
+                current = overlapLines > 0 ? current.TakeLast(overlapLines).ToList() : [];
+                len = current.Sum(l => l.Length + 1);
             }
             current.Add(line);
             len += line.Length + 1;
