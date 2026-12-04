@@ -27,6 +27,7 @@ const pages = [
   ['recording-working', '/recording.html?id=w1'],
   ['recording-questions', '/recording.html?id=a1'],
   ['recording-done', '/recording.html?id=d1'],
+  ['add', '/add.html?local=none'],
   ['settings', '/settings.html'],
 ];
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Add recording · Tatl</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<body hidden>
+<header class="top">
+  <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+  <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
+</header>
+<a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+<h1>Add a recording</h1>
+<section class="card">
+  <p><strong id="fileName"></strong> <span id="fileSize" class="meta"></span></p>
+  <p id="upload" class="wide"><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+</section>
+<form id="form" class="card">
+  <h2>Details</h2>
+  <p><label for="title">Title</label><input id="title"></p>
+  <p><label for="locales">Language</label><select id="locales"></select></p>
+  <p><label for="attendees">Attendees (comma separated)</label><input id="attendees"></p>
+  <p><label for="tags">Tags (comma separated)</label><input id="tags"></p>
+  <div class="actions"><button class="primary" type="submit">Save</button></div>
+</form>
+<p id="status" role="status"></p>
+<script src="/vendor/tus.min.js"></script>
+<script type="module" src="/lib/add-boot.js"></script>
+</body>
+</html>

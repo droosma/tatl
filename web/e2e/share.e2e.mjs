@@ -28,7 +28,7 @@ async function share(page, name, bytes) {
     document.body.append(form);
     form.submit();
   }, { name, bytes });
-  await page.waitForURL(/\/recording\.html\?local=/);
+  await page.waitForURL(/\/add\.html\?local=/);
 }
 
 const MB = 1024 * 1024;
@@ -37,8 +37,9 @@ const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `$
 test('a multipart POST to /share uploads the file and lists the recording', async () => {
   const { context, page } = await newPage();
   await share(page, 'Weekly 2026-12-01 10-00.m4a', 12 * MB);
-  await page.waitForFunction(() => /^(?!Uploading)./.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+  await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
+  await page.waitForFunction(() => Number(document.getElementById('progress').value) === 100, null, { timeout: 60000 });
   await page.goto(`${base}/`);
   await page.waitForSelector('#recordings li a');
   assert.ok((await page.locator('#recordings li').count()) >= 1);
@@ -54,7 +55,7 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   await shot(page, '1-share-progress');
   await page.fill('#title', 'Typed during upload');
   await page.click('#form button[type=submit]');
-  await page.waitForFunction(() => /Kept/.test(document.getElementById('status').textContent));
+  await page.waitForURL(/\/recording\.html\?local=/);
   await context.setOffline(true);
   await sleep(2000);
   await shot(page, '2-offline-paused');
