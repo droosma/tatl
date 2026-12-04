@@ -356,7 +356,7 @@ test('the heading shows a hostile title as text', async () => {
   await context.close();
 });
 
-for (const path of ['/settings.html', '/recording.html?id=x']) {
+for (const path of ['/settings.html', '/types.html', '/recording.html?id=x']) {
   test(`anonymous visit to ${path} ends on the GitHub login URL and never shows the secret fields`, async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -394,5 +394,38 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
   assert.equal(patched.locales, 'en-US,de-DE');
   await select.selectOption('nl-NL,en-US');
   assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
+  await context.close();
+});
+
+test('Types page: list, add, copy and a refused delete', async () => {
+  const { context, page } = await signedIn();
+  let types = [{ id: 't1', name: 'Meeting', instructions: '\nSummarise the meeting.\nSecond line' }];
+  await page.route('**/api/types**', (route) => {
+    const r = route.request();
+    if (r.method() === 'POST' && r.url().endsWith('/copy')) { types.push({ id: 't2', name: 'Meeting (copy)', instructions: types[0].instructions }); return route.fulfill({ status: 201, json: types[1] }); }
+    if (r.method() === 'POST') { types.push({ id: 't3', ...r.postDataJSON() }); return route.fulfill({ status: 201, json: types.at(-1) }); }
+    if (r.method() === 'DELETE') return route.fulfill({ status: 409, json: { error: 'in-use', recordings: 2 } });
+    return route.fulfill({ json: types });
+  });
+  await page.goto(`${base}/types.html`);
+  await page.getByRole('heading', { name: 'Meeting', exact: true }).waitFor();
+  await page.getByText('Summarise the meeting.').waitFor();
+  await page.getByRole('button', { name: 'Add type' }).click();
+  await page.fill('#f-name', 'Interview');
+  await page.fill('#f-instr', 'Questions asked');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('heading', { name: 'Interview' }).waitFor();
+  await page.getByRole('button', { name: 'Copy' }).first().click();
+  await page.getByRole('heading', { name: 'Meeting (copy)' }).waitFor();
+  page.once('dialog', (d) => { assert.equal(d.message(), 'Delete Meeting?'); d.accept(); });
+  await page.getByRole('button', { name: 'Delete' }).first().click();
+  await page.getByText('Used by 2 waiting recordings').waitFor();
+  await context.close();
+});
+
+test('Settings links to the Types page', async () => {
+  const { context, page } = await signedIn();
+  await page.goto(`${base}/settings.html`);
+  assert.equal(await page.getByRole('link', { name: 'Manage output types' }).getAttribute('href'), '/types.html');
   await context.close();
 });
