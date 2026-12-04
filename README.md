@@ -4,6 +4,8 @@ Self-hosted meeting transcription. Share a recording from your phone, answer a f
 
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
+Install on a Proxmox host with one command: see [deploy/proxmox/README.md](deploy/proxmox/README.md).
+
 ## Run locally
 
 Needs the .NET SDK from `global.json`, Docker and ffmpeg. Node 20 or later is needed only for the web tests.

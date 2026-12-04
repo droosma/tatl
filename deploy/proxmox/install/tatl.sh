@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tatl operations inside the LXC. Installed as /usr/local/lib/tatl/tatl.sh. tatl-install.sh uses it.
-# Run it as: tatl.sh <check|runtime|release|restart|status> [args], or through the link tatl-status.
+# Run it as: tatl.sh <check|runtime|release|update|restart|status> [args], or through the link tatl-status.
 #
 #   tatl.sh check <tarball>     checks <tarball>.sha256, then VERSION against the file name (nothing is installed)
 #   tatl.sh runtime             installs the .NET runtime of this release
 #   tatl.sh release <tarball>   checks the tarball, installs the release, migrates, switches and restarts
+#   tatl.sh update --from <tarball>   the same as release, for the host's --update (link: tatl-update)
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
 # There is no download code: the host pushes the tarball and its .sha256 into the LXC.
@@ -15,7 +16,7 @@ ENV_FILE=/etc/tatl/tatl.env
 MIGRATE_ENV=/etc/tatl/migrate.env
 BACKUP_DIR=/var/backups/tatl
 LIB_DIR=/usr/local/lib/tatl
-COMMANDS="status"
+COMMANDS="status update"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
@@ -169,9 +170,10 @@ main() {
         check) check_tarball "${1:?usage: tatl.sh check <tarball>}"; log "Release $RELEASE_VERSION passed the checks" ;;
         runtime) ensure_runtime ;;
         release) cmd_release "${1:?usage: tatl.sh release <tarball>}" ;;
+        update) [ "${1:-}" = --from ] || die "usage: tatl-update --from <tarball>"; cmd_release "${2:?usage: tatl-update --from <tarball>}" ;;
         restart) cmd_restart ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|restart|status> [args]" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|restart|status> [args]" ;;
     esac
 }
 main "$@"

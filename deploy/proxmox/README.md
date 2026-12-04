@@ -1,0 +1,178 @@
+# Tatl on Proxmox (self-hosted target)
+
+One command on the Proxmox VE host creates an unprivileged Alpine LXC and installs Tatl in it from a local release tarball.
+The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. It needs no `curl`, no GitHub access and no token.
+
+| File | Runs on | Does |
+|---|---|---|
+| `ct/tatl.sh` | Proxmox host | Checks the tarball, asks for the config, creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` runs `tatl-update --from` in the LXC |
+| `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
+| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-status` and the release checks |
+| `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
+
+## Before you start
+
+1. Create a GitHub OAuth app. Callback URL: `https://<host>/signin-github`. Keep the client id and the client secret.
+2. Know the nginx IP address. The firewall in the LXC lets only this address in, and the app trusts forwarded headers only from it.
+3. Get the release files on your PC, then copy them to the host:
+
+   ```bash
+   gh release download v0.1.0 --repo droosma/tatl --pattern 'tatl-0.1.0-linux-musl-x64.tar.gz*'
+   scp tatl-0.1.0-linux-musl-x64.tar.gz* root@<proxmox host>:/root/
+   ```
+
+   You need the tarball and its `.sha256`. The host script takes the install scripts out of the tarball.
+4. Create a Claude token on a machine where you are logged in to Claude: `claude setup-token`. It is valid for **1 year**. Note the expiry date.
+5. Get `tatl.sh` for the host from the same release (`deploy/proxmox/ct/tatl.sh` is also in the tarball: `tar -xzf <tarball> deploy/proxmox/ct/tatl.sh`).
+
+## Install
+
+```bash
+var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.1.0-linux-musl-x64.tar.gz            # install
+var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.1.0-linux-musl-x64.tar.gz --dry-run  # print the commands only
+```
+
+The script does these steps:
+
+1. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created.
+2. It refuses a `var_ctid` that is in use. It never picks "the next free id".
+3. It creates and starts the LXC, tagged `tatl`.
+4. It pushes the tarball, its `.sha256`, the two install scripts and the answers file. The container checks the tarball again.
+5. It runs the installer and shows `tatl-status`.
+6. It offers a vzdump job.
+
+If the install fails, the script prints how to remove the LXC (`pct stop <ctid> && pct destroy <ctid>`).
+`--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none.
+
+### Defaults and overrides
+
+Set an environment variable before the command, for example `var_ram=4096 var_net=192.168.1.50/24 var_gateway=192.168.1.1 var_ctid=9201 bash ...`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `var_ctid` | none, required | Container id. The script refuses an id that is in use |
+| `var_cpu` | `2` | CPU cores |
+| `var_ram` | `2048` | Memory in MB |
+| `var_swap` | `1024` | Swap in MB |
+| `var_disk` | `32` | Root disk in GB |
+| `var_version` | `3.23` | Alpine version. If no template exists, the newest Alpine template is used |
+| `var_unprivileged` | `1` | Unprivileged container. Nesting is always off |
+| `var_hostname` | `tatl` | Container host name |
+| `var_tags` | `tatl` | Tag of the guest |
+| `var_storage` | `local-lvm` | Storage for the root disk |
+| `var_template_storage` | `local` | Storage for the template |
+| `var_bridge` | `vmbr0` | Network bridge |
+| `var_net` | `dhcp` | `dhcp` or a static address such as `192.168.1.50/24`. Use a static address or a DHCP reservation: nginx needs a fixed target |
+| `var_gateway` | empty | Gateway for a static address |
+| `var_backup` | `ask` | `yes`, `no` or `ask`: a daily vzdump job for the container |
+| `var_backup_storage` | `local` | Storage for the vzdump job |
+| `var_backup_schedule` | `03:00` | Schedule of the vzdump job |
+
+### RAM
+
+The default is 2048 MB. The worker runs ffmpeg and Claude Code next to PostgreSQL and the web host, and a recording of a few hours fits in this size.
+If the worker is killed for lack of memory (see `/var/log/tatl/worker.log`), raise it: set `var_ram` before the install,
+or on a running container `pct set <ctid> -memory 4096`. The change takes effect after `pct reboot <ctid>`.
+
+### Questions
+
+The script asks these questions on the host. An environment variable with the same name skips the question (unattended install).
+
+| Variable | Question |
+|---|---|
+| `TATL_HOSTNAME` | Public host name, for example `tatl.example.com`. Required |
+| `TATL_NGINX_IP` | nginx IPv4 address. Required |
+| `TATL_PORT` | App port. Default `8080` |
+| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, comma-separated, such as `github:12345678`. Empty: nobody can log in |
+| `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. Empty: no GitHub login |
+| `TATL_CLAUDE_VERSION` | Optional. The `claude-code` apk version to pin. Default: the newest in the stable channel |
+
+The answers go into the container in a file with mode 0600, by `pct push`. They are never a command argument. The installer reads the file and deletes it.
+
+## What the installer does
+
+See the header of `install/tatl-install.sh`. In short: packages (.NET runtime, PostgreSQL 18, nftables, Claude Code from Anthropic's signed apk repository),
+two system users without a login shell (`tatl` for the web host, `tatl-worker` for the worker), config in `/etc/tatl/`
+(`tatl.env`, `worker.env`, `migrate.env`), releases in `/opt/tatl/releases/<version>/`, and a firewall that lets only the nginx IP in.
+
+## Update and rollback
+
+From the Proxmox host, push the new release files and run `tatl-update --from` in the container:
+
+```bash
+bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
+```
+
+The container checks the checksum and the version, migrates the database, switches to the new release and waits for `/health`.
+If the new release is not healthy, it stays an error: look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
+Releases are kept in `/opt/tatl/releases/`. To go back, switch the `/opt/tatl/current` link to the previous folder and restart:
+
+```bash
+pct exec 9201 -- sh -c 'ln -sfn releases/<previous version> /opt/tatl/current && rc-service tatl-web restart && rc-service tatl-worker restart'
+```
+
+A rollback does not undo migrations.
+
+## Change the config
+
+Run the installer again in the container with the changed values. Values you do not give stay as they are.
+
+```bash
+pct exec <ctid> -- env TATL_ALLOWED_USERS=github:12345678 bash /usr/local/lib/tatl/tatl-install.sh
+```
+
+## Backups
+
+- Inside the LXC: a nightly database dump in `/var/backups/tatl`.
+- On the host: the vzdump job that `ct/tatl.sh` offers (`pvesh`, daily, keep 7 daily and 4 weekly). Or create one in Datacenter > Backup.
+- Dumps and vzdump archives hold the cookie keys, the OAuth secret and the Claude token. Store them like secrets.
+- Do one restore test before real use: `pct restore <new ctid> <archive> --storage local-lvm`, start it, run `tatl-status`, then destroy it.
+- Record the expiry date of the Claude token (1 year). To replace it, save the new token in Settings in the app.
+
+## nginx and Cloudflare
+
+nginx (TLS with Let's Encrypt):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name tatl.example.com;
+    # ssl_certificate / ssl_certificate_key: your Let's Encrypt files
+
+    client_max_body_size 8m;        # tus chunks are 5 MB
+    proxy_request_buffering off;
+
+    location / {
+        proxy_pass http://<lxc ip>:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+    }
+}
+```
+
+Cloudflare Zero Trust:
+
+1. Tunnel > Public hostname: `tatl.example.com` → service `https://<nginx ip>:443`. Set **Origin Server Name** to the host name, so that the certificate matches.
+2. Do **not** add an Access application or policy for this host name. A login in front of the PWA breaks the install and the background upload. The app does the login itself.
+
+Check from outside: `https://<host>/health` returns 200.
+
+## After the install
+
+1. Open `https://<host>` and sign in with GitHub.
+2. In Settings, save the Speech key and the Claude token.
+3. Install the PWA on the phone (browser menu, "Install app").
+4. Do the smoke check of #36 (share a recording, check the upload resumes, check the recording reaches `Done`).
+
+## The dev host
+
+- Secrets are in `/root/tatl-dev.env`. Source it on the host before the command: `. /root/tatl-dev.env`.
+- Guest ids are 9200 to 9299. Always set `var_ctid` in this range.
+- Guests carry the tag `tatl`.
+
+## Limits of the local test
+
+`deploy/test/test-host-script.sh` runs `ct/tatl.sh` with stub `pct`, `pveam` and `pvesh`. `shellcheck -x deploy/proxmox/ct/tatl.sh` checks the rest.
+The real host is not part of the test: the first install on the dev host is the acceptance check.
