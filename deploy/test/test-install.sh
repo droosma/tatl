@@ -56,7 +56,8 @@ timeout 120 docker exec "$NGINX" apk add -q curl
 timeout 120 docker exec "$OTHER" apk add -q curl
 # Docker only: the container's resolver 127.0.0.11 works through NAT rules in the container, and nftables'
 # "flush ruleset" removes them. A Proxmox LXC has a real resolver, so use Docker's upstream resolver directly.
-lxc "ns=\$(sed -n 's/^# ExtServers: \[host(\([0-9.]*\))\].*/\1/p' /etc/resolv.conf) && [ -n \"\$ns\" ] && printf 'nameserver %s\n' \"\$ns\" > /etc/resolv.conf"
+# A loopback upstream (systemd-resolved on a CI runner) is not reachable from the container: use a public one.
+lxc "ns=\$(sed -n 's/^# ExtServers: \[host(\([0-9.]*\))\].*/\1/p' /etc/resolv.conf); case \"\$ns\" in ''|127.*) ns=1.1.1.1 ;; esac; printf 'nameserver %s\n' \"\$ns\" > /etc/resolv.conf"
 V1_FILE="/root/$(basename "$(tarball "$V1")")"
 docker cp "$(tarball "$V1")" "$LXC:/root/"
 docker cp "$(tarball "$V1").sha256" "$LXC:/root/"
@@ -72,7 +73,7 @@ lxc "apk add -q bash"
 bad_checksum_refused() {
     local out status=0
     out="$(timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") </dev/null" 2>&1)" || status=$?
-    [ "$status" = 1 ] && [[ "$out" == *"checksum mismatch"* ]] || { echo "exit $status: $out"; return 1; }
+    if [ "$status" != 1 ] || [[ "$out" != *"checksum mismatch"* ]]; then echo "exit $status: $out"; return 1; fi
 }
 nothing_installed() { lxc "[ -z \"\$(apk info -e postgresql18 postgresql18-client ffmpeg)\" ] && [ ! -e /opt/tatl ]"; }
 check "a wrong .sha256 exits 1 with a checksum error" bad_checksum_refused
