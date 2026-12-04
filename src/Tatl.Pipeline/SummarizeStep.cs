@@ -14,7 +14,7 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
 {
     public const string DraftArtifact = "summary.draft.md";
     public const string StateArtifact = "summarize.state.json";
-    public const int PromptVersion = 1;
+    public const int PromptVersion = 2;
     public const string LedgerRequest = "Extract the fact ledger from the transcript chunk on stdin. Follow the system prompt.";
     public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system prompt.";
     public const string AuditRequest = "Audit the draft summary on stdin against the fact ledgers. Follow the system prompt.";
@@ -23,14 +23,8 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
 
     public RecordingState RunningState => RecordingState.Summarizing;
 
-    /// <summary>The CLI's prompt.md. The CLI reads it as text, so CRLF becomes LF.</summary>
-    public static string DraftPrompt { get; } = ReadDraftPrompt().Replace("\r\n", "\n");
-
-    private static string ReadDraftPrompt()
-    {
-        using var s = typeof(SummarizeStep).Assembly.GetManifestResourceStream("Tatl.Pipeline.Prompts.summary.md")!;
-        return new StreamReader(s, Encoding.UTF8).ReadToEnd();
-    }
+    /// <summary>The draft system prompt: the base layer plus the Meeting type layer.</summary>
+    public static string DraftPrompt { get; } = SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType);
 
     public async Task<string> Fingerprint(StepContext ctx) => ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel);
 

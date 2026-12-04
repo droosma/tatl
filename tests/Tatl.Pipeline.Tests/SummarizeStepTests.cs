@@ -14,7 +14,6 @@ public class SummarizeStepTests
     private const string Token = "oauth-token-0123456789abcdef";
     private static readonly TenantId Tenant = new("github", "1");
     // SHA-256 of src/transcribe_tool/prompt.md in the CLI repo, with CRLF changed to LF (this repo stores LF; the CLI file has CRLF).
-    private const string CliPromptSha = "397AE348B2A9B3C488EE28235B3760949D618CE851035DECA8C068F33D1E768C";
 
     private sealed class Connections(bool configured = true) : IClaudeConnectionStore
     {
@@ -204,12 +203,49 @@ public class SummarizeStepTests
         Assert.NotEqual(await a.Fingerprint(ctxA), await c.Fingerprint(ctxC));
     }
 
+    private static readonly string[] OldHeadings = [
+        "## Mandatory Coverage and Accuracy Protocol", "## Instructions", "**1. Attendees**", "**1b. People Mentioned**",
+        "**2. Decisions & Choices**", "**3. Action Items**", "**4. Key Discussion Points**", "**5. Progress & Status Updates**",
+        "**6. Ideas & Explorations**", "**7. Concerns & Risks**", "**8. Unresolved / Parked Topics**", "**9. Detected Instructions**",
+        "**10. Transcript Quality Review**", "**11. Clarification Questions**", "## Expected Output Format",
+        "# Meeting Summary — [Date if mentioned, otherwise \"Date Unknown\"]", "## Attendees", "## People Mentioned", "## Decisions & Choices",
+        "## Action Items", "## Key Discussion Points", "## Progress & Status Updates", "## Ideas & Explorations", "## Concerns & Risks",
+        "## Unresolved / Parked Topics", "## Detected Instructions", "## Transcript Quality Review", "## Clarification Questions"];
+
     [Fact]
-    public void Embedded_draft_prompt_is_the_cli_file()
+    public void Composed_draft_prompt_keeps_every_old_heading_and_has_no_question_cap()
     {
-        using var s = typeof(SummarizeStep).Assembly.GetManifestResourceStream("Tatl.Pipeline.Prompts.summary.md")!;
-        Assert.Equal(CliPromptSha, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ToBytes(s)).Replace("\r\n", "\n")))));
+        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType), SummarizeStep.DraftPrompt);
+        foreach (var h in OldHeadings) Assert.Contains(h, SummarizeStep.DraftPrompt);
+        foreach (var p in new[] { SummarizeStep.DraftPrompt, SummaryPrompts.Audit })
+        {
+            Assert.DoesNotContain("at most three", p, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("no more than three", p, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
-    private static byte[] ToBytes(Stream s) { var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
+    [Fact]
+    public void Question_template_numbers_are_unique_and_in_order()
+    {
+        var template = SummaryPrompts.Base[SummaryPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
+        var numbers = System.Text.RegularExpressions.Regex.Matches(template, @"^(\d+)\. ", System.Text.RegularExpressions.RegexOptions.Multiline).Select(m => m.Groups[1].Value);
+        Assert.Equal(["1", "2", "3"], numbers);
+    }
+
+    [Fact]
+    public void Fingerprint_depends_on_the_prompt_version()
+    {
+        var bytes = Encoding.UTF8.GetBytes("a\n");
+        var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+        Assert.Equal(2, SummarizeStep.PromptVersion);
+        Assert.NotEqual(old, SummarizeStep.ComputeFingerprint(bytes, "m"));
+    }
+
+    [Fact]
+    public void Five_questions_in_a_draft_are_all_extracted()
+    {
+        var draft = "# S\n\n## Clarification Questions\n\n" + string.Join("\n", Enumerable.Range(1, 5).Select(i => $"{i}. [MATERIAL] Q{i} (L000{i}) **Why this matters**: x"));
+        Assert.Equal(5, SummaryText.ExtractQuestions(draft).Count);
+    }
 }
