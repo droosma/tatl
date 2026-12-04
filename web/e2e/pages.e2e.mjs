@@ -87,6 +87,24 @@ test('Choose file puts the file in the outbox and opens the add screen', async (
   await context.close();
 });
 
+for (const scheme of ['light', 'dark']) {
+  test(`the add screen with a file and filled fields (${scheme}, 390 px)`, async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
+    const page = await context.newPage();
+    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    await list(page, []);
+    await page.goto(`${base}/`);
+    await page.locator('#add').waitFor();
+    await page.setInputFiles('#pick', { name: 'Weekly sync 2026-12-01.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(3 * 1048576, 1) });
+    await page.waitForURL(/\/add\.html\?local=/);
+    await page.fill('#attendees', 'Ann, Bob');
+    await page.fill('#tags', 'weekly');
+    await page.selectOption('#locales', 'nl-NL');
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/add-${scheme}.png`, fullPage: true });
+    await context.close();
+  });
+}
+
 test('the file picker has no audio wildcard and no capture attribute', async () => {
   const { context, page } = await signedIn();
   await list(page, []);
