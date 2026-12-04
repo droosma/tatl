@@ -1,0 +1,170 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Tatl.Core;
+using Tatl.Pipeline;
+
+namespace Tatl.Host.Tests;
+
+public class QuestionsApiTests : IDisposable
+{
+    private const string Draft = "# Summary\n\nText.\n\n## Clarification Questions\n\n1. [MATERIAL] Who owns X (L0002)?\n2. [MATERIAL] Is Y approved?\n";
+    private const string Transcript = "one\ntwo\nthree\nfour\n";
+    private readonly string root = Path.Combine(Path.GetTempPath(), "tatl-test-" + Guid.NewGuid().ToString("N"));
+    private readonly MemoryRecordings recordings = new();
+    private readonly WebApplicationFactory<Program> host;
+    private readonly Tatl.Adapters.DiskArtifactStore store;
+
+    public QuestionsApiTests()
+    {
+        store = new Tatl.Adapters.DiskArtifactStore(root);
+        host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("Auth:AllowedUsers", "github:1, github:2")
+            .UseSetting("Auth:FakeLogin:Enabled", "true")
+            .UseSetting("Storage:DataRoot", root)
+            .ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings))));
+    }
+
+    public void Dispose()
+    {
+        host.Dispose();
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+    }
+
+    private async Task<HttpClient> SignedIn(string userId)
+    {
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await client.GetAsync($"/.auth/login/github?userId={userId}");
+        return client;
+    }
+
+    private async Task<Recording> Add(RecordingState state, params (string Name, string Content)[] files)
+    {
+        var tenant = new TenantId("github", "1");
+        var r = new Recording(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "Weekly sync", [], [], "", state, null);
+        recordings.Items[r.Id] = r;
+        foreach (var (name, content) in files) await store.Write(tenant, r.Id, name, new MemoryStream(Encoding.UTF8.GetBytes(content)), default);
+        return r;
+    }
+
+    private Task<Recording> Awaiting() => Add(RecordingState.AwaitingAnswers, ("summary.draft.md", Draft), ("transcript.corrected.txt", Transcript));
+
+    private static StringContent Json(params string?[] answers) =>
+        new(JsonSerializer.Serialize(new { answers }), Encoding.UTF8, "application/json");
+
+    private string AnswersPath(Recording r) => store.LocalPath(r.Tenant, r.Id, "answers.json");
+
+    [Fact]
+    public async Task Get_questions_returns_marked_questions_with_context()
+    {
+        var r = await Awaiting();
+        var response = await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var questions = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions");
+        Assert.Equal(2, questions.GetArrayLength());
+        var context = questions[0].GetProperty("context");
+        Assert.Equal([1, 2, 3], context.EnumerateArray().Select(c => c.GetProperty("line").GetInt32()));
+        Assert.Equal(0, questions[1].GetProperty("context").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Get_questions_in_Done_is_409()
+    {
+        var r = await Add(RecordingState.Done);
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_tenants_recording_is_404()
+    {
+        var r = await Awaiting();
+        var client = await SignedIn("2");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/recordings/{r.Id}/questions")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/recordings/{r.Id}/answers", Json("a", "b"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Post_answers_keeps_known_answers_and_queues()
+    {
+        var r = await Awaiting();
+        var response = await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json("Yes, approved", "weet ik niet"));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var file = JsonDocument.Parse(await File.ReadAllTextAsync(AnswersPath(r))).RootElement;
+        Assert.Equal(FinalizeStep.DraftHash(Encoding.UTF8.GetBytes(Draft)), file.GetProperty("DraftSha256").GetString());
+        var item = Assert.Single(file.GetProperty("Items").EnumerateArray());
+        Assert.Equal("Yes, approved", item.GetProperty("Answer").GetString());
+        Assert.Equal("Who owns X (L0002)?\n     Transcript context:\n       L0001: one\n       L0002: two\n       L0003: three", item.GetProperty("Question").GetString());
+        Assert.Equal([r.Id], recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Post_skip_all_writes_no_items()
+    {
+        var r = await Awaiting();
+        Assert.Equal(HttpStatusCode.Accepted, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json(null, ""))).StatusCode);
+        Assert.Equal(0, JsonDocument.Parse(await File.ReadAllTextAsync(AnswersPath(r))).RootElement.GetProperty("Items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Post_with_wrong_count_is_400_and_writes_nothing()
+    {
+        var r = await Awaiting();
+        Assert.Equal(HttpStatusCode.BadRequest, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json("one"))).StatusCode);
+        Assert.False(File.Exists(AnswersPath(r)));
+        Assert.Empty(recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Post_with_too_long_answer_is_400()
+    {
+        var r = await Awaiting();
+        Assert.Equal(HttpStatusCode.BadRequest, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json(new string('a', 2001), "b"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Post_in_Queued_is_409()
+    {
+        var r = await Add(RecordingState.Queued);
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Summary_is_served_and_internal_files_are_404()
+    {
+        var r = await Add(RecordingState.Done, ("summary.md", "# S"), ("summary.draft.md", "d"), ("answers.json", "{}"), ("summarize.state.json", "{}"));
+        var client = await SignedIn("1");
+        var ok = await client.GetAsync($"/api/recordings/{r.Id}/artifacts/summary.md");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("text/markdown; charset=utf-8", ok.Content.Headers.ContentType!.ToString());
+        Assert.Equal("nosniff", ok.Headers.GetValues("X-Content-Type-Options").Single());
+        foreach (var name in new[] { "summary.draft.md", "answers.json", "summarize.state.json" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/recordings/{r.Id}/artifacts/{name}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Done_without_summary_can_be_retried_and_with_summary_cannot()
+    {
+        var without = await Add(RecordingState.Done);
+        var client = await SignedIn("1");
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{without.Id}");
+        Assert.False(detail.GetProperty("artifacts").GetProperty("summary").GetBoolean());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{without.Id}/retry", null)).StatusCode);
+
+        var with = await Add(RecordingState.Done, ("summary.md", "# S"));
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{with.Id}")).GetProperty("artifacts").GetProperty("summary").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{with.Id}/retry", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Not_signed_in_is_401()
+    {
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync($"/api/recordings/{Guid.NewGuid()}/questions")).StatusCode);
+    }
+}
