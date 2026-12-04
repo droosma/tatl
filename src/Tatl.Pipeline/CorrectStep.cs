@@ -50,7 +50,7 @@ Hard requirements:
     }
 
     public static string ComputeFingerprint(byte[] raw, string model) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Convert.ToHexString(SHA256.HashData(raw))}|{model}|{PromptVersion}|{TranscriptCorrection.ChunkChars}|{TranscriptCorrection.MaxSplitDepth}")));
+        $"{Convert.ToHexString(SHA256.HashData(raw))}|{model}|{PromptVersion}|{SystemPrompt}|{Request}|{TranscriptCorrection.ChunkChars}|{TranscriptCorrection.MaxSplitDepth}")));
 
     public async Task<StepResult> Run(StepContext ctx)
     {

@@ -116,12 +116,12 @@ public sealed class ClaudeCliTests : IDisposable
     }
 
     [Fact]
-    public void Error_detail_is_clipped_to_200_characters()
+    public void Error_detail_never_holds_cli_output()
     {
-        var r = ClaudeResult.Parse(new(1, "x", new string('e', 500)));
-        Assert.Equal(200, r.ErrorDetail!.Length);
-        var j = ClaudeResult.Parse(new(1, $$"""{"is_error":true,"result":"{{new string('r', 500)}}"}""", ""));
-        Assert.Equal(200, j.ErrorDetail!.Length);
+        var plain = ClaudeResult.Parse(new(1, "stdout-secret", "stderr-secret token-secret"));
+        var json = ClaudeResult.Parse(new(1, """{"is_error":true,"api_error_status":500,"result":"stdout-secret"}""", "stderr-secret"));
+        foreach (var r in new[] { plain, json })
+            Assert.DoesNotContain("secret", r.ErrorDetail);
     }
 
     private sealed class Recorder : ILogger<ClaudeCheck>
