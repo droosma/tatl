@@ -15,6 +15,7 @@ const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, loca
 
 const pages = [
   ['index', '/'],
+  ['index-empty', '/'],
   ['recording-failed', '/recording.html?id=f1'],
   ['recording-outdated', '/recording.html?id=f2'],
   ['settings', '/settings.html'],
@@ -28,9 +29,10 @@ for (const scheme of ['light', 'dark']) {
       await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
       await page.route('**/api/recordings/f1', (route) => route.fulfill({ json: FAILED }));
       await page.route('**/api/recordings/f2', (route) => route.fulfill({ json: OUTDATED }));
-      if (name === 'index') await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED] }));
+      const seeded = [FAILED, ...['AwaitingAnswers', 'Summarizing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
+      if (name.startsWith('index')) await page.route('**/api/recordings', (route) => route.fulfill({ json: name === 'index' ? seeded : [] }));
       await page.goto(base + path);
-      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li')));
+      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');

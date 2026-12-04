@@ -7,12 +7,22 @@
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
   <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
 </header>
-<p id="user"></p>
-<p id="denied" role="alert" hidden>Your GitHub account is not on the allow-list. Sign out and use another account, or ask the owner to add you.</p>
 <h1>Recordings</h1>
-<ul id="recordings"></ul>
+<p id="denied" role="alert" hidden>Your GitHub account is not on the allow-list. Sign out and use another account, or ask the owner to add you.</p>
+<p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
+<section class="add" id="add" hidden>
+  <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+  <input class="vh" type="file" id="pick" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+</section>
+<ul id="recordings" class="rows"></ul>
+<section class="empty" id="empty" hidden>
+  <img src="/icons/fairy-trail.svg" alt="" width="168" height="168">
+  <p class="tattle">Nothing to tattle yet.</p>
+  <p>Bring me a recording. I listen, then I tell you who said what.</p>
+</section>
+<p id="user" class="meta"></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/index-boot.js"></script>
-<script src="/lib/index-page.js"></script>
+<script type="module" src="/lib/index-page.js"></script>
 </body>
 </html>
