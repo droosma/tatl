@@ -92,6 +92,44 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeFact]
+    public async Task Summarize_and_finalize_write_a_summary_with_the_headings_and_no_line_labels()
+    {
+        var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
+        var store = new Store(raw);
+        store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Summarizing, null);
+        var options = Options.Create(new PipelineOptions { SummaryModel = "haiku" });
+        var connection = new Connection(Token(), "haiku");
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var ctx = new StepContext(rec, store, default);
+
+        // Each step throws unless every Claude call is a success. The 12 KB system prompt goes in as --system-prompt.
+        await new SummarizeStep(connection, claude, options).Run(ctx);
+        var finalize = new FinalizeStep(connection, claude, options);
+        var result = await finalize.Run(ctx);
+        if (result.WaitIn is not null)
+        {
+            var draft = store.Files[SummarizeStep.DraftArtifact];
+            store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), []));
+            result = await finalize.Run(ctx);
+        }
+
+        Assert.Null(result.WaitIn);
+        var draftText = Encoding.UTF8.GetString(store.Files[SummarizeStep.DraftArtifact]);
+        var summary = Encoding.UTF8.GetString(store.Files[FinalizeStep.SummaryArtifact]);
+        Assert.False(string.IsNullOrWhiteSpace(draftText));
+        Assert.False(string.IsNullOrWhiteSpace(summary));
+        Assert.Contains("Attendees", summary);
+        Assert.Contains("Action Items", summary);
+        Assert.DoesNotMatch(@"L\d{4}", summary);
+
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllTextAsync(Path.Combine(dir, "summary.md"), summary);
+        await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), SummaryText.ExtractQuestions(draftText).Count.ToString());
+    }
+
+    [LiveClaudeFact]
     public async Task Invalid_token_of_the_right_format_is_an_auth_failure()
     {
         Token(); // Fails with the missing-token message first, as the other live tests do.
