@@ -53,13 +53,70 @@ public class SummarizeStepTests
 
     private static ClaudeCliResult Normal(int n, IReadOnlyList<string> args, string stdin) => Ok(Prompt(args) == SummaryPrompts.Audit ? "AUDITED" : "reply");
 
-    private static (SummarizeStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string corrected, string title = "", bool configured = true, string model = "sonnet")
+    private const string DefaultTypeText = "Write minutes.";
+    private static readonly string MeetingDraft = SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType);
+    private static readonly string DefaultDraft = SummaryPrompts.Compose(SummaryPrompts.Base, DefaultTypeText);
+
+    private sealed class Types(params OutputType[] items) : IOutputTypeReader
+    {
+        public Task<OutputType?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(items.FirstOrDefault(x => x.Id == id && x.Tenant == t));
+    }
+
+    private static OutputType TypeOf(string text) => new(Guid.NewGuid(), Tenant, "T", text, DateTimeOffset.UtcNow);
+
+    private static (SummarizeStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string corrected, string title = "", bool configured = true, string model = "sonnet",
+        OutputType? type = null, bool noType = false, IArtifactStore? artifacts = null)
+    {
+        type ??= TypeOf(DefaultTypeText);
+        var store = (Artifacts?)artifacts ?? new Artifacts();
+        store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Summarizing, null, TypeId: noType ? null : type.Id);
+        var step = new SummarizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }), new Types(type));
+        return (step, new StepContext(rec, store, default), store);
+    }
+
+    [Fact]
+    public async Task No_type_waits_in_AwaitingType_without_a_Claude_call()
+    {
+        var cli = new Cli(Normal);
+        var (step, ctx, store) = Setup(cli, "a\n", noType: true);
+        var result = await step.Run(ctx);
+        Assert.Equal(RecordingState.AwaitingType, result.WaitIn);
+        Assert.Empty(cli.Calls);
+        Assert.DoesNotContain(SummarizeStep.TypeArtifact, store.Files.Keys);
+    }
+
+    [Fact]
+    public async Task A_deleted_type_waits_in_AwaitingType()
+    {
+        var cli = new Cli(Normal);
+        var (step, ctx, _) = Setup(cli, "a\n");
+        var gone = ctx with { Recording = ctx.Recording with { TypeId = Guid.NewGuid() } };
+        Assert.Equal(RecordingState.AwaitingType, (await step.Run(gone)).WaitIn);
+        Assert.Empty(cli.Calls);
+    }
+
+    [Fact]
+    public async Task Type_text_is_stored_before_the_first_Claude_call_and_ends_the_draft_prompt()
     {
         var store = new Artifacts();
-        store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
-        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Summarizing, null);
-        var step = new SummarizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }));
-        return (step, new StepContext(rec, store, default), store);
+        byte[]? atFirstCall = null;
+        var cli = new Cli((n, args, stdin) => { if (n == 1) atFirstCall = store.Files.GetValueOrDefault(SummarizeStep.TypeArtifact); return Normal(n, args, stdin); });
+        var (step, ctx, _) = Setup(cli, "a\n", type: TypeOf("Write a haiku."), artifacts: store);
+        await step.Run(ctx);
+        Assert.Equal("Write a haiku.", Encoding.UTF8.GetString(atFirstCall!));
+        var draft = Prompt(cli.Calls[1].Args);
+        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, "Write a haiku."), draft);
+        Assert.EndsWith("Write a haiku.\n", draft);
+        Assert.Contains("Write a haiku.", cli.Calls[2].Stdin);
+    }
+
+    [Fact]
+    public async Task Another_type_text_gives_another_fingerprint()
+    {
+        var (step, ctx, _) = Setup(new Cli(Normal), "a\n", type: TypeOf("one"));
+        Assert.NotEqual(SummarizeStep.ComputeFingerprint([1], "m", "one"), SummarizeStep.ComputeFingerprint([1], "m", "two"));
+        Assert.Equal(SummarizeStep.ComputeFingerprint(Encoding.UTF8.GetBytes("a\n"), "sonnet", "one"), await step.Fingerprint(ctx));
     }
 
     [Fact]
@@ -82,7 +139,7 @@ public class SummarizeStepTests
         Assert.Equal("summary.draft.md", result.ArtifactName);
         Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["summary.draft.md"]));
         Assert.Equal(4, cli.Calls.Count);
-        Assert.Equal([SummaryPrompts.FactExtraction, SummaryPrompts.FactExtraction, SummarizeStep.DraftPrompt, SummaryPrompts.Audit], cli.Calls.Select(c => Prompt(c.Args)));
+        Assert.Equal([SummaryPrompts.FactExtraction, SummaryPrompts.FactExtraction, DefaultDraft, SummaryPrompts.Audit], cli.Calls.Select(c => Prompt(c.Args)));
         Assert.Contains("## Fact Ledger 2", cli.Calls[2].Stdin);
         Assert.Contains("## Draft summary\n\nreply", cli.Calls[3].Stdin);
         Assert.StartsWith("You are performing the coverage pass for a meeting summary.\n", SummaryPrompts.FactExtraction);
@@ -215,9 +272,9 @@ public class SummarizeStepTests
     [Fact]
     public void Composed_draft_prompt_keeps_every_old_heading_and_has_no_question_cap()
     {
-        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType), SummarizeStep.DraftPrompt);
-        foreach (var h in OldHeadings) Assert.Contains(h, SummarizeStep.DraftPrompt);
-        foreach (var p in new[] { SummarizeStep.DraftPrompt, SummaryPrompts.Audit })
+        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType), MeetingDraft);
+        foreach (var h in OldHeadings) Assert.Contains(h, MeetingDraft);
+        foreach (var p in new[] { MeetingDraft, SummaryPrompts.Audit })
         {
             Assert.DoesNotContain("at most three", p, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("no more than three", p, StringComparison.OrdinalIgnoreCase);
@@ -239,7 +296,7 @@ public class SummarizeStepTests
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
         Assert.Equal(2, SummarizeStep.PromptVersion);
-        Assert.NotEqual(old, SummarizeStep.ComputeFingerprint(bytes, "m"));
+        Assert.NotEqual(old, SummarizeStep.ComputeFingerprint(bytes, "m", ""));
     }
 
     [Fact]

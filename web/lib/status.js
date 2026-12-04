@@ -30,6 +30,7 @@ const STATES = {
   Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3),
   Summarizing: row('Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4),
   AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4),
+  AwaitingType: row('Waiting for a type', 'Needs you', 'Pick what I should write.', 'waiting', 'attn', 4),
   AwaitingDetails: row('Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1),
   Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4),
   Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5),

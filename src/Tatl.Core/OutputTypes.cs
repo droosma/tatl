@@ -12,11 +12,9 @@ public sealed record DeleteResult(DeleteOutcome Outcome, int Recordings = 0);
 public sealed class DuplicateNameException(string name) : Exception($"A type named '{name}' exists.");
 
 /// <summary>Every method takes the tenant. A type of another tenant is never returned or changed.</summary>
-public interface IOutputTypeRepository
+public interface IOutputTypeRepository : IOutputTypeReader
 {
     Task<IReadOnlyList<OutputType>> List(TenantId tenant, CancellationToken ct);
-    Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct);
-
     /// <summary>Adds the type unless the tenant has a type with this name. Safe under concurrent calls. Returns the stored type.</summary>
     Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct);
 

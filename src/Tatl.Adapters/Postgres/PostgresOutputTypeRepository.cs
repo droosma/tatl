@@ -57,9 +57,16 @@ public sealed class PostgresOutputTypeRepository(TatlDbContext db) : IOutputType
         }
     }
 
-    // In-use check: the recordings table has no type column yet. types.recording adds it and counts the blocking recordings here.
-    public async Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
-        await Mine(tenant).Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? new(DeleteOutcome.Deleted) : new(DeleteOutcome.NotFound);
+    // In use: a recording of the tenant that has not reached Summarizing yet, or waits in AwaitingType.
+    private static readonly string[] BeforeSummarize = ["Uploaded", "Queued", "AwaitingDetails", "Converting", "Transcribing", "Correcting", "AwaitingType"];
+
+    public async Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        if (!await Mine(tenant).AnyAsync(r => r.Id == id, ct)) return new(DeleteOutcome.NotFound);
+        var inUse = await db.Recordings.CountAsync(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.TypeId == id && BeforeSummarize.Contains(r.State), ct);
+        if (inUse > 0) return new(DeleteOutcome.InUse, inUse);
+        return await Mine(tenant).Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? new(DeleteOutcome.Deleted) : new(DeleteOutcome.NotFound);
+    }
 
     /// <summary>Insert-if-missing. False when the name is taken.</summary>
     private async Task<bool> Insert(TenantId t, Guid id, string name, string instructions, CancellationToken ct) =>

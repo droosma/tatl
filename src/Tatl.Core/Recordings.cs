@@ -1,11 +1,11 @@
 namespace Tatl.Core;
 
-public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Summarizing, AwaitingAnswers, Finalizing, AwaitingDetails }
+public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Summarizing, AwaitingAnswers, Finalizing, AwaitingDetails, AwaitingType }
 
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
     IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
-    double? FailureDetail = null, bool DetailsConfirmed = true);
+    double? FailureDetail = null, bool DetailsConfirmed = true, Guid? TypeId = null);
 
 /// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
 public interface IRecordingRepository
@@ -27,7 +27,7 @@ public interface IRecordingRepository
     Task QueueUploaded(Recording recording, CancellationToken ct);
 
     /// <summary>
-    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, AwaitingDetails, Converting, Transcribing, Correcting, Summarizing, AwaitingAnswers, Finalizing or Done
+    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, AwaitingDetails, AwaitingType, Converting, Transcribing, Correcting, Summarizing, AwaitingAnswers, Finalizing or Done
     /// when no live job exists. BlockedAuth counts as Failed. BlockedQuota clears the not-before time of its waiting job. False when not allowed; concurrent calls give one true.
     /// </summary>
     Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);
@@ -40,6 +40,12 @@ public interface IRecordingRepository
 
     /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
     Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);
+}
+
+/// <summary>Reads one output type of a tenant. Null when it does not exist (any more).</summary>
+public interface IOutputTypeReader
+{
+    Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct);
 }
 
 public interface IArtifactStore

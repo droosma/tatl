@@ -582,4 +582,29 @@ public class PostgresTests : IAsyncLifetime
         using var check = services.CreateScope();
         Assert.Single(await new PostgresOutputTypeRepository(check.ServiceProvider.GetRequiredService<TatlDbContext>()).List(tenant, default));
     }
+
+    [Fact]
+    public async Task Recording_type_id_is_nullable_settable_and_blocks_the_delete_of_its_type_while_waiting()
+    {
+        var (repo, tenant, recording) = await Seeded();
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        var column = await db.Database.SqlQuery<string>($"SELECT is_nullable AS \"Value\" FROM information_schema.columns WHERE table_name = 'recordings' AND column_name = 'type_id'").SingleAsync();
+        Assert.Equal("YES", column);
+
+        var types = new PostgresOutputTypeRepository(db);
+        var type = await types.Add(tenant, "Call", "x", default);
+        Assert.Null((await repo.Get(tenant, recording.Id, default))!.TypeId);
+        await repo.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, null, null, null, null, type.Id), default);
+        Assert.Equal(type.Id, (await repo.Get(tenant, recording.Id, default))!.TypeId);
+
+        await repo.SetState(recording.Id, RecordingState.AwaitingType, null, null, null, default);
+        Assert.Equal(new DeleteResult(DeleteOutcome.InUse, 1), await types.Delete(tenant, type.Id, default));
+        Assert.True(await repo.TryMarkQueuedForRetry(tenant, recording.Id, default));
+
+        await repo.SetState(recording.Id, RecordingState.Summarizing, null, null, null, default);
+        await repo.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, null, null, null, null, null, true), default);
+        Assert.Null((await repo.Get(tenant, recording.Id, default))!.TypeId);
+        Assert.Equal(DeleteOutcome.Deleted, (await types.Delete(tenant, type.Id, default)).Outcome);
+    }
 }
