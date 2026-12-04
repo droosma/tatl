@@ -9,6 +9,7 @@ supervisor="supervise-daemon"
 command="/usr/bin/dotnet"
 command_args="/opt/tatl/current/app/Tatl.Host.dll"
 command_user="tatl:tatl"
+umask=007
 directory="/opt/tatl/current/app"
 output_log="/var/log/tatl/web.log"
 error_log="/var/log/tatl/web.log"
