@@ -5,7 +5,7 @@
   "scripts": {
     "icons": "node scripts/render-icons.mjs",
     "test": "node --test",
-    "e2e": "node e2e/share.e2e.mjs && node e2e/layout.e2e.mjs && node e2e/accept.e2e.mjs && node e2e/blocked.e2e.mjs && node e2e/pages.e2e.mjs"
+    "e2e": "node e2e/share.e2e.mjs && node e2e/layout.e2e.mjs && node e2e/accept.e2e.mjs && node e2e/blocked.e2e.mjs && node e2e/pages.e2e.mjs && node e2e/offline.e2e.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

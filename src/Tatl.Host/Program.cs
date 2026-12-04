@@ -47,8 +47,13 @@ var webDir = Path.GetFullPath(app.Configuration["Web:Dir"] ?? "web", app.Environ
 if (Directory.Exists(webDir))
 {
     var files = new PhysicalFileProvider(webDir);
+    app.MapServiceWorker(webDir);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = files,
+        OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+    });
 }
 
 app.UseAuthentication();
