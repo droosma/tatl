@@ -1,10 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title>
-<link rel="stylesheet" href="/app.css"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body hidden>
+<header class="top">
+  <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+  <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
+</header>
+<a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
 <h1>Azure Speech</h1>
-<nav><a href="/">Home</a><form method="post" action="/.auth/logout"><button type="submit">Sign out</button></form></nav>
 <p id="current">Loading…</p>
 <form id="form">
   <p><label for="endpoint">Endpoint</label><input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/"></p>

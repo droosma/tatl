@@ -1,24 +1,241 @@
-:root { color-scheme: light dark; --bg: #fff; --fg: #1a1a1a; --muted: #4d4d4d; --link: #0a58b5; --border: #767676; --focus: #0a58b5; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #121212; --fg: #ececec; --muted: #b8b8b8; --link: #8ab4f8; --border: #8c8c8c; --focus: #8ab4f8; }
+/* Tatl design tokens. Copy this block to the top of web/app.css.
+   Contrast ratios are WCAG 2.1 ratios, computed from the hex values (sRGB relative luminance).
+   Text needs 4.5:1 (AA). Borders of inputs and buttons need 3:1.
+   --glow is decoration only. Never use it for text on a light surface. */
+:root {
+  color-scheme: light dark;
+
+  /* Light: daybreak paper with indigo ink */
+  --bg: #F7F5EF;
+  --bg-glow: #FFF1C9;      /* soft dawn light behind the header, decoration */
+  --surface: #FFFFFF;      /* cards */
+  --surface-2: #F0EEF8;    /* inputs, table head, hover */
+  --text: #1B1838;         /* 15.60 on bg, 17.01 on surface, 14.82 on surface-2 */
+  --muted: #55517A;        /* 6.77 on bg, 7.38 on surface, 6.43 on surface-2 */
+  --link: #3A33A8;         /* 8.68 on bg, 9.46 on surface */
+  --border: #76729C;       /* control borders: 4.14 on bg, 4.51 on surface, 3.93 on surface-2 */
+  --hairline: #DEDAEC;     /* card edges and dividers, decoration */
+  --primary: #2F2A72;      /* primary button fill: 11.36 on bg */
+  --on-primary: #FFFFFF;   /* 12.39 on primary */
+  --focus: #3A33A8;        /* focus ring: 8.68 on bg */
+  --glow: #FFD66B;         /* the fairy light */
+  --info: #2F2A72;    --info-bg: #E7E5FA;    /* working states: 10.02 */
+  --attn: #6B4A00;    --attn-bg: #FFEFC0;    /* needs you, blocked: 7.05 (8.06 on surface) */
+  --ok: #17603D;      --ok-bg: #DDF3E7;      /* done: 6.50 (7.56 on surface) */
+  --danger: #B3261E;  --danger-bg: #FBE3E0;  /* failed, delete: 5.34 (6.54 on surface, 6.00 on bg) */
+  --shadow: 0 1px 2px rgb(27 24 56 / .08), 0 6px 16px rgb(27 24 56 / .06);
+  --shadow-glow: 0 0 20px rgb(255 214 107 / .55);
+
+  /* Type: system fonts only, no font files */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: ui-serif, Georgia, "Times New Roman", serif;   /* the fairy's own lines, italic */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-xs: .8125rem;   /* 13 px: chips, line numbers */
+  --fs-small: .875rem; /* 14 px: meta, labels, context */
+  --fs-body: 1rem;     /* 16 px */
+  --fs-lead: 1.125rem; /* 18 px: state label, row title */
+  --fs-h2: 1.25rem;    /* 20 px */
+  --fs-h1: 1.625rem;   /* 26 px */
+  --lh: 1.5;
+  --lh-tight: 1.25;
+
+  /* Space: 4 px base */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+
+  /* Radii */
+  --r-control: 10px;  /* buttons, inputs */
+  --r-card: 16px;
+  --r-pill: 999px;
+
+  /* Sizes */
+  --touch: 44px;      /* minimum touch target, checked by web/e2e/layout.e2e.mjs */
+
+  /* Motion */
+  --t-fast: 120ms;
+  --t-base: 200ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --bob: 2.6s;        /* one float cycle of the fairy */
 }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Dark: night sky with a gold fairy light */
+    --bg: #121126;
+    --bg-glow: #2A2766;
+    --surface: #1C1B3A;
+    --surface-2: #272650;
+    --text: #F2F0FB;         /* 16.43 on bg, 14.70 on surface, 12.60 on surface-2 */
+    --muted: #B8B4D8;        /* 9.31 on bg, 8.33 on surface, 7.14 on surface-2 */
+    --link: #B8BEFF;         /* 10.45 on bg, 9.35 on surface */
+    --border: #7773B0;       /* 4.29 on bg, 3.84 on surface, 3.29 on surface-2 */
+    --hairline: #33315F;
+    --primary: #FFD66B;      /* 13.30 on bg, 11.90 on surface */
+    --on-primary: #1B1838;   /* 12.22 on primary */
+    --focus: #FFD66B;        /* 13.30 on bg */
+    --info: #C9C6FF;    --info-bg: #2D2B66;    /* 7.89 */
+    --attn: #FFD66B;    --attn-bg: #3D3413;    /* 8.88 (11.90 on surface) */
+    --ok: #7EE0B1;      --ok-bg: #173A2E;      /* 7.84 (10.40 on surface) */
+    --danger: #FF9C8F;  --danger-bg: #4A1F25;  /* 6.87 (8.21 on surface, 9.18 on bg) */
+    --shadow: none;
+    --shadow-glow: 0 0 24px rgb(255 214 107 / .4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-base: 0ms; }
+  /* components: the fairy does not float and the sparkles do not blink (see .status in components.css) */
+}
+
+/* Tatl component styles. They follow the tokens in tokens.css and replace the rules of web/app.css.
+   The pages have the CSP "default-src 'self'": no style attributes, no <style>, no data: URLs.
+   Icons are files in /icons. A glyph is a CSS mask, so it takes the text color. */
+
+/* --- base --- */
 * { box-sizing: border-box; }
-body { margin: 0 auto; padding: 0 16px 32px; max-width: 40rem; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); overflow-wrap: anywhere; }
-a { color: var(--link); }
-a, button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
-button { padding: 0 16px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
-button:disabled { opacity: .6; }
-form { margin: 0; }
-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-label { display: block; margin-top: 12px; }
-input, textarea { display: block; width: 100%; max-width: 100%; min-height: 44px; padding: 8px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
-textarea { min-height: 88px; }
-q { quotes: none; }
-.context { margin: 0; color: var(--muted); font-size: .875rem; }
-input[type=password], input[type=url] { min-width: 0; }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-ul { padding: 0; list-style: none; }
-li { margin: 4px 0; }
-.badge { padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: .875rem; }
-progress { width: 100%; }
+body {
+  margin: 0 auto; padding: 0 var(--s4) var(--s7); max-width: 40rem; min-height: 100vh;
+  font: var(--fs-body)/var(--lh) var(--font-ui); color: var(--text); overflow-wrap: anywhere;
+  background: radial-gradient(120% 320px at 50% -80px, var(--bg-glow), transparent 70%) no-repeat var(--bg);
+}
+h1 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-h1); line-height: var(--lh-tight); letter-spacing: -.01em; }
+h2 { margin: 0 0 var(--s2); font-size: var(--fs-h2); line-height: var(--lh-tight); }
+p { margin: 0 0 var(--s3); }
+a { color: var(--link); text-underline-offset: 3px; }
+a, button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: var(--touch); min-height: var(--touch); }
+:focus-visible, .vh:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--r-control); }
 [hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted, .meta { color: var(--muted); font-size: var(--fs-small); }
+form { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+q { quotes: none; }
+
+/* --- buttons --- */
+button, .btn {
+  padding: 0 var(--s4); font: inherit; font-weight: 600; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--r-control); cursor: pointer; text-decoration: none;
+  transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+button:active, .btn:active { transform: scale(.98); }
+button:disabled { opacity: .6; cursor: default; }
+.primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.quiet { background: none; border-color: transparent; color: var(--link); font-weight: 400; padding: 0 var(--s2); }
+.danger { color: var(--danger); border-color: var(--danger); background: none; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.actions .primary { flex: 1 1 auto; }
+.actions:not(:has(> :not([hidden]))) { display: none; }  /* no visible button: no gap */
+
+/* --- top bar: brand left, nav right --- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) 0; }
+.brand { gap: var(--s1); font-size: var(--fs-h2); font-weight: 800; letter-spacing: -.02em; color: var(--text); text-decoration: none; }
+.brand img { width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgb(255 214 107 / .6)); }
+nav { display: flex; align-items: center; gap: var(--s1); }
+nav a { padding: 0 var(--s2); }
+.backlink { justify-content: flex-start; margin-left: -6px; font-size: var(--fs-small); text-decoration: none; }
+
+/* --- cards --- */
+.card { margin: var(--s4) 0; padding: var(--s4); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.card > :last-child { margin-bottom: 0; }
+.count { margin-left: var(--s1); color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+
+/* --- tones: one meaning per color --- */
+.tone-work { --tone: var(--info); --tone-bg: var(--info-bg); }
+.tone-attn { --tone: var(--attn); --tone-bg: var(--attn-bg); }
+.tone-ok   { --tone: var(--ok); --tone-bg: var(--ok-bg); }
+.tone-bad  { --tone: var(--danger); --tone-bg: var(--danger-bg); }
+.chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--tone); background: var(--tone-bg); white-space: nowrap; }
+.orb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone); background: var(--tone-bg); }
+
+/* --- glyphs: <span class="glyph g-done" aria-hidden="true"></span> --- */
+.glyph { flex: none; display: inline-block; width: 24px; height: 24px; background: currentColor; mask: center / contain no-repeat; }
+.g-listening { mask-image: url(/icons/glyph-listening.svg); }
+.g-transcribing { mask-image: url(/icons/glyph-transcribing.svg); }
+.g-correcting { mask-image: url(/icons/glyph-correcting.svg); }
+.g-tattling { mask-image: url(/icons/glyph-tattling.svg); }
+.g-waiting { mask-image: url(/icons/glyph-waiting.svg); }
+.g-done { mask-image: url(/icons/glyph-done.svg); }
+.g-blocked { mask-image: url(/icons/glyph-blocked.svg); }
+.g-failed { mask-image: url(/icons/glyph-failed.svg); }
+.g-download { mask-image: url(/icons/glyph-download.svg); }
+.g-upload { mask-image: url(/icons/glyph-upload.svg); }
+.g-back { mask-image: url(/icons/glyph-back.svg); }
+
+/* --- home: add a recording --- */
+.add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
+.add p { flex: 1; margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.add strong { display: block; color: var(--text); font-size: var(--fs-body); }
+
+/* --- home: recording list. The whole row is one link. --- */
+.rows { margin: 0 calc(-1 * var(--s2)); }
+.row { display: flex; justify-content: flex-start; gap: var(--s3); width: 100%; padding: var(--s2); border-radius: var(--r-control); color: var(--text); text-decoration: none; text-align: left; }
+.row:hover { background: var(--surface-2); }
+.row-main { flex: 1; min-width: 0; }
+.row-title { display: block; font-weight: 600; line-height: var(--lh-tight); }
+.row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
+.rows li + li { border-top: 1px solid var(--hairline); }
+
+/* --- empty state --- */
+.empty { margin: var(--s5) 0; text-align: center; }
+.empty img { width: 168px; height: 168px; }
+.empty .tattle { font-size: var(--fs-h2); }
+.empty p { max-width: 30ch; margin-inline: auto; color: var(--muted); }
+
+/* --- the fairy's voice --- */
+.tattle { margin: 0; font: italic var(--fs-body)/1.4 var(--font-voice); color: var(--text); }
+
+/* --- recording: fairy status card --- */
+.status { display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
+.status .fairy { width: 64px; height: 64px; filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
+.status.tone-bad .fairy, .status.tone-attn.is-blocked .fairy { filter: grayscale(.9) opacity(.75); }
+.status-label { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); color: var(--tone, var(--text)); }
+.status > .wide { grid-column: 1 / -1; margin: 0; }
+.steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); }
+.steps li { height: 6px; border-radius: var(--r-pill); background: var(--surface-2); }
+.steps li.on { background: var(--tone, var(--info)); }
+.is-busy .fairy { animation: bob var(--bob) ease-in-out infinite; }
+.is-busy .steps li.now { animation: blink var(--bob) ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px) rotate(-3deg); } }
+@keyframes blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .is-busy .fairy, .is-busy .steps li.now { animation: none; }
+  button:active, .btn:active { transform: none; }
+}
+
+/* --- recording: files --- */
+.files a { justify-content: flex-start; width: 100%; padding: var(--s1) 0; }
+.files li + li { border-top: 1px solid var(--hairline); }
+.files li:has(> [hidden]) { display: none; }
+
+/* --- forms --- */
+label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
+input, textarea {
+  display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
+  font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-control);
+}
+textarea { min-height: 88px; resize: vertical; }
+::placeholder { color: var(--muted); opacity: 1; }
+[role=alert]:not(:empty) { color: var(--danger); font-size: var(--fs-small); }
+[role=status]:not(:empty) { color: var(--muted); font-size: var(--fs-small); }
+progress { width: 100%; height: 8px; accent-color: var(--primary); }
+.status .reason { padding: var(--s3); border-radius: var(--r-control); color: var(--tone); background: var(--tone-bg); font-size: var(--fs-body); }
+.reason a { color: inherit; font-weight: 600; }
+
+/* --- recording: questions --- */
+.question { padding: var(--s3) 0; }
+.question + .question { border-top: 1px solid var(--hairline); }
+.question label { margin-top: 0; font-size: var(--fs-body); }
+.context { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid var(--glow); color: var(--muted); font-size: var(--fs-small); }
+.question textarea { margin-top: var(--s2); }
+
+/* --- recording: corrections --- */
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+th { padding: var(--s1) var(--s2); text-align: left; white-space: nowrap; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+td { padding: var(--s2); vertical-align: top; border-top: 1px solid var(--hairline); }
+td:first-child { font: var(--fs-xs)/1.7 var(--font-mono); color: var(--muted); white-space: nowrap; }
+td:nth-child(2) { color: var(--muted); text-decoration: line-through; }
+td:nth-child(3) { font-weight: 600; }
+
+/* --- settings --- */
+.current { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-small); }
+.card h2 + .tattle { margin-bottom: var(--s3); color: var(--muted); font-size: var(--fs-small); }
+.badge { padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: .875rem; }

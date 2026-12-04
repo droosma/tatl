@@ -34,6 +34,7 @@ for (const scheme of ['light', 'dark']) {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), scheme === 'dark' ? 'rgb(18, 17, 38)' : 'rgb(247, 245, 239)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360), 'horizontal scroll');
       const small = await page.$$eval('a, button', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() }))
         .filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));
@@ -49,3 +50,12 @@ for (const scheme of ['light', 'dark']) {
     });
   }
 }
+
+test('the fairy does not animate under reduced motion', async () => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.goto(`${base}/settings.html`);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.fairy, .brand img')).animationName), 'none');
+  await context.close();
+});
