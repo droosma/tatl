@@ -2,7 +2,7 @@
 # Shell test for tatl-onlink6.sh with stubs for ip and nft.
 # Usage: deploy/test/test-onlink6.sh
 # has is called through check.
-# shellcheck disable=SC2329
+# shellcheck disable=SC2329,SC2317
 set -u
 cd "$(dirname "$0")/../proxmox/install" || exit 1
 script="$PWD/tatl-onlink6.sh"
