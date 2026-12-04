@@ -13,6 +13,8 @@ public class PipelineTests
         public Task Add(Recording r, CancellationToken ct) { Items[r.Id] = r; return Task.CompletedTask; }
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([.. Items.Values]);
+        public Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<(TenantId, Guid, RecordingState)>>([.. Items.Values.Where(r => tenants.Contains(r.Tenant)).Select(r => (r.Tenant, r.Id, r.State))]);
         public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
         public Task<bool> SetState(Guid id, RecordingState s, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
         {

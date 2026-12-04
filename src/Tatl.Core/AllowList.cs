@@ -22,11 +22,14 @@ public enum Access
 /// The users who may use the API, from the setting Auth:AllowedUsers: comma-separated <c>provider:userId</c> entries,
 /// for example <c>github:12345678</c>. The user id is the text after the first colon. Entries without a provider or a user id are ignored.
 /// </summary>
-public sealed class AllowList
+public class AllowList
 {
     private readonly HashSet<(string Provider, string UserId)> entries;
 
     private AllowList(HashSet<(string, string)> entries) => this.entries = entries;
+
+    /// <summary>For a subclass that decides Check itself (tests).</summary>
+    protected AllowList() : this([]) { }
 
     public bool IsEmpty => entries.Count == 0;
 
@@ -45,7 +48,7 @@ public sealed class AllowList
     }
 
     /// <summary>The provider and the user id must match exactly (ordinal, case-sensitive). Ids are opaque.</summary>
-    public Access Check(CallerIdentity? caller) =>
+    public virtual Access Check(CallerIdentity? caller) =>
         caller is null ? Access.Unauthenticated
         : entries.Contains((caller.Provider, caller.UserId)) ? Access.Allowed
         : Access.Forbidden;

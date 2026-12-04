@@ -30,6 +30,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.AddTatlAuth();
 builder.AddTatlRecordings();
 builder.AddTatlTypes();
+builder.AddTatlLive();
 var app = builder.Build();
 
 // Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
@@ -57,12 +58,14 @@ if (Directory.Exists(webDir))
     });
 }
 
+app.UseWebSockets(new() { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapTatlAuth();
 app.MapTatlUploads();
 app.MapTatlRecordings();
 app.MapTatlTypes();
+app.MapTatlLive();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
