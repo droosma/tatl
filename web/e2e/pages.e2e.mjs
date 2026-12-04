@@ -22,14 +22,66 @@ test('anonymous visitor sees the GitHub sign-in link', async () => {
   await context.close();
 });
 
-test('signed-in user sees their name, and each recording links to its form with a state badge', async () => {
+test('signed-in user sees their name, and each recording links to its form with a state chip', async () => {
   const { context, page } = await signedIn();
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ id: 'r1', title: 'Weekly sync', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' }] }));
   await page.goto(`${base}/`);
-  await page.getByText('dev-user').waitFor();
+  await page.getByText('Signed in as dev-user').waitFor();
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
-  assert.equal(await page.locator('.badge').innerText(), 'Queued');
+  assert.equal(await page.locator('.chip').innerText(), 'Queued');
+  await context.close();
+});
+
+const list = (page, json, status = 200) => page.route('**/api/recordings', (route) => route.fulfill({ status, json }));
+
+test('chips and orbs follow the state tone', async () => {
+  const { context, page } = await signedIn();
+  const at = '2026-12-01T10:05:00Z';
+  await list(page, [{ id: 'a', title: 'A', state: 'AwaitingAnswers', uploadedAt: at }, { id: 'b', title: 'B', state: 'Summarizing', uploadedAt: at }, { id: 'c', title: 'C', state: 'Failed', uploadedAt: at }]);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.deepEqual(await page.locator('.chip').allInnerTexts(), ['Needs you', 'Tattling', 'Failed']);
+  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb tone-attn', 'orb tone-work', 'orb tone-bad']);
+  await context.close();
+});
+
+test('an empty list shows the empty state and the add card', async () => {
+  const { context, page } = await signedIn();
+  await list(page, []);
+  await page.goto(`${base}/`);
+  await page.getByText('Nothing to tattle yet.').waitFor();
+  assert.equal(await page.locator('#add').isVisible(), true);
+  assert.equal(await page.locator('#recordings li').count(), 0);
+  await context.close();
+});
+
+test('a failed list load shows the load error and no empty state', async () => {
+  const { context, page } = await signedIn();
+  await list(page, {}, 500);
+  await page.goto(`${base}/`);
+  await page.locator('#loadError').waitFor();
+  assert.equal(await page.locator('#empty').isVisible(), false);
+  await context.close();
+});
+
+test('a title is rendered as text', async () => {
+  const { context, page } = await signedIn();
+  await list(page, [{ id: 'x', title: '<img src=x onerror=alert(1)>', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' }]);
+  await page.goto(`${base}/`);
+  await page.locator('.row-title').waitFor();
+  assert.equal(await page.locator('.row-title').innerText(), '<img src=x onerror=alert(1)>');
+  assert.equal(await page.locator('.row img').count(), 0);
+  await context.close();
+});
+
+test('Choose file puts the file in the outbox and opens the recording form', async () => {
+  const { context, page } = await signedIn();
+  await list(page, []);
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', { name: 'Weekly.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(2048, 1) });
+  await page.waitForURL(/\/recording\.html\?local=/);
   await context.close();
 });
 
