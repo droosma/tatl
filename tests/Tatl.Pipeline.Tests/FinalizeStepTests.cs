@@ -1,0 +1,151 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
+
+namespace Tatl.Pipeline.Tests;
+
+public class FinalizeStepTests
+{
+    private const string Token = "oauth-token-0123456789abcdef";
+    private static readonly TenantId Tenant = new("github", "1");
+    private const string Material = "# Summary\n\nText (L0001).\n\n## Clarification Questions\n\n1. [MATERIAL] Who owns X (L0010)?\n";
+
+    private sealed class Connections(bool configured = true) : IClaudeConnectionStore
+    {
+        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) =>
+            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", "haiku", DateTimeOffset.UtcNow) : null);
+        public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>(configured ? Token : null);
+        public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Cli(Func<ClaudeCliResult> reply) : IClaudeCli
+    {
+        public readonly List<string> Stdins = [];
+        public Task<ClaudeCliResult> RunAsync(IReadOnlyList<string> arguments, string stdin, IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct)
+        {
+            Stdins.Add(stdin);
+            return Task.FromResult(reply());
+        }
+    }
+
+    private sealed class Artifacts : IArtifactStore
+    {
+        public readonly Dictionary<string, byte[]> Files = [];
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
+
+    private static ClaudeCliResult Ok(string text) => new(0, JsonSerializer.Serialize(new { result = text, stop_reason = "end_turn" }), "");
+
+    private static (FinalizeStep step, StepContext ctx, Artifacts store, Cli cli) Setup(string draft, int? items = null, string? sha = null, Func<ClaudeCliResult>? reply = null, bool configured = true)
+    {
+        var cli = new Cli(reply ?? (() => Ok("reply")));
+        var store = new Artifacts();
+        var bytes = Encoding.UTF8.GetBytes(draft);
+        store.Files[SummarizeStep.DraftArtifact] = bytes;
+        if (items is { } n)
+            store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(sha ?? FinalizeStep.DraftHash(bytes),
+                Enumerable.Range(1, n).Select(i => new AnswerItem($"Who owns X (L0010)?", $"Anna {i}")).ToList()));
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "", [], [], "nl-NL", RecordingState.Finalizing, null);
+        var step = new FinalizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = "sonnet" }));
+        return (step, new StepContext(rec, store, default), store, cli);
+    }
+
+    private static string Summary(Artifacts s) => Encoding.UTF8.GetString(s.Files[FinalizeStep.SummaryArtifact]);
+
+    [Fact]
+    public async Task No_question_section_writes_the_summary_without_a_call()
+    {
+        var (step, ctx, store, cli) = Setup("# Summary\n\nText (L0001).\n");
+        var result = await step.Run(ctx);
+        Assert.Null(result.WaitIn);
+        Assert.Equal("summary.md", result.ArtifactName);
+        Assert.Equal("# Summary\n\nText.", Summary(store));
+        Assert.Empty(cli.Stdins);
+    }
+
+    [Fact]
+    public async Task Unmarked_question_section_is_removed()
+    {
+        var (step, ctx, store, cli) = Setup("# Summary\n\nText.\n\n## Clarification Questions\n\n1. Is it fine?\n");
+        await step.Run(ctx);
+        Assert.DoesNotContain("Clarification", Summary(store));
+        Assert.Empty(cli.Stdins);
+    }
+
+    [Fact]
+    public async Task Material_question_without_answers_waits()
+    {
+        var (step, ctx, store, cli) = Setup(Material);
+        var result = await step.Run(ctx);
+        Assert.Equal(RecordingState.AwaitingAnswers, result.WaitIn);
+        Assert.DoesNotContain(FinalizeStep.SummaryArtifact, store.Files.Keys);
+        Assert.Empty(cli.Stdins);
+    }
+
+    [Fact]
+    public async Task Answers_for_another_draft_wait()
+    {
+        var (step, ctx, _, _) = Setup(Material, items: 1, sha: "00");
+        Assert.Equal(RecordingState.AwaitingAnswers, (await step.Run(ctx)).WaitIn);
+    }
+
+    [Fact]
+    public async Task Skipped_answers_keep_the_question_without_marker_or_label()
+    {
+        var (step, ctx, store, cli) = Setup(Material, items: 0);
+        await step.Run(ctx);
+        Assert.Empty(cli.Stdins);
+        Assert.Contains("## Clarification Questions\n\n1. Who owns X?", Summary(store));
+        Assert.DoesNotContain("[MATERIAL]", Summary(store));
+        Assert.DoesNotContain("L0010", Summary(store));
+    }
+
+    [Fact]
+    public async Task One_answer_makes_one_call_and_cleans_the_reply()
+    {
+        var (step, ctx, store, cli) = Setup(Material, items: 1,
+            reply: () => Ok("# Summary\n\n| Item | Evidence |\n|---|---|\n| Anna owns X (L0010) | L0010 |\n"));
+        var result = await step.Run(ctx);
+        Assert.Equal("summary.md", result.ArtifactName);
+        var stdin = Assert.Single(cli.Stdins);
+        Assert.Contains("## Current Summary\n\n# Summary", stdin);
+        Assert.Contains("1. Q: Who owns X (L0010)?\n   A: Anna 1", stdin);
+        Assert.DoesNotContain("L0010", Summary(store).Replace("\n", " ").Replace("Anna owns X", ""));
+        Assert.DoesNotContain("Evidence", Summary(store));
+    }
+
+    [Fact]
+    public async Task Failed_call_keeps_the_answers_and_writes_no_summary()
+    {
+        var (step, ctx, store, _) = Setup(Material, items: 1, reply: () => new ClaudeCliResult(1, "", "boom"));
+        var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
+        Assert.Equal(FailureCode.ClaudeFailed, e.Code);
+        Assert.Contains(FinalizeStep.AnswersArtifact, store.Files.Keys);
+        Assert.DoesNotContain(FinalizeStep.SummaryArtifact, store.Files.Keys);
+    }
+
+    [Fact]
+    public async Task No_token_blocks()
+    {
+        var (step, ctx, _, cli) = Setup(Material, items: 1, configured: false);
+        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => step.Run(ctx));
+        Assert.Equal(FailureCode.ClaudeNotConfigured, e.Code);
+        Assert.Empty(cli.Stdins);
+    }
+
+    [Fact]
+    public async Task Fingerprint_changes_with_the_answers()
+    {
+        var (a, ca, _, _) = Setup(Material);
+        var (b, cb, _, _) = Setup(Material, items: 1);
+        Assert.NotEqual(await a.Fingerprint(ca), await b.Fingerprint(cb));
+    }
+}
