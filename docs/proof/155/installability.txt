@@ -1,0 +1,2 @@
+installabilityErrors: []
+manifest: http://localhost:5099/manifest.webmanifest errors: []

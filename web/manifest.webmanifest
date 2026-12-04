@@ -1,6 +1,8 @@
 {
+  "id": "/",
   "name": "Tatl",
   "short_name": "Tatl",
+  "description": "Turn meeting recordings into transcripts and summaries.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
