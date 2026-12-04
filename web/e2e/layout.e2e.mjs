@@ -28,6 +28,7 @@ const pages = [
   ['recording-questions', '/recording.html?id=a1'],
   ['recording-done', '/recording.html?id=d1'],
   ['settings', '/settings.html'],
+  ['types', '/types.html'],
 ];
 
 for (const scheme of ['light', 'dark']) {
@@ -49,8 +50,10 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/speech', (route) => route.fulfill({ json: { endpoint: 'https://x.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' } }));
         await page.route('**/api/settings/claude', (route) => route.fulfill({ json: { tokenLast4: '9876', model: 'haiku', expiresAbout: new Date(Date.now() + 5 * 864e5).toISOString() } }));
       }
+      if (name === 'types') await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Meeting', instructions: 'Summarise the meeting.\nSecond' }, { id: 't2', name: 'Interview', instructions: 'Questions asked' }] }));
       await page.goto(base + path);
-      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
+      if (name === 'types') await page.getByRole('button', { name: 'Edit' }).first().click();
+      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl types</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<body hidden>
+<header class="top">
+  <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+  <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
+</header>
+<a class="backlink" href="/settings.html"><span class="glyph g-back" aria-hidden="true"></span>Settings</a>
+<h1>Output types</h1>
+<p class="tattle">Tatl always adds its own rules: language, accuracy, transcript quality and questions. Write here which sections you want and what to focus on.</p>
+<div class="actions"><button class="primary" type="button" id="add">Add type</button></div>
+<div id="types"></div>
+<p id="status" role="status"></p>
+<script type="module" src="/lib/types-boot.js"></script>
+</body>
+</html>
