@@ -22,7 +22,7 @@ grep -qx "$version" <<< "$(tar -xzOf "$tgz" VERSION)" || fail "VERSION is not $v
 for f in app/Tatl.Host.dll worker/Tatl.Worker.dll efbundle app/web/index.html app/web/sw.js; do
   grep -qx "$f" <<< "$files" || fail "tarball has no $f"
 done
-if grep -E '(^|/)(node_modules|e2e)(/|$)|\.test\.js$|appsettings\.Development\.json$|(^|/)\.env|(^|/)package(-lock)?\.json$' <<< "$files"; then
+if grep -E '(^|/)(node_modules|e2e|scripts)(/|$)|\.test\.js$|appsettings\.Development\.json$|(^|/)\.env|(^|/)package(-lock)?\.json$' <<< "$files"; then
   fail "tarball has a test, development or secret file"
 fi
 tar -tvzf "$tgz" | awk '$2 != "root/root" { bad=1 } END { exit bad }' || fail "an entry is not owned by root"
