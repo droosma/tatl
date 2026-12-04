@@ -8,7 +8,7 @@ Install on a Proxmox host with one command: see [deploy/proxmox/README.md](deplo
 
 ## Run locally
 
-Needs the .NET SDK from `global.json`, Docker and ffmpeg. Node 20 or later is needed only for the web tests.
+Needs the .NET SDK from `global.json`, Docker and ffmpeg. The worker also needs the Claude Code CLI (`claude`) on its `PATH`, at the version in `PipelineOptions.ClaudeVersion` (`Pipeline:ClaudeVersion`, now `2.1.336`). The Correct step fails with `claude-missing` without it. Node 20 or later is needed only for the web tests.
 
 ```bash
 cp .env.example .env            # dev database password (POSTGRES_PASSWORD)
@@ -54,6 +54,15 @@ Config keys:
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
+
+### Settings page
+
+Each user opens Settings after sign-in and fills two sections.
+
+- **Azure Speech:** the endpoint and the key.
+- **Claude Code:** the token from `claude setup-token`, and the model (default `haiku`). Tatl stores the token encrypted per user and never shows it again, only its last 4 characters and an expiry estimate. Delete removes it. When you save a token, Tatl queues your blocked recordings again.
+
+Tatl runs a user's jobs only with that user's own token.
 
 ### Data Protection certificate
 
