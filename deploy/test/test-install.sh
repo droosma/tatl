@@ -34,8 +34,9 @@ if [ "${KEEP:-0}" != 1 ]; then trap cleanup EXIT; fi
 BASE=0.0.0-testbase
 tarball() { echo "dist/tatl-$1-$rid.tar.gz"; }
 repack() {
-    local version="$1" tmp; tmp="$(mktemp -d)"
+    local version="$1" drop="${2:-}" tmp; tmp="$(mktemp -d)"
     tar -xzf "$(tarball "$BASE")" -C "$tmp"
+    if [ -n "$drop" ]; then rm "$tmp/$drop"; fi
     echo "$version" > "$tmp/VERSION"
     rm -rf "$tmp/deploy" && mkdir "$tmp/deploy" && cp -R deploy/proxmox "$tmp/deploy/"
     tar -C "$tmp" -czf "$(tarball "$version")" VERSION app worker efbundle deploy
@@ -159,6 +160,70 @@ only_allowed_users_changed() {
 }
 check "the second run changes only Auth__AllowedUsers (database passwords and PFX are the same)" only_allowed_users_changed
 check "/health is 200 after the second run" healthy
+
+echo "== Update, rollback, backup, prune"
+V2=0.0.2-test2 VNOHOST=0.0.3-nohost
+repack "$V2"
+repack "$VNOHOST" app/Tatl.Host.dll
+push() { docker cp "$(tarball "$1")" "$LXC:/root/"; docker cp "$(tarball "$1").sha256" "$LXC:/root/"; }
+push "$V2"; push "$VNOHOST"
+psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
+current() { lxc "basename \$(readlink /opt/tatl/current)"; }
+releases() { lxc "ls -1 /opt/tatl/releases | wc -l"; }
+status_row() { lxc "tatl-status | grep -qx 'release:  $1'"; }
+update_ok() {
+    psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Uploaded', '{}', 'before-update', now(), '42')" >/dev/null
+    lxc "tatl-update --from /root/$(basename "$(tarball "$V2")")" >/dev/null && status_row "$V2" && healthy \
+        && [ "$(psql_tatl "SELECT count(*) FROM recordings WHERE title = 'before-update'")" = 1 ]
+}
+check "update from $V1 to $V2: tatl-status shows $V2, /health is 200, the recording row is kept" update_ok
+
+update_unhealthy() {
+    local status=0
+    lxc "tatl-update --from /root/$(basename "$(tarball "$VNOHOST")")" >/dev/null 2>&1 || status=$?
+    [ "$status" = 1 ] && [ "$(current)" = "$V2" ] && healthy
+}
+check "an update to a release without Tatl.Host.dll exits 1, current stays $V2 and /health is 200" update_unhealthy
+
+wrong_sha() {
+    local before status=0
+    before="$(releases)"
+    lxc "cp /root/$(basename "$(tarball "$V2")") /root/tatl-0.0.4-badsha-$rid.tar.gz && printf '%064d  %s\n' 0 tatl-0.0.4-badsha-$rid.tar.gz > /root/tatl-0.0.4-badsha-$rid.tar.gz.sha256"
+    lxc "tatl-update --from /root/tatl-0.0.4-badsha-$rid.tar.gz" >/dev/null 2>&1 || status=$?
+    [ "$status" = 1 ] && [ "$(releases)" = "$before" ]
+}
+check "an update with a wrong .sha256 exits 1 and adds no release folder" wrong_sha
+
+rollback_both_ways() {
+    lxc "tatl-rollback" >/dev/null && [ "$(current)" = "$V1" ] && healthy && lxc "tatl-rollback" >/dev/null && [ "$(current)" = "$V2" ] && healthy
+}
+check "tatl-rollback switches back, and again forward" rollback_both_ways
+
+backup_files() {
+    lxc "tatl-backup" >/dev/null
+    lxc "d=\$(ls /var/backups/tatl/tatl-*.dump) e=\$(ls /var/backups/tatl/etc-*.tar.gz)
+        [ \"\$(stat -c '%a' \$d \$e | sort -u)\" = 600 ] && [ \"\$(stat -c %U \$d)\" = postgres ] && [ \"\$(stat -c %U \$e)\" = root ] \
+        && [ \"\$(stat -c '%a %U' /var/backups/tatl)\" = '700 postgres' ] \
+        && su -s /bin/sh postgres -c \"pg_restore --list \$d\" | grep -q recordings && tar -tzf \$e | grep -q 'tatl/dp.pfx'"
+}
+check "tatl-backup makes a 0600 dump and etc archive; pg_restore --list reads the dump; the archive holds dp.pfx" backup_files
+check "16 backups: 14 of each kind stay" lxc "for i in \$(seq 15); do tatl-backup >/dev/null; sleep 1; done
+    [ \$(ls /var/backups/tatl/tatl-*.dump | wc -l) = 14 ] && [ \$(ls /var/backups/tatl/etc-*.tar.gz | wc -l) = 14 ]"
+check "cron runs tatl-backup before tatl-os-upgrade" lxc "[ -x /etc/periodic/daily/tatl-backup ] && [ -x /etc/periodic/daily/tatl-os-upgrade ] && [ tatl-backup \< tatl-os-upgrade ] && rc-service crond status"
+check "logrotate keeps 8 weekly logs of /var/log/tatl" lxc "grep -q weekly /etc/logrotate.d/tatl && grep -q 'rotate 8' /etc/logrotate.d/tatl"
+os_upgrade_ok() { lxc "tatl-os-upgrade" >/dev/null && healthy; }
+check "tatl-os-upgrade exits 0 and the app is healthy" os_upgrade_ok
+
+five_updates() {
+    local n v
+    for n in 4 5 6 7 8; do
+        v="0.0.$n-test$n"
+        repack "$v"; push "$v"
+        lxc "tatl-update --from /root/$(basename "$(tarball "$v")")" >/dev/null || return 1
+    done
+    [ "$(releases)" -le 5 ] && [ "$(current)" = "0.0.8-test8" ]
+}
+check "five updates leave at most five release folders" five_updates
 
 echo
 if [ "$failures" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$failures CHECK(S) FAILED"; exit 1; fi

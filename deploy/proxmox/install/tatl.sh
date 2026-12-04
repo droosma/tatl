@@ -4,8 +4,13 @@
 #
 #   tatl.sh check <tarball>     checks <tarball>.sha256, then VERSION against the file name (nothing is installed)
 #   tatl.sh runtime             installs the .NET runtime of this release
-#   tatl.sh release <tarball>   checks the tarball, installs the release, migrates, switches and restarts
-#   tatl.sh update --from <tarball>   the same as release, for the host's --update (link: tatl-update)
+#   tatl.sh release <tarball>   the same as update --from (tatl-install.sh uses it)
+#   tatl.sh update --from <tarball>   (tatl-update) checks, installs, migrates, switches, restarts, waits up to 90 s for
+#                               /health. When it is not healthy: switches back to the previous release and exits 1.
+#   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
+#   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
+#   tatl.sh os-upgrade          (tatl-os-upgrade) apk upgrade, restarts the services when a package changed
+#   tatl.sh tools <release-dir> installs the scripts and services of a release folder
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
 # There is no download code: the host pushes the tarball and its .sha256 into the LXC.
@@ -16,7 +21,9 @@ ENV_FILE=/etc/tatl/tatl.env
 MIGRATE_ENV=/etc/tatl/migrate.env
 BACKUP_DIR=/var/backups/tatl
 LIB_DIR=/usr/local/lib/tatl
-COMMANDS="status update"
+KEEP_RELEASES=3
+KEEP_BACKUPS="${TATL_KEEP_BACKUPS:-14}"
+COMMANDS="update rollback status backup os-upgrade"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
@@ -116,15 +123,42 @@ REVOKE INSERT, UPDATE, DELETE ON "__EFMigrationsHistory" FROM tatl_app;
 SQL
 }
 
-cmd_release() {
-    local tarball="$1" new
+# Keeps the current release, the previous one and the newest KEEP_RELEASES folders.
+prune_releases() {
+    local keep_current keep_previous dir
+    keep_current="$(current_version)"
+    keep_previous="$(cat "$ROOT/previous" 2>/dev/null || true)"
+    for dir in $(ls -1t "$ROOT/releases" | tail -n +$((KEEP_RELEASES + 1))); do
+        if [ "$dir" != "$keep_current" ] && [ "$dir" != "$keep_previous" ]; then rm -rf "${ROOT:?}/releases/$dir"; fi
+    done
+}
+
+# A failed restart must not end the script (set -e): wait_healthy decides, and cmd_update switches back.
+restart_quiet() { restart_services || echo "warning: a service did not restart" >&2; }
+
+# Installs a release. The first install uses it too (no old release: a failed start is an error without a switch back).
+# The checks run before anything changes. The old release keeps working on the new schema (expand/contract), so a switch back is safe.
+cmd_update() {
+    local from="" new old
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --from) from="${2:?--from needs a path}"; shift 2 ;;
+            *) die "usage: tatl-update --from <tarball>" ;;
+        esac
+    done
+    [ -n "$from" ] || die "usage: tatl-update --from <tarball>"
     load_env
-    check_tarball "$tarball"
+    check_tarball "$from"
     new="$RELEASE_VERSION"
+    old="$(current_version)"
+    if [ "$new" = "$old" ]; then
+        log "Tatl $new is already the current release"
+        return 0
+    fi
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
     log "Installing release $new"
-    tar -xzf "$tarball" -C "$WORK"
+    tar -xzf "$from" -C "$WORK"
     mkdir -p "$ROOT/releases"
     rm -rf "${ROOT:?}/releases/$new"
     mv "$WORK" "$ROOT/releases/$new"
@@ -132,14 +166,95 @@ cmd_release() {
     chmod -R u=rwX,go=rX "$ROOT/releases/$new"
     chmod 0755 "$ROOT/releases/$new/efbundle"
     install_tools "$ROOT/releases/$new"
-    ensure_runtime
+    # The tool list and the runtime of the new release, from the new release's own script (the old script may not know them).
+    bash "$LIB_DIR/tatl.sh" tools "$ROOT/releases/$new"
+    bash "$LIB_DIR/tatl.sh" runtime
     log "Applying database migrations"
     migrate "$new"
     grant_app_role
     switch_to "$new"
-    restart_services
-    wait_healthy || die "release $new is not healthy. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
-    log "Tatl $new is running and healthy"
+    restart_quiet
+    if wait_healthy; then
+        if [ -n "$old" ]; then echo "$old" > "$ROOT/previous"; fi
+        prune_releases
+        log "Tatl $new is running and healthy"
+        return 0
+    fi
+    if [ -n "$old" ]; then
+        echo "error: release $new is not healthy, switching back to $old" >&2
+        switch_to "$old"
+        restart_quiet
+        wait_healthy || echo "error: release $old is not healthy either" >&2
+    fi
+    die "update to $new failed. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
+}
+
+cmd_rollback() {
+    local old target
+    load_env
+    old="$(current_version)"
+    target="$(cat "$ROOT/previous" 2>/dev/null || true)"
+    if [ -z "$target" ] || [ ! -d "$ROOT/releases/$target" ]; then die "no previous release to roll back to"; fi
+    log "Rolling back from $old to $target"
+    switch_to "$target"
+    echo "$old" > "$ROOT/previous"
+    restart_quiet
+    wait_healthy || die "release $target is not healthy. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
+    log "Tatl $target is running and healthy (run tatl-rollback again to return to $old)"
+}
+
+# Nightly backup. Both files hold secrets: folder 0700, files 0600. The dump is owned by postgres (the restore runs as postgres).
+# The archive of /etc/tatl (env files and dp.pfx) is root only: without the PFX the stored Speech keys, Claude tokens
+# and sessions cannot be read. The data root is not copied here: the vzdump job of the host covers it.
+cmd_backup() {
+    local stamp dump etc
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    dump="$BACKUP_DIR/tatl-$stamp.dump"
+    etc="$BACKUP_DIR/etc-$stamp.tar.gz"
+    # The parent folder must stay 0755, so postgres can reach its own folder.
+    mkdir -p "$(dirname "$BACKUP_DIR")"
+    umask 077
+    mkdir -p "$BACKUP_DIR"
+    chown postgres:postgres "$BACKUP_DIR"
+    chmod 0700 "$BACKUP_DIR"
+    su -s /bin/sh postgres -c "pg_dump --format=custom --file='$dump.tmp' tatl"
+    chmod 0600 "$dump.tmp"
+    mv "$dump.tmp" "$dump"
+    tar -czf "$etc.tmp" -C /etc tatl
+    chmod 0600 "$etc.tmp"
+    mv "$etc.tmp" "$etc"
+    # shellcheck disable=SC2012 # the names are generated and sort by time
+    ls -1r "$BACKUP_DIR"/tatl-*.dump | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+    # shellcheck disable=SC2012
+    ls -1r "$BACKUP_DIR"/etc-*.tar.gz | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+    log "Backup $dump and $etc"
+}
+
+# Both services need postgresql, so OpenRC stops them when postgresql restarts and starts them again in the background.
+# A restart_services at the same time then fails. So: stop them first, then restart postgresql. The caller starts them after it.
+restart_postgresql_alone() {
+    local service
+    for service in $SERVICES; do rc-service --ifstarted "$service" stop >/dev/null; done
+    rc-service postgresql restart
+}
+
+# Nightly OS update. Alpine has no stable auto-update tool and apk restarts nothing, so restart the services here.
+# claude-code stays on its pinned version (claude-code=<version> in /etc/apk/world).
+cmd_os_upgrade() {
+    local before after
+    load_env
+    before="$(apk info -v | sort | md5sum)"
+    ensure_runtime
+    apk upgrade -q
+    after="$(apk info -v | sort | md5sum)"
+    if [ "$before" = "$after" ]; then
+        log "No package changed"
+        return 0
+    fi
+    log "Packages changed: restarting postgresql, tatl-web and tatl-worker"
+    restart_postgresql_alone
+    restart_quiet
+    wait_healthy || die "Tatl is not healthy after the OS update. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
 }
 
 cmd_restart() {
@@ -169,11 +284,15 @@ main() {
     case "$cmd" in
         check) check_tarball "${1:?usage: tatl.sh check <tarball>}"; log "Release $RELEASE_VERSION passed the checks" ;;
         runtime) ensure_runtime ;;
-        release) cmd_release "${1:?usage: tatl.sh release <tarball>}" ;;
-        update) [ "${1:-}" = --from ] || die "usage: tatl-update --from <tarball>"; cmd_release "${2:?usage: tatl-update --from <tarball>}" ;;
+        release) cmd_update --from "${1:?usage: tatl.sh release <tarball>}" ;;
+        update) cmd_update "$@" ;;
+        tools) install_tools "${1:?usage: tatl.sh tools <release-dir>}" ;;
+        rollback) cmd_rollback ;;
+        backup) cmd_backup ;;
+        os-upgrade) cmd_os_upgrade ;;
         restart) cmd_restart ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|restart|status> [args]" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|restart|status> [args]" ;;
     esac
 }
 main "$@"
