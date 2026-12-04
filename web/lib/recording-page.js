@@ -1,4 +1,4 @@
-import { viewModel, stateView, loadError, correctionRows } from '/lib/status.js';
+import { viewModel, stateView, loadError, correctionRows, formatWhen } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
@@ -149,7 +149,7 @@ $('retry').addEventListener('click', async () => {
 const show = (r) => {
   $('heading').textContent = r.title || 'Recording';
   document.title = `${r.title || 'Recording'} · Tatl`;
-  $('when').textContent = new Date(r.recordedAt ?? r.uploadedAt).toLocaleString();
+  $('when').textContent = formatWhen(r.recordedAt ?? r.uploadedAt);
   renderStatus(r);
   const form = toForm(r);
   for (const f of fields) $(f).value = form[f];

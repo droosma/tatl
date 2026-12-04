@@ -58,7 +58,11 @@ Config keys:
 | `Pipeline:SummaryModel` | worker | Claude model of the Summarize and Finalize steps. Default `sonnet`. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
 
-### Settings page
+### Web design
+
+The pages use the night fairy design: `docs/design/mockup.html` is the reference. Colors are tokens in `web/app.css` only. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
+
+## Settings page
 
 Each user opens Settings after sign-in and fills two sections.
 
@@ -91,7 +95,7 @@ Back up the PFX. Without it the stored Speech keys and sessions cannot be read.
 
 ### Failure reasons
 
-A failed recording shows one of these reasons on the task page, with a Retry button.
+A failed recording shows one of these reasons on the recording page, with a Retry button.
 
 | Reason | Meaning and action |
 |---|---|

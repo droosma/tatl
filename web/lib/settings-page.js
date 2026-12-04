@@ -1,4 +1,5 @@
 import { expiresSoon } from './claude-expiry.js';
+import { formatWhen } from './status.js';
 const $ = (id) => document.getElementById(id);
 // ok: the connection is set. Not ok: not set, load error, or the Claude token expires soon.
 function mark(row, ok) {
@@ -40,7 +41,7 @@ async function loadClaude() {
   if (response.status === 404) { $('claude-current').textContent = 'Not set. I cannot tattle without it.'; mark($('claudeRow'), false); return; }
   if (!response.ok) { $('claude-current').textContent = 'Could not load the Claude settings.'; mark($('claudeRow'), false); return; }
   const c = await response.json();
-  $('claude-current').textContent = `••••${c.tokenLast4}, model ${c.model}. Expires about ${new Date(c.expiresAbout).toLocaleDateString()}.`;
+  $('claude-current').textContent = `••••${c.tokenLast4}, model ${c.model}. Expires about ${formatWhen(c.expiresAbout, false)}.`;
   $('claude-model').value = c.model;
   const soon = expiresSoon(c.expiresAbout);
   if (soon) $('claude-warning').textContent = 'The token expires soon. Run claude setup-token and save the new token.';

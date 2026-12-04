@@ -1,8 +1,7 @@
-import { stateView } from '/lib/status.js';
+import { stateView, formatWhen } from '/lib/status.js';
 import { addToOutbox } from '/lib/outbox.js';
 
-const when = (r) => new Date(r.recordedAt ?? r.uploadedAt).toLocaleString(undefined,
-  { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
   const e = document.createElement(tag);
   e.className = className;

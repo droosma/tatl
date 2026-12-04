@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateView, viewModel, reasonView, loadError, correctionRows } from './status.js';
+import { stateView, viewModel, reasonView, loadError, correctionRows, formatWhen } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
@@ -140,4 +140,9 @@ test('viewModel carries busy and step', () => {
   assert.equal(viewModel({ state: 'Transcribing' }).step, 2);
   assert.equal(viewModel({ state: 'Done' }).busy, false);
   assert.equal(viewModel({ state: 'Done' }).step, 5);
+});
+
+test('formatWhen drops the time on request', () => {
+  assert.match(formatWhen('2026-12-01T10:05:00Z'), /\d{2}:\d{2}/);
+  assert.doesNotMatch(formatWhen('2026-12-01T10:05:00Z', false), /\d{2}:\d{2}/);
 });
