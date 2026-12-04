@@ -13,11 +13,20 @@ const FAILED = {
 // Done, then the locales changed: the page offers "Transcribe again".
 const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, locales: 'en-US', transcriptOutdated: true };
 
+const WORKING = { ...FAILED, id: 'w1', state: 'Transcribing', failureReason: null };
+const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: null, artifacts: { summary: false } };
+const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, summary: true } };
+const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'hello' }] }, { text: 'What is the budget?', context: [] }] };
+const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
+
 const pages = [
   ['index', '/'],
   ['index-empty', '/'],
   ['recording-failed', '/recording.html?id=f1'],
   ['recording-outdated', '/recording.html?id=f2'],
+  ['recording-working', '/recording.html?id=w1'],
+  ['recording-questions', '/recording.html?id=a1'],
+  ['recording-done', '/recording.html?id=d1'],
   ['settings', '/settings.html'],
 ];
 
@@ -29,6 +38,11 @@ for (const scheme of ['light', 'dark']) {
       await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
       await page.route('**/api/recordings/f1', (route) => route.fulfill({ json: FAILED }));
       await page.route('**/api/recordings/f2', (route) => route.fulfill({ json: OUTDATED }));
+      await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
+      await page.route('**/api/recordings/a1', (route) => route.fulfill({ json: ASKING }));
+      await page.route('**/api/recordings/d1', (route) => route.fulfill({ json: DONE }));
+      await page.route('**/api/recordings/a1/questions', (route) => route.fulfill({ json: QUESTIONS }));
+      await page.route('**/api/recordings/d1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: CORRECTIONS }));
       const seeded = [FAILED, ...['AwaitingAnswers', 'Summarizing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
       if (name.startsWith('index')) await page.route('**/api/recordings', (route) => route.fulfill({ json: name === 'index' ? seeded : [] }));
       await page.goto(base + path);

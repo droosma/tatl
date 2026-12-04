@@ -213,6 +213,81 @@ test('Done with a summary offers the download and Copy summary; without one it o
   await context.close();
 });
 
+const view = async (rec, extra = {}) => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, ...rec } }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.waitForFunction(() => document.getElementById('state').textContent !== '');
+  return { context, page };
+};
+const cls = (page, id) => page.getAttribute('#' + id, 'class');
+
+test('status card: Transcribing', async () => {
+  const { context, page } = await view({ state: 'Transcribing', artifacts: {} });
+  assert.equal(await page.textContent('#state'), 'Transcribing');
+  assert.equal(await page.textContent('#tattle'), 'Shh. I am listening to every word.');
+  const c = await cls(page, 'pipeline');
+  assert.ok(c.includes('tone-work') && c.includes('is-busy'));
+  assert.equal(await page.getAttribute('#steps', 'aria-label'), 'Step 2 of 5');
+  assert.equal(await page.locator('#steps li.on').count(), 2);
+  assert.equal(await page.locator('#files').isVisible(), false);
+  await context.close();
+});
+
+test('status card: AwaitingAnswers', async () => {
+  const { context, page } = await view({});
+  await page.getByRole('heading', { name: 'Questions' }).waitFor();
+  const c = await cls(page, 'pipeline');
+  assert.ok(c.includes('tone-attn') && !c.includes('is-busy'));
+  await page.locator('.question').nth(1).waitFor();
+  assert.equal(await page.textContent('#questionCount'), '2');
+  assert.equal(await page.locator('.question').count(), 2);
+  assert.equal(await page.locator('#form').isVisible(), false);
+  await context.close();
+});
+
+test('status card: Done with all artifacts, then without a summary', async () => {
+  const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, summary: true } });
+  assert.ok((await cls(page, 'pipeline')).includes('tone-ok'));
+  assert.equal(await page.locator('#steps li.on').count(), 5);
+  assert.equal(await page.textContent('#filesHeading'), 'The tattle');
+  for (const n of ['Download summary', 'Download corrected transcript', 'Download raw transcript']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
+  assert.equal(await page.getByRole('button', { name: 'Copy summary' }).isVisible(), true);
+  await page.unroute('**/api/recordings/q1');
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } } }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Summarize' }).waitFor();
+  assert.equal(await page.textContent('#filesHeading'), 'Files');
+  assert.equal(await page.getByRole('link', { name: 'Download summary' }).isVisible(), false);
+  await context.close();
+});
+
+test('status card: Failed and BlockedAuth', async () => {
+  const { context, page } = await view({ state: 'Failed', failureReason: 'speech-auth' });
+  assert.ok((await cls(page, 'pipeline')).includes('tone-bad'));
+  assert.equal(await page.locator('#steps').isVisible(), false);
+  assert.equal(await page.locator('#reason').isVisible(), true);
+  assert.equal(await page.getByRole('link', { name: 'Open Settings' }).isVisible(), true);
+  await page.unroute('**/api/recordings/q1');
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'BlockedAuth', failureReason: 'claude-auth' } }));
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('state').textContent === 'Waiting for a Claude token');
+  const c = await cls(page, 'pipeline');
+  assert.ok(c.includes('tone-attn') && c.includes('is-blocked'));
+  await context.close();
+});
+
+test('the heading shows a hostile title as text', async () => {
+  const title = '<img src=x onerror=alert(1)>';
+  const { context, page } = await view({ state: 'Queued', title });
+  assert.equal(await page.textContent('h1'), title);
+  assert.equal(await page.locator('h1 img').count(), 0);
+  await context.close();
+});
+
 for (const path of ['/settings.html', '/recording.html?id=x']) {
   test(`anonymous visit to ${path} ends on the GitHub login URL and never shows the secret fields`, async () => {
     const context = await browser.newContext();
