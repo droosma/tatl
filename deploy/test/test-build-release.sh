@@ -18,7 +18,7 @@ bash deploy/build-release.sh "$version"
 echo "ok: tarball and checksum"
 
 files="$(tar -tzf "$tgz")"
-tar -xzOf "$tgz" VERSION | grep -qx "$version" || fail "VERSION is not $version"
+grep -qx "$version" <<< "$(tar -xzOf "$tgz" VERSION)" || fail "VERSION is not $version"
 for f in app/Tatl.Host.dll worker/Tatl.Worker.dll efbundle app/web/index.html app/web/sw.js; do
   grep -qx "$f" <<< "$files" || fail "tarball has no $f"
 done
