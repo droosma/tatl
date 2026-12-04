@@ -54,6 +54,19 @@ test('every page has a Sign out button that posts to /.auth/logout', async () =>
   await context.close();
 });
 
+test('every page has the top bar brand link, and the inner pages a back link', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  for (const path of pages) {
+    await page.goto(`${base}${path}`);
+    const brand = page.getByRole('link', { name: 'Tatl', exact: true });
+    assert.equal(await brand.getAttribute('href'), '/', path);
+    assert.equal(await brand.locator('img[alt=""]').count(), 1, path);
+    if (path !== '/') assert.equal(await page.getByRole('link', { name: 'Recordings', exact: true }).getAttribute('href'), '/', path);
+  }
+  await context.close();
+});
+
 test('the recording page stops polling and disables the form on 404', async () => {
   const { context, page } = await signedIn();
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ status: 404 }));
