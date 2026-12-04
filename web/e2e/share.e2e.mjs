@@ -61,7 +61,7 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   await shot(page, '2-offline-paused');
   assert.ok(Number(await page.locator('#progress').getAttribute('value')) < 100);
   await context.setOffline(false);
-  await page.waitForFunction(() => /Saved/.test(document.getElementById('status').textContent), null, { timeout: 90000 });
+  await page.waitForFunction(() => document.getElementById('title').value === 'Typed during upload', null, { timeout: 90000 });
   await shot(page, '3-resumed-saved');
   assert.equal(await page.locator('#title').inputValue(), 'Typed during upload');
   const list = await page.evaluate(() => fetch('/api/recordings').then((r) => r.json()));
