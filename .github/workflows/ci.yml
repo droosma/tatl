@@ -62,3 +62,4 @@ jobs:
         with:
           global-json-file: global.json
       - run: bash deploy/test/test-install.sh
+      - run: bash deploy/test/test-host-script.sh
