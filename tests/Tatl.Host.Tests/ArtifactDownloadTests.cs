@@ -58,6 +58,29 @@ public class ArtifactDownloadTests : IDisposable
         Assert.Equal("hello", await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("transcript.raw.txt", "text/plain; charset=utf-8")]
+    [InlineData("transcript.corrected.txt", "text/plain; charset=utf-8")]
+    [InlineData("transcript.corrections.json", "application/json")]
+    public async Task Each_allow_listed_name_is_served_with_its_type(string name, string type)
+    {
+        var r = await Add(name, "x");
+        var response = await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/artifacts/{name}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(type, response.Content.Headers.ContentType!.ToString());
+        Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+    }
+
+    [Theory]
+    [InlineData("correct.state.json")]
+    [InlineData("speech.response.json")]
+    [InlineData("..%2Fx")]
+    public async Task Internal_artifacts_get_404(string name)
+    {
+        var r = await Add(name.StartsWith("..") ? "x" : name, "x");
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/artifacts/{name}")).StatusCode);
+    }
+
     [Fact]
     public async Task Another_tenant_gets_404()
     {

@@ -1,21 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { viewModel, reasonView, loadError } from './status.js';
+import { viewModel, reasonView, loadError, correctionRows } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { label: 'Queued', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { label: 'Queued', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-auth' });
-  assert.deepEqual(vm, { label: 'Failed', reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: false, poll: false });
+  assert.deepEqual(vm, { label: 'Failed', reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, poll: false });
 });
 
-test('Done shows download and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done' }), { label: 'Done', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showDownload: true, poll: false });
+test('Done with both artifacts shows both downloads and does not poll', () => {
+  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { label: 'Done', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, poll: false });
 });
 
 test('reasonView covers every code with text', () => {
@@ -55,9 +55,25 @@ test('Done with an outdated transcript offers a new run', () => {
   assert.equal(viewModel({ state: 'Done', transcriptOutdated: false }).showRetry, false);
 });
 
-test('BlockedAuth shows the reason with the Settings action and keeps polling', () => {
+test('BlockedAuth stops polling, shows Retry and links to Settings', () => {
   const vm = viewModel({ state: 'BlockedAuth', failureReason: 'claude-not-configured' });
   assert.deepEqual(vm.reason, reasonView('claude-not-configured'));
-  assert.equal(vm.showRetry, false);
-  assert.equal(vm.poll, true);
+  assert.equal(vm.reason.action.href, '/settings.html');
+  assert.equal(vm.showRetry, true);
+  assert.equal(vm.poll, false);
+  assert.equal(vm.label, 'Waiting for a Claude token');
+  assert.equal(viewModel({ state: 'BlockedQuota', failureReason: 'claude-quota' }).label, 'Waiting for the Claude usage limit');
+  assert.equal(viewModel({ state: 'Correcting' }).label, 'Correcting');
+});
+
+test('Failed with a raw artifact shows the raw download', () => {
+  assert.equal(viewModel({ state: 'Failed', artifacts: { raw: true, corrected: false } }).showRawDownload, true);
+  assert.equal(viewModel({ state: 'Done', artifacts: { raw: false, corrected: false } }).showRawDownload, false);
+});
+
+test('correctionRows lists changes and names skipped lines', () => {
+  const { rows, gapsText } = correctionRows({ changes: [{ line: 2, before: 'a', after: 'b' }], skipped: [3, 4] });
+  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b' }]);
+  assert.match(gapsText, /^Corrected with gaps: lines 3, 4 were not corrected\.$/);
+  assert.equal(correctionRows({ changes: [], skipped: [] }).gapsText, null);
 });

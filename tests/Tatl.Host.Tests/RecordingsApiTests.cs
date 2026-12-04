@@ -51,6 +51,16 @@ public class RecordingsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Detail_reports_which_transcripts_exist()
+    {
+        var r = Add("1", "t", T0);
+        await host.Services.GetRequiredService<IArtifactStore>().Write(r.Tenant, r.Id, "transcript.raw.txt", new MemoryStream("x"u8.ToArray()), default);
+        var json = await (await SignedIn("1")).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.True(json.GetProperty("artifacts").GetProperty("raw").GetBoolean());
+        Assert.False(json.GetProperty("artifacts").GetProperty("corrected").GetBoolean());
+    }
+
+    [Fact]
     public async Task Patch_valid_returns_200_and_get_shows_the_new_values()
     {
         var client = await SignedIn("1");
