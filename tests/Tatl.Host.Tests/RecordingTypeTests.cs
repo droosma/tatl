@@ -1,0 +1,128 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Tatl.Core;
+
+namespace Tatl.Host.Tests;
+
+public class RecordingTypeTests : IDisposable
+{
+    private static readonly TenantId Owner = new("github", "1");
+    private readonly MemoryRecordings recordings = new();
+    private readonly Dictionary<string, byte[]> files = [];
+    private OutputType type = new(Guid.NewGuid(), Owner, "Meeting", "Write minutes.", DateTimeOffset.UtcNow);
+    private readonly WebApplicationFactory<Program> host;
+
+    private sealed class Types(RecordingTypeTests t) : IOutputTypeRepository
+    {
+        public Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct) => Task.FromResult<OutputType?>(t.type.Id == id && t.type.Tenant == tenant ? t.type : null);
+        public Task<IReadOnlyList<OutputType>> List(TenantId tenant, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class Store(Dictionary<string, byte[]> files) : IArtifactStore
+    {
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); files[name] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
+
+    public RecordingTypeTests() =>
+        host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Development")
+            .UseSetting("Auth:AllowedUsers", "github:1, github:2")
+            .UseSetting("Auth:FakeLogin:Enabled", "true")
+            .ConfigureServices(services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
+                services.Replace(ServiceDescriptor.Singleton<IArtifactStore>(new Store(files)));
+                services.Replace(ServiceDescriptor.Singleton<IOutputTypeRepository>(new Types(this)));
+            }));
+
+    public void Dispose() => host.Dispose();
+
+    private async Task<HttpClient> SignedIn()
+    {
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await client.GetAsync("/.auth/login/github?userId=1");
+        return client;
+    }
+
+    private Recording Add(RecordingState state, Guid? typeId = null)
+    {
+        var r = new Recording(Guid.NewGuid(), Owner, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "", state, null, TypeId: typeId);
+        recordings.Items[r.Id] = r;
+        return r;
+    }
+
+    private static StringContent Json(object body) => new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+    [Fact]
+    public async Task Patch_with_an_unknown_type_is_400()
+    {
+        var r = Add(RecordingState.AwaitingType);
+        var response = await (await SignedIn()).PatchAsync($"/api/recordings/{r.Id}", Json(new { typeId = Guid.NewGuid() }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("unknown type", await response.Content.ReadAsStringAsync());
+        Assert.Equal(RecordingState.AwaitingType, recordings.Items[r.Id].State);
+    }
+
+    [Fact]
+    public async Task Patch_with_a_type_queues_an_AwaitingType_recording()
+    {
+        var r = Add(RecordingState.AwaitingType);
+        var response = await (await SignedIn()).PatchAsync($"/api/recordings/{r.Id}", Json(new { typeId = type.Id }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((RecordingState.Queued, type.Id), (recordings.Items[r.Id].State, recordings.Items[r.Id].TypeId));
+        Assert.Equal([r.Id], recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Patch_with_a_type_leaves_a_Transcribing_recording_running()
+    {
+        var r = Add(RecordingState.Transcribing);
+        await (await SignedIn()).PatchAsync($"/api/recordings/{r.Id}", Json(new { typeId = type.Id }));
+        Assert.Equal(RecordingState.Transcribing, recordings.Items[r.Id].State);
+        Assert.Empty(recordings.Retried);
+    }
+
+    [Fact]
+    public async Task SummaryOutdated_follows_the_type_text_and_retry_queues_it()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        files["summary.md"] = [1];
+        files["type.md"] = Encoding.UTF8.GetBytes(type.Instructions);
+        var client = await SignedIn();
+        var view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.False(view.GetProperty("summaryOutdated").GetBoolean());
+        Assert.Equal("Meeting", view.GetProperty("typeName").GetString());
+        Assert.False(view.GetProperty("typeDeleted").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+
+        type = type with { Instructions = "Write a haiku." };
+        view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.True(view.GetProperty("summaryOutdated").GetBoolean());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+        Assert.Equal(RecordingState.Queued, recordings.Items[r.Id].State);
+    }
+
+    [Fact]
+    public async Task A_deleted_type_has_no_name_and_does_not_outdate_the_summary()
+    {
+        var r = Add(RecordingState.Done, Guid.NewGuid());
+        files["type.md"] = [1];
+        var view = await (await SignedIn()).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("typeName").ValueKind);
+        Assert.True(view.GetProperty("typeDeleted").GetBoolean());
+        Assert.False(view.GetProperty("summaryOutdated").GetBoolean());
+    }
+}

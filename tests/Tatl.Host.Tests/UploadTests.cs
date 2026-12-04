@@ -34,7 +34,7 @@ public sealed class MemoryRecordings : IRecordingRepository
         Items[id] = r with
         {
             RecordedAt = p.ClearRecordedAt ? null : p.RecordedAt ?? r.RecordedAt, Title = p.Title ?? r.Title, Attendees = p.Attendees ?? r.Attendees,
-            Tags = p.Tags ?? r.Tags, Locales = p.Locales ?? r.Locales,
+            Tags = p.Tags ?? r.Tags, Locales = p.Locales ?? r.Locales, TypeId = p.ClearTypeId ? null : p.TypeId ?? r.TypeId,
         };
         return Task.FromResult(true);
     }

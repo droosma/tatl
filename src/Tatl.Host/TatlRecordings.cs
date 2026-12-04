@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,9 +53,9 @@ public static class TatlRecordings
                 .OrderByDescending(r => r.RecordedAt ?? r.UploadedAt).ThenByDescending(r => r.UploadedAt));
 
         group.MapGet("/{id:guid}", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
-            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps) =>
+            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
-                ? await View(context, recording, artifacts, steps) : Results.NotFound());
+                ? await View(context, recording, artifacts, steps, types) : Results.NotFound());
 
         // Only the names in Served are downloadable. Any other name is 404, so no file name reaches the store from the URL.
         group.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, HttpContext context,
@@ -78,11 +79,12 @@ public static class TatlRecordings
         });
 
         group.MapPatch("/{id:guid}", async (Guid id, RecordingPatch patch, HttpContext context, [FromServices] IRecordingRepository repository,
-            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps) =>
+            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
         {
             var ct = context.RequestAborted;
             if (await repository.Get(Tenant(context), id, ct) is null) return Results.NotFound();
-            var errors = RecordingValidator.Validate(patch);
+            var errors = RecordingValidator.Validate(patch).ToList();
+            if (patch.TypeId is { } typeId && (types is null || await types.Get(Tenant(context), typeId, ct) is null)) errors.Add("typeId: unknown type");
             if (errors.Count > 0)
                 return Results.ValidationProblem(errors.GroupBy(e => e[..e.IndexOf(':')])
                     .ToDictionary(g => g.Key, g => g.Select(e => e[(e.IndexOf(':') + 2)..]).ToArray()));
@@ -90,7 +92,11 @@ public static class TatlRecordings
             var tenant = Tenant(context);
             if (patch.Locales is { } l) patch = patch with { Locales = RecordingValidator.NormalizeLocales(l) };
             if (!await repository.UpdateMetadata(tenant, id, patch, ct)) return Results.NotFound();
-            return await repository.Get(tenant, id, ct) is { } updated ? await View(context, updated, artifacts, steps) : Results.NotFound();
+            var updated = await repository.Get(tenant, id, ct);
+            // Choosing a type is the Start button: it queues a recording that waits in AwaitingType.
+            if (patch.TypeId is not null && updated?.State == RecordingState.AwaitingType && await repository.TryMarkQueuedForRetry(tenant, id, ct))
+                updated = await repository.Get(tenant, id, ct);
+            return updated is not null ? await View(context, updated, artifacts, steps, types) : Results.NotFound();
         });
 
         group.MapGet("/{id:guid}/questions", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
@@ -139,13 +145,14 @@ public static class TatlRecordings
         // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
         group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
-            [FromServices] IStepStore? steps) =>
+            [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
         {
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
-            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed) or it has no summary yet.
+            // A Done recording runs again only when its transcript or its type text changed since the snapshot, or it has no summary yet.
             if (recording.State == RecordingState.Done && await Exists(recording, FinalizeStep.SummaryArtifact, artifacts, context.RequestAborted)
-                && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
+                && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted)
+                && !await SummaryOutdated(recording, artifacts, types, context.RequestAborted))
                 return Results.Conflict();
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         });
@@ -161,10 +168,28 @@ public static class TatlRecordings
             && current != stored.Fingerprint && current + StepRecord.AcceptedSuffix != stored.Fingerprint;
     }
 
-    private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps)
+    /// <summary>True when the recording is Done and the SHA-256 of its stored type.md differs from that of the current type text. No Claude call.</summary>
+    internal static async Task<bool> SummaryOutdated(Recording recording, IArtifactStore artifacts, IOutputTypeRepository? types, CancellationToken ct)
+    {
+        if (recording.State != RecordingState.Done || recording.TypeId is not { } typeId || types is null
+            || await types.Get(recording.Tenant, typeId, ct) is not { } type
+            || await artifacts.OpenRead(recording.Tenant, recording.Id, SummarizeStep.TypeArtifact, ct) is not { } stored) return false;
+        await using (stored)
+        {
+            using var buffer = new MemoryStream();
+            await stored.CopyToAsync(buffer, ct);
+            return !SHA256.HashData(buffer.ToArray()).AsSpan().SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(type.Instructions)));
+        }
+    }
+
+    private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types)
     {
         var node = JsonSerializer.SerializeToNode(recording, context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)!.AsObject();
         node["transcriptOutdated"] = await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted);
+        var type = recording.TypeId is { } typeId && types is not null ? await types.Get(recording.Tenant, typeId, context.RequestAborted) : null;
+        node["typeName"] = type?.Name;
+        node["typeDeleted"] = recording.TypeId is not null && type is null;
+        node["summaryOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, TranscribeStep.TranscriptArtifact, artifacts, context.RequestAborted),

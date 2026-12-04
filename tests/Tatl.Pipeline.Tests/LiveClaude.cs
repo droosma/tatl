@@ -59,6 +59,11 @@ public sealed class LiveClaudeTests
         public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
     }
 
+    private sealed class LiveTypes(OutputType type) : IOutputTypeReader
+    {
+        public Task<OutputType?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<OutputType?>(type);
+    }
+
     private sealed class Connection(string token, string model) : IClaudeConnectionStore
     {
         public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
@@ -97,14 +102,15 @@ public sealed class LiveClaudeTests
         var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
         var store = new Store(raw);
         store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
-        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Summarizing, null);
+        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", SummaryPrompts.MeetingType, DateTimeOffset.UtcNow);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Summarizing, null, TypeId: type.Id);
         var options = Options.Create(new PipelineOptions { SummaryModel = "haiku" });
         var connection = new Connection(Token(), "haiku");
         var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
         var ctx = new StepContext(rec, store, default);
 
         // Each step throws unless every Claude call is a success. The 12 KB system prompt goes in as --system-prompt.
-        await new SummarizeStep(connection, claude, options).Run(ctx);
+        await new SummarizeStep(connection, claude, options, new LiveTypes(type)).Run(ctx);
         var finalize = new FinalizeStep(connection, claude, options);
         var result = await finalize.Run(ctx);
         if (result.WaitIn is not null)

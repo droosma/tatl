@@ -10,9 +10,10 @@ namespace Tatl.Pipeline;
 public sealed record SummarizeState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited);
 
 /// <summary>Ports summarize() from the CLI without the correction part: ledgers, draft, audit. Each finished stage is kept in summarize.state.json, so a rerun never pays twice.</summary>
-public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
+public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types) : IPipelineStep
 {
     public const string DraftArtifact = "summary.draft.md";
+    public const string TypeArtifact = "type.md";
     public const string StateArtifact = "summarize.state.json";
     public const int PromptVersion = 2;
     public const string LedgerRequest = "Extract the fact ledger from the transcript chunk on stdin. Follow the system prompt.";
@@ -23,18 +24,21 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
 
     public RecordingState RunningState => RecordingState.Summarizing;
 
-    /// <summary>The draft system prompt: the base layer plus the Meeting type layer.</summary>
-    public static string DraftPrompt { get; } = SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType);
+    private async Task<OutputType?> ReadType(Recording rec, CancellationToken ct) =>
+        rec.TypeId is { } id ? await types.Get(rec.Tenant, id, ct) : null;
 
-    public async Task<string> Fingerprint(StepContext ctx) => ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel);
+    public async Task<string> Fingerprint(StepContext ctx) =>
+        ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
 
     // The title is not part of it: the owner edits the title while the pipeline runs.
-    public static string ComputeFingerprint(byte[] corrected, string model) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Convert.ToHexString(SHA256.HashData(corrected))}|{model}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+    public static string ComputeFingerprint(byte[] corrected, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{Convert.ToHexString(SHA256.HashData(corrected))}|{model}|{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(typeText)))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
 
     public async Task<StepResult> Run(StepContext ctx)
     {
         var rec = ctx.Recording;
+        // No type, or a deleted one: wait for the owner before any Claude time is spent.
+        if (await ReadType(rec, ctx.Ct) is not { } type) return new StepResult(DraftArtifact, RecordingState.AwaitingType);
         var token = await connections.Get(rec.Tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(rec.Tenant, ctx.Ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
         var model = options.Value.SummaryModel;
@@ -42,9 +46,12 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
         var timeout = options.Value.SummaryTimeout;
 
         var correctedBytes = await ReadCorrected(ctx);
-        var fingerprint = ComputeFingerprint(correctedBytes, model);
+        var fingerprint = ComputeFingerprint(correctedBytes, model, type.Instructions);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),
             SummaryText.ExtractionChunkChars, SummaryText.ChunkOverlapLines);
+        // The snapshot is stored before the first Claude call.
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, TypeArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(type.Instructions)), ctx.Ct);
+        var draftPrompt = SummaryPrompts.Compose(SummaryPrompts.Base, type.Instructions);
         var state = await LoadState(ctx, fingerprint, chunks.Count);
         var subject = string.IsNullOrEmpty(rec.Title) ? "" : $"**Subject/Agenda**: {rec.Title}\n\n";
 
@@ -59,7 +66,7 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
         var combined = string.Join("\n\n---\n\n", state.Ledgers.Select((l, i) => $"## Fact Ledger {i + 1}\n\n{l}"));
         if (state.Draft is null)
         {
-            var reply = await Ask(DraftPrompt, DraftRequest, subject +
+            var reply = await Ask(draftPrompt, DraftRequest, subject +
                 "Produce the final meeting summary from these exhaustive fact ledgers. " +
                 "Write it in the same language as the source transcript, represented by the ledgers; " +
                 "if their language is mixed, use the dominant language. " +
@@ -74,7 +81,7 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
         if (state.Audited is null)
         {
             var reply = await Ask(SummaryPrompts.Audit, AuditRequest,
-                $"{subject}## Draft summary\n\n{state.Draft}\n\n## Source fact ledgers\n\n{combined}");
+                $"{subject}## Output type instructions\n\n{type.Instructions}\n\n## Draft summary\n\n{state.Draft}\n\n## Source fact ledgers\n\n{combined}");
             // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
             if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The audit reply was cut off.");
             state = state with { Audited = reply.Text };
