@@ -128,6 +128,7 @@ prune_releases() {
     local keep_current keep_previous dir
     keep_current="$(current_version)"
     keep_previous="$(cat "$ROOT/previous" 2>/dev/null || true)"
+    # shellcheck disable=SC2012 # ls -t sorts by time; the names are versions
     for dir in $(ls -1t "$ROOT/releases" | tail -n +$((KEEP_RELEASES + 1))); do
         if [ "$dir" != "$keep_current" ] && [ "$dir" != "$keep_previous" ]; then rm -rf "${ROOT:?}/releases/$dir"; fi
     done
