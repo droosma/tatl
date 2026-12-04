@@ -2,13 +2,15 @@
 
 Self-hosted meeting transcription. Share a recording from your phone, answer a few questions, get a clean transcript and a summary.
 
+Pipeline: Convert, Transcribe, Correct, Summarize, then `AwaitingAnswers` (a pause for your answers), Finalize and `Done`. Recording states: `Uploaded`, `Queued`, `Converting`, `Transcribing`, `Correcting`, `Summarizing`, `AwaitingAnswers`, `Finalizing`, `Done`, `Failed`, `BlockedAuth`, `BlockedQuota`.
+
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
 Install on a Proxmox host with one command: see [deploy/proxmox/README.md](deploy/proxmox/README.md).
 
 ## Run locally
 
-Needs the .NET SDK from `global.json`, Docker and ffmpeg. The worker also needs the Claude Code CLI (`claude`) on its `PATH`, at the version in `PipelineOptions.ClaudeVersion` (`Pipeline:ClaudeVersion`, now `2.1.336`). The Correct step fails with `claude-missing` without it. Node 20 or later is needed only for the web tests.
+Needs the .NET SDK from `global.json`, Docker and ffmpeg. The worker also needs the Claude Code CLI (`claude`) on its `PATH`, at the version in `PipelineOptions.ClaudeVersion` (`Pipeline:ClaudeVersion`, now `2.1.336`). The Correct, Summarize and Finalize steps fail with `claude-missing` without it. Node 20 or later is needed only for the web tests.
 
 ```bash
 cp .env.example .env            # dev database password (POSTGRES_PASSWORD)
@@ -53,6 +55,7 @@ Config keys:
 | `Auth:FakeLogin:Enabled` | host | Development and Debug build only. |
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
+| `Pipeline:SummaryModel` | worker | Claude model of the Summarize and Finalize steps. Default `sonnet`. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
 
 ### Settings page
