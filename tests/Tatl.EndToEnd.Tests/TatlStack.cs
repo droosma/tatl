@@ -153,6 +153,14 @@ public sealed class TatlStack : IAsyncLifetime
 
     public async Task<JsonElement> Get(Guid id) => await Host.GetFromJsonAsync<JsonElement>($"/api/recordings/{id}");
 
+    /// <summary>A new upload stops after Convert. This waits for that stop, then confirms the details.</summary>
+    public async Task Confirm(Guid id, TimeSpan timeout)
+    {
+        await WaitForState(id, RecordingState.AwaitingDetails, timeout);
+        var response = await Host.PostAsync($"/api/recordings/{id}/confirm", null);
+        if (response.StatusCode != System.Net.HttpStatusCode.Accepted) throw new InvalidOperationException($"Confirm gave {(int)response.StatusCode}.");
+    }
+
     public async Task WaitForState(Guid id, RecordingState state, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;

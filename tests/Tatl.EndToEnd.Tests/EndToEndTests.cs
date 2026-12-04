@@ -16,6 +16,9 @@ public class EndToEndTests(TatlStack stack) : IClassFixture<TatlStack>
         await stack.SetSpeechKey(GoodKey, accepted: true);
         var before = stack.Speech.Calls;
         var id = await stack.Upload("Standup 261202_090000.m4a", RandomNumberGenerator.GetBytes(4000));
+        await stack.WaitForState(id, RecordingState.AwaitingDetails, Timeout);
+        Assert.Equal(0, stack.Speech.Calls - before);
+        await stack.Confirm(id, Timeout);
 
         await stack.WaitForState(id, RecordingState.Done, Timeout);
         var download = await stack.Host.GetStringAsync($"/api/recordings/{id}/artifacts/transcript.raw.txt");
@@ -34,6 +37,7 @@ public class EndToEndTests(TatlStack stack) : IClassFixture<TatlStack>
         var speechBefore = stack.Speech.Calls;
         var convertsBefore = stack.Convert.Converts;
         var id = await stack.Upload("call.m4a", RandomNumberGenerator.GetBytes(4000));
+        await stack.Confirm(id, Timeout);
 
         await stack.WaitForState(id, RecordingState.Failed, Timeout);
         Assert.Equal("speech-auth", (await stack.Get(id)).GetProperty("failureReason").GetString());
