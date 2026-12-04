@@ -547,4 +547,39 @@ public class PostgresTests : IAsyncLifetime
         Assert.Equal("boom", (await repo.Get(tenant, recording.Id, default))!.FailureReason);
         Assert.Equal(0.72, (await repo.Get(tenant, recording.Id, default))!.FailureDetail);
     }
+
+    [Fact]
+    public async Task Output_type_names_are_unique_per_tenant_case_insensitive()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repository = new PostgresOutputTypeRepository(db);
+        var one = TenantId.Parse("github:1");
+        var two = TenantId.Parse("github:2");
+        await repository.Add(one, "Meeting", "a", default);
+        await Assert.ThrowsAsync<DuplicateNameException>(() => repository.Add(one, "MEETING", "b", default));
+        var other = await repository.Add(one, "Call", "c", default);
+        await Assert.ThrowsAsync<DuplicateNameException>(() => repository.Update(one, other.Id, "meeting", "c", default));
+        await repository.Add(two, "Meeting", "a", default);
+        Assert.Null(await repository.Update(two, other.Id, "Elsewhere", "x", default));
+        Assert.Equal(DeleteOutcome.NotFound, (await repository.Delete(two, other.Id, default)).Outcome);
+        Assert.Equal(DeleteOutcome.Deleted, (await repository.Delete(one, other.Id, default)).Outcome);
+    }
+
+    [Fact]
+    public async Task Concurrent_EnsureSeeded_creates_one_row()
+    {
+        using var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+        var tenant = TenantId.Parse("github:1");
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            using var scope = services.CreateScope();
+            return await new PostgresOutputTypeRepository(scope.ServiceProvider.GetRequiredService<TatlDbContext>()).EnsureSeeded(tenant, "Meeting", "x", default);
+        }));
+        Assert.Single(results.Select(r => r.Id).Distinct());
+        using var check = services.CreateScope();
+        Assert.Single(await new PostgresOutputTypeRepository(check.ServiceProvider.GetRequiredService<TatlDbContext>()).List(tenant, default));
+    }
 }

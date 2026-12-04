@@ -29,6 +29,7 @@ else
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.AddTatlAuth();
 builder.AddTatlRecordings();
+builder.AddTatlTypes();
 var app = builder.Build();
 
 // Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
@@ -61,6 +62,7 @@ app.UseAuthorization();
 app.MapTatlAuth();
 app.MapTatlUploads();
 app.MapTatlRecordings();
+app.MapTatlTypes();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
