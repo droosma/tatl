@@ -46,6 +46,7 @@ public class PipelineTests
         public string Fingerprint1 = "v1";
         public Exception? Throw;
         public Action? OnRun;
+        public RecordingState? WaitIn;
         public string? SeenLocales;
         public string Name => name;
         public RecordingState RunningState => state;
@@ -57,7 +58,7 @@ public class PipelineTests
             OnRun?.Invoke();
             if (Throw is not null) throw Throw;
             await artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, name + ".txt", Stream.Null, ctx.Ct);
-            return new StepResult(name + ".txt");
+            return new StepResult(name + ".txt", WaitIn);
         }
     }
 
@@ -84,6 +85,25 @@ public class PipelineTests
         await Run();
         Assert.Equal(["a", "b"], calls);
         Assert.Equal([RecordingState.Converting, RecordingState.Transcribing, RecordingState.Done], repo.States);
+    }
+
+    [Fact]
+    public async Task A_step_that_waits_pauses_the_recording_and_the_next_run_resumes_there()
+    {
+        b.WaitIn = RecordingState.AwaitingAnswers;
+        var c = new Step("c", RecordingState.Correcting, artifacts, calls);
+        Task RunAbc() => new PipelineRunner([a, b, c], store, artifacts, repo).Run(repo.Items[recording.Id], default);
+        await RunAbc();
+        Assert.Equal(["a", "b"], calls);
+        Assert.Equal(RecordingState.AwaitingAnswers, repo.Items[recording.Id].State);
+        Assert.NotNull(await store.Get(recording.Tenant, recording.Id, "a", default));
+        Assert.Null(await store.Get(recording.Tenant, recording.Id, "b", default));
+
+        calls.Clear();
+        b.WaitIn = null;
+        await RunAbc();
+        Assert.Equal(["b", "c"], calls);
+        Assert.Equal(RecordingState.Done, repo.Items[recording.Id].State);
     }
 
     [Fact]
