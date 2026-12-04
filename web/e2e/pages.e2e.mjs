@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. Real page behavior, replacing the old string checks of index.html: sign-in, list, 403, sign-out, 404 stop, Delete confirm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser } from './harness.mjs';
+import { base, browser, sleep } from './harness.mjs';
 
 const pages = ['/', '/recording.html?id=r1', '/settings.html'];
 
@@ -460,5 +460,45 @@ test('Done with summaryOutdated shows Summarize again and typeDeleted shows its 
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Summarize again' }).waitFor();
   await page.getByText('Type deleted, the summary keeps its text.').waitFor();
+
+const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+const liveSocket = async (page) => {
+  let ws;
+  await page.routeWebSocket('**/api/live', (route) => { ws = route; });
+  return async (message) => { while (!ws) await sleep(50); ws.send(JSON.stringify(message)); };
+};
+
+test('the recording page follows a socket message without waiting for the poll', async () => {
+  const { context, page } = await signedIn();
+  let state = 'Transcribing';
+  await page.route('**/api/recordings/live1', (route) => route.fulfill({ json: { id: 'live1', state, title: 't', attendees: [], tags: [], locales: 'nl-NL', artifacts: {} } }));
+  const send = await liveSocket(page);
+  await page.goto(`${base}/recording.html?id=live1`);
+  await page.getByText('Transcribing', { exact: true }).first().waitFor();
+  await shot(page, 'live-1-before');
+  state = 'Correcting';
+  await send({ type: 'state', id: 'other', state: 'Done', step: 5 });
+  await send({ type: 'state', id: 'live1', state: 'Correcting', step: 3 });
+  await page.waitForFunction(() => document.getElementById('state').textContent === 'Correcting', null, { timeout: 3000 });
+  await shot(page, 'live-2-after');
+  await context.close();
+});
+
+test('the home row changes in place, and an unknown id reloads the list', async () => {
+  const { context, page } = await signedIn();
+  const at = '2026-12-01T10:05:00Z';
+  const rows = [{ id: 'h1', title: 'One', state: 'Transcribing', uploadedAt: at }];
+  let loads = 0;
+  await page.route('**/api/recordings', (route) => { loads++; return route.fulfill({ json: rows }); });
+  const send = await liveSocket(page);
+  await page.goto(`${base}/`);
+  await page.getByText('Transcribing', { exact: true }).waitFor();
+  await send({ type: 'state', id: 'h1', state: 'Correcting', step: 3 });
+  await page.getByText('Correcting', { exact: true }).waitFor();
+  assert.equal(loads, 1);
+  rows.push({ id: 'h2', title: 'Two', state: 'Queued', uploadedAt: at });
+  await send({ type: 'state', id: 'h2', state: 'Queued', step: 1 });
+  await page.getByRole('link', { name: 'Two' }).waitFor();
+  assert.equal(loads, 2);
   await context.close();
 });
