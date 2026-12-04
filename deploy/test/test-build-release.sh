@@ -12,7 +12,7 @@ grep -q "has characters other than" <<< "$out" || fail "no version error: $out"
 echo "ok: bad version refused"
 
 bash deploy/build-release.sh "$version"
-[ -f "$tgz" ] && [ -f "$tgz.sha256" ] || fail "tarball or checksum missing"
+{ [ -f "$tgz" ] && [ -f "$tgz.sha256" ]; } || fail "tarball or checksum missing"
 (cd dist && sha256sum -c "$(basename "$tgz").sha256")
 echo "ok: tarball and checksum"
 
