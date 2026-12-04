@@ -33,9 +33,9 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
 ## Current state
 
 - **Repo:** https://github.com/droosma/tatl (private), branch `main`.
-- **Slice 2 (Correct):** done in code. The pipeline is Convert, Transcribe, Correct, then `Done` (owner, 2026-12-03). The Worker runs `CorrectStep` with the Claude Code CLI and a per-user token and model (Settings page). Missing or rejected token gives `BlockedAuth`. A usage limit gives `BlockedQuota` and the job is deferred one hour. Summarize, questions and Finalize move to a later group flow. Live tests: see `README.md`, "Live Claude tests".
+- **Slice 3 (Summarize):** done in code. The pipeline is Convert, Transcribe, Correct, Summarize, Finalize, then `Done` (owner, 2026-12-04). `AwaitingAnswers` is a pause between Summarize and Finalize. The task page shows the questions and then the summary (download and copy). The summary model is `Pipeline:SummaryModel`, default `sonnet`. This replaces for now the 2026-12-03 decision that the summary moves to groups. The Correct step (slice 2) uses the per-user token and model. Missing or rejected token gives `BlockedAuth`. A usage limit gives `BlockedQuota` and the job is deferred one hour. The deploy scripts for a Proxmox LXC are in `deploy/proxmox/`. Live tests: see `README.md`, "Live Claude tests".
 - **Code (slice 1):** slice 1 and its hardening (#38, audit #50) are complete. The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
-- **Step names:** `convert`, `transcribe` and `correct`. **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`, `correct.state.json`, `transcript.corrections.json`, `transcript.corrected.txt`.
+- **Step names:** `convert`, `transcribe`, `correct`, `summarize` and `finalize`. **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`, `correct.state.json`, `transcript.corrections.json`, `transcript.corrected.txt`, `summarize.state.json`, `summary.draft.md`, `answers.json`, `summary.md`.
 - **Smoke runbook** (owner):
   1. Follow `README.md`: `.env`, `docker compose up -d`, a Data Protection PFX, `Storage__DataRoot`, GitHub OAuth app with the tunnel callback URL. Set `Auth__AllowedUsers=github:<your numeric id>`.
   2. Start the host once (it migrates in Development), then the worker. Both need the same PFX and data root.
@@ -46,7 +46,7 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
   7. Check a failure: remove the key and retry. The task page shows `speech-not-configured` or `speech-auth` with the Settings link. Fix it and Retry.
   8. Check the database dump holds no readable Speech key or cookie key.
   Report any reason `internal`: the worker log has the detail.
-- **Not done:** Summarize, questions, tags and the vault. A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
+- **Not done:** `transcript.md`, tags and the vault. A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
 - **Files:**
   - `src/Tatl.Core`: records, ports and `PipelineRunner`. `src/Tatl.Adapters`: Postgres and disk. `src/Tatl.Pipeline`: steps. `src/Tatl.Host`, `src/Tatl.Worker`, `web/`.
   - `DESIGN.md`: the design draft, the pipeline state machine, options per open question.

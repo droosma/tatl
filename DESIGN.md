@@ -53,8 +53,10 @@ Lessons from its `HANDOFF.md` that Tatl must keep:
 
 ## Pipeline as a state machine
 
-Decided (owner, 2026-12-03): the recording pipeline ends at `Done` after Correcting. Code has the steps `convert`, `transcribe` and `correct`.
-Summarizing, questions and Finalizing move to a later group flow. That flow is Proposed, and the old states stay in the code enum until it exists. Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
+Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Summarize, Finalize. The code steps are `convert`, `transcribe`, `correct`, `summarize` and `finalize`.
+`AwaitingAnswers` is a pause between Summarize and Finalize. This replaces, for now, the 2026-12-03 decision that the summary moves to groups.
+The later group and profile flow can replace Summarize and Finalize.
+Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
 The fingerprint idea from the CLI decides when an artifact is still valid.
 
 ```mermaid
@@ -65,12 +67,22 @@ stateDiagram-v2
     Queued --> Converting
     Converting --> Transcribing: WAV stored
     Transcribing --> Correcting: raw transcript stored
-    Correcting --> Done: transcript.corrected.txt stored
+    Correcting --> Summarizing: transcript.corrected.txt stored
+    Summarizing --> AwaitingAnswers: summary.draft.md has questions
+    Summarizing --> Finalizing: summary.draft.md has no questions
+    AwaitingAnswers --> Finalizing: answers.json stored
+    Finalizing --> Done: summary.md stored
     Converting --> Failed
     Transcribing --> Failed
     Correcting --> Failed
+    Summarizing --> Failed
+    Finalizing --> Failed
     Correcting --> BlockedAuth: no token, or Claude rejects it
     Correcting --> BlockedQuota: Claude usage limit
+    Summarizing --> BlockedAuth
+    Summarizing --> BlockedQuota
+    Finalizing --> BlockedAuth
+    Finalizing --> BlockedQuota
     BlockedAuth --> Queued: owner saves a token, or retry
     BlockedQuota --> Queued: job deferred about 1 hour, or retry
     Failed --> Queued: retry from last good artifact
@@ -96,9 +108,10 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | `correct.state.json` | Correcting | Holds the finished chunks. Valid for the same fingerprint: raw transcript hash, model, prompt version and chunk settings. A rerun after a stop or a usage limit skips the finished chunks. A damaged or outdated file is discarded. |
 | `transcript.corrections.json` | Correcting | The sparse fixes (`changes`) and the skipped line numbers. Written before `transcript.corrected.txt`. Same fingerprint rule. |
 | `transcript.corrected.txt` | Correcting | The raw transcript with the fixes applied. The last artifact of the recording pipeline. Written last, so its presence means the step is done. Same fingerprint rule. |
-| Ledgers, synthesis, audit | Summarizing (later group flow) | Same fingerprint rule as the CLI. |
-| Questions and answers | AwaitingAnswers (later group flow) | Answers are owner input. Never discard them on a rerun. |
-| `transcript.md`, `summary.md` | Finalizing (later group flow) | Final outputs. |
+| `summarize.state.json` | Summarizing | Holds the finished stages (ledgers, draft, audit). Valid for the same fingerprint: corrected transcript hash and summary model. A rerun after a stop or a usage limit skips the finished stages. |
+| `summary.draft.md` | Summarizing | The audited draft, with its Clarification Questions section and line coordinates. Same fingerprint rule. Written last, so its presence means the step is done. |
+| `answers.json` | The host, on the answers post | Owner input. It holds the SHA-256 of the one draft that it answers. A new draft makes the file invalid, so Tatl asks again. A rerun of the same draft never discards it. |
+| `summary.md` | Finalizing | The final output, in the CLI format, without line coordinates. Valid for the same draft, answers and summary model. The last artifact of the recording pipeline. |
 
 Notes:
 
@@ -150,14 +163,16 @@ How Tatl reads the vault is open:
 ## Clarification questions
 
 - When the pipeline reaches AwaitingAnswers, the task page shows only the questions, each with the nearby transcript lines (as the CLI does).
-- You can answer some, all or none. "Unknown" leaves a question open, as in the CLI.
+- You can answer some, all or none. An empty answer or "unknown" keeps the question open, as in the CLI.
+- "Skip all" sends no answers. Finalize then keeps the draft as it is.
+- Answers belong to one draft (see `answers.json` in the artifact table).
 - Proposed: a Web Push notification when questions are ready. Not in the first version.
 
 ## Output
 
-- `transcript.md`: the corrected transcript, speaker labels mapped to names where known.
-- `summary.md`: the summary, without line coordinates.
+- `summary.md`: the summary in the CLI format, without line coordinates. Built.
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
+- `transcript.md` (the corrected transcript with speaker labels mapped to names) is not built. The task page offers `transcript.raw.txt` and `transcript.corrected.txt`.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
 
 ## Identity, tenancy and Azure access
@@ -177,7 +192,7 @@ Shared tenants (a team) are not in scope now.
 
 Decided (owner, 2026-12-02): start with option B (per-user key, stored encrypted). Option C can follow later.
 Decided (owner, 2026-12-03): option A is a Data Protection purpose per tenant. Tatl encrypts each tenant's secrets with a purpose string
-and the tenant id (`TenantProtector`, purposes `Tatl.SpeechKey.v2` and `Tatl.ClaudeToken.v1`). Option B, a host that cannot decrypt the secrets, is tied to Open 6 (deployment target).
+and the tenant id (`TenantProtector`, purposes `Tatl.SpeechKey.v2` and `Tatl.ClaudeToken.v1`). Option B, a host that cannot decrypt the secrets, is not built. The deployment target is closed (see "Hosting and stack").
 Note: the table below names the Speech auth options A, B and C. The two "option A" and "option B" in this paragraph are about secret storage.
 
 The CLI uses `DefaultAzureCredential` on the PC (`az login`). A self-hosted server has no managed identity, and each user has their own Foundry resource. Options (open):
@@ -205,7 +220,8 @@ Tatl-specific points:
 - **Token per tenant.** Squirrel's reading of the terms (Squirrel DESIGN.md, "Claude subscription terms") depends on "your own token, at ordinary individual volume". With more than one user, each tenant must connect their own token. Tatl must never run one user's job with another user's token. This is a reading of the docs, not a ruling from Anthropic.
 - **The CLI's "talking to the AI" feature.** The current prompt detects instructions that participants say to the AI. Keep it as text in the summary. It must not give the model tools or actions.
 - **Model per tenant.** Decided (owner, 2026-12-03): the token and the model are per tenant, saved on the settings page. The default is `haiku`. The Correcting step uses that model. The prompt is fixed for now (`CorrectStep.SystemPrompt`, the CLI prompt word for word). A per-owner prompt is later.
-- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Proposed: a separate, stronger model for Summarizing in the later group flow.
+- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Decided (owner, 2026-12-04): the summary model is the worker setting `Pipeline:SummaryModel`, default `sonnet`. Summarize and Finalize use it. It is not per tenant.
+- **Two differences from the CLI.** Tatl does not continue a truncated reply: a cut-off reply fails the step with `claude-failed`. A failed integration of the answers also fails the step. The CLI keeps going in both cases.
 - **Agentic actions later.** See "AI actions". Claude proposes actions; Tatl code executes them. So the Claude calls keep "no tools".
 
 Decided (owner, 2026-12-02): reuse Squirrel's Claude Code handler code (`ClaudeCodeHeadless`) and its tests, not a new implementation.
@@ -250,6 +266,8 @@ The decision to reuse Squirrel's Claude Code handler makes the worker .NET. What
 
 ffmpeg must be on the server in all options.
 
+Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as Squirrel. See [`deploy/proxmox/README.md`](deploy/proxmox/README.md) (feature `dep`).
+
 ## Not in scope now
 
 - Live recording in the PWA (you record with the phone's recorder app).
@@ -261,6 +279,5 @@ ffmpeg must be on the server in all options.
 
 3. Vault access: which option, and in which version?
 4. Retention: when does Tatl delete the audio and the WAV? After Done, after N days, or never?
-6. Deployment target: the same Proxmox host as Squirrel? This also decides whether the host may be unable to decrypt tenant secrets (see "Identity", option B).
 
-Closed: the LLM provider is Claude Code (see "LLM provider"). The stack is .NET (see "Hosting and stack"). Speech auth starts with option B. Upload uses tus.
+Closed: the LLM provider is Claude Code (see "LLM provider"). The stack is .NET (see "Hosting and stack"). Speech auth starts with option B. Upload uses tus. The deployment target is a Proxmox Alpine LXC, as Squirrel (owner, 2026-12-04).
