@@ -161,6 +161,15 @@ public sealed class TatlStack : IAsyncLifetime
         if (response.StatusCode != System.Net.HttpStatusCode.Accepted) throw new InvalidOperationException($"Confirm gave {(int)response.StatusCode}.");
     }
 
+    /// <summary>Without a type the pipeline stops in AwaitingType after Correct. This waits for that stop, then picks the first type, which queues the recording.</summary>
+    public async Task ChooseType(Guid id, TimeSpan timeout)
+    {
+        await WaitForState(id, RecordingState.AwaitingType, timeout);
+        var typeId = (await Host.GetFromJsonAsync<JsonElement>("/api/types"))[0].GetProperty("id").GetGuid();
+        var response = await Host.PatchAsJsonAsync($"/api/recordings/{id}", new { typeId });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     public async Task WaitForState(Guid id, RecordingState state, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
