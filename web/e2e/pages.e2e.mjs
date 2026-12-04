@@ -144,6 +144,44 @@ test('Delete on the settings page asks to confirm and keeps the connection on Ca
   await context.close();
 });
 
+const SPEECH = { endpoint: 'https://x.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' };
+const days = (n) => new Date(Date.now() + n * 864e5).toISOString();
+const claude = (expiresAbout) => ({ tokenLast4: '9876', model: 'haiku', expiresAbout });
+
+async function settings(speech, claudeAnswer) {
+  const { context, page } = await signedIn();
+  await page.route('**/api/settings/speech', (route) => route.fulfill(speech));
+  await page.route('**/api/settings/claude', (route) => route.fulfill(claudeAnswer));
+  await page.goto(`${base}/settings.html`);
+  await page.waitForFunction(() => document.querySelector('#speechRow .glyph')?.className.includes('g-') && document.querySelector('#claudeRow .glyph')?.className.includes('g-'));
+  return { context, page };
+}
+
+test('settings status rows: set, and a Claude token that is fine', async () => {
+  const { context, page } = await settings({ json: SPEECH }, { json: claude(days(60)) });
+  assert.equal(await page.locator('#speechRow.tone-ok .g-done').count(), 1);
+  assert.match(await page.textContent('#current'), /^https:\/\/x\.cognitiveservices\.azure\.com\/ ••••1234$/);
+  assert.equal(await page.locator('#claudeRow.tone-ok .g-done').count(), 1);
+  assert.equal(await page.textContent('#claude-warning'), '');
+  await context.close();
+});
+
+test('settings status rows: not set, and a Claude token that expires soon', async () => {
+  const { context, page } = await settings({ status: 404 }, { json: claude(days(3)) });
+  assert.equal(await page.locator('#speechRow.tone-attn .g-blocked').count(), 1);
+  assert.equal(await page.textContent('#current'), 'Not set. I cannot hear without it.');
+  assert.equal(await page.locator('#claudeRow.tone-attn .g-blocked').count(), 1);
+  assert.match(await page.textContent('#claude-warning'), /expires soon/);
+  await context.close();
+});
+
+test('settings Claude row: not set', async () => {
+  const { context, page } = await settings({ json: SPEECH }, { status: 404 });
+  assert.equal(await page.locator('#claudeRow.tone-attn .g-blocked').count(), 1);
+  assert.equal(await page.textContent('#claude-current'), 'Not set. I cannot tattle without it.');
+  await context.close();
+});
+
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { summary: false } };
 const QUESTIONS = { questions: [
   { text: 'Who owns L0002? <img src=x onerror=alert(1)>', context: [{ line: 1, text: 'hello' }, { line: 2, text: 'world' }] },

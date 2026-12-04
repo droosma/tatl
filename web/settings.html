@@ -8,25 +8,30 @@
   <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
 </header>
 <a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
-<h1>Azure Speech</h1>
-<p id="current">Loading…</p>
-<form id="form">
-  <p><label for="endpoint">Endpoint</label><input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/"></p>
-  <p><label for="key">Key</label><input id="key" type="password" required minlength="16" maxlength="128" pattern="\S+" autocomplete="off"></p>
-  <button type="submit">Save</button>
-  <button type="button" id="delete">Delete</button>
-</form>
-<p id="status" role="status"></p>
-<h2>Claude Code</h2>
-<p id="claude-current">Loading…</p>
-<p id="claude-warning" role="alert"></p>
-<form id="claude-form">
-  <p><label for="claude-token">Token</label><input id="claude-token" type="password" minlength="20" maxlength="512" pattern="\S+" autocomplete="off"></p>
-  <p><label for="claude-model">Model</label><input id="claude-model" type="text" value="haiku" maxlength="64" pattern="[a-z0-9][a-z0-9.\-]*" required></p>
-  <button type="submit">Save</button>
-  <button type="button" id="claude-delete">Delete</button>
-</form>
-<p id="claude-status" role="status"></p>
+<h1>Settings</h1>
+<section class="card">
+  <h2>Azure Speech</h2>
+  <p class="tattle">My ears.</p>
+  <p class="current" id="speechRow"><span class="orb" hidden><span class="glyph" aria-hidden="true"></span></span><span id="current">Loading…</span></p>
+  <form id="form">
+    <p><label for="endpoint">Endpoint</label><input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/"></p>
+    <p><label for="key">Key</label><input id="key" type="password" required minlength="16" maxlength="128" pattern="\S+" autocomplete="off"></p>
+    <div class="actions"><button class="primary" type="submit">Save</button><button class="danger" type="button" id="delete">Delete</button></div>
+  </form>
+  <p id="status" role="status"></p>
+</section>
+<section class="card">
+  <h2>Claude Code</h2>
+  <p class="tattle">My voice.</p>
+  <p class="current" id="claudeRow"><span class="orb" hidden><span class="glyph" aria-hidden="true"></span></span><span id="claude-current">Loading…</span></p>
+  <p id="claude-warning" role="alert"></p>
+  <form id="claude-form">
+    <p><label for="claude-token">Token</label><input id="claude-token" type="password" minlength="20" maxlength="512" pattern="\S+" autocomplete="off"></p>
+    <p><label for="claude-model">Model</label><input id="claude-model" type="text" value="haiku" maxlength="64" pattern="[a-z0-9][a-z0-9.\-]*" required></p>
+    <div class="actions"><button class="primary" type="submit">Save</button><button class="danger" type="button" id="claude-delete">Delete</button></div>
+  </form>
+  <p id="claude-status" role="status"></p>
+</section>
 <script type="module" src="/lib/settings-boot.js"></script>
 </body>
 </html>
