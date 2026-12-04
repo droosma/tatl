@@ -1,21 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { viewModel, reasonView, loadError, correctionRows } from './status.js';
+import { stateView, viewModel, reasonView, loadError, correctionRows } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { label: 'Queued', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-auth' });
-  assert.deepEqual(vm, { label: 'Failed', reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: false });
+  assert.deepEqual(vm, { ...stateView('Failed'), busy: false, reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: false });
 });
 
 test('Done with both artifacts shows both downloads and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { label: 'Done', reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showSummary: false, poll: false });
+  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showSummary: false, poll: false });
 });
 
 test('reasonView covers every code with text', () => {
@@ -98,4 +98,46 @@ test('Done with a summary shows it and no retry; without one it offers Summarize
   assert.equal(without.showSummary, false);
   assert.equal(without.showRetry, true);
   assert.equal(without.retryLabel, 'Summarize');
+});
+
+const TABLE = {
+  Uploading: ['Uploading', 'Uploading', 'Carrying it over. Keep Tatl open.', 'listening', 'work', 1],
+  Uploaded: ['Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1],
+  Queued: ['Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1],
+  Converting: ['Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1],
+  Transcribing: ['Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2],
+  Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
+  Summarizing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
+  AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
+  Finalizing: ['Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4],
+  Done: ['Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5],
+  Failed: ['Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null],
+  BlockedAuth: ['Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null],
+  BlockedQuota: ['Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null],
+};
+
+test('stateView returns the table row for each state', () => {
+  for (const [state, [label, chip, tattle, glyph, tone, step]] of Object.entries(TABLE)) {
+    assert.deepEqual(stateView(state), { label, chip, tattle, glyph, tone, step }, state);
+  }
+});
+
+test('stateView falls back to the raw value for an unknown state', () => {
+  assert.deepEqual(stateView('Nonsense'), { label: 'Nonsense', chip: 'Nonsense', tattle: '', glyph: 'listening', tone: 'work', step: null });
+});
+
+test('glyph and tone values come from the known sets', () => {
+  const glyphs = ['listening', 'transcribing', 'correcting', 'tattling', 'waiting', 'done', 'blocked', 'failed'];
+  const tones = ['work', 'attn', 'ok', 'bad'];
+  for (const state of [...Object.keys(TABLE), 'Nonsense']) {
+    assert.ok(glyphs.includes(stateView(state).glyph), state);
+    assert.ok(tones.includes(stateView(state).tone), state);
+  }
+});
+
+test('viewModel carries busy and step', () => {
+  assert.equal(viewModel({ state: 'Transcribing' }).busy, true);
+  assert.equal(viewModel({ state: 'Transcribing' }).step, 2);
+  assert.equal(viewModel({ state: 'Done' }).busy, false);
+  assert.equal(viewModel({ state: 'Done' }).step, 5);
 });

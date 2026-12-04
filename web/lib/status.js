@@ -19,11 +19,28 @@ const REASONS = {
   internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
 };
 
-const LABELS = {
-  BlockedAuth: 'Waiting for a Claude token',
-  BlockedQuota: 'Waiting for the Claude usage limit',
-  AwaitingAnswers: 'Waiting for your answers',
+const row = (label, chip, tattle, glyph, tone, step) => ({ label, chip, tattle, glyph, tone, step });
+const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1);
+const STATES = {
+  Uploading: row('Uploading', 'Uploading', 'Carrying it over. Keep Tatl open.', 'listening', 'work', 1),
+  Uploaded: QUEUED,
+  Queued: QUEUED,
+  Converting: row('Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1),
+  Transcribing: row('Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2),
+  Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3),
+  Summarizing: row('Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4),
+  AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4),
+  Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4),
+  Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5),
+  Failed: row('Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null),
+  BlockedAuth: row('Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null),
+  BlockedQuota: row('Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null),
 };
+
+/** How a state looks and sounds. tone: 'work' | 'attn' | 'ok' | 'bad'. step: 1..5 or null. */
+export function stateView(state) {
+  return STATES[state] ?? row(state, state, '', 'listening', 'work', null);
+}
 
 export function reasonView(code) {
   return REASONS[code] ?? { text: 'The job failed for an unknown reason. Try again.' };
@@ -45,8 +62,10 @@ export function viewModel(recording) {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
   const noSummary = recording.state === 'Done' && recording.artifacts?.summary === false;
+  const poll = !FINAL.includes(recording.state);
   return {
-    label: LABELS[recording.state] ?? recording.state,
+    ...stateView(recording.state),
+    busy: poll,
     reason,
     showRetry: failed || blocked || recording.transcriptOutdated === true || noSummary,
     retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : noSummary ? 'Summarize' : 'Retry',
@@ -57,7 +76,7 @@ export function viewModel(recording) {
     showCorrectedDownload: recording.artifacts?.corrected === true,
     showQuestions: recording.state === 'AwaitingAnswers',
     showSummary: recording.artifacts?.summary === true,
-    poll: !FINAL.includes(recording.state),
+    poll,
   };
 }
 
