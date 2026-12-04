@@ -1,4 +1,4 @@
-const FINAL = ['Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
+const FINAL = ['AwaitingAnswers', 'Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
 const REASONS = {
@@ -22,6 +22,7 @@ const REASONS = {
 const LABELS = {
   BlockedAuth: 'Waiting for a Claude token',
   BlockedQuota: 'Waiting for the Claude usage limit',
+  AwaitingAnswers: 'Waiting for your answers',
 };
 
 export function reasonView(code) {
@@ -43,16 +44,19 @@ export function viewModel(recording) {
   if (truncated && typeof recording.failureDetail === 'number') {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
+  const noSummary = recording.state === 'Done' && recording.artifacts?.summary === false;
   return {
     label: LABELS[recording.state] ?? recording.state,
     reason,
-    showRetry: failed || blocked || recording.transcriptOutdated === true,
-    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : 'Retry',
+    showRetry: failed || blocked || recording.transcriptOutdated === true || noSummary,
+    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : noSummary ? 'Summarize' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
     showAccept: truncated,
     showRawDownload: recording.artifacts?.raw === true,
     showCorrectedDownload: recording.artifacts?.corrected === true,
+    showQuestions: recording.state === 'AwaitingAnswers',
+    showSummary: recording.artifacts?.summary === true,
     poll: !FINAL.includes(recording.state),
   };
 }

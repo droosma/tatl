@@ -11,7 +11,10 @@ button:disabled { opacity: .6; }
 form { margin: 0; }
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 label { display: block; margin-top: 12px; }
-input { display: block; width: 100%; max-width: 100%; min-height: 44px; padding: 8px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+input, textarea { display: block; width: 100%; max-width: 100%; min-height: 44px; padding: 8px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+textarea { min-height: 88px; }
+q { quotes: none; }
+.context { margin: 0; color: var(--muted); font-size: .875rem; }
 input[type=password], input[type=url] { min-width: 0; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 ul { padding: 0; list-style: none; }

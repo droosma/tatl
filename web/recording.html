@@ -12,12 +12,25 @@
   <button id="retry" type="button" hidden>Retry</button>
   <a id="download" hidden>Download raw transcript</a>
   <a id="downloadCorrected" hidden>Download corrected transcript</a>
+  <a id="downloadSummary" hidden>Download summary</a>
+  <button id="copySummary" type="button" hidden>Copy summary</button>
+  <span id="copyStatus" role="status"></span>
 </section>
 <section id="corrections" hidden>
   <h2>Corrections</h2>
   <p id="gaps" role="status" hidden></p>
   <p id="noCorrections" hidden>No corrections</p>
   <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
+</section>
+<section id="questions" hidden>
+  <h2>Questions</h2>
+  <form id="answersForm">
+    <div id="questionList"></div>
+    <p>Leave a field empty, or type unknown, to keep a question open.</p>
+    <button type="submit" id="saveAnswers">Save answers and finish</button>
+    <button type="button" id="skipAnswers">Skip all</button>
+  </form>
+  <p id="answersStatus" role="alert"></p>
 </section>
 <form id="form">
   <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
