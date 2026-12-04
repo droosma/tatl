@@ -323,6 +323,17 @@ setup_logrotate() {
 EOF
 }
 
+# The cron jobs run as root, so their logs belong to root. run-parts runs them at 02:00 in name order: the backup first.
+setup_cron() {
+    log "Scheduling the nightly backup and OS update"
+    mkdir -p /var/log/tatl /etc/periodic/daily
+    printf '#!/bin/sh\nexec /usr/local/bin/tatl-backup >> /var/log/tatl/backup.log 2>&1\n' > /etc/periodic/daily/tatl-backup
+    printf '#!/bin/sh\nexec /usr/local/bin/tatl-os-upgrade >> /var/log/tatl/os-upgrade.log 2>&1\n' > /etc/periodic/daily/tatl-os-upgrade
+    chmod 0755 /etc/periodic/daily/tatl-backup /etc/periodic/daily/tatl-os-upgrade
+    rc-update add crond default >/dev/null
+    rc-service crond start >/dev/null 2>&1 || true
+}
+
 main() {
     local from="" answers="" ops
     while [ $# -gt 0 ]; do
@@ -361,6 +372,7 @@ main() {
     write_env
     setup_firewall
     setup_logrotate
+    setup_cron
 
     if [ -n "$from" ]; then bash "$ops" release "$from"; fi
     rc-update add tatl-web default >/dev/null
@@ -370,7 +382,7 @@ main() {
 
     log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT for $TATL_NGINX_IP only."
     echo "    OAuth callback URL: https://$TATL_HOSTNAME/signin-github"
-    echo "    Command: tatl-status"
+    echo "    Commands: tatl-status, tatl-update, tatl-rollback, tatl-backup"
 }
 
 main "$@"
