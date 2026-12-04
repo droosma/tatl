@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Fixtures\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Tatl.Pipeline\Tatl.Pipeline.csproj" />
     <ProjectReference Include="..\..\src\Tatl.Adapters\Tatl.Adapters.csproj" />
   </ItemGroup>

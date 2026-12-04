@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
+
+namespace Tatl.Pipeline.Tests;
+
+/// <summary>Skips unless TATL_LIVE_CLAUDE=1. xunit 2.9.3 has no runtime skip, and a test that returns early would show as passed.</summary>
+public sealed class LiveClaudeFactAttribute : FactAttribute
+{
+    public LiveClaudeFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("TATL_LIVE_CLAUDE") != "1") Skip = "Set TATL_LIVE_CLAUDE=1 to run live Claude tests";
+    }
+}
+
+[Trait("Backend", "Claude")]
+public sealed class LiveClaudeTests
+{
+    private static readonly TenantId Tenant = new("github", "1");
+
+    /// <summary>The token comes from CLAUDE_CODE_OAUTH_TOKEN, else from ~/.config/tatl/claude.env. It is never printed.</summary>
+    private static string Token()
+    {
+        var token = Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN");
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "tatl", "claude.env");
+            if (File.Exists(file))
+                token = File.ReadLines(file).Select(l => l.Split('=', 2))
+                    .Where(p => p.Length == 2 && p[0].Trim() == "CLAUDE_CODE_OAUTH_TOKEN")
+                    .Select(p => p[1].Trim().Trim('"')).FirstOrDefault();
+        }
+        return string.IsNullOrWhiteSpace(token)
+            ? throw new Xunit.Sdk.XunitException("No Claude token. Set CLAUDE_CODE_OAUTH_TOKEN or add CLAUDE_CODE_OAUTH_TOKEN=... to ~/.config/tatl/claude.env.")
+            : token;
+    }
+
+    private static readonly string Model = Environment.GetEnvironmentVariable("TATL_LIVE_CLAUDE_MODEL") is { Length: > 0 } m ? m : "haiku";
+
+    private static Task<ClaudeCliResult> Call(string token, IReadOnlyDictionary<string, string> extra)
+    {
+        var environment = new Dictionary<string, string> { ["CLAUDE_CODE_OAUTH_TOKEN"] = token };
+        foreach (var (k, v) in extra) environment[k] = v;
+        var args = ClaudeCall.Arguments("Answer in plain text.", "Write a short paragraph about the sea.", Model);
+        return new ProcessClaudeCli(new PipelineOptions().Claude).RunAsync(args, "", environment, TimeSpan.FromMinutes(3), default);
+    }
+
+    private sealed class Store(string raw) : IArtifactStore
+    {
+        public readonly Dictionary<string, byte[]> Files = new() { ["transcript.raw.txt"] = Encoding.UTF8.GetBytes(raw) };
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
+
+    private sealed class Connection(string token, string model) : IClaudeConnectionStore
+    {
+        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) => Task.FromResult<ClaudeConnection?>(new ClaudeConnection(t, "cdef", model, DateTimeOffset.UtcNow));
+        public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>(token);
+        public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private static string[] Labels(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l[..(l.IndexOf("]:", StringComparison.Ordinal) + 2)]).ToArray();
+
+    [LiveClaudeFact]
+    public async Task Correct_step_keeps_lines_and_speakers_and_writes_the_change_list()
+    {
+        var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
+        var store = new Store(raw);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
+        var step = new CorrectStep(new Connection(Token(), Model), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+
+        var result = await step.Run(new StepContext(rec, store, default));
+
+        Assert.Equal(CorrectStep.CorrectedArtifact, result.ArtifactName);
+        var corrected = Encoding.UTF8.GetString(store.Files[CorrectStep.CorrectedArtifact]);
+        Assert.Equal(raw.Split('\n').Length, corrected.Split('\n').Length);
+        Assert.Equal(Labels(raw), Labels(corrected));
+
+        // The upload step of claude-live.yml reads this directory only. The words that changed are not asserted.
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "changes.json"), store.Files[CorrectStep.CorrectionsArtifact]);
+    }
+
+    [LiveClaudeFact]
+    public async Task Invalid_token_of_the_right_format_is_an_auth_failure()
+    {
+        Token(); // Fails with the missing-token message first, as the other live tests do.
+        var result = ClaudeResult.Parse(await Call("sk-ant-oat01-" + new string('x', 80), new Dictionary<string, string>()));
+        Assert.Equal(ClaudeResultKind.AuthFailure, result.Kind);
+    }
+
+    [LiveClaudeFact]
+    public async Task Low_output_token_limit_reports_truncation()
+    {
+        var output = await Call(Token(), new Dictionary<string, string> { ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = "20" });
+        // The raw JSON is not secret (the token is not in it). It shows the real shape when this assert fails.
+        var result = ClaudeResult.Parse(output);
+        Assert.True(result is { Kind: ClaudeResultKind.Success, Truncated: true }, $"Kind {result.Kind}, detail {result.ErrorDetail}, stdout: {output.Stdout}");
+    }
+
+    [LiveClaudeFact]
+    public async Task Installed_cli_has_the_pinned_version()
+    {
+        Token();
+        var info = new ProcessStartInfo(new PipelineOptions().Claude, "--version") { RedirectStandardOutput = true };
+        using var process = Process.Start(info)!;
+        var version = (await process.StandardOutput.ReadToEndAsync()).Trim();
+        await process.WaitForExitAsync();
+        Assert.Equal(new PipelineOptions().ClaudeVersion, version.Split(' ')[0]);
+    }
+}

@@ -1,0 +1,31 @@
+[Guest-1]: Goedemorgen allemaal, welkom bij de wekelijkse sync over het Tatl project.
+[Guest-2]: Goedemorgen. Ik begin met de status van de koppeling met Azure Devops.
+[Guest-1]: Prima. Is de Postgress migratie al afgerond?
+[Guest-2]: Ja, die is gisteren uitgerold zonder problemen.
+[Guest-1]: Mooi. Dan wil ik het hebben over de planning voor de komende sprint.
+[Guest-2]: We hebben drie onderwerpen: de upload flow, de transcriptie en de samenvatting.
+[Guest-1]: Laten we met de upload flow beginnen.
+[Guest-2]: De uploads van grote bestanden werken nu, maar de voortgangsbalk klopt nog niet.
+[Guest-1]: Dat is vervelend voor gebruikers. Kunnen we dat deze week oplossen?
+[Guest-2]: Ik denk het wel. Het is een kleine aanpassing in de frontend.
+[Guest-1]: Goed. Then let's switch to English for the next part, because Sam joins us.
+[Guest-2]: Sure. The transcription step now uses the fast API from Azure.
+[Guest-1]: How long does a one hour recording take to transcribe?
+[Guest-2]: Around two minutes, which is much faster than the old batch approach.
+[Guest-1]: That is great news. What about the speaker labels?
+[Guest-2]: The diarization works well when there are two speakers, less so with five.
+[Guest-1]: Understood. And the summary step?
+[Guest-2]: We call Claude with a multi stage prompt, and we ask questions only when they matter.
+[Guest-1]: Good. Do we store the intermediate results?
+[Guest-2]: Yes, every step writes its artifact before the state changes, so a rerun costs nothing.
+[Guest-1]: Nice. Let me ask about the deployment next.
+[Guest-2]: The docker compose file is ready, and the reverse proxy uses Caddy for the certificates.
+[Guest-1]: Do we need a separate database server for the first release?
+[Guest-2]: No, one small instance is enough for now.
+[Guest-1]: Okay. Any risks we should write down?
+[Guest-2]: The Claude token expires, so users must renew it from time to time.
+[Guest-1]: We show a clear message for that, right?
+[Guest-2]: Yes, the recording page tells the user to reconnect.
+[Guest-1]: Perfect. Dan zijn we klaar voor vandaag.
+[Guest-2]: Dank je wel, tot volgende week.
+[Guest-1]: Tot volgende week, fijne dag allemaal.

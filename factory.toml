@@ -62,7 +62,7 @@ fail_fast = false
 max_concurrent = 2
 steps = [
   { name = "build",       run = ["dotnet", "build", "Tatl.slnx"] },
-  { name = "test-dotnet", run = ["dotnet", "test", "Tatl.slnx", "--no-build", "--filter", "Backend!=Postgres&Backend!=Ffmpeg"] },
+  { name = "test-dotnet", run = ["dotnet", "test", "Tatl.slnx", "--no-build", "--filter", "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"] },
   { name = "test-web",    run = ["npm", "test", "--prefix", "web"] },
 ]
 
