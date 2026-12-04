@@ -78,3 +78,72 @@ test('Delete on the settings page asks to confirm and keeps the connection on Ca
   assert.equal(deleted, 0);
   await context.close();
 });
+
+const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { summary: false } };
+const QUESTIONS = { questions: [
+  { text: 'Who owns L0002? <img src=x onerror=alert(1)>', context: [{ line: 1, text: 'hello' }, { line: 2, text: 'world' }] },
+  { text: 'What is the budget?', context: [{ line: 5, text: 'money' }] },
+] };
+
+test('AwaitingAnswers shows only the questions as text and sends one POST with 2 answers', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const posts = [];
+  let current = ASKED;
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
+  await page.route('**/api/recordings/q1/answers', (route) => {
+    posts.push(route.request().postDataJSON());
+    current = { ...ASKED, state: 'Finalizing' };
+    route.fulfill({ status: 200, body: '' });
+  });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('heading', { name: 'Questions' }).waitFor();
+  assert.equal(await page.locator('textarea').count(), 2);
+  assert.equal(await page.getByLabel('What is the budget?').count(), 1);
+  assert.equal(await page.locator('#form').isVisible(), false);
+  assert.equal(await page.locator('#questionList img').count(), 0);
+  await page.getByText('L0002: world').waitFor();
+  await page.getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-1-questions.png`, fullPage: true });
+  await page.locator('textarea').first().fill('Ann');
+  await page.getByRole('button', { name: 'Save answers and finish' }).click();
+  await page.getByText('Finalizing').first().waitFor();
+  assert.deepEqual(posts, [{ answers: ['Ann', null] }]);
+  await context.close();
+});
+
+test('Skip all sends only nulls', async () => {
+  const { context, page } = await signedIn();
+  const posts = [];
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
+  await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 500, body: '' }); });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Skip all' }).click();
+  await page.getByText('The answers were not saved. Try again.').waitFor();
+  assert.deepEqual(posts, [{ answers: [null, null] }]);
+  await context.close();
+});
+
+test('Done with a summary offers the download and Copy summary; without one it offers Summarize', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+  let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: true, summary: true } };
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/recordings/q1/artifacts/summary.md', (route) => route.fulfill({ body: '# Summary', contentType: 'text/markdown' }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.goto(`${base}/recording.html?id=q1`);
+  assert.match(await page.getByRole('link', { name: 'Download summary' }).getAttribute('href'), /summary\.md$/);
+  assert.equal(await page.getByRole('button', { name: 'Summarize' }).isVisible(), false);
+  await page.getByRole('button', { name: 'Copy summary' }).click();
+  await page.getByText('Copied.').waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-2-summary.png`, fullPage: true });
+  current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } };
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Summarize' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Download summary' }).isVisible(), false);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-summarize.png`, fullPage: true });
+  await context.close();
+});

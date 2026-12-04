@@ -1,5 +1,6 @@
 import { viewModel, loadError, correctionRows } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
+import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
 import { sync } from '/lib/sync-boot.js';
 const $ = (id) => document.getElementById(id);
@@ -30,6 +31,12 @@ const renderStatus = (r) => {
   $('downloadCorrected').hidden = !vm.showCorrectedDownload;
   $('downloadCorrected').href = url() + '/artifacts/transcript.corrected.txt';
   showCorrections(vm.showCorrectedDownload);
+  $('downloadSummary').hidden = !vm.showSummary;
+  $('downloadSummary').href = url() + '/artifacts/summary.md';
+  $('copySummary').hidden = !vm.showSummary;
+  $('copyStatus').textContent = '';
+  $('form').hidden = vm.showQuestions;
+  showQuestions(vm.showQuestions);
   clearTimeout(timer);
   if (vm.poll) timer = setTimeout(poll, 5000);
 };
@@ -50,6 +57,57 @@ const showCorrections = async (available) => {
     return tr;
   }));
 };
+// Question and context text come from the model: textContent only.
+let questionCount = 0;
+const showQuestions = async (on) => {
+  $('questions').hidden = !on;
+  if (!on || questionCount) return;
+  const res = await fetch(url() + '/questions');
+  if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
+  const { questions } = await res.json();
+  questionCount = questions.length;
+  $('questionList').replaceChildren(...questions.map((q, i) => {
+    const div = document.createElement('div');
+    const label = div.appendChild(document.createElement('label'));
+    label.htmlFor = 'answer' + i;
+    label.textContent = q.text;
+    for (const c of q.context) {
+      const p = div.appendChild(document.createElement('p'));
+      p.className = 'context';
+      p.textContent = `${contextLabel(c.line)}: ${c.text}`;
+    }
+    const area = div.appendChild(document.createElement('textarea'));
+    area.id = 'answer' + i;
+    return div;
+  }));
+};
+const sendAnswers = async (answers) => {
+  $('saveAnswers').disabled = $('skipAnswers').disabled = true;
+  try {
+    const res = await fetch(url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
+    $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
+    if (res.ok) { questionCount = 0; await poll(); }
+  } catch {
+    $('answersStatus').textContent = 'The answers were not saved. Try again.';
+  } finally {
+    $('saveAnswers').disabled = $('skipAnswers').disabled = false;
+  }
+};
+$('answersForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  sendAnswers(answersPayload([...document.querySelectorAll('#questionList textarea')].map((t) => t.value)).answers);
+});
+$('skipAnswers').addEventListener('click', () => sendAnswers(Array(questionCount).fill(null)));
+$('copySummary').addEventListener('click', async () => {
+  try {
+    const res = await fetch(url() + '/artifacts/summary.md');
+    if (!res.ok) throw new Error();
+    await navigator.clipboard.writeText(await res.text());
+    $('copyStatus').textContent = 'Copied.';
+  } catch {
+    $('copyStatus').textContent = 'Copy failed. Use the download.';
+  }
+});
 const poll = async () => {
   const res = await fetch(url());
   if (res.ok) renderStatus(await res.json());
