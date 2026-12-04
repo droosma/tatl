@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, recordings, pipeline_jobs, step_records.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, recordings, pipeline_jobs, step_records.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -17,10 +17,13 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     public DbSet<ClaudeConnectionRow> ClaudeConnections => Set<ClaudeConnectionRow>();
 
+    public DbSet<OutputTypeRow> OutputTypes => Set<OutputTypeRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
         modelBuilder.Entity<ClaudeConnectionRow>().ToTable("claude_connections").HasKey(r => new { r.Provider, r.UserId });
+        modelBuilder.Entity<OutputTypeRow>().ToTable("output_types").HasKey(r => new { r.Provider, r.UserId, r.Id });
         modelBuilder.Entity<PipelineJobRow>(e =>
         {
             e.ToTable("pipeline_jobs");

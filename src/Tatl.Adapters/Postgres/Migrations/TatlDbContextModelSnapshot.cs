@@ -81,6 +81,40 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("claude_connections", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.Postgres.OutputTypeRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("instructions");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Provider", "UserId", "Id")
+                        .HasName("pk_output_types");
+
+                    b.ToTable("output_types", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.Postgres.PipelineJobRow", b =>
                 {
                     b.Property<Guid>("Id")
