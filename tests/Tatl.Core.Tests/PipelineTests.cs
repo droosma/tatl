@@ -8,6 +8,7 @@ public class PipelineTests
 {
     private sealed class Repo : IRecordingRepository
     {
+        public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public readonly ConcurrentDictionary<Guid, Recording> Items = new();
         public readonly List<RecordingState> States = [];
         public Task Add(Recording r, CancellationToken ct) { Items[r.Id] = r; return Task.CompletedTask; }
@@ -42,6 +43,7 @@ public class PipelineTests
 
     private sealed class Artifacts : IArtifactStore
     {
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
         public readonly HashSet<string> Names = [];
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { Names.Add(name); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) =>

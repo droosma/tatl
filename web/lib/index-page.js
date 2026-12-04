@@ -27,6 +27,12 @@ function rowFor(r) {
   return li;
 }
 
+const deleted = sessionStorage.getItem('tatl.deleted');
+if (deleted !== null) {
+  sessionStorage.removeItem('tatl.deleted');
+  $('status').textContent = `Deleted "${deleted}".`;
+}
+
 // The same steps as share() in web/sw.js, without the service worker.
 $('pick').addEventListener('change', async (event) => {
   const ids = [];

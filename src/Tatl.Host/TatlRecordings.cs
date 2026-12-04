@@ -133,6 +133,17 @@ public static class TatlRecordings
             return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
         });
 
+        // Rows first, then the folder. A folder that does not go is logged: no endpoint reaches it without a row.
+        group.MapDelete("/{id:guid}", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] ILogger<IArtifactStore> logger) =>
+        {
+            var tenant = Tenant(context);
+            if (!await repository.Delete(tenant, id, context.RequestAborted)) return Results.NotFound();
+            try { await artifacts.DeleteAll(tenant, id, CancellationToken.None); }
+            catch (Exception e) { logger.LogError(e, "Could not delete the artifact folder of recording {Recording}", id); }
+            return Results.NoContent();
+        });
+
         // 202 when it queued the recording, 204 when it only set the flag.
         group.MapPost("/{id:guid}/confirm", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository) =>
             await repository.ConfirmDetails(Tenant(context), id, context.RequestAborted) switch

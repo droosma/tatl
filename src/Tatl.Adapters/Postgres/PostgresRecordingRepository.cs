@@ -155,4 +155,15 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         await tx.CommitAsync(ct);
         return ids.Count;
     }
+
+    public async Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var found = await db.Database.ExecuteSqlAsync($"DELETE FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}", ct);
+        if (found == 0) return false;
+        await db.Database.ExecuteSqlAsync($"DELETE FROM step_records WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM pipeline_jobs WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
 }

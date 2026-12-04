@@ -51,6 +51,31 @@ public class RecordingsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_removes_the_recording_and_its_folder_for_the_owner_only()
+    {
+        var mine = Add("1", "mine", T0);
+        var theirs = Add("2", "theirs", T0);
+        var store = host.Services.GetRequiredService<IArtifactStore>();
+        foreach (var r in new[] { mine, theirs }) await store.Write(r.Tenant, r.Id, "transcript.raw.txt", new MemoryStream("x"u8.ToArray()), default);
+        var client = await SignedIn("1");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/recordings/{theirs.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/recordings/{Guid.NewGuid()}")).StatusCode);
+        Assert.True(Directory.Exists(Path.GetDirectoryName(store.LocalPath(theirs.Tenant, theirs.Id, "x"))));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/recordings/{mine.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/recordings/{mine.Id}")).StatusCode);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(store.LocalPath(mine.Tenant, mine.Id, "x"))));
+    }
+
+    [Fact]
+    public async Task Delete_signed_out_is_401()
+    {
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.DeleteAsync($"/api/recordings/{Guid.NewGuid()}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Detail_reports_which_transcripts_exist()
     {
         var r = Add("1", "t", T0);

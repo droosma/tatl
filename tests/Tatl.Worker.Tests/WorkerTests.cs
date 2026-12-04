@@ -24,6 +24,7 @@ public class WorkerTests
 
     private sealed class Repo : IRecordingRepository
     {
+        public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Recording? Item;
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Item is { } r && r.Tenant == t ? r : null);
@@ -32,7 +33,8 @@ public class WorkerTests
         public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
         public Task<bool> SetState(Guid id, RecordingState s, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
         {
-            Item = Item! with { State = s, FailureReason = reason, FailureDetail = detail }; return Task.FromResult(true);
+            if (Item is null) return Task.FromResult(false);
+            Item = Item with { State = s, FailureReason = reason, FailureDetail = detail }; return Task.FromResult(true);
         }
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
@@ -43,6 +45,7 @@ public class WorkerTests
 
     private sealed class NoSteps : IStepStore, IArtifactStore
     {
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task<StepRecord?> Get(TenantId t, Guid id, string s, CancellationToken ct) => Task.FromResult<StepRecord?>(null);
         public Task Put(TenantId t, StepRecord r, CancellationToken ct) => Task.CompletedTask;
         public Task Write(TenantId t, Guid id, string n, Stream c, CancellationToken ct) => Task.CompletedTask;
@@ -112,6 +115,26 @@ public class WorkerTests
         Assert.Equal("yes", jobs.Completed);
         Assert.Equal(RecordingState.Done, repo.Item!.State);
         Assert.False(await worker.ProcessOne(default));
+    }
+
+    private sealed class DeletesRecording(Func<Repo> repo) : IPipelineStep
+    {
+        public string Name => "delete";
+        public RecordingState RunningState => RecordingState.Converting;
+        public Task<string> Fingerprint(StepContext ctx) => Task.FromResult("f");
+        public Task<StepResult> Run(StepContext ctx) { repo().Item = null; return Task.FromResult(new StepResult("x")); }
+    }
+
+    [Fact]
+    public async Task A_step_that_ends_after_a_delete_writes_nothing_and_the_loop_survives()
+    {
+        Repo? repo = null;
+        var (worker, jobs, r) = Setup(new DeletesRecording(() => repo!));
+        repo = r;
+        Assert.True(await worker.ProcessOne(default));
+        Assert.Null(r.Item);
+        Assert.Equal("yes", jobs.Completed);
+        Assert.Null(jobs.Failed);
     }
 
     [Fact]

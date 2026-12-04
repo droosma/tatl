@@ -179,7 +179,33 @@ $('retry').addEventListener('click', async () => {
     $('retry').disabled = false;
   }
 });
+let recordingTitle = '';
+$('deleteRecording').addEventListener('click', () => {
+  $('confirmText').textContent = `Delete "${recordingTitle}"? The audio, the transcript and the summary are removed. This cannot be undone.`;
+  $('confirmDelete').hidden = false;
+  $('deleteRecording').hidden = true;
+  $('confirmNo').focus();
+});
+$('confirmNo').addEventListener('click', () => {
+  $('confirmDelete').hidden = true;
+  $('deleteRecording').hidden = false;
+  $('deleteRecording').focus();
+});
+$('confirmYes').addEventListener('click', async () => {
+  $('confirmYes').disabled = true;
+  try {
+    const res = await fetch(url(), { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) { $('status').textContent = 'Delete failed.'; return; }
+    await outbox.removeForRecording(recordingId);
+    sessionStorage.setItem('tatl.deleted', recordingTitle);
+    location.href = '/';
+  } finally {
+    $('confirmYes').disabled = false;
+  }
+});
 const show = (r) => {
+  recordingTitle = r.title;
+  $('remove').hidden = false;
   $('heading').textContent = r.title || 'Recording';
   document.title = `${r.title || 'Recording'} · Tatl`;
   $('when').textContent = formatWhen(r.recordedAt ?? r.uploadedAt);

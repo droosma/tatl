@@ -46,6 +46,8 @@ public class TranscribeTests
 
     private sealed class Store : IArtifactStore, IStepStore, IRecordingRepository
     {
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public readonly Dictionary<string, byte[]> Files = [];
         public readonly Dictionary<string, StepRecord> Records = [];
         public Recording? Rec;

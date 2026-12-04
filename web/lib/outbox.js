@@ -44,3 +44,8 @@ export const remove = (localId) => run('readwrite', (store) => store.delete(loca
 
 /** Maps the local id to the recording id and drops the file. */
 export const markUploaded = (localId, recordingId) => update(localId, { recordingId, file: null });
+
+/** Drops the records that point to a deleted recording. */
+export async function removeForRecording(recordingId) {
+  for (const r of await run('readonly', (store) => store.getAll())) if (r.recordingId === recordingId) await remove(r.localId);
+}

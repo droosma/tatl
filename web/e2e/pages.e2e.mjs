@@ -5,8 +5,8 @@ import { base, browser, sleep } from './harness.mjs';
 
 const pages = ['/', '/recording.html?id=r1', '/settings.html'];
 
-const signedIn = async () => {
-  const context = await browser.newContext();
+const signedIn = async (options) => {
+  const context = await browser.newContext(options);
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   return { context, page };
@@ -502,5 +502,31 @@ test('the home row changes in place, and an unknown id reloads the list', async 
   await send({ type: 'state', id: 'h2', state: 'Queued', step: 1 });
   await page.getByRole('link', { name: 'Two' }).waitFor();
   assert.equal(loads, 2);
+  await context.close();
+});
+
+test('Delete recording asks in the page, sends DELETE once confirmed and lands on / with the line', async () => {
+  const { context, page } = await signedIn({ colorScheme: 'dark', viewport: { width: 390, height: 800 } });
+  const deletes = [];
+  const rec = { ...ASKED, state: 'Done', title: 'Weekly sync' };
+  await page.route('**/api/recordings/q1', (route) => {
+    if (route.request().method() === 'DELETE') { deletes.push(1); return route.fulfill({ status: 204 }); }
+    return route.fulfill({ json: rec });
+  });
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Delete recording' }).click();
+  await page.getByText('Delete "Weekly sync"? The audio, the transcript and the summary are removed. This cannot be undone.').waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-1-confirm.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(deletes.length, 0);
+  await page.getByRole('button', { name: 'Delete recording' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Deleted "Weekly sync".').waitFor();
+  assert.equal(deletes.length, 1);
+  assert.equal(new URL(page.url()).pathname, '/');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-2-home.png`, fullPage: true });
+  await page.reload();
+  assert.equal(await page.locator('#status').textContent(), '');
   await context.close();
 });

@@ -37,6 +37,13 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
     public string TempPath(TenantId tenant, Guid recordingId, string name) =>
         LocalPath(tenant, recordingId, name) + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
+    public Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(LocalPath(tenant, recordingId, "x"))!;
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        return Task.CompletedTask;
+    }
+
     private static string Root(string root) => Path.GetFullPath(root);
 
     /// <summary>Rejects an empty segment, "." and "..", and any path separator.</summary>
