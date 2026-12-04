@@ -58,6 +58,7 @@ public class TranscribeTests
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Rec);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);
+        public Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct) => Task.FromResult<IReadOnlyList<(TenantId, Guid, RecordingState)>>([]);
         public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
         public Task<bool> SetState(Guid id, RecordingState s, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
         {
