@@ -158,6 +158,26 @@ public class UploadTests : IDisposable
         Assert.Equal(id, json.GetProperty("id").GetGuid());
     }
 
+    // The requests web/lib/tus-fetch.js sends: only these headers, resume by HEAD, the recording id on the last PATCH.
+    [Fact]
+    public async Task Upload_with_exactly_the_headers_of_tus_fetch_completes_and_returns_the_recording_id()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(2500);
+        var post = Tus(HttpMethod.Post, "/api/uploads");
+        post.Headers.Add("Upload-Length", data.Length.ToString());
+        post.Headers.Add("Upload-Metadata", $"filename {Convert.ToBase64String("Sync 261202_090000.m4a"u8.ToArray())},filetype {Convert.ToBase64String("audio/mp4"u8.ToArray())},lastModified {Convert.ToBase64String("7"u8.ToArray())}");
+        var url = (await client.SendAsync(post)).Headers.Location!.ToString();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Patch(client, url, data, 0, 1000)).StatusCode);
+        var offset = (int)await Offset(client, url);
+        Assert.Equal(1000, offset);
+        var last = await Patch(client, url, data, offset, data.Length - offset);
+
+        Assert.Equal(HttpStatusCode.NoContent, last.StatusCode);
+        Assert.True(recordings.Items.ContainsKey(Guid.Parse(last.Headers.GetValues("X-Tatl-Recording").Single())));
+    }
+
     [Fact]
     public async Task Upload_prefills_title_and_recorded_at_from_the_file_name()
     {

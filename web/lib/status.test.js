@@ -101,7 +101,7 @@ test('Done with a summary shows it and no retry; without one it offers Summarize
 });
 
 const TABLE = {
-  Uploading: ['Uploading', 'Uploading', 'Carrying it over. Keep Tatl open.', 'listening', 'work', 1],
+  Uploading: ['Uploading', 'Uploading', 'Carrying it over.', 'listening', 'work', 1],
   Uploaded: ['Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1],
   Queued: ['Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1],
   Converting: ['Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1],

@@ -7,7 +7,7 @@ const file = new File(['abc'], 'a.m4a', { type: 'audio/mp4', lastModified: 1 });
 
 function setup(finish) {
   const marked = [];
-  const outbox = { pending: async () => [{ localId: 'L1', file }], markUploaded: async (...a) => marked.push(a), get: async () => null };
+  const outbox = { pending: async () => [{ localId: 'L1', file }], markUploaded: async (...a) => marked.push(a), get: async () => ({ file }) };
   class Upload {
     constructor(f, options) { this.options = options; }
     findPreviousUploads() { return Promise.resolve([]); }
@@ -47,7 +47,7 @@ test('startSync registers one online listener across calls', async () => {
 for (const [confirmed, paths] of [[true, ['PATCH /api/recordings/R1', 'POST /api/recordings/R1/confirm']], [false, ['PATCH /api/recordings/R1']]]) {
   test(`after the upload, ${confirmed ? 'confirmed' : 'unconfirmed'} metadata sends ${paths.length} request(s)`, async () => {
     const { outbox, tus } = setup((o) => o.onSuccess({ lastResponse: { getHeader: () => 'R1' } }));
-    outbox.get = async () => ({ metadata: { title: 'T', confirmed } });
+    outbox.get = async () => ({ file, metadata: { title: 'T', confirmed } });
     outbox.setMetadata = async () => {};
     const sent = [];
     globalThis.fetch = async (url, init) => { sent.push(`${init.method} ${url}`); return { ok: true }; };

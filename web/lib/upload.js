@@ -1,15 +1,24 @@
+import { withLock } from './lock.js';
 const MB = 1024 * 1024;
 let running = null;
 
 /** Uploads every outbox file with tus. A failed upload stays in the outbox for the next call. */
 export function uploadPending({ tus, outbox, onProgress = () => {} }) {
   running ??= (async () => {
-    for (const item of await outbox.pending()) await uploadOne(item, { tus, outbox, onProgress });
+    for (const item of (await outbox.pending()).filter((r) => r.file)) await uploadOne(item, { tus, outbox, onProgress });
   })().finally(() => { running = null; });
   return running;
 }
 
+// One uploader per file: the service worker takes the same lock. When it had the file, wait for it and show 100%.
 function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
+  return withLock(localId, async () => {
+    if (!(await outbox.get(localId))?.file) return onProgress(localId, 1, 1);
+    await tusOne({ localId, file }, { tus, outbox, onProgress });
+  }, { wait: true });
+}
+
+function tusOne({ localId, file }, { tus, outbox, onProgress }) {
   return new Promise((resolve) => {
     const upload = new tus.Upload(file, {
       endpoint: '/api/uploads',

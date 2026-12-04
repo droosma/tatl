@@ -26,5 +26,15 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) location.reload(); });
 }
 
+// Ask the worker to upload what is waiting: on load, when the page shows, gets focus or the network returns.
+// Without a service worker the page uploader below does the work as before.
+if ('serviceWorker' in navigator) {
+  const ping = () => navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ type: 'sync' }));
+  setTimeout(ping, 1000); // let this page's own uploader take the file lock first: it shows the progress
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ping(); });
+  addEventListener('focus', ping);
+  addEventListener('online', ping);
+}
+
 /** Starts the outbox upload (on load and on "online"). Needs vendor/tus.min.js loaded first. */
 export const sync = (onProgress) => startSync({ tus: window.tus, outbox, onProgress });
