@@ -13,8 +13,8 @@ public class SummarizeStepTests
 {
     private const string Token = "oauth-token-0123456789abcdef";
     private static readonly TenantId Tenant = new("github", "1");
-    // SHA-256 of src/transcribe_tool/prompt.md in the CLI repo.
-    private const string CliPromptSha = "090613646519422A67AD27F1D5F0F60EEF05D5196C079083A0B3CE77407C3E65";
+    // SHA-256 of src/transcribe_tool/prompt.md in the CLI repo, with CRLF changed to LF (this repo stores LF; the CLI file has CRLF).
+    private const string CliPromptSha = "397AE348B2A9B3C488EE28235B3760949D618CE851035DECA8C068F33D1E768C";
 
     private sealed class Connections(bool configured = true) : IClaudeConnectionStore
     {
@@ -208,7 +208,7 @@ public class SummarizeStepTests
     public void Embedded_draft_prompt_is_the_cli_file()
     {
         using var s = typeof(SummarizeStep).Assembly.GetManifestResourceStream("Tatl.Pipeline.Prompts.summary.md")!;
-        Assert.Equal(CliPromptSha, Convert.ToHexString(SHA256.HashData(ToBytes(s))));
+        Assert.Equal(CliPromptSha, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ToBytes(s)).Replace("\r\n", "\n")))));
     }
 
     private static byte[] ToBytes(Stream s) { var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
