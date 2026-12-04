@@ -1,0 +1,46 @@
+using System.ComponentModel;
+using Microsoft.Extensions.Logging;
+using Tatl.Core.Pipeline;
+
+namespace Tatl.Pipeline;
+
+/// <summary>One Claude CLI call, shared by the Claude steps. It maps the CLI outcome to the step failure codes.</summary>
+public sealed class ClaudeCall(IClaudeCli cli, ILogger<ClaudeCall> logger)
+{
+    public static IReadOnlyList<string> Arguments(string systemPrompt, string request, string model) =>
+    [
+        "-p", request,
+        "--output-format", "json",
+        "--system-prompt", systemPrompt,
+        "--tools", "",
+        "--permission-mode", "dontAsk",
+        "--permission-prompts", "none",
+        "--setting-sources", "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--model", model,
+    ];
+
+    // The CLI sets temperature=0.0. The Claude CLI has no flag for it, so the model default applies.
+    public async Task<ModelReply> Ask(string systemPrompt, string request, string model, string stdin, string token, TimeSpan timeout, CancellationToken ct)
+    {
+        ClaudeResult result;
+        try
+        {
+            var environment = new Dictionary<string, string> { ["CLAUDE_CODE_OAUTH_TOKEN"] = token };
+            result = ClaudeResult.Parse(await cli.RunAsync(Arguments(systemPrompt, request, model), stdin, environment, timeout, ct));
+        }
+        catch (TimeoutException e) { throw new PipelineFailure(FailureCode.ClaudeUnavailable, e.Message, e); }
+        catch (Win32Exception e) { throw new PipelineFailure(FailureCode.ClaudeMissing, e.Message, e); }
+
+        if (result.Kind != ClaudeResultKind.Success) logger.LogError("Claude call failed: {Kind} {Detail}", result.Kind, result.ErrorDetail);
+        return result.Kind switch
+        {
+            ClaudeResultKind.Success => new ModelReply(result.Text ?? "", result.Truncated),
+            ClaudeResultKind.AuthFailure => throw new PipelineBlocked(FailureCode.ClaudeAuth, result.ErrorDetail ?? "Claude rejected the token."),
+            ClaudeResultKind.QuotaLimit => throw new PipelineBlocked(FailureCode.ClaudeQuota, result.ErrorDetail ?? "Claude usage limit."),
+            _ => throw new PipelineFailure(FailureCode.ClaudeFailed, result.ErrorDetail ?? "Claude call failed."),
+        };
+    }
+}

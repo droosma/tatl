@@ -1,8 +1,6 @@
-using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
@@ -14,8 +12,7 @@ public sealed record CorrectionState(string Fingerprint, List<ChunkResult> Chunk
 public sealed record CorrectionsFile(IReadOnlyList<CorrectionChange> Changes, IReadOnlyList<int> Skipped);
 
 /// <summary>Corrects transcript.raw.txt with one Claude call per chunk. Finished chunks are kept in correct.state.json, so a rerun never pays twice.</summary>
-public sealed class CorrectStep(IClaudeConnectionStore connections, IClaudeCli cli, IOptions<PipelineOptions> options,
-    ILogger<CorrectStep> logger) : IPipelineStep
+public sealed class CorrectStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
 {
     public const string CorrectedArtifact = "transcript.corrected.txt";
     public const string CorrectionsArtifact = "transcript.corrections.json";
@@ -55,21 +52,6 @@ Hard requirements:
     public static string ComputeFingerprint(byte[] raw, string model) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         $"{Convert.ToHexString(SHA256.HashData(raw))}|{model}|{PromptVersion}|{TranscriptCorrection.ChunkChars}|{TranscriptCorrection.MaxSplitDepth}")));
 
-    public static IReadOnlyList<string> Arguments(string model) =>
-    [
-        "-p", Request,
-        "--output-format", "json",
-        "--system-prompt", SystemPrompt,
-        "--tools", "",
-        "--permission-mode", "dontAsk",
-        "--permission-prompts", "none",
-        "--setting-sources", "",
-        "--strict-mcp-config",
-        "--disable-slash-commands",
-        "--no-session-persistence",
-        "--model", model,
-    ];
-
     public async Task<StepResult> Run(StepContext ctx)
     {
         var rec = ctx.Recording;
@@ -83,11 +65,9 @@ Hard requirements:
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(raw));
         var state = await LoadState(ctx, fingerprint, chunks.Count);
 
-        var environment = new Dictionary<string, string> { ["CLAUDE_CODE_OAUTH_TOKEN"] = token };
-        var arguments = Arguments(connection.Model);
         for (var i = state.Chunks.Count; i < chunks.Count; i++)
         {
-            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => Ask(arguments, stdin, environment, ct), ctx.Ct));
+            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => claude.Ask(SystemPrompt, Request, connection.Model, stdin, token, options.Value.ClaudeTimeout, ct), ctx.Ct));
             await Write(ctx, StateArtifact, state);
         }
 
@@ -96,27 +76,6 @@ Hard requirements:
         var text = TranscriptCorrection.Unnumber(state.Chunks.SelectMany(c => c.Lines), raw.EndsWith('\n'));
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, CorrectedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(text)), ctx.Ct);
         return new StepResult(CorrectedArtifact);
-    }
-
-    // The CLI sets temperature=0.0. The Claude CLI has no flag for it, so the model default applies.
-    private async Task<ModelReply> Ask(IReadOnlyList<string> arguments, string stdin, IReadOnlyDictionary<string, string> environment, CancellationToken ct)
-    {
-        ClaudeResult result;
-        try
-        {
-            result = ClaudeResult.Parse(await cli.RunAsync(arguments, stdin, environment, options.Value.ClaudeTimeout, ct));
-        }
-        catch (TimeoutException e) { throw new PipelineFailure(FailureCode.ClaudeUnavailable, e.Message, e); }
-        catch (Win32Exception e) { throw new PipelineFailure(FailureCode.ClaudeMissing, e.Message, e); }
-
-        if (result.Kind != ClaudeResultKind.Success) logger.LogError("Claude call failed: {Kind} {Detail}", result.Kind, result.ErrorDetail);
-        return result.Kind switch
-        {
-            ClaudeResultKind.Success => new ModelReply(result.Text ?? "", result.Truncated),
-            ClaudeResultKind.AuthFailure => throw new PipelineBlocked(FailureCode.ClaudeAuth, result.ErrorDetail ?? "Claude rejected the token."),
-            ClaudeResultKind.QuotaLimit => throw new PipelineBlocked(FailureCode.ClaudeQuota, result.ErrorDetail ?? "Claude usage limit."),
-            _ => throw new PipelineFailure(FailureCode.ClaudeFailed, result.ErrorDetail ?? "Claude call failed."),
-        };
     }
 
     private static async Task<byte[]> ReadRaw(StepContext ctx)
