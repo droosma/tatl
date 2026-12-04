@@ -67,6 +67,33 @@ public class RetryTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirm_on_AwaitingDetails_is_202_and_queues()
+    {
+        var r = Add(RecordingState.AwaitingDetails);
+        Assert.Equal(HttpStatusCode.Accepted, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/confirm", null)).StatusCode);
+        Assert.Equal((RecordingState.Queued, true), (recordings.Items[r.Id].State, recordings.Items[r.Id].DetailsConfirmed));
+    }
+
+    [Fact]
+    public async Task Confirm_on_Transcribing_is_204_and_sets_the_flag()
+    {
+        var r = Add(RecordingState.Transcribing) with { DetailsConfirmed = false };
+        recordings.Items[r.Id] = r;
+        Assert.Equal(HttpStatusCode.NoContent, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/confirm", null)).StatusCode);
+        Assert.Equal((RecordingState.Transcribing, true), (recordings.Items[r.Id].State, recordings.Items[r.Id].DetailsConfirmed));
+    }
+
+    [Fact]
+    public async Task Confirm_of_another_tenant_is_404_and_signed_out_is_401()
+    {
+        var r = Add(RecordingState.AwaitingDetails);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).PostAsync($"/api/recordings/{r.Id}/confirm", null)).StatusCode);
+        var anonymous = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/recordings/{r.Id}/confirm", null)).StatusCode);
+        Assert.Equal(RecordingState.AwaitingDetails, recordings.Items[r.Id].State);
+    }
+
+    [Fact]
     public async Task Retry_from_Transcribing_is_202_without_a_live_job_and_409_with_one()
     {
         var r = Add(RecordingState.Transcribing);

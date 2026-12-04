@@ -22,6 +22,13 @@ public class PipelineTests
         public Task QueueUploaded(Recording r, CancellationToken ct) => SetState(r.Id, RecordingState.Queued, null, null, null, ct);
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
+        public Task<bool?> ConfirmDetails(TenantId t, Guid id, CancellationToken ct)
+        {
+            if (!Items.TryGetValue(id, out var r) || r.Tenant != t) return Task.FromResult<bool?>(null);
+            Items[id] = r with { DetailsConfirmed = true, State = r.State == RecordingState.AwaitingDetails ? RecordingState.Queued : r.State };
+            return Task.FromResult<bool?>(r.State == RecordingState.AwaitingDetails);
+        }
+        public Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class Steps : IStepStore
@@ -103,6 +110,23 @@ public class PipelineTests
         b.WaitIn = null;
         await RunAbc();
         Assert.Equal(["b", "c"], calls);
+        Assert.Equal(RecordingState.Done, repo.Items[recording.Id].State);
+    }
+
+    [Fact]
+    public async Task After_a_confirm_the_next_run_skips_Convert_and_runs_Transcribe()
+    {
+        b.WaitIn = RecordingState.AwaitingDetails;
+        await Run();
+        Assert.Equal(["a", "b"], calls);
+        Assert.Equal(RecordingState.AwaitingDetails, repo.Items[recording.Id].State);
+
+        calls.Clear();
+        b.WaitIn = null;
+        await repo.ConfirmDetails(recording.Tenant, recording.Id, default);
+        Assert.Equal(RecordingState.Queued, repo.Items[recording.Id].State);
+        await Run();
+        Assert.Equal(["b"], calls);
         Assert.Equal(RecordingState.Done, repo.Items[recording.Id].State);
     }
 

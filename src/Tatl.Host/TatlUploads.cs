@@ -104,7 +104,7 @@ public static class TatlUploads
             }
 
             recording = new Recording(id, tenant, fileName, Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream",
-                await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales, RecordingState.Uploaded, null);
+                await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales, RecordingState.Uploaded, null, DetailsConfirmed: false);
             await repository.Add(recording, ct);
         }
 
@@ -118,11 +118,15 @@ public static class TatlUploads
 /// <summary>Finishes complete uploads that have no recording yet, then removes expired incomplete uploads and their owner files.</summary>
 public class UploadSweeper(TusDiskStore store, string directory, IServiceProvider services)
 {
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(10);
     public string Directory { get; } = directory;
 
     public virtual async Task Sweep(CancellationToken ct)
     {
         await Recover(ct);
+        // The owner did not save the details in time: go on with the stored locales.
+        using (var scope = services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IRecordingRepository>().ConfirmStale(DateTimeOffset.UtcNow - StaleAfter, ct);
         foreach (var id in await store.GetExpiredFilesAsync(ct)) File.Delete(TatlUploads.OwnerPath(Directory, id));
         await store.RemoveExpiredFilesAsync(ct);
     }
@@ -145,7 +149,7 @@ public sealed class UploadSweepService(UploadSweeper sweeper, IConfiguration con
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await SweepOnce(stoppingToken);
-        using var timer = new PeriodicTimer(configuration.GetValue("Uploads:SweepInterval", TimeSpan.FromHours(1)));
+        using var timer = new PeriodicTimer(configuration.GetValue("Uploads:SweepInterval", TimeSpan.FromMinutes(1)));
         while (await timer.WaitForNextTickAsync(stoppingToken)) await SweepOnce(stoppingToken);
     }
 

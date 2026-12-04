@@ -66,6 +66,8 @@ public class TranscribeTests
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
+        public Task<bool?> ConfirmDetails(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<bool?>(null);
+        public Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct) => Task.FromResult(0);
     }
 
     private static byte[] Wav(int seconds)
@@ -111,6 +113,18 @@ public class TranscribeTests
         Assert.Equal(["nl-NL", "en-US"], def.RootElement.GetProperty("locales").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal("[Guest-1]: Hello.\n[Guest-2]: Hi.\n[Unknown]: Bye.\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
         Assert.Equal(RecordingState.Done, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task Unconfirmed_details_wait_without_an_azure_call()
+    {
+        var (step, handler, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        store.Rec = rec with { DetailsConfirmed = false };
+        await Runner(step, store).Run(store.Rec, default);
+        Assert.Equal(0, handler.Calls);
+        Assert.Equal(RecordingState.AwaitingDetails, store.Rec.State);
+        Assert.Empty(store.Records);
+        Assert.Equal(RecordingState.AwaitingDetails, (await step.Run(new StepContext(store.Rec, store, default))).WaitIn);
     }
 
     [Fact]

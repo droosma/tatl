@@ -1,11 +1,11 @@
 namespace Tatl.Core;
 
-public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Summarizing, AwaitingAnswers, Finalizing }
+public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Summarizing, AwaitingAnswers, Finalizing, AwaitingDetails }
 
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
     IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
-    double? FailureDetail = null);
+    double? FailureDetail = null, bool DetailsConfirmed = true);
 
 /// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
 public interface IRecordingRepository
@@ -24,10 +24,16 @@ public interface IRecordingRepository
     Task QueueUploaded(Recording recording, CancellationToken ct);
 
     /// <summary>
-    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, Converting, Transcribing, Correcting, Summarizing, AwaitingAnswers, Finalizing or Done
+    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, AwaitingDetails, Converting, Transcribing, Correcting, Summarizing, AwaitingAnswers, Finalizing or Done
     /// when no live job exists. BlockedAuth counts as Failed. BlockedQuota clears the not-before time of its waiting job. False when not allowed; concurrent calls give one true.
     /// </summary>
     Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);
+
+    /// <summary>Sets DetailsConfirmed. Queues the job when the state is AwaitingDetails. Null when not found.</summary>
+    Task<bool?> ConfirmDetails(TenantId tenant, Guid id, CancellationToken ct);
+
+    /// <summary>Confirms and queues AwaitingDetails recordings uploaded before <paramref name="before"/>. Returns the count.</summary>
+    Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct);
 
     /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
     Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);

@@ -109,6 +109,7 @@ const TABLE = {
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
   Summarizing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
+  AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],
   Finalizing: ['Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4],
   Done: ['Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5],
   Failed: ['Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null],

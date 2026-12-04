@@ -22,16 +22,17 @@ public sealed class RecordingRow
     public string State { get; set; } = "";
     public string? FailureReason { get; set; }
     public double? FailureDetail { get; set; }
+    public bool DetailsConfirmed { get; set; } = true;
 
     public static RecordingRow From(Recording r) => new()
     {
         Id = r.Id, Provider = r.Tenant.Provider, UserId = r.Tenant.UserId, FileName = r.FileName, ContentType = r.ContentType,
         SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt.ToUniversalTime(), RecordedAt = r.RecordedAt?.ToUniversalTime(), Title = r.Title,
-        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail,
+        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail, DetailsConfirmed = r.DetailsConfirmed,
     };
 
     public Recording ToRecording() => new(Id, new TenantId(Provider, UserId), FileName, ContentType, SizeBytes, UploadedAt,
-        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail);
+        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail, DetailsConfirmed);
 }
 
 public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRepository
@@ -91,7 +92,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
-              AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Correcting', 'Summarizing', 'AwaitingAnswers', 'Finalizing', 'Done')
+              AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'AwaitingDetails', 'Converting', 'Transcribing', 'Correcting', 'Summarizing', 'AwaitingAnswers', 'Finalizing', 'Done')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
             """, ct);
@@ -103,6 +104,26 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         await PostgresJobQueue.Insert(db, tenant, id, ct);
         await tx.CommitAsync(ct);
         return true;
+    }
+
+    public async Task<bool?> ConfirmDetails(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        var changed = await db.Recordings.Where(r => r.Id == id && r.Provider == tenant.Provider && r.UserId == tenant.UserId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.DetailsConfirmed, true), ct);
+        if (changed == 0) return null;
+        // False (not queued) when the state is not AwaitingDetails; the job then reads the flag when it gets there.
+        return await db.Recordings.AnyAsync(r => r.Id == id && r.State == nameof(RecordingState.AwaitingDetails), ct)
+            && await TryMarkQueuedForRetry(tenant, id, ct);
+    }
+
+    public async Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct)
+    {
+        var stale = await db.Recordings.Where(r => r.State == nameof(RecordingState.AwaitingDetails) && r.UploadedAt < before.ToUniversalTime())
+            .Select(r => new { r.Id, r.Provider, r.UserId }).ToListAsync(ct);
+        var count = 0;
+        foreach (var r in stale)
+            if (await ConfirmDetails(new TenantId(r.Provider, r.UserId), r.Id, ct) == true) count++;
+        return count;
     }
 
     public async Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct)

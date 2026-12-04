@@ -381,6 +381,44 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_migration_confirms_the_details_of_existing_recordings()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203210331_ClaudeConnections");
+        var id = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO recordings (id, provider, user_id, file_name, content_type, size_bytes, uploaded_at, title, attendees, tags, locales, state)
+            VALUES ({id}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', ARRAY[]::text[], ARRAY[]::text[], '', 'Done')
+            """);
+        await migrator.MigrateAsync();
+        Assert.True((await NewDb().Recordings.AsNoTracking().SingleAsync(x => x.Id == id)).DetailsConfirmed);
+    }
+
+    [Fact]
+    public async Task ConfirmStale_queues_only_AwaitingDetails_recordings_older_than_the_cutoff()
+    {
+        await Migrate();
+        var old = await AddAwaiting(DateTimeOffset.UtcNow.AddMinutes(-11));
+        var fresh = await AddAwaiting(DateTimeOffset.UtcNow.AddMinutes(-5));
+        var transcribing = await AddRecording(RecordingState.Transcribing);
+        Assert.Equal(1, await new PostgresRecordingRepository(NewDb()).ConfirmStale(DateTimeOffset.UtcNow.AddMinutes(-10), default));
+        var rows = await NewDb().Recordings.AsNoTracking().ToDictionaryAsync(x => x.Id);
+        Assert.Equal(("Queued", true), (rows[old.Id].State, rows[old.Id].DetailsConfirmed));
+        Assert.Equal(("AwaitingDetails", false), (rows[fresh.Id].State, rows[fresh.Id].DetailsConfirmed));
+        Assert.Equal("Transcribing", rows[transcribing.Id].State);
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync());
+    }
+
+    private async Task<Recording> AddAwaiting(DateTimeOffset uploadedAt)
+    {
+        var r = new Recording(Guid.NewGuid(), One, "a.m4a", "audio/mp4", 1, uploadedAt, null, "t", [], [], "", RecordingState.AwaitingDetails, null, DetailsConfirmed: false);
+        await new PostgresRecordingRepository(NewDb()).Add(r, default);
+        return r;
+    }
+
+    [Fact]
     public async Task After_three_attempts_the_job_and_the_recording_fail_for_good()
     {
         await Migrate();
