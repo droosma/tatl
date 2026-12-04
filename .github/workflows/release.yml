@@ -1,0 +1,83 @@
+name: release
+
+# One GitHub Release per tag v* holds tatl-<version>-linux-musl-x64.tar.gz and its .sha256 file.
+# A manual run builds the same files and uploads them as a workflow artifact. It publishes no release.
+# Cut from the Squirrel workflow: the arm64 matrix entry, the extension job, the attestation steps and the
+# release notes script. The repository is private, so attestations are not available.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build:
+    name: tarball
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # A tag on a commit that is not on main must not become a release.
+      - name: Tag is a version on main
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag $TAG is not vMAJOR.MINOR.PATCH" >&2; exit 1; }
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "the tagged commit is not on main" >&2; exit 1; }
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.$GITHUB_RUN_NUMBER.${GITHUB_SHA::7}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build the tarball
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash deploy/build-release.sh "$VERSION"
+      - name: Check the tarball on Alpine
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker run --rm -e VERSION -v "$PWD/dist:/dist:ro" alpine:3.23 sh -ec '
+            cd /dist && sha256sum -c "tatl-$VERSION-linux-musl-x64.tar.gz.sha256"
+            mkdir /r && tar -xzf "tatl-$VERSION-linux-musl-x64.tar.gz" -C /r
+            test "$(cat /r/VERSION)" = "$VERSION"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tatl-${{ steps.version.outputs.version }}
+          retention-days: 7
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tatl-*
+          path: dist
+          merge-multiple: true
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
+            --title "Tatl $GITHUB_REF_NAME" --generate-notes --verify-tag

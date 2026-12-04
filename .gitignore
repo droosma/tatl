@@ -23,3 +23,6 @@ node_modules/
 
 # Local data root (uploads and artifacts)
 data/
+
+# Release tarballs
+dist/
