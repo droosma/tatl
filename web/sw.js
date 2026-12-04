@@ -1,4 +1,8 @@
-import { addToOutbox } from '/lib/outbox.js';
+import * as outbox from '/lib/outbox.js';
+import { syncPending } from '/lib/sync.js';
+import { tusUpload, check } from '/lib/tus-fetch.js';
+import { withLock } from '/lib/lock.js';
+const { addToOutbox } = outbox;
 
 const VERSION = '__TATL_VERSION__';
 const CACHE = `tatl-${VERSION}`;
@@ -25,6 +29,7 @@ export const SHELL_FILES = [
   '/lib/recording-form.js',
   '/lib/recording-page.js',
   '/lib/session.js',
+  '/lib/sync.js',
   '/lib/settings-boot.js',
   '/lib/settings-page.js',
   '/lib/status.js',
@@ -32,6 +37,8 @@ export const SHELL_FILES = [
   '/lib/types-page.js',
   '/lib/types-ui.js',
   '/lib/sync-boot.js',
+  '/lib/tus-fetch.js',
+  '/lib/lock.js',
   '/lib/upload.js',
   '/vendor/tus.min.js',
   '/icons/apple-touch-icon.png',
@@ -63,7 +70,14 @@ self.addEventListener('activate', (event) => event.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()),
 ));
-self.addEventListener('message', (event) => { if (event.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === 'sync') event.waitUntil(syncAll());
+});
+// Background Sync: throwing tells the browser to fire this event again later.
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'tatl-upload') event.waitUntil(syncAll().then((r) => { if (r.retry) throw new Error('retry'); }));
+});
 
 // Web Share Target: keep the shared file in the outbox, then open the add screen.
 // Other same-origin GETs outside /api/ and /.auth/ come from the cache.
@@ -104,3 +118,26 @@ async function share(request) {
   for (const file of files) ids.push(await addToOutbox(file));
   return Response.redirect(`/add.html?local=${ids[0]}`, 303);
 }
+
+const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
+const api = {
+  patch: (id, payload) => json('PATCH', `/api/recordings/${encodeURIComponent(id)}`, payload),
+  confirm: (id) => json('POST', `/api/recordings/${encodeURIComponent(id)}/confirm`),
+};
+const upload = ({ localId }) => withLock(localId, async () => {
+  const { file, uploadUrl } = (await outbox.get(localId)) ?? {};
+  if (!file) return null; // the page uploaded it meanwhile
+  const metadata = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) };
+  return tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url) });
+});
+
+let running = null;
+/** One run at a time; a call during a run joins it. */
+export const syncAll = () => (running ??= (async () => {
+  const result = await syncPending({ outbox, upload, api });
+  if (result.retry) await self.registration.sync?.register('tatl-upload');
+  for (const client of await self.clients.matchAll({ includeUncontrolled: true })) {
+    client.postMessage({ type: 'sync-result', uploaded: result.uploaded, failed: result.failed, auth: result.auth });
+  }
+  return result;
+})().finally(() => { running = null; }));

@@ -22,7 +22,7 @@ const REASONS = {
 const row = (label, chip, tattle, glyph, tone, step) => ({ label, chip, tattle, glyph, tone, step });
 const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1);
 const STATES = {
-  Uploading: row('Uploading', 'Uploading', 'Carrying it over. Keep Tatl open.', 'listening', 'work', 1),
+  Uploading: row('Uploading', 'Uploading', 'Carrying it over.', 'listening', 'work', 1),
   Uploaded: QUEUED,
   Queued: QUEUED,
   Converting: row('Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1),

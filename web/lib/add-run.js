@@ -18,6 +18,8 @@ const upload = () => sync((id, sent, total) => {
 });
 
 await fillTypes($('type'));
+// Only a browser with Background Sync can finish the upload with Tatl closed.
+$('openHint').hidden = 'SyncManager' in window;
 await start({ localId, outbox, upload, doc });
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
