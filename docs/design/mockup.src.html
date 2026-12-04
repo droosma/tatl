@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tatl design mockup: the night fairy</title>
+<style>
+/*CSS*/
+/* --- mockup chrome only: not for web/app.css --- */
+.mock { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: #EDEBF7; background: #0A0A14; }
+.mock > header { max-width: 70rem; margin: 0 auto 8px; }
+.mock h1 { font-size: 1.75rem; margin: 0 0 4px; }
+.mock .lede { color: #B8B4D8; max-width: 75ch; }
+.switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #1C1B3A; }
+.switch label { margin: 0; padding: 6px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: .875rem; color: #B8B4D8; }
+.switch input:checked + label { background: #FFD66B; color: #1B1838; }
+.switch input:focus-visible + label { outline: 3px solid #FFD66B; outline-offset: 2px; }
+.mock:has(#v-dark:checked) .strip.theme-light, .mock:has(#v-light:checked) .strip.theme-dark { display: none; }
+.strip-title { margin: 32px 0 12px; font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: #B8B4D8; }
+.phones { columns: 406px; column-gap: 24px; max-width: 1740px; }
+.phone { display: inline-block; width: 406px; margin: 0 0 28px !important; break-inside: avoid; }
+.phone > figcaption { margin: 0 0 8px 8px; font-size: .875rem; color: #B8B4D8; }
+.phone .page { width: 390px; min-height: 780px; max-width: none; margin: 0; padding-top: 8px; border-radius: 40px; outline: 8px solid #000; outline-offset: 0; overflow: hidden; }
+figure { margin: 0; }
+.sheet { margin-top: 40px; padding: 24px; border-radius: 24px; background: #15142B; }
+.sheet h2 { margin: 0 0 4px; }
+.sheet .grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; margin: 16px 0 24px; }
+.sheet figure { text-align: center; font-size: .8125rem; color: #B8B4D8; }
+.sheet figure > img, .sheet figure > span { display: block; margin: 0 auto 8px; }
+.round { border-radius: 50%; }
+.squircle { border-radius: 28%; }
+.paper { padding: 12px; border-radius: 12px; background: #F7F5EF; color: #1B1838; }
+.night { padding: 12px; border-radius: 12px; background: #121126; color: #F2F0FB; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw { padding: 10px 12px; border-radius: 10px; font: .8125rem/1.4 ui-monospace, monospace; border: 1px solid #33315F; }
+.big { width: 56px !important; height: 56px !important; }
+.big .glyph { width: 32px; height: 32px; }
+</style>
+</head>
+<body class="mock">
+<header>
+  <h1>Tatl: the night fairy</h1>
+  <p class="lede">A small glowing fairy listens to your meeting, then tattles: who said what, and who promised what. Night sky when it is dark, warm paper when it is light. Gold means the fairy, or that she needs you. All art here is original. It is not Nintendo art.</p>
+  <div class="switch" role="radiogroup" aria-label="Color scheme">
+    <input class="vh" type="radio" name="v" id="v-both" checked><label for="v-both">Both</label>
+    <input class="vh" type="radio" name="v" id="v-dark"><label for="v-dark">Dark</label>
+    <input class="vh" type="radio" name="v" id="v-light"><label for="v-light">Light</label>
+  </div>
+</header>
+
+<!--PHONES-->
+<figure class="phone"><figcaption>Home: recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick-{T}" accept="audio/*"><label class="btn primary" for="pick-{T}"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <ul class="rows">
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-waiting" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Architecture board: event store</span><span class="row-meta">Fri 4 Dec, 10:00</span></span><span class="chip tone-attn">Needs you</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-tattling" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">1:1 Marieke</span><span class="row-meta">Fri 4 Dec, 09:00</span></span><span class="chip tone-work">Tattling</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-transcribing" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Supplier call: Azure costs</span><span class="row-meta">Thu 3 Dec, 15:30</span></span><span class="chip tone-work">Transcribing</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Weekly sync platform team</span><span class="row-meta">Thu 3 Dec, 11:00</span></span><span class="chip tone-ok">Done</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-bad"><span class="glyph g-failed" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Sprint review 48</span><span class="row-meta">Wed 2 Dec, 14:00</span></span><span class="chip tone-bad">Failed</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-blocked" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Retro Q4</span><span class="row-meta">Tue 1 Dec, 16:00</span></span><span class="chip tone-attn">Needs a token</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Onboarding Jeroen</span><span class="row-meta">Mon 30 Nov, 13:00</span></span><span class="chip tone-ok">Done</span></a></li>
+  </ul>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Home: first run, no recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick2-{T}" accept="audio/*"><label class="btn primary" for="pick2-{T}"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <section class="empty">
+    <img src="/icons/fairy-trail.svg" alt="" width="168" height="168">
+    <p class="tattle">Nothing to tattle yet.</p>
+    <p>Bring me a recording. I listen, then I tell you who said what.</p>
+  </section>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: at work (the fairy floats)</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Supplier call: Azure costs</h1>
+  <p class="meta">Thu 3 Dec, 15:30</p>
+  <section class="card status tone-work is-busy">
+    <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+    <div><p class="status-label">Transcribing</p><p class="tattle">Shh. I am listening to every word.</p></div>
+    <ol class="steps" role="img" aria-label="Step 2 of 5"><li class="on"></li><li class="on now"></li><li></li><li></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="at-{T}">Recorded at</label><input id="at-{T}" value="03/12/2026, 15:30:00">
+    <label for="ti-{T}">Title</label><input id="ti-{T}" value="Supplier call: Azure costs">
+    <label for="att-{T}">Attendees (comma separated)</label><input id="att-{T}" value="Duncan, Sanne, Pieter (Contoso)">
+    <label for="tag-{T}">Tags (comma separated)</label><input id="tag-{T}" value="finops, azure">
+    <label for="loc-{T}">Locales</label><input id="loc-{T}" value="nl-NL,en-US">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: the fairy needs you</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Architecture board: event store</h1>
+  <p class="meta">Fri 4 Dec, 10:00</p>
+  <section class="card status tone-attn">
+    <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for your answers</p><p class="tattle">Psst. I could not work these out alone.</p></div>
+    <ol class="steps" role="img" aria-label="Step 4 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on now"></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Questions <span class="count">3</span></h2>
+    <div class="question">
+      <label for="q0-{T}">Who owns the migration of the order events: Sanne or the platform team?</label>
+      <p class="context">L0212: Sanne: we can take the migration if platform gives us the tooling.</p>
+      <p class="context">L0214: Ruben: let us decide that after the spike.</p>
+      <textarea id="q0-{T}">Sanne's team. Platform gives the tooling.</textarea>
+    </div>
+    <div class="question">
+      <label for="q1-{T}">What does "Kurrent" mean here: the product, or the current setup?</label>
+      <p class="context">L0087: Ruben: with current we get projections for free.</p>
+      <textarea id="q1-{T}"></textarea>
+    </div>
+    <div class="question">
+      <label for="q2-{T}">Is the deadline of 15 January for the spike or for the decision?</label>
+      <p class="context">L0301: Duncan: fifteen January, then it must be clear.</p>
+      <textarea id="q2-{T}"></textarea>
+    </div>
+    <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
+    <div class="actions"><button class="primary" type="button">Save answers and finish</button><button type="button">Skip all</button></div>
+  </section>
+  <section class="card">
+    <h2>Files</h2>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: done, here is the tattle</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Weekly sync platform team</h1>
+  <p class="meta">Thu 3 Dec, 11:00</p>
+  <section class="card status tone-ok">
+    <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+    <div><p class="status-label">Done</p><p class="tattle">All told. Your files are below.</p></div>
+    <ol class="steps" role="img" aria-label="Step 5 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li></ol>
+  </section>
+  <section class="card">
+    <h2>The tattle</h2>
+    <div class="actions"><button class="primary" type="button">Copy summary</button></div>
+    <p class="meta" role="status">Copied.</p>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download summary</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Corrections <span class="count">4</span></h2>
+    <p class="meta">Corrected with gaps: lines 118, 119 were not corrected.</p>
+    <table>
+      <thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>12</td><td>cube control</td><td>kubectl</td></tr>
+        <tr><td>40</td><td>Marike</td><td>Marieke</td></tr>
+        <tr><td>57</td><td>post gress</td><td>Postgres</td></tr>
+        <tr><td>93</td><td>de sprint revieuw</td><td>de sprint review</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="dti-{T}">Title</label><input id="dti-{T}" value="Weekly sync platform team">
+    <label for="dat-{T}">Attendees (comma separated)</label><input id="dat-{T}" value="Duncan, Marieke, Ruben, Sanne">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: failed, and blocked</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Sprint review 48</h1>
+  <p class="meta">Wed 2 Dec, 14:00</p>
+  <section class="card status tone-bad">
+    <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+    <div><p class="status-label">Failed</p><p class="tattle">That did not go well.</p></div>
+    <p class="wide reason" role="alert">Speech covers 62% of the recording. The transcript ends before the audio does. Accept it as it is, or transcribe again.</p>
+    <div class="wide actions"><button class="primary" type="button">Transcribe again</button><button type="button">Accept anyway</button></div>
+  </section>
+  <h1>Retro Q4</h1>
+  <p class="meta">Tue 1 Dec, 16:00</p>
+  <section class="card status tone-attn is-blocked">
+    <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for a Claude token</p><p class="tattle">I lost my voice. Give me a Claude token.</p></div>
+    <p class="wide reason" role="alert">The Claude token was rejected or has expired. Save a new token. <a href="#">Open Settings</a></p>
+    <div class="wide actions"><button type="button">Retry</button></div>
+  </section>
+  <p class="meta">In the app this page shows one recording. The mockup shows two states to save space.</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Settings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Settings</h1>
+  <section class="card">
+    <h2>Azure Speech</h2>
+    <p class="tattle">My ears.</p>
+    <p class="current tone-ok"><span class="orb"><span class="glyph g-done" aria-hidden="true"></span></span>https://tatl-speech.cognitiveservices.azure.com/ ••••a91f</p>
+    <label for="ep-{T}">Endpoint</label><input id="ep-{T}" type="url" value="https://tatl-speech.cognitiveservices.azure.com/">
+    <label for="key-{T}">Key</label><input id="key-{T}" type="password">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+  </section>
+  <section class="card">
+    <h2>Claude Code</h2>
+    <p class="tattle">My voice.</p>
+    <p class="current tone-attn"><span class="orb"><span class="glyph g-blocked" aria-hidden="true"></span></span>••••Qx7A, model haiku. Expires about 11/12/2026.</p>
+    <p role="alert">The token expires soon. Run claude setup-token and save the new token.</p>
+    <label for="tok-{T}">Token</label><input id="tok-{T}" type="password">
+    <label for="mod-{T}">Model</label><input id="mod-{T}" value="haiku">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+    <p class="meta" role="status">Saved. 2 recordings queued again.</p>
+  </section>
+</div></figure>
+<!--/PHONES-->
+
+<section class="sheet">
+  <h2>Icons</h2>
+  <p class="lede">Original art: a gold light with four wings and a sparkle trail on a night sky. Master files are in <code>docs/design/icons/</code>.</p>
+  <div class="grid">
+    <figure><img class="squircle" src="/icons/icon.svg" alt="App icon" width="192" height="192">icon.svg (master)</figure>
+    <figure><img class="round" src="/icons/icon-maskable.svg" alt="Maskable icon in a circle mask" width="192" height="192">icon-maskable.svg, circle mask</figure>
+    <figure><img class="squircle" src="/icons/icon-maskable.svg" alt="Maskable icon in a squircle mask" width="96" height="96">squircle mask</figure>
+    <figure><img src="/icons/icon.svg" alt="" width="48" height="48">48 px</figure>
+    <figure><img src="/icons/icon.svg" alt="" width="32" height="32">32 px</figure>
+    <figure><img src="/icons/icon.svg" alt="" width="16" height="16">16 px</figure>
+    <figure><span class="paper"><img src="/icons/icon-mono.svg" alt="Monochrome icon" width="96" height="96"></span>icon-mono.svg (badge)</figure>
+    <figure><span class="night"><img src="/icons/fairy-trail.svg" alt="" width="96" height="96"></span>fairy-trail.svg</figure>
+    <figure><span class="paper"><img src="/icons/fairy.svg" alt="" width="96" height="96"></span>fairy.svg</figure>
+  </div>
+  <h2>State glyphs</h2>
+  <div class="grid theme-dark">
+    <figure><span class="orb tone-work big"><span class="glyph g-listening"></span></span>listening<br>upload, queue, convert</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-transcribing"></span></span>transcribing</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-correcting"></span></span>correcting</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-tattling"></span></span>tattling<br>summarize, finalize</figure>
+    <figure><span class="orb tone-attn big"><span class="glyph g-waiting"></span></span>waiting for you</figure>
+    <figure><span class="orb tone-ok big"><span class="glyph g-done"></span></span>done</figure>
+    <figure><span class="orb tone-attn big"><span class="glyph g-blocked"></span></span>blocked</figure>
+    <figure><span class="orb tone-bad big"><span class="glyph g-failed"></span></span>failed</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-upload"></span></span>upload</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-download"></span></span>download</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-back"></span></span>back</figure>
+  </div>
+  <h2>Palette</h2>
+  <div class="swatches theme-dark">
+    <div class="sw night">--bg #121126</div><div class="sw" style="background:#1C1B3A">--surface #1C1B3A</div><div class="sw" style="background:#272650">--surface-2 #272650</div>
+    <div class="sw" style="background:#FFD66B;color:#1B1838">--primary / --glow #FFD66B</div><div class="sw" style="background:#2D2B66;color:#C9C6FF">--info #C9C6FF</div>
+    <div class="sw" style="background:#3D3413;color:#FFD66B">--attn #FFD66B</div><div class="sw" style="background:#173A2E;color:#7EE0B1">--ok #7EE0B1</div><div class="sw" style="background:#4A1F25;color:#FF9C8F">--danger #FF9C8F</div>
+  </div>
+  <p></p>
+  <div class="swatches">
+    <div class="sw paper">--bg #F7F5EF</div><div class="sw" style="background:#fff;color:#1B1838">--surface #FFFFFF</div><div class="sw" style="background:#F0EEF8;color:#1B1838">--surface-2 #F0EEF8</div>
+    <div class="sw" style="background:#2F2A72;color:#fff">--primary #2F2A72</div><div class="sw" style="background:#E7E5FA;color:#2F2A72">--info #2F2A72</div>
+    <div class="sw" style="background:#FFEFC0;color:#6B4A00">--attn #6B4A00</div><div class="sw" style="background:#DDF3E7;color:#17603D">--ok #17603D</div><div class="sw" style="background:#FBE3E0;color:#B3261E">--danger #B3261E</div>
+  </div>
+</section>
+</body>
+</html>

@@ -268,6 +268,15 @@ ffmpeg must be on the server in all options.
 
 Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as Squirrel. See [`deploy/proxmox/README.md`](deploy/proxmox/README.md) (feature `dep`).
 
+## Look and voice
+
+**Decided (owner, 2026-12-04).**
+
+- Direction: a night sky with gold fairy light in dark mode. Paper with indigo ink in light mode.
+- Voice: first person, one line. Use it only for state lines and empty states. Errors stay plain.
+- IP rule: Tatl and Zelda are Nintendo trademarks. All art is original: a gold light with four wings, a sparkle trail and a night sky. Do not copy or trace Nintendo sprites, the Triforce, Hylian script, logos or character designs. Do not add game quotes to the copy.
+- Reference: [`docs/design/mockup.html`](docs/design/mockup.html) and [`docs/design/tokens.css`](docs/design/tokens.css).
+
 ## Not in scope now
 
 - Live recording in the PWA (you record with the phone's recorder app).

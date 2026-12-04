@@ -1,0 +1,87 @@
+/* Tatl design tokens. Copy this block to the top of web/app.css.
+   Contrast ratios are WCAG 2.1 ratios, computed from the hex values (sRGB relative luminance).
+   Text needs 4.5:1 (AA). Borders of inputs and buttons need 3:1.
+   --glow is decoration only. Never use it for text on a light surface. */
+:root {
+  color-scheme: light dark;
+
+  /* Light: daybreak paper with indigo ink */
+  --bg: #F7F5EF;
+  --bg-glow: #FFF1C9;      /* soft dawn light behind the header, decoration */
+  --surface: #FFFFFF;      /* cards */
+  --surface-2: #F0EEF8;    /* inputs, table head, hover */
+  --text: #1B1838;         /* 15.60 on bg, 17.01 on surface, 14.82 on surface-2 */
+  --muted: #55517A;        /* 6.77 on bg, 7.38 on surface, 6.43 on surface-2 */
+  --link: #3A33A8;         /* 8.68 on bg, 9.46 on surface */
+  --border: #76729C;       /* control borders: 4.14 on bg, 4.51 on surface, 3.93 on surface-2 */
+  --hairline: #DEDAEC;     /* card edges and dividers, decoration */
+  --primary: #2F2A72;      /* primary button fill: 11.36 on bg */
+  --on-primary: #FFFFFF;   /* 12.39 on primary */
+  --focus: #3A33A8;        /* focus ring: 8.68 on bg */
+  --glow: #FFD66B;         /* the fairy light */
+  --info: #2F2A72;    --info-bg: #E7E5FA;    /* working states: 10.02 */
+  --attn: #6B4A00;    --attn-bg: #FFEFC0;    /* needs you, blocked: 7.05 (8.06 on surface) */
+  --ok: #17603D;      --ok-bg: #DDF3E7;      /* done: 6.50 (7.56 on surface) */
+  --danger: #B3261E;  --danger-bg: #FBE3E0;  /* failed, delete: 5.34 (6.54 on surface, 6.00 on bg) */
+  --shadow: 0 1px 2px rgb(27 24 56 / .08), 0 6px 16px rgb(27 24 56 / .06);
+  --shadow-glow: 0 0 20px rgb(255 214 107 / .55);
+
+  /* Type: system fonts only, no font files */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: ui-serif, Georgia, "Times New Roman", serif;   /* the fairy's own lines, italic */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-xs: .8125rem;   /* 13 px: chips, line numbers */
+  --fs-small: .875rem; /* 14 px: meta, labels, context */
+  --fs-body: 1rem;     /* 16 px */
+  --fs-lead: 1.125rem; /* 18 px: state label, row title */
+  --fs-h2: 1.25rem;    /* 20 px */
+  --fs-h1: 1.625rem;   /* 26 px */
+  --lh: 1.5;
+  --lh-tight: 1.25;
+
+  /* Space: 4 px base */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+
+  /* Radii */
+  --r-control: 10px;  /* buttons, inputs */
+  --r-card: 16px;
+  --r-pill: 999px;
+
+  /* Sizes */
+  --touch: 44px;      /* minimum touch target, checked by web/e2e/layout.e2e.mjs */
+
+  /* Motion */
+  --t-fast: 120ms;
+  --t-base: 200ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --bob: 2.6s;        /* one float cycle of the fairy */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Dark: night sky with a gold fairy light */
+    --bg: #121126;
+    --bg-glow: #2A2766;
+    --surface: #1C1B3A;
+    --surface-2: #272650;
+    --text: #F2F0FB;         /* 16.43 on bg, 14.70 on surface, 12.60 on surface-2 */
+    --muted: #B8B4D8;        /* 9.31 on bg, 8.33 on surface, 7.14 on surface-2 */
+    --link: #B8BEFF;         /* 10.45 on bg, 9.35 on surface */
+    --border: #7773B0;       /* 4.29 on bg, 3.84 on surface, 3.29 on surface-2 */
+    --hairline: #33315F;
+    --primary: #FFD66B;      /* 13.30 on bg, 11.90 on surface */
+    --on-primary: #1B1838;   /* 12.22 on primary */
+    --focus: #FFD66B;        /* 13.30 on bg */
+    --info: #C9C6FF;    --info-bg: #2D2B66;    /* 7.89 */
+    --attn: #FFD66B;    --attn-bg: #3D3413;    /* 8.88 (11.90 on surface) */
+    --ok: #7EE0B1;      --ok-bg: #173A2E;      /* 7.84 (10.40 on surface) */
+    --danger: #FF9C8F;  --danger-bg: #4A1F25;  /* 6.87 (8.21 on surface, 9.18 on bg) */
+    --shadow: none;
+    --shadow-glow: 0 0 24px rgb(255 214 107 / .4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-base: 0ms; }
+  /* components: the fairy does not float and the sparkles do not blink (see .status in components.css) */
+}

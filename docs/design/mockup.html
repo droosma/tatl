@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tatl design mockup: the night fairy</title>
+<style>
+/* Tatl design tokens. Copy this block to the top of web/app.css.
+   Contrast ratios are WCAG 2.1 ratios, computed from the hex values (sRGB relative luminance).
+   Text needs 4.5:1 (AA). Borders of inputs and buttons need 3:1.
+   --glow is decoration only. Never use it for text on a light surface. */
+.theme-light, .theme-dark {
+  color-scheme: light dark;
+
+  /* Light: daybreak paper with indigo ink */
+  --bg: #F7F5EF;
+  --bg-glow: #FFF1C9;      /* soft dawn light behind the header, decoration */
+  --surface: #FFFFFF;      /* cards */
+  --surface-2: #F0EEF8;    /* inputs, table head, hover */
+  --text: #1B1838;         /* 15.60 on bg, 17.01 on surface, 14.82 on surface-2 */
+  --muted: #55517A;        /* 6.77 on bg, 7.38 on surface, 6.43 on surface-2 */
+  --link: #3A33A8;         /* 8.68 on bg, 9.46 on surface */
+  --border: #76729C;       /* control borders: 4.14 on bg, 4.51 on surface, 3.93 on surface-2 */
+  --hairline: #DEDAEC;     /* card edges and dividers, decoration */
+  --primary: #2F2A72;      /* primary button fill: 11.36 on bg */
+  --on-primary: #FFFFFF;   /* 12.39 on primary */
+  --focus: #3A33A8;        /* focus ring: 8.68 on bg */
+  --glow: #FFD66B;         /* the fairy light */
+  --info: #2F2A72;    --info-bg: #E7E5FA;    /* working states: 10.02 */
+  --attn: #6B4A00;    --attn-bg: #FFEFC0;    /* needs you, blocked: 7.05 (8.06 on surface) */
+  --ok: #17603D;      --ok-bg: #DDF3E7;      /* done: 6.50 (7.56 on surface) */
+  --danger: #B3261E;  --danger-bg: #FBE3E0;  /* failed, delete: 5.34 (6.54 on surface, 6.00 on bg) */
+  --shadow: 0 1px 2px rgb(27 24 56 / .08), 0 6px 16px rgb(27 24 56 / .06);
+  --shadow-glow: 0 0 20px rgb(255 214 107 / .55);
+
+  /* Type: system fonts only, no font files */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: ui-serif, Georgia, "Times New Roman", serif;   /* the fairy's own lines, italic */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-xs: .8125rem;   /* 13 px: chips, line numbers */
+  --fs-small: .875rem; /* 14 px: meta, labels, context */
+  --fs-body: 1rem;     /* 16 px */
+  --fs-lead: 1.125rem; /* 18 px: state label, row title */
+  --fs-h2: 1.25rem;    /* 20 px */
+  --fs-h1: 1.625rem;   /* 26 px */
+  --lh: 1.5;
+  --lh-tight: 1.25;
+
+  /* Space: 4 px base */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+
+  /* Radii */
+  --r-control: 10px;  /* buttons, inputs */
+  --r-card: 16px;
+  --r-pill: 999px;
+
+  /* Sizes */
+  --touch: 44px;      /* minimum touch target, checked by web/e2e/layout.e2e.mjs */
+
+  /* Motion */
+  --t-fast: 120ms;
+  --t-base: 200ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --bob: 2.6s;        /* one float cycle of the fairy */
+}
+
+.theme-dark {
+    /* Dark: night sky with a gold fairy light */
+    --bg: #121126;
+    --bg-glow: #2A2766;
+    --surface: #1C1B3A;
+    --surface-2: #272650;
+    --text: #F2F0FB;         /* 16.43 on bg, 14.70 on surface, 12.60 on surface-2 */
+    --muted: #B8B4D8;        /* 9.31 on bg, 8.33 on surface, 7.14 on surface-2 */
+    --link: #B8BEFF;         /* 10.45 on bg, 9.35 on surface */
+    --border: #7773B0;       /* 4.29 on bg, 3.84 on surface, 3.29 on surface-2 */
+    --hairline: #33315F;
+    --primary: #FFD66B;      /* 13.30 on bg, 11.90 on surface */
+    --on-primary: #1B1838;   /* 12.22 on primary */
+    --focus: #FFD66B;        /* 13.30 on bg */
+    --info: #C9C6FF;    --info-bg: #2D2B66;    /* 7.89 */
+    --attn: #FFD66B;    --attn-bg: #3D3413;    /* 8.88 (11.90 on surface) */
+    --ok: #7EE0B1;      --ok-bg: #173A2E;      /* 7.84 (10.40 on surface) */
+    --danger: #FF9C8F;  --danger-bg: #4A1F25;  /* 6.87 (8.21 on surface, 9.18 on bg) */
+    --shadow: none;
+    --shadow-glow: 0 0 24px rgb(255 214 107 / .4);
+}
+/* Tatl component styles. They follow the tokens in tokens.css and replace the rules of web/app.css.
+   The pages have the CSP "default-src 'self'": no style attributes, no <style>, no data: URLs.
+   Icons are files in /icons. A glyph is a CSS mask, so it takes the text color. */
+
+/* --- base --- */
+* { box-sizing: border-box; }
+.page {
+  margin: 0 auto; padding: 0 var(--s4) var(--s7); max-width: 40rem; min-height: 100vh;
+  font: var(--fs-body)/var(--lh) var(--font-ui); color: var(--text); overflow-wrap: anywhere;
+  background: radial-gradient(120% 320px at 50% -80px, var(--bg-glow), transparent 70%) no-repeat var(--bg);
+}
+h1 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-h1); line-height: var(--lh-tight); letter-spacing: -.01em; }
+h2 { margin: 0 0 var(--s2); font-size: var(--fs-h2); line-height: var(--lh-tight); }
+p { margin: 0 0 var(--s3); }
+a { color: var(--link); text-underline-offset: 3px; }
+a, button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: var(--touch); min-height: var(--touch); }
+:focus-visible, .vh:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--r-control); }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted, .meta { color: var(--muted); font-size: var(--fs-small); }
+form { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+q { quotes: none; }
+
+/* --- buttons --- */
+button, .btn {
+  padding: 0 var(--s4); font: inherit; font-weight: 600; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--r-control); cursor: pointer; text-decoration: none;
+  transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+button:active, .btn:active { transform: scale(.98); }
+button:disabled { opacity: .6; cursor: default; }
+.primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.quiet { background: none; border-color: transparent; color: var(--link); font-weight: 400; padding: 0 var(--s2); }
+.danger { color: var(--danger); border-color: var(--danger); background: none; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.actions .primary { flex: 1 1 auto; }
+.actions:not(:has(> :not([hidden]))) { display: none; }  /* no visible button: no gap */
+
+/* --- top bar: brand left, nav right --- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) 0; }
+.brand { gap: var(--s1); font-size: var(--fs-h2); font-weight: 800; letter-spacing: -.02em; color: var(--text); text-decoration: none; }
+.brand img { width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgb(255 214 107 / .6)); }
+nav { display: flex; align-items: center; gap: var(--s1); }
+nav a { padding: 0 var(--s2); }
+.backlink { justify-content: flex-start; margin-left: -6px; font-size: var(--fs-small); text-decoration: none; }
+
+/* --- cards --- */
+.card { margin: var(--s4) 0; padding: var(--s4); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.card > :last-child { margin-bottom: 0; }
+.count { margin-left: var(--s1); color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+
+/* --- tones: one meaning per color --- */
+.tone-work { --tone: var(--info); --tone-bg: var(--info-bg); }
+.tone-attn { --tone: var(--attn); --tone-bg: var(--attn-bg); }
+.tone-ok   { --tone: var(--ok); --tone-bg: var(--ok-bg); }
+.tone-bad  { --tone: var(--danger); --tone-bg: var(--danger-bg); }
+.chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--tone); background: var(--tone-bg); white-space: nowrap; }
+.orb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone); background: var(--tone-bg); }
+
+/* --- glyphs: <span class="glyph g-done" aria-hidden="true"></span> --- */
+.glyph { flex: none; display: inline-block; width: 24px; height: 24px; background: currentColor; mask: center / contain no-repeat; }
+.g-listening { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M8.5 11.6v2.8M11.5 9.6v6.8M14.5 11.6v2.8%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-transcribing { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M8.4 10.6h6.2M8.4 13h6.2M8.4 15.4h3.6%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-correcting { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M8.3 16.2l.6-2.7 4.4-4.4 2.1 2.1-4.4 4.4z%22 stroke-width=%221.5%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-tattling { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Ccircle cx=%228.5%22 cy=%2213%22 r=%221.05%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%221.05%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2214.5%22 cy=%2213%22 r=%221.05%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Cpath d=%22M6.9 18.3l-2.1 3.5 4.7-1.9%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-waiting { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M9.4 11.3a2.15 2.15 0 1 1 3.3 1.8c-.8.5-1.2.9-1.2 1.7%22/%3E%3Ccircle cx=%2211.5%22 cy=%2217%22 r=%221.05%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-done { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M8.2 13.2l2.4 2.4 4.3-4.7%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-blocked { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M9.6 10.4v5.2M13.4 10.4v5.2%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-failed { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cpath d=%22M19.5 1.0Q19.5 4.5 23.0 4.5Q19.5 4.5 19.5 8.0Q19.5 4.5 16.0 4.5Q19.5 4.5 19.5 1.0Z%22/%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2211.5%22 cy=%2213%22 r=%227%22/%3E%3Cpath d=%22M11.5 9.3v4.4%22/%3E%3Ccircle cx=%2211.5%22 cy=%2216.7%22 r=%221.05%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-download { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-upload { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+.g-back { mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%0A%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.75%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M14.5 6l-6 6 6 6%22/%3E%3C/g%3E%0A%3C/svg%3E"); }
+
+/* --- home: add a recording --- */
+.add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
+.add p { flex: 1; margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.add strong { display: block; color: var(--text); font-size: var(--fs-body); }
+
+/* --- home: recording list. The whole row is one link. --- */
+.rows { margin: 0 calc(-1 * var(--s2)); }
+.row { display: flex; justify-content: flex-start; gap: var(--s3); width: 100%; padding: var(--s2); border-radius: var(--r-control); color: var(--text); text-decoration: none; text-align: left; }
+.row:hover { background: var(--surface-2); }
+.row-main { flex: 1; min-width: 0; }
+.row-title { display: block; font-weight: 600; line-height: var(--lh-tight); }
+.row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
+.rows li + li { border-top: 1px solid var(--hairline); }
+
+/* --- empty state --- */
+.empty { margin: var(--s5) 0; text-align: center; }
+.empty img { width: 168px; height: 168px; }
+.empty .tattle { font-size: var(--fs-h2); }
+.empty p { max-width: 30ch; margin-inline: auto; color: var(--muted); }
+
+/* --- the fairy's voice --- */
+.tattle { margin: 0; font: italic var(--fs-body)/1.4 var(--font-voice); color: var(--text); }
+
+/* --- recording: fairy status card --- */
+.status { display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
+.status .fairy { width: 64px; height: 64px; filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
+.status.tone-bad .fairy, .status.tone-attn.is-blocked .fairy { filter: grayscale(.9) opacity(.75); }
+.status-label { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); color: var(--tone, var(--text)); }
+.status > .wide { grid-column: 1 / -1; margin: 0; }
+.steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); }
+.steps li { height: 6px; border-radius: var(--r-pill); background: var(--surface-2); }
+.steps li.on { background: var(--tone, var(--info)); }
+.is-busy .fairy { animation: bob var(--bob) ease-in-out infinite; }
+.is-busy .steps li.now { animation: blink var(--bob) ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px) rotate(-3deg); } }
+@keyframes blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .is-busy .fairy, .is-busy .steps li.now { animation: none; }
+  button:active, .btn:active { transform: none; }
+}
+
+/* --- recording: files --- */
+.files a { justify-content: flex-start; width: 100%; padding: var(--s1) 0; }
+.files li + li { border-top: 1px solid var(--hairline); }
+.files li:has(> [hidden]) { display: none; }
+
+/* --- forms --- */
+label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
+input, textarea {
+  display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
+  font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-control);
+}
+textarea { min-height: 88px; resize: vertical; }
+::placeholder { color: var(--muted); opacity: 1; }
+[role=alert]:not(:empty) { color: var(--danger); font-size: var(--fs-small); }
+[role=status]:not(:empty) { color: var(--muted); font-size: var(--fs-small); }
+progress { width: 100%; height: 8px; accent-color: var(--primary); }
+.status .reason { padding: var(--s3); border-radius: var(--r-control); color: var(--tone); background: var(--tone-bg); font-size: var(--fs-body); }
+.reason a { color: inherit; font-weight: 600; }
+
+/* --- recording: questions --- */
+.question { padding: var(--s3) 0; }
+.question + .question { border-top: 1px solid var(--hairline); }
+.question label { margin-top: 0; font-size: var(--fs-body); }
+.context { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid var(--glow); color: var(--muted); font-size: var(--fs-small); }
+.question textarea { margin-top: var(--s2); }
+
+/* --- recording: corrections --- */
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+th { padding: var(--s1) var(--s2); text-align: left; white-space: nowrap; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+td { padding: var(--s2); vertical-align: top; border-top: 1px solid var(--hairline); }
+td:first-child { font: var(--fs-xs)/1.7 var(--font-mono); color: var(--muted); white-space: nowrap; }
+td:nth-child(2) { color: var(--muted); text-decoration: line-through; }
+td:nth-child(3) { font-weight: 600; }
+
+/* --- settings --- */
+.current { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-small); }
+.card h2 + .tattle { margin-bottom: var(--s3); color: var(--muted); font-size: var(--fs-small); }
+
+/* --- mockup chrome only: not for web/app.css --- */
+.mock { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; color: #EDEBF7; background: #0A0A14; }
+.mock > header { max-width: 70rem; margin: 0 auto 8px; }
+.mock h1 { font-size: 1.75rem; margin: 0 0 4px; }
+.mock .lede { color: #B8B4D8; max-width: 75ch; }
+.switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #1C1B3A; }
+.switch label { margin: 0; padding: 6px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: .875rem; color: #B8B4D8; }
+.switch input:checked + label { background: #FFD66B; color: #1B1838; }
+.switch input:focus-visible + label { outline: 3px solid #FFD66B; outline-offset: 2px; }
+.mock:has(#v-dark:checked) .strip.theme-light, .mock:has(#v-light:checked) .strip.theme-dark { display: none; }
+.strip-title { margin: 32px 0 12px; font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: #B8B4D8; }
+.phones { columns: 406px; column-gap: 24px; max-width: 1740px; }
+.phone { display: inline-block; width: 406px; margin: 0 0 28px !important; break-inside: avoid; }
+.phone > figcaption { margin: 0 0 8px 8px; font-size: .875rem; color: #B8B4D8; }
+.phone .page { width: 390px; min-height: 780px; max-width: none; margin: 0; padding-top: 8px; border-radius: 40px; outline: 8px solid #000; outline-offset: 0; overflow: hidden; }
+figure { margin: 0; }
+.sheet { margin-top: 40px; padding: 24px; border-radius: 24px; background: #15142B; }
+.sheet h2 { margin: 0 0 4px; }
+.sheet .grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; margin: 16px 0 24px; }
+.sheet figure { text-align: center; font-size: .8125rem; color: #B8B4D8; }
+.sheet figure > img, .sheet figure > span { display: block; margin: 0 auto 8px; }
+.round { border-radius: 50%; }
+.squircle { border-radius: 28%; }
+.paper { padding: 12px; border-radius: 12px; background: #F7F5EF; color: #1B1838; }
+.night { padding: 12px; border-radius: 12px; background: #121126; color: #F2F0FB; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw { padding: 10px 12px; border-radius: 10px; font: .8125rem/1.4 ui-monospace, monospace; border: 1px solid #33315F; }
+.big { width: 56px !important; height: 56px !important; }
+.big .glyph { width: 32px; height: 32px; }
+</style>
+</head>
+<body class="mock">
+<header>
+  <h1>Tatl: the night fairy</h1>
+  <p class="lede">A small glowing fairy listens to your meeting, then tattles: who said what, and who promised what. Night sky when it is dark, warm paper when it is light. Gold means the fairy, or that she needs you. All art here is original. It is not Nintendo art.</p>
+  <div class="switch" role="radiogroup" aria-label="Color scheme">
+    <input class="vh" type="radio" name="v" id="v-both" checked><label for="v-both">Both</label>
+    <input class="vh" type="radio" name="v" id="v-dark"><label for="v-dark">Dark</label>
+    <input class="vh" type="radio" name="v" id="v-light"><label for="v-light">Light</label>
+  </div>
+</header>
+
+<section class="strip theme-dark"><h2 class="strip-title">Dark</h2><div class="phones">
+<figure class="phone"><figcaption>Home: recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick-dark" accept="audio/*"><label class="btn primary" for="pick-dark"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <ul class="rows">
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-waiting" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Architecture board: event store</span><span class="row-meta">Fri 4 Dec, 10:00</span></span><span class="chip tone-attn">Needs you</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-tattling" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">1:1 Marieke</span><span class="row-meta">Fri 4 Dec, 09:00</span></span><span class="chip tone-work">Tattling</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-transcribing" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Supplier call: Azure costs</span><span class="row-meta">Thu 3 Dec, 15:30</span></span><span class="chip tone-work">Transcribing</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Weekly sync platform team</span><span class="row-meta">Thu 3 Dec, 11:00</span></span><span class="chip tone-ok">Done</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-bad"><span class="glyph g-failed" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Sprint review 48</span><span class="row-meta">Wed 2 Dec, 14:00</span></span><span class="chip tone-bad">Failed</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-blocked" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Retro Q4</span><span class="row-meta">Tue 1 Dec, 16:00</span></span><span class="chip tone-attn">Needs a token</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Onboarding Jeroen</span><span class="row-meta">Mon 30 Nov, 13:00</span></span><span class="chip tone-ok">Done</span></a></li>
+  </ul>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Home: first run, no recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick2-dark" accept="audio/*"><label class="btn primary" for="pick2-dark"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <section class="empty">
+    <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="168" height="168">
+    <p class="tattle">Nothing to tattle yet.</p>
+    <p>Bring me a recording. I listen, then I tell you who said what.</p>
+  </section>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: at work (the fairy floats)</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Supplier call: Azure costs</h1>
+  <p class="meta">Thu 3 Dec, 15:30</p>
+  <section class="card status tone-work is-busy">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Transcribing</p><p class="tattle">Shh. I am listening to every word.</p></div>
+    <ol class="steps" role="img" aria-label="Step 2 of 5"><li class="on"></li><li class="on now"></li><li></li><li></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="at-dark">Recorded at</label><input id="at-dark" value="03/12/2026, 15:30:00">
+    <label for="ti-dark">Title</label><input id="ti-dark" value="Supplier call: Azure costs">
+    <label for="att-dark">Attendees (comma separated)</label><input id="att-dark" value="Duncan, Sanne, Pieter (Contoso)">
+    <label for="tag-dark">Tags (comma separated)</label><input id="tag-dark" value="finops, azure">
+    <label for="loc-dark">Locales</label><input id="loc-dark" value="nl-NL,en-US">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: the fairy needs you</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Architecture board: event store</h1>
+  <p class="meta">Fri 4 Dec, 10:00</p>
+  <section class="card status tone-attn">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for your answers</p><p class="tattle">Psst. I could not work these out alone.</p></div>
+    <ol class="steps" role="img" aria-label="Step 4 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on now"></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Questions <span class="count">3</span></h2>
+    <div class="question">
+      <label for="q0-dark">Who owns the migration of the order events: Sanne or the platform team?</label>
+      <p class="context">L0212: Sanne: we can take the migration if platform gives us the tooling.</p>
+      <p class="context">L0214: Ruben: let us decide that after the spike.</p>
+      <textarea id="q0-dark">Sanne's team. Platform gives the tooling.</textarea>
+    </div>
+    <div class="question">
+      <label for="q1-dark">What does "Kurrent" mean here: the product, or the current setup?</label>
+      <p class="context">L0087: Ruben: with current we get projections for free.</p>
+      <textarea id="q1-dark"></textarea>
+    </div>
+    <div class="question">
+      <label for="q2-dark">Is the deadline of 15 January for the spike or for the decision?</label>
+      <p class="context">L0301: Duncan: fifteen January, then it must be clear.</p>
+      <textarea id="q2-dark"></textarea>
+    </div>
+    <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
+    <div class="actions"><button class="primary" type="button">Save answers and finish</button><button type="button">Skip all</button></div>
+  </section>
+  <section class="card">
+    <h2>Files</h2>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: done, here is the tattle</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Weekly sync platform team</h1>
+  <p class="meta">Thu 3 Dec, 11:00</p>
+  <section class="card status tone-ok">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Done</p><p class="tattle">All told. Your files are below.</p></div>
+    <ol class="steps" role="img" aria-label="Step 5 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li></ol>
+  </section>
+  <section class="card">
+    <h2>The tattle</h2>
+    <div class="actions"><button class="primary" type="button">Copy summary</button></div>
+    <p class="meta" role="status">Copied.</p>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download summary</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Corrections <span class="count">4</span></h2>
+    <p class="meta">Corrected with gaps: lines 118, 119 were not corrected.</p>
+    <table>
+      <thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>12</td><td>cube control</td><td>kubectl</td></tr>
+        <tr><td>40</td><td>Marike</td><td>Marieke</td></tr>
+        <tr><td>57</td><td>post gress</td><td>Postgres</td></tr>
+        <tr><td>93</td><td>de sprint revieuw</td><td>de sprint review</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="dti-dark">Title</label><input id="dti-dark" value="Weekly sync platform team">
+    <label for="dat-dark">Attendees (comma separated)</label><input id="dat-dark" value="Duncan, Marieke, Ruben, Sanne">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: failed, and blocked</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Sprint review 48</h1>
+  <p class="meta">Wed 2 Dec, 14:00</p>
+  <section class="card status tone-bad">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Failed</p><p class="tattle">That did not go well.</p></div>
+    <p class="wide reason" role="alert">Speech covers 62% of the recording. The transcript ends before the audio does. Accept it as it is, or transcribe again.</p>
+    <div class="wide actions"><button class="primary" type="button">Transcribe again</button><button type="button">Accept anyway</button></div>
+  </section>
+  <h1>Retro Q4</h1>
+  <p class="meta">Tue 1 Dec, 16:00</p>
+  <section class="card status tone-attn is-blocked">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for a Claude token</p><p class="tattle">I lost my voice. Give me a Claude token.</p></div>
+    <p class="wide reason" role="alert">The Claude token was rejected or has expired. Save a new token. <a href="#">Open Settings</a></p>
+    <div class="wide actions"><button type="button">Retry</button></div>
+  </section>
+  <p class="meta">In the app this page shows one recording. The mockup shows two states to save space.</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Settings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Settings</h1>
+  <section class="card">
+    <h2>Azure Speech</h2>
+    <p class="tattle">My ears.</p>
+    <p class="current tone-ok"><span class="orb"><span class="glyph g-done" aria-hidden="true"></span></span>https://tatl-speech.cognitiveservices.azure.com/ ••••a91f</p>
+    <label for="ep-dark">Endpoint</label><input id="ep-dark" type="url" value="https://tatl-speech.cognitiveservices.azure.com/">
+    <label for="key-dark">Key</label><input id="key-dark" type="password">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+  </section>
+  <section class="card">
+    <h2>Claude Code</h2>
+    <p class="tattle">My voice.</p>
+    <p class="current tone-attn"><span class="orb"><span class="glyph g-blocked" aria-hidden="true"></span></span>••••Qx7A, model haiku. Expires about 11/12/2026.</p>
+    <p role="alert">The token expires soon. Run claude setup-token and save the new token.</p>
+    <label for="tok-dark">Token</label><input id="tok-dark" type="password">
+    <label for="mod-dark">Model</label><input id="mod-dark" value="haiku">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+    <p class="meta" role="status">Saved. 2 recordings queued again.</p>
+  </section>
+</div></figure>
+</div></section><section class="strip theme-light"><h2 class="strip-title">Light</h2><div class="phones">
+<figure class="phone"><figcaption>Home: recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick-light" accept="audio/*"><label class="btn primary" for="pick-light"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <ul class="rows">
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-waiting" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Architecture board: event store</span><span class="row-meta">Fri 4 Dec, 10:00</span></span><span class="chip tone-attn">Needs you</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-tattling" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">1:1 Marieke</span><span class="row-meta">Fri 4 Dec, 09:00</span></span><span class="chip tone-work">Tattling</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-work"><span class="glyph g-transcribing" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Supplier call: Azure costs</span><span class="row-meta">Thu 3 Dec, 15:30</span></span><span class="chip tone-work">Transcribing</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Weekly sync platform team</span><span class="row-meta">Thu 3 Dec, 11:00</span></span><span class="chip tone-ok">Done</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-bad"><span class="glyph g-failed" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Sprint review 48</span><span class="row-meta">Wed 2 Dec, 14:00</span></span><span class="chip tone-bad">Failed</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-attn"><span class="glyph g-blocked" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Retro Q4</span><span class="row-meta">Tue 1 Dec, 16:00</span></span><span class="chip tone-attn">Needs a token</span></a></li>
+    <li><a class="row" href="#"><span class="orb tone-ok"><span class="glyph g-done" aria-hidden="true"></span></span><span class="row-main"><span class="row-title">Onboarding Jeroen</span><span class="row-meta">Mon 30 Nov, 13:00</span></span><span class="chip tone-ok">Done</span></a></li>
+  </ul>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Home: first run, no recordings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <h1>Recordings</h1>
+  <section class="add">
+    <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
+    <input class="vh" type="file" id="pick2-light" accept="audio/*"><label class="btn primary" for="pick2-light"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  </section>
+  <section class="empty">
+    <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="168" height="168">
+    <p class="tattle">Nothing to tattle yet.</p>
+    <p>Bring me a recording. I listen, then I tell you who said what.</p>
+  </section>
+  <p class="meta">Signed in as droosma</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: at work (the fairy floats)</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Supplier call: Azure costs</h1>
+  <p class="meta">Thu 3 Dec, 15:30</p>
+  <section class="card status tone-work is-busy">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Transcribing</p><p class="tattle">Shh. I am listening to every word.</p></div>
+    <ol class="steps" role="img" aria-label="Step 2 of 5"><li class="on"></li><li class="on now"></li><li></li><li></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="at-light">Recorded at</label><input id="at-light" value="03/12/2026, 15:30:00">
+    <label for="ti-light">Title</label><input id="ti-light" value="Supplier call: Azure costs">
+    <label for="att-light">Attendees (comma separated)</label><input id="att-light" value="Duncan, Sanne, Pieter (Contoso)">
+    <label for="tag-light">Tags (comma separated)</label><input id="tag-light" value="finops, azure">
+    <label for="loc-light">Locales</label><input id="loc-light" value="nl-NL,en-US">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: the fairy needs you</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Architecture board: event store</h1>
+  <p class="meta">Fri 4 Dec, 10:00</p>
+  <section class="card status tone-attn">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for your answers</p><p class="tattle">Psst. I could not work these out alone.</p></div>
+    <ol class="steps" role="img" aria-label="Step 4 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on now"></li><li></li></ol>
+  </section>
+  <section class="card">
+    <h2>Questions <span class="count">3</span></h2>
+    <div class="question">
+      <label for="q0-light">Who owns the migration of the order events: Sanne or the platform team?</label>
+      <p class="context">L0212: Sanne: we can take the migration if platform gives us the tooling.</p>
+      <p class="context">L0214: Ruben: let us decide that after the spike.</p>
+      <textarea id="q0-light">Sanne's team. Platform gives the tooling.</textarea>
+    </div>
+    <div class="question">
+      <label for="q1-light">What does "Kurrent" mean here: the product, or the current setup?</label>
+      <p class="context">L0087: Ruben: with current we get projections for free.</p>
+      <textarea id="q1-light"></textarea>
+    </div>
+    <div class="question">
+      <label for="q2-light">Is the deadline of 15 January for the spike or for the decision?</label>
+      <p class="context">L0301: Duncan: fifteen January, then it must be clear.</p>
+      <textarea id="q2-light"></textarea>
+    </div>
+    <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
+    <div class="actions"><button class="primary" type="button">Save answers and finish</button><button type="button">Skip all</button></div>
+  </section>
+  <section class="card">
+    <h2>Files</h2>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: done, here is the tattle</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Weekly sync platform team</h1>
+  <p class="meta">Thu 3 Dec, 11:00</p>
+  <section class="card status tone-ok">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Done</p><p class="tattle">All told. Your files are below.</p></div>
+    <ol class="steps" role="img" aria-label="Step 5 of 5"><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li><li class="on"></li></ol>
+  </section>
+  <section class="card">
+    <h2>The tattle</h2>
+    <div class="actions"><button class="primary" type="button">Copy summary</button></div>
+    <p class="meta" role="status">Copied.</p>
+    <ul class="files">
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download summary</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+      <li><a href="#"><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Corrections <span class="count">4</span></h2>
+    <p class="meta">Corrected with gaps: lines 118, 119 were not corrected.</p>
+    <table>
+      <thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>12</td><td>cube control</td><td>kubectl</td></tr>
+        <tr><td>40</td><td>Marike</td><td>Marieke</td></tr>
+        <tr><td>57</td><td>post gress</td><td>Postgres</td></tr>
+        <tr><td>93</td><td>de sprint revieuw</td><td>de sprint review</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>Details</h2>
+    <label for="dti-light">Title</label><input id="dti-light" value="Weekly sync platform team">
+    <label for="dat-light">Attendees (comma separated)</label><input id="dat-light" value="Duncan, Marieke, Ruben, Sanne">
+    <div class="actions"><button class="primary" type="button">Save</button></div>
+  </section>
+</div></figure>
+
+<figure class="phone"><figcaption>Recording: failed, and blocked</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Sprint review 48</h1>
+  <p class="meta">Wed 2 Dec, 14:00</p>
+  <section class="card status tone-bad">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Failed</p><p class="tattle">That did not go well.</p></div>
+    <p class="wide reason" role="alert">Speech covers 62% of the recording. The transcript ends before the audio does. Accept it as it is, or transcribe again.</p>
+    <div class="wide actions"><button class="primary" type="button">Transcribe again</button><button type="button">Accept anyway</button></div>
+  </section>
+  <h1>Retro Q4</h1>
+  <p class="meta">Tue 1 Dec, 16:00</p>
+  <section class="card status tone-attn is-blocked">
+    <img class="fairy" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="64" height="64">
+    <div><p class="status-label">Waiting for a Claude token</p><p class="tattle">I lost my voice. Give me a Claude token.</p></div>
+    <p class="wide reason" role="alert">The Claude token was rejected or has expired. Save a new token. <a href="#">Open Settings</a></p>
+    <div class="wide actions"><button type="button">Retry</button></div>
+  </section>
+  <p class="meta">In the app this page shows one recording. The mockup shows two states to save space.</p>
+</div></figure>
+
+<figure class="phone"><figcaption>Settings</figcaption>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="36" height="36">Tatl</a>
+    <nav><a href="#">Settings</a><form><button class="quiet" type="button">Sign out</button></form></nav>
+  </header>
+  <a class="backlink" href="#"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Settings</h1>
+  <section class="card">
+    <h2>Azure Speech</h2>
+    <p class="tattle">My ears.</p>
+    <p class="current tone-ok"><span class="orb"><span class="glyph g-done" aria-hidden="true"></span></span>https://tatl-speech.cognitiveservices.azure.com/ ••••a91f</p>
+    <label for="ep-light">Endpoint</label><input id="ep-light" type="url" value="https://tatl-speech.cognitiveservices.azure.com/">
+    <label for="key-light">Key</label><input id="key-light" type="password">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+  </section>
+  <section class="card">
+    <h2>Claude Code</h2>
+    <p class="tattle">My voice.</p>
+    <p class="current tone-attn"><span class="orb"><span class="glyph g-blocked" aria-hidden="true"></span></span>••••Qx7A, model haiku. Expires about 11/12/2026.</p>
+    <p role="alert">The token expires soon. Run claude setup-token and save the new token.</p>
+    <label for="tok-light">Token</label><input id="tok-light" type="password">
+    <label for="mod-light">Model</label><input id="mod-light" value="haiku">
+    <div class="actions"><button class="primary" type="button">Save</button><button class="danger" type="button">Delete</button></div>
+    <p class="meta" role="status">Saved. 2 recordings queued again.</p>
+  </section>
+</div></figure>
+</div></section>
+
+<section class="sheet">
+  <h2>Icons</h2>
+  <p class="lede">Original art: a gold light with four wings and a sparkle trail on a night sky. Master files are in <code>docs/design/icons/</code>.</p>
+  <div class="grid">
+    <figure><img class="squircle" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="App icon" width="192" height="192">icon.svg (master)</figure>
+    <figure><img class="round" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Cg transform=%22translate%28256 256%29 scale%28.7%29 translate%28-256 -262%29%22%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="Maskable icon in a circle mask" width="192" height="192">icon-maskable.svg, circle mask</figure>
+    <figure><img class="squircle" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Cg transform=%22translate%28256 256%29 scale%28.7%29 translate%28-256 -262%29%22%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="Maskable icon in a squircle mask" width="96" height="96">squircle mask</figure>
+    <figure><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="48" height="48">48 px</figure>
+    <figure><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="32" height="32">32 px</figure>
+    <figure><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22url%28%23t-sky%29%22/%3E%0A%3Cpath d=%22M404 80Q404 96 420 96Q404 96 404 112Q404 96 388 96Q404 96 404 80ZM96 82Q96 92 106 92Q96 92 96 102Q96 92 86 92Q96 92 96 82ZM430 379Q430 388 439 388Q430 388 430 397Q430 388 421 388Q430 388 430 379Z%22 fill=%22%23F6F3FF%22 opacity=%22.8%22/%3E%3Ccircle cx=%22150%22 cy=%2260%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22446%22 cy=%22200%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%2262%22 cy=%22330%22 r=%223.5%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%3Ccircle cx=%22340%22 cy=%22452%22 r=%224%22 fill=%22%23F6F3FF%22 opacity=%22.6%22/%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="16" height="16">16 px</figure>
+    <figure><span class="paper"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%0A%3Cdefs%3E%3Cmask id=%22t-gap%22%3E%3Crect width=%22512%22 height=%22512%22 fill=%22%23fff%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2278%22 fill=%22%23000%22/%3E%3C/mask%3E%3C/defs%3E%0A%3Cg transform=%22translate%28256 256%29 scale%281.12%29 translate%28-256 -262%29%22%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cg mask=%22url%28%23t-gap%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22/%3E%3C/g%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22/%3E%3C/g%3E%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="Monochrome icon" width="96" height="96"></span>icon-mono.svg (badge)</figure>
+    <figure><span class="night"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Ccircle cx=%22256%22 cy=%22262%22 r=%22200%22 fill=%22url%28%23t-halo%29%22/%3E%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3Cpath d=%22M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z%22 fill=%22%23FFCB4F%22/%3E%0A%3C/svg%3E" alt="" width="96" height="96"></span>fairy-trail.svg</figure>
+    <figure><span class="paper"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2256 62 400 400%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient id=%22t-sky%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%232E2A72%22/%3E%3Cstop offset=%221%22 stop-color=%22%23121126%22/%3E%3C/linearGradient%3E%0A%3CradialGradient id=%22t-halo%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFE08A%22 stop-opacity=%22.6%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFD66B%22 stop-opacity=%22.18%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFD66B%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%0A%3CradialGradient id=%22t-orb%22 cx=%22.4%22 cy=%22.35%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23FFFDF2%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23FFE9A6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23FFC43D%22/%3E%3C/radialGradient%3E%0A%3ClinearGradient id=%22t-wing%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23F6F3FF%22/%3E%3Cstop offset=%221%22 stop-color=%22%23B9B3F5%22/%3E%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cg transform=%22rotate%28-8 256 262%29%22%3E%3Cpath d=%22M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z%22 fill=%22url%28%23t-wing%29%22 stroke=%22%237C74D6%22 stroke-width=%225%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%22256%22 cy=%22262%22 r=%2260%22 fill=%22url%28%23t-orb%29%22 stroke=%22%23E3A21C%22 stroke-width=%225%22/%3E%3C/g%3E%0A%3C/svg%3E" alt="" width="96" height="96"></span>fairy.svg</figure>
+  </div>
+  <h2>State glyphs</h2>
+  <div class="grid theme-dark">
+    <figure><span class="orb tone-work big"><span class="glyph g-listening"></span></span>listening<br>upload, queue, convert</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-transcribing"></span></span>transcribing</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-correcting"></span></span>correcting</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-tattling"></span></span>tattling<br>summarize, finalize</figure>
+    <figure><span class="orb tone-attn big"><span class="glyph g-waiting"></span></span>waiting for you</figure>
+    <figure><span class="orb tone-ok big"><span class="glyph g-done"></span></span>done</figure>
+    <figure><span class="orb tone-attn big"><span class="glyph g-blocked"></span></span>blocked</figure>
+    <figure><span class="orb tone-bad big"><span class="glyph g-failed"></span></span>failed</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-upload"></span></span>upload</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-download"></span></span>download</figure>
+    <figure><span class="orb tone-work big"><span class="glyph g-back"></span></span>back</figure>
+  </div>
+  <h2>Palette</h2>
+  <div class="swatches theme-dark">
+    <div class="sw night">--bg #121126</div><div class="sw" style="background:#1C1B3A">--surface #1C1B3A</div><div class="sw" style="background:#272650">--surface-2 #272650</div>
+    <div class="sw" style="background:#FFD66B;color:#1B1838">--primary / --glow #FFD66B</div><div class="sw" style="background:#2D2B66;color:#C9C6FF">--info #C9C6FF</div>
+    <div class="sw" style="background:#3D3413;color:#FFD66B">--attn #FFD66B</div><div class="sw" style="background:#173A2E;color:#7EE0B1">--ok #7EE0B1</div><div class="sw" style="background:#4A1F25;color:#FF9C8F">--danger #FF9C8F</div>
+  </div>
+  <p></p>
+  <div class="swatches">
+    <div class="sw paper">--bg #F7F5EF</div><div class="sw" style="background:#fff;color:#1B1838">--surface #FFFFFF</div><div class="sw" style="background:#F0EEF8;color:#1B1838">--surface-2 #F0EEF8</div>
+    <div class="sw" style="background:#2F2A72;color:#fff">--primary #2F2A72</div><div class="sw" style="background:#E7E5FA;color:#2F2A72">--info #2F2A72</div>
+    <div class="sw" style="background:#FFEFC0;color:#6B4A00">--attn #6B4A00</div><div class="sw" style="background:#DDF3E7;color:#17603D">--ok #17603D</div><div class="sw" style="background:#FBE3E0;color:#B3261E">--danger #B3261E</div>
+  </div>
+</section>
+</body>
+</html>
