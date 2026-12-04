@@ -345,3 +345,24 @@ for (const path of ['/settings.html', '/recording.html?id=x']) {
     await context.close();
   });
 }
+
+test('Language is a select: auto-detect by default, an unknown stored value is kept as an extra option', async () => {
+  const { context, page } = await signedIn();
+  const rec = (locales) => ({ id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales });
+  let patched;
+  await page.route('**/api/recordings/r1', (route) => {
+    if (route.request().method() === 'PATCH') { patched = route.request().postDataJSON(); return route.fulfill({ json: rec(patched.locales) }); }
+    return route.fulfill({ json: rec('en-US,de-DE') });
+  });
+  await page.goto(`${base}/recording.html?id=r1`);
+  const select = page.locator('select#locales');
+  await page.locator('select#locales option[value="en-US,de-DE"]').waitFor({ state: 'attached' });
+  assert.equal(await select.inputValue(), 'en-US,de-DE');
+  assert.equal(await select.locator('option').count(), 7);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Saved.').waitFor();
+  assert.equal(patched.locales, 'en-US,de-DE');
+  await select.selectOption('nl-NL,en-US');
+  assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
+  await context.close();
+});
