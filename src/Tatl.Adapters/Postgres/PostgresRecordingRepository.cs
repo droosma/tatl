@@ -51,6 +51,16 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         (await db.Recordings.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId)
             .OrderByDescending(r => r.UploadedAt).ToListAsync(ct)).Select(r => r.ToRecording()).ToList();
 
+    public async Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct)
+    {
+        var providers = tenants.Select(t => t.Provider).Distinct().ToList();
+        var users = tenants.Select(t => t.UserId).Distinct().ToList();
+        var rows = await db.Recordings.AsNoTracking().Where(r => providers.Contains(r.Provider) && users.Contains(r.UserId))
+            .Select(r => new { r.Provider, r.UserId, r.Id, r.State }).ToListAsync(ct);
+        return rows.Select(r => (new TenantId(r.Provider, r.UserId), r.Id, Enum.Parse<RecordingState>(r.State)))
+            .Where(r => tenants.Contains(r.Item1)).ToList();
+    }
+
     public async Task<bool> UpdateMetadata(TenantId tenant, Guid id, RecordingPatch patch, CancellationToken ct)
     {
         var row = db.Recordings.Where(r => r.Id == id && r.Provider == tenant.Provider && r.UserId == tenant.UserId);

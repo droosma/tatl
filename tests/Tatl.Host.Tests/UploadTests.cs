@@ -26,6 +26,8 @@ public sealed class MemoryRecordings : IRecordingRepository
         Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant ? r : null);
     public Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Recording>>(Items.Values.Where(r => r.Tenant == tenant).ToList());
+    public Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<(TenantId, Guid, RecordingState)>>([.. Items.Values.Where(r => tenants.Contains(r.Tenant)).Select(r => (r.Tenant, r.Id, r.State))]);
     public Task<bool> UpdateMetadata(TenantId tenant, Guid id, RecordingPatch p, CancellationToken ct)
     {
         if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(false);

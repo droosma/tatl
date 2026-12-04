@@ -14,6 +14,9 @@ public interface IRecordingRepository
     Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct);
     Task<IReadOnlyList<Recording>> List(TenantId tenant, CancellationToken ct);
 
+    /// <summary>The id and state of every recording of the given tenants, in one cheap query. Used by the live socket.</summary>
+    Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct);
+
     /// <summary>Writes only title, recorded-at, attendees, tags and locales. Null fields of the patch stay as they are. False when the recording is not found.</summary>
     Task<bool> UpdateMetadata(TenantId tenant, Guid id, RecordingPatch patch, CancellationToken ct);
 
