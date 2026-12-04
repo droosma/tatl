@@ -1,4 +1,4 @@
-import { viewModel, loadError, correctionRows } from '/lib/status.js';
+import { viewModel, stateView, loadError, correctionRows } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
@@ -16,6 +16,13 @@ let timer, retryConfirm;
 const renderStatus = (r) => {
   const vm = viewModel(r);
   $('state').textContent = vm.label;
+  $('pipeline').className = `card status tone-${vm.tone}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
+  $('tattle').textContent = vm.tattle;
+  $('steps').hidden = vm.step === null;
+  $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
+  [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
+  $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showSummary);
+  $('filesHeading').textContent = vm.showSummary ? 'The tattle' : 'Files';
   $('retry').hidden = !vm.showRetry;
   $('retry').textContent = vm.retryLabel;
   retryConfirm = vm.retryConfirm;
@@ -49,6 +56,7 @@ const showCorrections = async (available) => {
   const { rows, gapsText } = correctionRows(await res.json());
   $('gaps').hidden = !gapsText;
   $('gaps').textContent = gapsText ?? '';
+  $('correctionCount').textContent = rows.length;
   $('noCorrections').hidden = rows.length > 0;
   $('correctionTable').hidden = rows.length === 0;
   $('correctionTable').tBodies[0].replaceChildren(...rows.map((r) => {
@@ -66,8 +74,10 @@ const showQuestions = async (on) => {
   if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
   const { questions } = await res.json();
   questionCount = questions.length;
+  $('questionCount').textContent = questionCount;
   $('questionList').replaceChildren(...questions.map((q, i) => {
     const div = document.createElement('div');
+    div.className = 'question';
     const label = div.appendChild(document.createElement('label'));
     label.htmlFor = 'answer' + i;
     label.textContent = q.text;
@@ -137,6 +147,9 @@ $('retry').addEventListener('click', async () => {
   }
 });
 const show = (r) => {
+  $('heading').textContent = r.title || 'Recording';
+  document.title = `${r.title || 'Recording'} · Tatl`;
+  $('when').textContent = new Date(r.recordedAt ?? r.uploadedAt).toLocaleString();
   renderStatus(r);
   const form = toForm(r);
   for (const f of fields) $(f).value = form[f];
@@ -163,7 +176,9 @@ async function uploaded(id) {
 
 if (localId) {
   $('upload').hidden = false;
-  $('state').textContent = 'Uploading';
+  const up = stateView('Uploading');
+  $('state').textContent = up.label;
+  $('tattle').textContent = up.tattle;
   const record = await outbox.get(localId);
   if (record?.recordingId) await uploaded(record.recordingId);
   const watch = async () => {

@@ -8,44 +8,51 @@
   <nav><a href="/settings.html">Settings</a><form method="post" action="/.auth/logout"><button class="quiet" type="submit">Sign out</button></form></nav>
 </header>
 <a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
-<h1>Recording</h1>
-<section id="pipeline" aria-live="polite">
-  <p>State: <strong id="state"></strong></p>
-  <p id="reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
-  <button id="accept" type="button" hidden>Accept anyway</button>
-  <button id="retry" type="button" hidden>Retry</button>
-  <a id="download" hidden>Download raw transcript</a>
-  <a id="downloadCorrected" hidden>Download corrected transcript</a>
-  <a id="downloadSummary" hidden>Download summary</a>
-  <button id="copySummary" type="button" hidden>Copy summary</button>
-  <span id="copyStatus" role="status"></span>
+<h1 id="heading">Recording</h1>
+<p id="when" class="meta"></p>
+<section id="pipeline" class="card status" aria-live="polite">
+  <img class="fairy" src="/icons/fairy.svg" alt="" width="64" height="64">
+  <div><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p></div>
+  <ol id="steps" class="steps" role="list" aria-label="" hidden><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li></ol>
+  <p id="upload" class="wide" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+  <p id="reason" class="wide reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
+  <div class="wide actions"><button id="retry" class="primary" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept anyway</button></div>
 </section>
-<section id="corrections" hidden>
-  <h2>Corrections</h2>
-  <p id="gaps" role="status" hidden></p>
-  <p id="noCorrections" hidden>No corrections</p>
-  <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
-</section>
-<section id="questions" hidden>
-  <h2>Questions</h2>
+<section id="questions" class="card" hidden>
+  <h2>Questions <span class="count" id="questionCount"></span></h2>
   <form id="answersForm">
     <div id="questionList"></div>
-    <p>Leave a field empty, or type unknown, to keep a question open.</p>
-    <button type="submit" id="saveAnswers">Save answers and finish</button>
-    <button type="button" id="skipAnswers">Skip all</button>
+    <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
+    <div class="actions"><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
   </form>
   <p id="answersStatus" role="alert"></p>
 </section>
-<form id="form">
+<section id="files" class="card" hidden>
+  <h2 id="filesHeading">Files</h2>
+  <div class="actions"><button id="copySummary" class="primary" type="button" hidden>Copy summary</button></div>
+  <p id="copyStatus" class="meta" role="status"></p>
+  <ul class="files">
+    <li><a id="downloadSummary" hidden><span class="glyph g-download" aria-hidden="true"></span>Download summary</a></li>
+    <li><a id="downloadCorrected" hidden><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+    <li><a id="download" hidden><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
+  </ul>
+</section>
+<section id="corrections" class="card" hidden>
+  <h2>Corrections <span class="count" id="correctionCount"></span></h2>
+  <p id="gaps" class="meta" role="status" hidden></p>
+  <p id="noCorrections" hidden>No corrections. The machine heard it right.</p>
+  <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
+</section>
+<form id="form" class="card">
+  <h2>Details</h2>
   <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
   <p><label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></p>
   <p><label for="attendees">Attendees (comma separated)</label><input id="attendees"> <span id="e-attendees" role="alert"></span></p>
   <p><label for="tags">Tags (comma separated)</label><input id="tags"> <span id="e-tags" role="alert"></span></p>
   <p><label for="locales">Locales</label><input id="locales" placeholder="nl-NL,en-US"> <span id="e-locales" role="alert"></span></p>
-  <button type="submit">Save</button>
+  <div class="actions"><button class="primary" type="submit">Save</button></div>
 </form>
 <p id="status" role="status"></p>
-<p id="upload" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/recording-boot.js"></script>
 </body>
