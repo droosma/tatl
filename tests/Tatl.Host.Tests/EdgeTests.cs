@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Tatl.Host.Tests;
@@ -68,18 +69,19 @@ public class EdgeTests
     [Fact]
     public async Task Installer_env_key_makes_the_proxy_trusted()
     {
-        // The key exactly as tatl-install.sh writes it into /etc/tatl/tatl.env.
-        Environment.SetEnvironmentVariable("ForwardedHeaders__KnownProxies__0", "10.0.0.206");
+        // The key exactly as tatl-install.sh writes it into /etc/tatl/tatl.env. The prefix keeps other parallel hosts from reading it.
+        const string name = "TATLEDGETEST_ForwardedHeaders__KnownProxies__0";
+        Environment.SetEnvironmentVariable(name, "10.0.0.206");
         try
         {
-            using var host = Host();
+            using var host = Host().WithWebHostBuilder(b => b.ConfigureAppConfiguration(c => c.AddEnvironmentVariables("TATLEDGETEST_")));
             var response = await Client(host).SendAsync(Get("/.auth/login/github", ("X-Forwarded-Proto", "https"), ("X-Test-Remote", "10.0.0.206")));
 
             Assert.Contains("redirect_uri=https%3A%2F%2F", response.Headers.Location!.ToString());
         }
         finally
         {
-            Environment.SetEnvironmentVariable("ForwardedHeaders__KnownProxies__0", null);
+            Environment.SetEnvironmentVariable(name, null);
         }
     }
 
