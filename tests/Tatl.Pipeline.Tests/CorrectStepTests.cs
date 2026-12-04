@@ -137,6 +137,25 @@ public class CorrectStepTests
         var e = await Assert.ThrowsAsync<PipelineBlocked>(() => step.Run(ctx));
         Assert.Equal(code, e.Code);
         Assert.True(blocked);
+        Assert.DoesNotContain(stderr, e.Message);
+    }
+
+    [Fact]
+    public async Task Failed_call_message_holds_no_cli_output()
+    {
+        var (step, ctx, _) = Setup(new Cli((_, _) => new ClaudeCliResult(1, """{"is_error":true,"result":"stdout-secret"}""", "stderr-secret")), "a\n");
+        var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
+        Assert.DoesNotContain("secret", e.Message);
+    }
+
+    [Fact]
+    public async Task Empty_token_starts_no_process()
+    {
+        var cli = new Cli(NoChange);
+        var call = new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance);
+        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => call.Ask("s", "r", "haiku", "in", "", TimeSpan.FromSeconds(1), default));
+        Assert.Equal(FailureCode.ClaudeNotConfigured, e.Code);
+        Assert.Empty(cli.Calls);
     }
 
     [Fact]

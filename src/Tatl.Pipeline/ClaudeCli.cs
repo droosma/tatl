@@ -20,8 +20,6 @@ public enum ClaudeResultKind { Success, AuthFailure, QuotaLimit, Error }
 
 public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Truncated, string? ErrorDetail)
 {
-    public const int DetailLength = 200;
-
     private static readonly string[] AuthMarkers = ["not logged in", "please run /login", "invalid api key", "authentication_error", "oauth token has expired"];
     private static readonly string[] QuotaMarkers = ["rate limit", "usage limit", "quota", "limit reached", "too many requests"];
 
@@ -35,9 +33,10 @@ public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Trun
             var type = Str(json, "api_error_type");
             var text = Str(json, "result");
             var isError = (json.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True) || status != 0 || type != null;
-            if (status is 401 or 403 || type is "authentication_error" or "permission_error") return Fail(ClaudeResultKind.AuthFailure, text ?? type);
-            if (status == 429 || type == "rate_limit_error") return Fail(ClaudeResultKind.QuotaLimit, text ?? type);
-            if (isError || output.ExitCode != 0) return Fail(ClaudeResultKind.Error, text ?? type ?? $"exit code {output.ExitCode}");
+            var detail = $"api status {status}, exit code {output.ExitCode}";
+            if (status is 401 or 403 || type is "authentication_error" or "permission_error") return Fail(ClaudeResultKind.AuthFailure, detail);
+            if (status == 429 || type == "rate_limit_error") return Fail(ClaudeResultKind.QuotaLimit, detail);
+            if (isError || output.ExitCode != 0) return Fail(ClaudeResultKind.Error, detail);
             // shortcut: stop_reason == "max_tokens" is an assumption; task corr.live checks it against the real CLI.
             return new ClaudeResult(ClaudeResultKind.Success, text, Str(json, "stop_reason") == "max_tokens", null);
         }
@@ -45,11 +44,11 @@ public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Trun
         var err = output.Stderr.ToLowerInvariant();
         var kind = AuthMarkers.Any(err.Contains) ? ClaudeResultKind.AuthFailure
             : QuotaMarkers.Any(err.Contains) ? ClaudeResultKind.QuotaLimit : ClaudeResultKind.Error;
-        return Fail(kind, output.Stderr.Length > 0 ? output.Stderr : $"exit code {output.ExitCode}, stdout is not JSON");
+        return Fail(kind, $"exit code {output.ExitCode}, stdout is not JSON");
     }
 
-    private static ClaudeResult Fail(ClaudeResultKind kind, string? detail) =>
-        new(kind, null, false, detail is { Length: > DetailLength } ? detail[..DetailLength] : detail);
+    // The detail never holds CLI output: stdout can echo the transcript and stderr can echo the token.
+    private static ClaudeResult Fail(ClaudeResultKind kind, string detail) => new(kind, null, false, detail);
 
     private static string? Str(JsonElement json, string name) =>
         json.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

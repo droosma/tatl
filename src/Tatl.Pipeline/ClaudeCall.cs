@@ -25,6 +25,7 @@ public sealed class ClaudeCall(IClaudeCli cli, ILogger<ClaudeCall> logger)
     // The CLI sets temperature=0.0. The Claude CLI has no flag for it, so the model default applies.
     public async Task<ModelReply> Ask(string systemPrompt, string request, string model, string stdin, string token, TimeSpan timeout, CancellationToken ct)
     {
+        if (string.IsNullOrEmpty(token)) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude token.");
         ClaudeResult result;
         try
         {
