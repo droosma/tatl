@@ -33,6 +33,7 @@ public static class WorkerServices
         builder.Services.AddSingleton<ClaudeCall>();
         builder.Services.AddScoped<IPipelineStep, CorrectStep>();
         builder.Services.AddScoped<IPipelineStep, SummarizeStep>();
+        builder.Services.AddScoped<IPipelineStep, FinalizeStep>();
         builder.Services.AddHostedService<FfmpegCheck>();
         builder.Services.AddHostedService<ClaudeCheck>();
         builder.Services.AddHostedService<Worker>();
