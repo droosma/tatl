@@ -20,6 +20,7 @@ ROOT=/opt/tatl
 ENV_FILE=/etc/tatl/tatl.env
 MIGRATE_ENV=/etc/tatl/migrate.env
 BACKUP_DIR=/var/backups/tatl
+DATA_ROOT=/var/lib/tatl/data # the same path as in tatl-install.sh
 LIB_DIR=/usr/local/lib/tatl
 KEEP_RELEASES=3
 KEEP_BACKUPS="${TATL_KEEP_BACKUPS:-14}"
@@ -174,6 +175,9 @@ cmd_update() {
     migrate "$new"
     grant_app_role
     switch_to "$new"
+    # The web service created these before it had umask 007: let the worker write into them.
+    find "$DATA_ROOT" -type d -exec chmod g+rwx {} +
+    find "$DATA_ROOT" -type f -exec chmod g+rw {} +
     restart_quiet
     if wait_healthy; then
         if [ -n "$old" ]; then echo "$old" > "$ROOT/previous"; fi

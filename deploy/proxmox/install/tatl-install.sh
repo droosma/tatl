@@ -269,7 +269,7 @@ write_env() {
         line DISABLE_UPDATES 1
         line DISABLE_AUTOUPDATER 1
         line Pipeline__Claude /usr/bin/claude
-        line Pipeline__ClaudeVersion "$CLAUDE_INSTALLED"
+        line Pipeline__ClaudeVersion "${CLAUDE_INSTALLED%-r[0-9]*}"
         line Pipeline__Ffmpeg /usr/bin/ffmpeg
     } | write_file "$WORKER_ENV" root:tatl-worker 0640
     {

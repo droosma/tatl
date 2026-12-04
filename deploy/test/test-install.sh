@@ -113,7 +113,7 @@ check "the worker runs as tatl-worker" lxc "[ \"\$(stat -c %U /proc/\$(pgrep -f 
 check "ffmpeg runs" lxc "ffmpeg -version"
 check "claude runs" lxc "claude --version"
 check "claude is pinned in /etc/apk/world" lxc "grep -qE '^claude-code=[0-9]' /etc/apk/world"
-check "worker.env has the installed Claude version" lxc "grep -qE \"^Pipeline__ClaudeVersion='[0-9]\" /etc/tatl/worker.env"
+check "worker.env has the Claude version without the apk -r suffix" lxc "grep -qE \"^Pipeline__ClaudeVersion='[0-9][0-9.]*'\\$\" /etc/tatl/worker.env"
 check "a request to the app port from another container is refused" sh -c "! timeout 30 docker exec $OTHER curl -s --max-time 5 -o /dev/null http://$LXC_IP:8080/health"
 check "a request with another Host header is 400" sh -c "[ \"\$(timeout 30 docker exec $NGINX curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://$LXC_IP:8080/health)\" = 400 ]"
 check "tatl.env is root:tatl 0640" modes /etc/tatl/tatl.env 'root:tatl 640'
@@ -137,6 +137,8 @@ check "the answers file is deleted" lxc "[ ! -e /root/answers.env ]"
 # The worker service runs with umask 007 and the data root is setgid tatl-data: the host reads what the worker writes.
 check "the worker service sets umask 007" lxc "grep -qx 'umask=007' /etc/init.d/tatl-worker"
 check "a file written by the worker user is readable by tatl" lxc "su -s /bin/sh tatl-worker -c 'umask 007; mkdir /var/lib/tatl/data/x && echo hi > /var/lib/tatl/data/x/f' && [ \"\$(su -s /bin/sh tatl -c 'cat /var/lib/tatl/data/x/f')\" = hi ]"
+check "the web service sets umask 007" lxc "grep -qx 'umask=007' /etc/init.d/tatl-web"
+check "a folder created by the web user is writable by tatl-worker" lxc "su -s /bin/sh tatl -c 'umask 007; mkdir /var/lib/tatl/data/y' && su -s /bin/sh tatl-worker -c 'echo hi > /var/lib/tatl/data/y/f'"
 no_password_in_ps() {
     # The secrets: both database passwords, the PFX password and the GitHub client secret.
     lxc "secrets=\$(sed -n \"s/.*Password=\\([^;']*\\).*/\\1/p\" /etc/tatl/tatl.env /etc/tatl/migrate.env; sed -n \"s/^DataProtection__CertificatePassword='\\(.*\\)'/\\1/p\" /etc/tatl/tatl.env; echo test-client-secret)
