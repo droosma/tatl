@@ -147,3 +147,23 @@ test('Done with a summary offers the download and Copy summary; without one it o
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-summarize.png`, fullPage: true });
   await context.close();
 });
+
+for (const path of ['/settings.html', '/recording.html?id=x']) {
+  test(`anonymous visit to ${path} ends on the GitHub login URL and never shows the secret fields`, async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let shown = false;
+    await page.exposeFunction('sawField', () => { shown = true; });
+    await page.addInitScript(() => new MutationObserver(() => {
+      for (const id of ['key', 'claude-token']) if (document.getElementById(id)?.offsetParent) window.sawField();
+    }).observe(document, { childList: true, subtree: true, attributes: true }));
+    // The dev fake login signs in and returns, so stop the request at the login URL.
+    let login;
+    await page.route('**/.auth/login/github*', (route) => { login = new URL(route.request().url()); route.fulfill({ body: 'login' }); });
+    await page.goto(`${base}${path}`);
+    await page.waitForURL(/\/\.auth\/login\/github/);
+    assert.equal(login.searchParams.get('post_login_redirect_uri'), path);
+    assert.equal(shown, false);
+    await context.close();
+  });
+}

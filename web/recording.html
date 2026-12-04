@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title>
 <link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
-<body>
+<body hidden>
 <h1>Recording</h1>
 <nav><a href="/">Recordings</a><form method="post" action="/.auth/logout"><button type="submit">Sign out</button></form></nav>
 <section id="pipeline" aria-live="polite">
@@ -43,6 +43,6 @@
 <p id="status" role="status"></p>
 <p id="upload" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
 <script src="/vendor/tus.min.js"></script>
-<script type="module" src="/lib/recording-page.js"></script>
+<script type="module" src="/lib/recording-boot.js"></script>
 </body>
 </html>
