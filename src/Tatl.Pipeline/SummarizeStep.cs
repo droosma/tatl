@@ -102,30 +102,11 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
         return $"### Sub-ledger 1\n\n{first}\n\n### Sub-ledger 2\n\n{second}";
     }
 
-    private static async Task<byte[]> ReadCorrected(StepContext ctx)
-    {
-        await using var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, CorrectStep.CorrectedArtifact, ctx.Ct)
-            ?? throw new PipelineFailure(FailureCode.Internal, $"{CorrectStep.CorrectedArtifact} is missing.");
-        var m = new MemoryStream();
-        await s.CopyToAsync(m, ctx.Ct);
-        return m.ToArray();
-    }
+    private static Task<byte[]> ReadCorrected(StepContext ctx) => StepArtifacts.Read(ctx, CorrectStep.CorrectedArtifact);
 
-    private static async Task<SummarizeState> LoadState(StepContext ctx, string fingerprint, int chunkCount)
-    {
-        await using var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, StateArtifact, ctx.Ct);
-        if (s is not null)
-        {
-            try
-            {
-                var state = await JsonSerializer.DeserializeAsync<SummarizeState>(s, cancellationToken: ctx.Ct);
-                if (state is { Ledgers: not null } && state.Fingerprint == fingerprint && state.Ledgers.Count <= chunkCount) return state;
-            }
-            catch (JsonException) { } // A damaged state is discarded.
-        }
-        return new SummarizeState(fingerprint, [], null, null);
-    }
+    private static async Task<SummarizeState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
+        await StepArtifacts.LoadState<SummarizeState>(ctx, StateArtifact, s => s.Ledgers is not null && s.Fingerprint == fingerprint && s.Ledgers.Count <= chunkCount)
+        ?? new SummarizeState(fingerprint, [], null, null);
 
-    private static Task Write(StepContext ctx, SummarizeState state) =>
-        ctx.Artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, StateArtifact, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(state)), ctx.Ct);
+    private static Task Write(StepContext ctx, SummarizeState state) => StepArtifacts.WriteJson(ctx, StateArtifact, state);
 }

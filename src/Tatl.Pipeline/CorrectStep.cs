@@ -78,30 +78,11 @@ Hard requirements:
         return new StepResult(CorrectedArtifact);
     }
 
-    private static async Task<byte[]> ReadRaw(StepContext ctx)
-    {
-        await using var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, TranscribeStep.TranscriptArtifact, ctx.Ct)
-            ?? throw new PipelineFailure(FailureCode.Internal, $"{TranscribeStep.TranscriptArtifact} is missing.");
-        var m = new MemoryStream();
-        await s.CopyToAsync(m, ctx.Ct);
-        return m.ToArray();
-    }
+    private static Task<byte[]> ReadRaw(StepContext ctx) => StepArtifacts.Read(ctx, TranscribeStep.TranscriptArtifact);
 
-    private static async Task<CorrectionState> LoadState(StepContext ctx, string fingerprint, int chunkCount)
-    {
-        await using var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, StateArtifact, ctx.Ct);
-        if (s is not null)
-        {
-            try
-            {
-                var state = await JsonSerializer.DeserializeAsync<CorrectionState>(s, cancellationToken: ctx.Ct);
-                if (state is { Chunks: not null } && state.Fingerprint == fingerprint && state.Chunks.Count <= chunkCount) return state;
-            }
-            catch (JsonException) { } // A damaged state is discarded.
-        }
-        return new CorrectionState(fingerprint, []);
-    }
+    private static async Task<CorrectionState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
+        await StepArtifacts.LoadState<CorrectionState>(ctx, StateArtifact, s => s.Chunks is not null && s.Fingerprint == fingerprint && s.Chunks.Count <= chunkCount)
+        ?? new CorrectionState(fingerprint, []);
 
-    private static Task Write<T>(StepContext ctx, string name, T value) =>
-        ctx.Artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, name, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value)), ctx.Ct);
+    private static Task Write<T>(StepContext ctx, string name, T value) => StepArtifacts.WriteJson(ctx, name, value);
 }
