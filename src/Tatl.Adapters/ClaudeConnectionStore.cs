@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.DataProtection;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Tatl.Adapters.Postgres;
@@ -37,8 +36,7 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
         row.Model = model;
         if (plainToken is not null)
         {
-            row.ProtectedToken = TenantProtector.For(provider, Purpose, tenant).Protect(plainToken);
-            row.TokenLast4 = plainToken[^4..];
+            (row.ProtectedToken, row.TokenLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainToken);
             row.SavedAt = DateTimeOffset.UtcNow;
         }
 
@@ -57,15 +55,7 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
             return null;
         }
 
-        try
-        {
-            return TenantProtector.For(provider, Purpose, tenant).Unprotect(p);
-        }
-        catch (CryptographicException)
-        {
-            logger.LogWarning("The stored Claude token for tenant {Tenant} does not decrypt. Save the token again.", tenant);
-            return null;
-        }
+        return TenantProtector.TryUnprotect(provider, Purpose, tenant, p, logger, "Claude token");
     }
 
     public async Task Delete(TenantId tenant, CancellationToken ct) =>

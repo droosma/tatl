@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.DataProtection;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Tatl.Adapters.Postgres;
@@ -30,8 +29,7 @@ public sealed class SpeechConnectionStore(TatlDbContext db, IDataProtectionProvi
         }
 
         row.Endpoint = endpoint.AbsoluteUri;
-        row.ProtectedKey = TenantProtector.For(provider, Purpose, tenant).Protect(plainKey);
-        row.KeyLast4 = plainKey[^4..];
+        (row.ProtectedKey, row.KeyLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainKey);
         row.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
     }
@@ -48,15 +46,7 @@ public sealed class SpeechConnectionStore(TatlDbContext db, IDataProtectionProvi
             return null;
         }
 
-        try
-        {
-            return TenantProtector.For(provider, Purpose, tenant).Unprotect(p);
-        }
-        catch (CryptographicException)
-        {
-            logger.LogWarning("The stored Speech key for tenant {Tenant} does not decrypt. Save the key again.", tenant);
-            return null;
-        }
+        return TenantProtector.TryUnprotect(provider, Purpose, tenant, p, logger, "Speech key");
     }
 
     public async Task Delete(TenantId tenant, CancellationToken ct) =>
