@@ -90,6 +90,26 @@ public class QuestionsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Another_tenants_answers_post_writes_no_file_and_queues_nothing()
+    {
+        var r = await Awaiting();
+        await (await SignedIn("2")).PostAsync($"/api/recordings/{r.Id}/answers", Json("a", "b"));
+        Assert.False(File.Exists(AnswersPath(r)));
+        Assert.Equal(RecordingState.AwaitingAnswers, recordings.Items[r.Id].State);
+    }
+
+    [Fact]
+    public async Task Title_edit_in_AwaitingAnswers_keeps_the_state_and_the_questions()
+    {
+        var r = await Awaiting();
+        var client = await SignedIn("1");
+        var patch = await client.PatchAsync($"/api/recordings/{r.Id}", JsonContent.Create(new { title = "New title" }));
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        Assert.Equal(RecordingState.AwaitingAnswers, recordings.Items[r.Id].State);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/recordings/{r.Id}/questions")).StatusCode);
+    }
+
+    [Fact]
     public async Task Post_answers_keeps_known_answers_and_queues()
     {
         var r = await Awaiting();

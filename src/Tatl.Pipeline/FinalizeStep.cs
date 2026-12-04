@@ -93,12 +93,5 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         catch (JsonException) { return null; } // A damaged file counts as no answers.
     }
 
-    private static async Task<byte[]?> Read(StepContext ctx, string name)
-    {
-        await using var s = await ctx.Artifacts.OpenRead(ctx.Recording.Tenant, ctx.Recording.Id, name, ctx.Ct);
-        if (s is null) return null;
-        var m = new MemoryStream();
-        await s.CopyToAsync(m, ctx.Ct);
-        return m.ToArray();
-    }
+    private static Task<byte[]?> Read(StepContext ctx, string name) => StepArtifacts.TryRead(ctx, name);
 }

@@ -65,6 +65,14 @@ public sealed class ClaudeCliTests : IDisposable
         Assert.False(Directory.Exists(lines[1]));
     }
 
+    [Fact]
+    public void Nonzero_exit_without_error_flag_keeps_model_text_out_of_the_detail()
+    {
+        var r = ClaudeResult.Parse(new(2, """{"result":"SECRET MODEL ANSWER"}""", ""));
+        Assert.Equal(ClaudeResultKind.Error, r.Kind);
+        Assert.DoesNotContain("SECRET", r.ErrorDetail);
+    }
+
     [Theory]
     [InlineData(401, ClaudeResultKind.AuthFailure)]
     [InlineData(403, ClaudeResultKind.AuthFailure)]
