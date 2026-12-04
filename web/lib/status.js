@@ -1,4 +1,4 @@
-const FINAL = ['Done', 'Failed'];
+const FINAL = ['Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
 const REASONS = {
@@ -17,6 +17,11 @@ const REASONS = {
   'claude-unavailable': { text: 'Claude did not answer in time. Try again later.' },
   'claude-failed': { text: 'Claude could not correct the transcript. Try again. The server log has details.' },
   internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
+};
+
+const LABELS = {
+  BlockedAuth: 'Waiting for a Claude token',
+  BlockedQuota: 'Waiting for the Claude usage limit',
 };
 
 export function reasonView(code) {
@@ -39,14 +44,22 @@ export function viewModel(recording) {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
   return {
-    label: recording.state,
+    label: LABELS[recording.state] ?? recording.state,
     reason,
-    showRetry: failed || recording.transcriptOutdated === true,
+    showRetry: failed || blocked || recording.transcriptOutdated === true,
     retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
     showAccept: truncated,
-    showDownload: recording.state === 'Done',
+    showRawDownload: recording.artifacts?.raw === true,
+    showCorrectedDownload: recording.artifacts?.corrected === true,
     poll: !FINAL.includes(recording.state),
   };
+}
+
+/** Rows for the Corrections table and the gaps text (null when no line was skipped). */
+export function correctionRows(file) {
+  const rows = (file?.changes ?? []).map((c) => ({ line: c.line, before: c.before, after: c.after }));
+  const skipped = file?.skipped ?? [];
+  return { rows, gapsText: skipped.length ? `Corrected with gaps: lines ${skipped.join(', ')} were not corrected.` : null };
 }

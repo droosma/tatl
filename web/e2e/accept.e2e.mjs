@@ -17,7 +17,7 @@ test('speech-truncated shows the coverage; Accept anyway ends in Done with the d
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: current }));
   await page.route('**/api/recordings/t1/accept-transcript', (route) => {
     accepted++;
-    current = { ...RECORDING, state: 'Done', failureReason: null, failureDetail: null };
+    current = { ...RECORDING, state: 'Done', failureReason: null, failureDetail: null, artifacts: { raw: true, corrected: false } };
     route.fulfill({ json: current });
   });
   await page.goto(`${base}/recording.html?id=t1`);

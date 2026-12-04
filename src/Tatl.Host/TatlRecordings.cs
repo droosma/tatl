@@ -30,6 +30,13 @@ public static class TatlRecordings
         }
     }
 
+    private static readonly Dictionary<string, string> Served = new()
+    {
+        [TranscribeStep.TranscriptArtifact] = "text/plain; charset=utf-8",
+        [CorrectStep.CorrectedArtifact] = "text/plain; charset=utf-8",
+        [CorrectStep.CorrectionsArtifact] = "application/json",
+    };
+
     public static void MapTatlRecordings(this WebApplication app)
     {
         var group = app.MapGroup("/api/recordings").RequireAuthorization(TatlAuth.AllowedPolicy);
@@ -43,15 +50,15 @@ public static class TatlRecordings
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
                 ? await View(context, recording, artifacts, steps) : Results.NotFound());
 
-        // Slice 1 serves one artifact. Any other name is 404, so no file name reaches the store from the URL.
+        // Only the names in Served are downloadable. Any other name is 404, so no file name reaches the store from the URL.
         group.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
         {
             var ct = context.RequestAborted;
-            if (name != "transcript.raw.txt" || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (!Served.TryGetValue(name, out var contentType) || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             if (await artifacts.OpenRead(recording.Tenant, id, name, ct) is not { } stream) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.File(stream, "text/plain; charset=utf-8", $"{recording.Title} {name}");
+            return Results.File(stream, contentType, $"{recording.Title} {name}");
         });
 
         // Only a recording that failed as speech-truncated. The transcript comes from the stored response: no Azure call.
@@ -108,7 +115,18 @@ public static class TatlRecordings
     {
         var node = JsonSerializer.SerializeToNode(recording, context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)!.AsObject();
         node["transcriptOutdated"] = await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted);
+        node["artifacts"] = new JsonObject
+        {
+            ["raw"] = await Exists(recording, TranscribeStep.TranscriptArtifact, artifacts, context.RequestAborted),
+            ["corrected"] = await Exists(recording, CorrectStep.CorrectedArtifact, artifacts, context.RequestAborted),
+        };
         return Results.Json(node, statusCode: 200);
+    }
+
+    private static async Task<bool> Exists(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
+    {
+        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct);
+        return stream is not null;
     }
 
     private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());

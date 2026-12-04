@@ -1,4 +1,4 @@
-import { viewModel, loadError } from '/lib/status.js';
+import { viewModel, loadError, correctionRows } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
 import * as outbox from '/lib/outbox.js';
 import { sync } from '/lib/sync-boot.js';
@@ -25,10 +25,30 @@ const renderStatus = (r) => {
     $('reasonAction').hidden = !vm.reason.action;
     if (vm.reason.action) { $('reasonAction').textContent = vm.reason.action.label; $('reasonAction').href = vm.reason.action.href; }
   }
-  $('download').hidden = !vm.showDownload;
+  $('download').hidden = !vm.showRawDownload;
   $('download').href = url() + '/artifacts/transcript.raw.txt';
+  $('downloadCorrected').hidden = !vm.showCorrectedDownload;
+  $('downloadCorrected').href = url() + '/artifacts/transcript.corrected.txt';
+  showCorrections(vm.showCorrectedDownload);
   clearTimeout(timer);
   if (vm.poll) timer = setTimeout(poll, 5000);
+};
+// Cells use textContent only: the text comes from the model.
+const showCorrections = async (available) => {
+  $('corrections').hidden = !available;
+  if (!available) return;
+  const res = await fetch(url() + '/artifacts/transcript.corrections.json');
+  if (!res.ok) return;
+  const { rows, gapsText } = correctionRows(await res.json());
+  $('gaps').hidden = !gapsText;
+  $('gaps').textContent = gapsText ?? '';
+  $('noCorrections').hidden = rows.length > 0;
+  $('correctionTable').hidden = rows.length === 0;
+  $('correctionTable').tBodies[0].replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr');
+    for (const v of [r.line, r.before, r.after]) tr.appendChild(document.createElement('td')).textContent = v;
+    return tr;
+  }));
 };
 const poll = async () => {
   const res = await fetch(url());

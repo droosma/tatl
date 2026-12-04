@@ -11,6 +11,13 @@
   <button id="accept" type="button" hidden>Accept anyway</button>
   <button id="retry" type="button" hidden>Retry</button>
   <a id="download" hidden>Download raw transcript</a>
+  <a id="downloadCorrected" hidden>Download corrected transcript</a>
+</section>
+<section id="corrections" hidden>
+  <h2>Corrections</h2>
+  <p id="gaps" role="status" hidden></p>
+  <p id="noCorrections" hidden>No corrections</p>
+  <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
 </section>
 <form id="form">
   <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
