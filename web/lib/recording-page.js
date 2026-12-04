@@ -1,5 +1,5 @@
 import { viewModel, stateView, loadError, correctionRows, formatWhen } from '/lib/status.js';
-import { toPayload, toForm, fieldErrors } from '/lib/recording-form.js';
+import { toPayload, toForm, fieldErrors, localeChoices } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
 import { sync } from '/lib/sync-boot.js';
@@ -8,6 +8,12 @@ const fields = ['recordedAt', 'title', 'attendees', 'tags', 'locales'];
 const params = new URLSearchParams(location.search);
 const localId = params.get('local');
 let recordingId = params.get('id');
+const setLocales = (stored) => {
+  const { options, value } = localeChoices(stored);
+  $('locales').replaceChildren(...options.map((o) => new Option(o.text, o.value)));
+  $('locales').value = value;
+};
+setLocales();
 const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(toPayload(values())).filter(([, v]) => v !== null && v !== '' && v.length !== 0));
@@ -152,7 +158,8 @@ const show = (r) => {
   $('when').textContent = formatWhen(r.recordedAt ?? r.uploadedAt);
   renderStatus(r);
   const form = toForm(r);
-  for (const f of fields) $(f).value = form[f];
+  for (const f of fields) if (f !== 'locales') $(f).value = form[f];
+  setLocales(form.locales);
 };
 const patch = (body) => fetch(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 

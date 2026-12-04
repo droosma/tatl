@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toPayload, toForm, fieldErrors } from './recording-form.js';
+import { toPayload, toForm, fieldErrors, localeChoices, LOCALE_OPTIONS } from './recording-form.js';
 
 test('toPayload trims and splits attendees and tags', () => {
   const p = toPayload({ recordedAt: '2026-10-22T14:08', title: '  Oplevering Kozijnen ', attendees: ' Jan ,Piet,, ', tags: ' Vertimart, Kozijnen ,', locales: ' nl-NL ' });
@@ -38,4 +38,18 @@ test('toForm keeps seconds and toPayload normalizes locales', () => {
   const p = toPayload({ ...toForm(rec), locales: 'nl-NL, en-US' });
   assert.equal(p.locales, 'nl-NL,en-US');
   assert.equal(p.clearRecordedAt, false);
+});
+
+test('localeChoices selects a known option after normalizing', () => {
+  const c = localeChoices('nl-NL, en-US');
+  assert.equal(c.value, 'nl-NL,en-US');
+  assert.equal(c.options, LOCALE_OPTIONS);
+  assert.equal(localeChoices(undefined).value, 'nl-NL,en-US');
+});
+
+test('localeChoices adds an unknown value as an extra option and toPayload keeps it', () => {
+  const c = localeChoices('en-US,de-DE');
+  assert.deepEqual(c.options.at(-1), { value: 'en-US,de-DE', text: 'en-US,de-DE' });
+  assert.equal(c.options.length, LOCALE_OPTIONS.length + 1);
+  assert.equal(toPayload({ recordedAt: '', title: 'x', attendees: '', tags: '', locales: c.value }).locales, 'en-US,de-DE');
 });

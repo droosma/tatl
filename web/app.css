@@ -208,7 +208,7 @@ nav a { padding: 0 var(--s2); }
 
 /* --- forms --- */
 label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
-input, textarea {
+input, textarea, select {
   display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
   font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-control);
 }
