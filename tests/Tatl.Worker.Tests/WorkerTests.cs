@@ -76,6 +76,14 @@ public class WorkerTests
         }
     }
 
+    private sealed class Pauses : IPipelineStep
+    {
+        public string Name => "pause";
+        public RecordingState RunningState => RecordingState.Summarizing;
+        public Task<string> Fingerprint(StepContext ctx) => Task.FromResult("f");
+        public Task<StepResult> Run(StepContext ctx) => Task.FromResult(new StepResult("x", RecordingState.AwaitingAnswers));
+    }
+
     private TimeSpan renew = TimeSpan.FromMinutes(5);
 
     private (Worker, Jobs, Repo) Setup(params IPipelineStep[] steps)
@@ -101,6 +109,17 @@ public class WorkerTests
         Assert.Equal("yes", jobs.Completed);
         Assert.Equal(RecordingState.Done, repo.Item!.State);
         Assert.False(await worker.ProcessOne(default));
+    }
+
+    [Fact]
+    public async Task A_paused_pipeline_completes_the_job()
+    {
+        var (worker, jobs, repo) = Setup(new Pauses());
+        await worker.ProcessOne(default);
+        Assert.Equal("yes", jobs.Completed);
+        Assert.Null(jobs.Failed);
+        Assert.Null(jobs.Deferred);
+        Assert.Equal(RecordingState.AwaitingAnswers, repo.Item!.State);
     }
 
     [Fact]

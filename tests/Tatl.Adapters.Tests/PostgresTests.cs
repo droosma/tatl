@@ -278,6 +278,18 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Retry_from_AwaitingAnswers_needs_no_live_job()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.AwaitingAnswers);
+        var repo = new PostgresRecordingRepository(NewDb());
+        Assert.True(await repo.TryMarkQueuedForRetry(One, r.Id, default));
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync(j => j.RecordingId == r.Id && j.Status == "Pending"));
+        Assert.False(await repo.TryMarkQueuedForRetry(One, r.Id, default));
+        Assert.True(await repo.TryMarkQueuedForRetry(One, (await AddRecording(RecordingState.Correcting)).Id, default));
+    }
+
+    [Fact]
     public async Task Renewed_lease_is_not_leased_by_a_second_worker()
     {
         await Migrate();

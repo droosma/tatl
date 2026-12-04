@@ -4,9 +4,15 @@ namespace Tatl.Core.Pipeline;
 
 public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct);
 
-public static class PipelineSteps { public const string Correct = "correct"; }
+public static class PipelineSteps
+{
+    public const string Correct = "correct";
+    public const string Summarize = "summarize";
+    public const string Finalize = "finalize";
+}
 
-public sealed record StepResult(string ArtifactName);
+/// <summary>A step sets <paramref name="WaitIn"/> to pause the recording for owner input. The runner stores no step record and stops.</summary>
+public sealed record StepResult(string ArtifactName, RecordingState? WaitIn = null);
 
 public interface IPipelineStep
 {
@@ -89,6 +95,12 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
                 recording = await SetState(recording, step.RunningState, null, null, ct);
                 var result = await step.Run(ctx with { Recording = recording });
+                if (result.WaitIn is { } wait)
+                {
+                    await SetState(recording, wait, null, null, ct);
+                    return;
+                }
+
                 await store.Put(recording.Tenant, new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
             }
 

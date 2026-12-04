@@ -91,7 +91,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
-              AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Done')
+              AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'Converting', 'Transcribing', 'Correcting', 'Summarizing', 'AwaitingAnswers', 'Finalizing', 'Done')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
             """, ct);
