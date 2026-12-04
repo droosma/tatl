@@ -3,6 +3,18 @@ namespace Tatl.Pipeline;
 /// <summary>The CLI's summary prompts, word for word (summarizer.py).</summary>
 public static class SummaryPrompts
 {
+    public static string Base { get; } = Read("summary-base.md");
+
+    public static string MeetingType { get; } = Read("type-meeting.md");
+
+    public static string Compose(string baseLayer, string typeLayer) => $"{baseLayer}\n\n## Output type\n\n{typeLayer.Trim()}\n";
+
+    private static string Read(string name)
+    {
+        using var s = typeof(SummaryPrompts).Assembly.GetManifestResourceStream($"Tatl.Pipeline.Prompts.{name}")!;
+        return new System.IO.StreamReader(s, System.Text.Encoding.UTF8).ReadToEnd().Replace("\r\n", "\n");
+    }
+
     public const string FactExtraction = """
 You are performing the coverage pass for a meeting summary.
 Extract an exhaustive, chronological fact ledger from this transcript chunk. The transcript
@@ -61,7 +73,7 @@ Revise the draft so that:
 Keep the requested Markdown structure, deduplicate repeated facts, and return only the complete
 revised summary. Put low-impact garbled wording and uncertain names in Transcript Quality Review,
 not Clarification Questions. Do not ask the participant to validate an inference unsupported by
-the transcript; remove the inference instead. Include no more than three clarification questions.
+the transcript; remove the inference instead. Keep every clarification question that meets the material rule, and remove the rest.
 Prefix every retained question with the literal marker [MATERIAL]. Questions without material
 impact must not receive this marker and must be removed.
 Do not guess the canonical spelling of a proper noun or merge similarly named people. If a
