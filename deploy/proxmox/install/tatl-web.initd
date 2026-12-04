@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034,SC1091 # openrc-run reads these variables
+# Tatl web host. Installed as /etc/init.d/tatl-web by tatl.sh.
+# Runs as the user tatl (no shell, no home). Config: /etc/tatl/tatl.env (root:tatl, 0640).
+
+name="tatl-web"
+description="Tatl web host (ASP.NET Core)"
+supervisor="supervise-daemon"
+command="/usr/bin/dotnet"
+command_args="/opt/tatl/current/app/Tatl.Host.dll"
+command_user="tatl:tatl"
+directory="/opt/tatl/current/app"
+output_log="/var/log/tatl/web.log"
+error_log="/var/log/tatl/web.log"
+respawn_delay=5
+
+depend() {
+	need postgresql
+	use net
+	need nftables
+}
+
+start_pre() {
+	# The log folder belongs to root; the service owns only its own file.
+	checkpath -d -m 0755 -o root:root /var/log/tatl
+	checkpath -f -m 0640 -o tatl:tatl /var/log/tatl/web.log
+	set -a
+	. /etc/tatl/tatl.env
+	set +a
+}

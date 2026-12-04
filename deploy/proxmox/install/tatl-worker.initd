@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034,SC1091 # openrc-run reads these variables
+# Tatl pipeline worker. Installed as /etc/init.d/tatl-worker by tatl.sh.
+# Runs as the user tatl-worker (no shell). Its home /var/lib/tatl-worker holds the Claude Code state.
+# Config: /etc/tatl/worker.env (root:tatl-worker, 0640).
+
+name="tatl-worker"
+description="Tatl pipeline worker (transcription, Claude Code summary)"
+supervisor="supervise-daemon"
+command="/usr/bin/dotnet"
+command_args="/opt/tatl/current/worker/Tatl.Worker.dll"
+command_user="tatl-worker:tatl-worker"
+directory="/opt/tatl/current/worker"
+output_log="/var/log/tatl/worker.log"
+error_log="/var/log/tatl/worker.log"
+# The host (user tatl, group tatl-data) must read the artifacts that the worker writes.
+umask=007
+respawn_delay=5
+
+depend() {
+	need postgresql
+	use net dns
+	need nftables
+}
+
+start_pre() {
+	checkpath -d -m 0755 -o root:root /var/log/tatl
+	checkpath -f -m 0640 -o tatl-worker:tatl-worker /var/log/tatl/worker.log
+	checkpath -d -m 0700 -o tatl-worker:tatl-worker /var/lib/tatl-worker
+	set -a
+	. /etc/tatl/worker.env
+	set +a
+}
