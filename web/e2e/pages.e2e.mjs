@@ -460,6 +460,8 @@ test('Done with summaryOutdated shows Summarize again and typeDeleted shows its 
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Summarize again' }).waitFor();
   await page.getByText('Type deleted, the summary keeps its text.').waitFor();
+  await context.close();
+});
 
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
 const liveSocket = async (page) => {
