@@ -42,6 +42,12 @@ export function stateView(state) {
   return STATES[state] ?? row(state, state, '', 'listening', 'work', null);
 }
 
+/** The one date format of the pages. withTime false gives the date only. */
+export function formatWhen(value, withTime = true) {
+  const time = withTime ? { hour: '2-digit', minute: '2-digit' } : {};
+  return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...time });
+}
+
 export function reasonView(code) {
   return REASONS[code] ?? { text: 'The job failed for an unknown reason. Try again.' };
 }

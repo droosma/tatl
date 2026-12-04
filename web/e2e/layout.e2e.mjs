@@ -6,7 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { base, browser } from './harness.mjs';
 
 const FAILED = {
-  id: 'f1', state: 'Failed', failureReason: 'speech-auth', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z',
+  id: 'f1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, failureDetail: null, state: 'Failed', failureReason: 'speech-auth', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z',
   uploadedAt: '2026-12-01T10:05:00Z', attendees: ['Ann', 'Bob'], tags: ['weekly'], locales: 'nl-NL,en-US',
 };
 
@@ -71,11 +71,27 @@ for (const scheme of ['light', 'dark']) {
   }
 }
 
-test('the fairy does not animate under reduced motion', async () => {
+test('no element animates under reduced motion', async () => {
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.goto(`${base}/settings.html`);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.fairy, .brand img')).animationName), 'none');
+  await page.waitForFunction(() => document.querySelector('.fairy, .brand img'));
+  const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+  assert.equal(running, 0);
+  await context.close();
+});
+
+test('install: the manifest loads and every icon answers 200 image/png', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const manifest = await (await page.request.get(`${base}/manifest.webmanifest`)).json();
+  const purposes = manifest.icons.map((i) => i.purpose);
+  assert.ok(purposes.includes('maskable') && purposes.includes('any'));
+  for (const icon of manifest.icons) {
+    const response = await page.request.get(base + icon.src);
+    assert.equal(response.status(), 200, icon.src);
+    assert.equal(response.headers()['content-type'], 'image/png', icon.src);
+  }
   await context.close();
 });
