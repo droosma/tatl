@@ -15,6 +15,7 @@
   <div><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p></div>
   <ol id="steps" class="steps" role="list" aria-label="" hidden><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li></ol>
   <p id="upload" class="wide" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+  <p id="startRow" class="wide" hidden><label for="startType">Type</label> <select id="startType"></select> <button id="start" class="primary" type="button">Start</button></p>
   <p id="reason" class="wide reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
   <div class="wide actions"><button id="retry" class="primary" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept anyway</button></div>
 </section>
@@ -31,6 +32,7 @@
   <h2 id="filesHeading">Files</h2>
   <div class="actions"><button id="copySummary" class="primary" type="button" hidden>Copy summary</button></div>
   <p id="copyStatus" class="meta" role="status"></p>
+  <p id="typeDeleted" class="meta" hidden>Type deleted, the summary keeps its text.</p>
   <ul class="files">
     <li><a id="downloadSummary" hidden><span class="glyph g-download" aria-hidden="true"></span>Download summary</a></li>
     <li><a id="downloadCorrected" hidden><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
@@ -47,6 +49,7 @@
   <h2>Details</h2>
   <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
   <p><label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></p>
+  <p><label for="type">Output type</label><select id="type"></select> <span id="e-typeid" role="alert"></span></p>
   <p><label for="attendees">Attendees (comma separated)</label><input id="attendees"> <span id="e-attendees" role="alert"></span></p>
   <p><label for="tags">Tags (comma separated)</label><input id="tags"> <span id="e-tags" role="alert"></span></p>
   <p><label for="locales">Language</label><select id="locales"></select> <span id="e-locales" role="alert"></span></p>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toPayload, toForm, fieldErrors, localeChoices, LOCALE_OPTIONS } from './recording-form.js';
+import { toPayload, toForm, fieldErrors, localeChoices, LOCALE_OPTIONS, typeChoices } from './recording-form.js';
 
 test('toPayload trims and splits attendees and tags', () => {
   const p = toPayload({ recordedAt: '2026-10-22T14:08', title: '  Oplevering Kozijnen ', attendees: ' Jan ,Piet,, ', tags: ' Vertimart, Kozijnen ,', locales: ' nl-NL ' });
@@ -52,4 +52,20 @@ test('localeChoices adds an unknown value as an extra option and toPayload keeps
   assert.deepEqual(c.options.at(-1), { value: 'en-US,de-DE', text: 'en-US,de-DE' });
   assert.equal(c.options.length, LOCALE_OPTIONS.length + 1);
   assert.equal(toPayload({ recordedAt: '', title: 'x', attendees: '', tags: '', locales: c.value }).locales, 'en-US,de-DE');
+});
+
+test('an empty type clears the type and a chosen type sends typeId', () => {
+  const base = { recordedAt: '', title: 'x', attendees: '', tags: '', locales: 'nl-NL' };
+  assert.equal(toPayload({ ...base, type: '' }).clearTypeId, true);
+  assert.equal(toPayload({ ...base, type: '' }).typeId, undefined);
+  const p = toPayload({ ...base, type: 'T1' });
+  assert.equal(p.typeId, 'T1');
+  assert.equal(p.clearTypeId, false);
+});
+
+test('typeChoices starts with Choose later and shows a deleted current type', () => {
+  const types = [{ id: 'T1', name: 'Meeting' }];
+  assert.deepEqual(typeChoices(types, 'T1'), { options: [{ value: '', text: 'Choose later' }, { value: 'T1', text: 'Meeting' }], value: 'T1' });
+  assert.equal(typeChoices(types, undefined).value, '');
+  assert.deepEqual(typeChoices(types, 'GONE').options.at(-1), { value: 'GONE', text: '(deleted)' });
 });

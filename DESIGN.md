@@ -275,6 +275,7 @@ Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as S
 - Direction: a night sky with gold fairy light in dark mode. Paper with indigo ink in light mode.
 - Voice: first person, one line. Use it only for state lines and empty states. Errors stay plain.
 - IP rule: Tatl and Zelda are Nintendo trademarks. All art is original: a gold light with four wings, a sparkle trail and a night sky. Do not copy or trace Nintendo sprites, the Triforce, Hylian script, logos or character designs. Do not add game quotes to the copy.
+- IP exception: the owner made an explicit exception (2026-12-04) to the no-game-quote rule, for the one fairy line "Hey, listen!" of `AwaitingType`. No other game quotes.
 - Reference: [`docs/design/mockup.html`](docs/design/mockup.html) and [`docs/design/tokens.css`](docs/design/tokens.css).
 
 ## Not in scope now

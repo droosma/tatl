@@ -30,7 +30,7 @@ const STATES = {
   Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3),
   Summarizing: row('Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4),
   AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4),
-  AwaitingType: row('Waiting for a type', 'Needs you', 'Pick what I should write.', 'waiting', 'attn', 4),
+  AwaitingType: row('Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4),
   AwaitingDetails: row('Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1),
   Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4),
   Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5),
@@ -70,13 +70,14 @@ export function viewModel(recording) {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
   const noSummary = recording.state === 'Done' && recording.artifacts?.summary === false;
+  const outdated = recording.state === 'Done' && recording.summaryOutdated === true;
   const poll = !FINAL.includes(recording.state);
   return {
     ...stateView(recording.state),
     busy: poll,
     reason,
-    showRetry: failed || blocked || recording.transcriptOutdated === true || noSummary,
-    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : noSummary ? 'Summarize' : 'Retry',
+    showRetry: failed || blocked || recording.transcriptOutdated === true || noSummary || outdated,
+    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Summarize again' : noSummary ? 'Summarize' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
     showAccept: truncated,

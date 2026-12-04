@@ -140,7 +140,7 @@ nav a { padding: 0 var(--s2); }
 
 /* --- tones: one meaning per color --- */
 .tone-work { --tone: var(--info); --tone-bg: var(--info-bg); }
-.tone-attn { --tone: var(--attn); --tone-bg: var(--attn-bg); }
+.tone-attn, .tone-you { --tone: var(--attn); --tone-bg: var(--attn-bg); }
 .tone-ok   { --tone: var(--ok); --tone-bg: var(--ok-bg); }
 .tone-bad  { --tone: var(--danger); --tone-bg: var(--danger-bg); }
 .chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--tone); background: var(--tone-bg); white-space: nowrap; }
