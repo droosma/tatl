@@ -75,7 +75,7 @@ grep -q pvesh "$LOG" && fail "backup job created with var_backup=no"
 echo "ok: install"
 
 # update
-var_ctid= run --update 9201 --tarball "$tgz" || fail "update failed: $(cat "$T/out")"
+var_ctid='' run --update 9201 --tarball "$tgz" || fail "update failed: $(cat "$T/out")"
 grep -q "pct push 9201 $tgz /root/tatl-update/" "$LOG" || fail "tarball not pushed"
 grep -q "pct push 9201 $tgz.sha256 " "$LOG" || fail ".sha256 not pushed"
 grep -q "pct exec 9201 -- sh -c .*tatl-update --from" "$LOG" || fail "tatl-update not run"
