@@ -2,6 +2,7 @@ import { viewModel, stateView, loadError, correctionRows, formatWhen } from '/li
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
+import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 const $ = (id) => document.getElementById(id);
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
@@ -26,6 +27,7 @@ const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
 let timer, retryConfirm;
+const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
 const renderStatus = (r) => {
   const vm = viewModel(r);
   $('state').textContent = vm.label;
@@ -66,7 +68,7 @@ const renderStatus = (r) => {
   $('form').hidden = vm.showQuestions;
   showQuestions(vm.showQuestions);
   clearTimeout(timer);
-  if (vm.poll) timer = setTimeout(poll, 5000);
+  if (vm.poll) timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
 // Cells use textContent only: the text comes from the model.
 const showCorrections = async (available) => {
@@ -143,7 +145,7 @@ const poll = async () => {
   const res = await fetch(url());
   if (res.ok) renderStatus(await res.json());
   else if (res.status === 401 || res.status === 404) { $('status').textContent = loadError(res.status); setFormEnabled(false); }
-  else timer = setTimeout(poll, 5000);
+  else timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
 const setFormEnabled = (on) => { for (const el of $('form').elements) el.disabled = !on; };
 $('start').addEventListener('click', async () => {

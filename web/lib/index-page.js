@@ -1,5 +1,6 @@
 import { stateView, formatWhen } from '/lib/status.js';
 import { addToOutbox } from '/lib/outbox.js';
+import { connectLive } from '/lib/live.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -22,6 +23,7 @@ function rowFor(r) {
   main.append(el('span', 'row-title', r.title), el('span', 'row-meta', when(r)));
   a.append(orb, main, el('span', `chip tone-${view.tone}`, view.chip));
   li.append(a);
+  li.dataset.id = r.id;
   return li;
 }
 
@@ -31,6 +33,32 @@ $('pick').addEventListener('change', async (event) => {
   for (const file of event.target.files) ids.push(await addToOutbox(file));
   if (ids.length) location.href = `/add.html?local=${ids[0]}`;
 });
+
+let records = [];
+let reloading = false;
+// Draws the list. false when it did not load.
+async function loadList() {
+  const list = await fetch('/api/recordings');
+  if (list.status === 403) { $('denied').hidden = false; return false; }
+  if (!list.ok) { $('loadError').hidden = false; return false; }
+  records = await list.json();
+  $('recordings').replaceChildren(...records.map(rowFor));
+  $('empty').hidden = records.length > 0;
+  return true;
+}
+
+// A state message changes one row in place. An id the list does not know reloads the list once.
+async function onLive(m) {
+  if (m.type !== 'state') return;
+  const known = records.find((r) => r.id === m.id);
+  if (known) {
+    known.state = m.state;
+    $('recordings').querySelector(`[data-id="${CSS.escape(m.id)}"]`)?.replaceWith(rowFor(known));
+  } else if (!reloading) {
+    reloading = true;
+    try { await loadList(); } finally { reloading = false; }
+  }
+}
 
 fetch('/.auth/me').then(async (response) => {
   const user = $('user');
@@ -42,12 +70,8 @@ fetch('/.auth/me').then(async (response) => {
   } else if (response.ok) {
     const me = await response.json();
     user.textContent = `Signed in as ${me.displayName ?? me.userId}`;
-    const list = await fetch('/api/recordings');
-    if (list.status === 403) { $('denied').hidden = false; return; }
-    if (!list.ok) { $('loadError').hidden = false; return; }
-    const rows = await list.json();
-    $('recordings').append(...rows.map(rowFor));
+    if (!(await loadList())) return;
     $('add').hidden = false;
-    $('empty').hidden = rows.length > 0;
+    connectLive(onLive);
   }
 });
