@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title>
 <link rel="stylesheet" href="/app.css"></head>
-<body>
+<body hidden>
 <h1>Azure Speech</h1>
 <nav><a href="/">Home</a><form method="post" action="/.auth/logout"><button type="submit">Sign out</button></form></nav>
 <p id="current">Loading…</p>
@@ -23,6 +23,6 @@
   <button type="button" id="claude-delete">Delete</button>
 </form>
 <p id="claude-status" role="status"></p>
-<script type="module" src="/lib/settings-page.js"></script>
+<script type="module" src="/lib/settings-boot.js"></script>
 </body>
 </html>
