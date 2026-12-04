@@ -138,7 +138,7 @@ Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported:
 | Claude token question | Each user saves their own token in Settings (per-tenant). No token is in the env files |
 | `release-notes.sh`, arm64 build | Not needed for the first install |
 | Worker heartbeat in the health wait | Tatl waits for `/health` and for the worker service to run |
-| `squirrel-onlink6.sh` (reject worker output to on-link IPv6 prefixes) | **Not yet ported.** On a SLAAC network the fixed private ranges in `tatl.nft` do not cover the global prefix. Tracked in #116. Until it is done, give the container no global IPv6 address |
+| `squirrel-onlink6.sh` (reject worker output to on-link IPv6 prefixes) | Ported as `tatl-onlink6.sh`. The worker start runs it and rejects the worker user's traffic to every on-link IPv6 prefix. Restart `tatl-worker` after the router announces a new prefix |
 
 ## nginx and Cloudflare
 

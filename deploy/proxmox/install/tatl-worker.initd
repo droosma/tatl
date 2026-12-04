@@ -27,6 +27,7 @@ start_pre() {
 	checkpath -d -m 0755 -o root:root /var/log/tatl
 	checkpath -f -m 0640 -o tatl-worker:tatl-worker /var/log/tatl/worker.log
 	checkpath -d -m 0700 -o tatl-worker:tatl-worker /var/lib/tatl-worker
+	/usr/local/lib/tatl/tatl-onlink6.sh || return 1
 	set -a
 	. /etc/tatl/worker.env
 	set +a
