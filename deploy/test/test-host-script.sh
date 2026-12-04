@@ -17,6 +17,11 @@ echo "$(basename "$0") $*" >> "$LOG"
 case "$(basename "$0") $1" in
     "pct list") printf 'VMID Status Name\n9100 running other\n' ;;
     "pveam list") echo "local:vztmpl/alpine-3.23-default_20260101_amd64.tar.xz" ;;
+    "pct exec")
+        # Real pct exec has PATH=/sbin:/bin:/usr/sbin:/usr/bin: a bare tatl-* command is not found (exit 127).
+        if printf '%s\n' "$*" | grep -Eq '(^|[ ;"'"'"'])tatl-(status|update|rollback|backup)( |$)'; then
+            echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
+        fi ;;
     "pct push") case "$4" in *"/answers") cp "$3" "$LOG.answers" ;; esac ;;
 esac
 exit 0
@@ -70,7 +75,7 @@ grep -q "s3cret" "$LOG" && fail "a secret is in the command arguments"
 grep -q "s3cret" "$LOG.answers" || fail "answers file lacks the secret"
 grep -q "pct push 9201 .*/answers /root/tatl-setup/answers --perms 0600" "$LOG" || fail "answers not pushed with mode 0600"
 grep -q -- "tatl-install.sh\" --answers" "$LOG" || fail "installer did not run"
-grep -q "pct exec 9201 -- tatl-status" "$LOG" || fail "no tatl-status"
+grep -q "pct exec 9201 -- /usr/local/bin/tatl-status" "$LOG" || fail "no tatl-status"
 grep -q pvesh "$LOG" && fail "backup job created with var_backup=no"
 echo "ok: install"
 
@@ -78,7 +83,7 @@ echo "ok: install"
 var_ctid='' run --update 9201 --tarball "$tgz" || fail "update failed: $(cat "$T/out")"
 grep -q "pct push 9201 $tgz /root/tatl-update/" "$LOG" || fail "tarball not pushed"
 grep -q "pct push 9201 $tgz.sha256 " "$LOG" || fail ".sha256 not pushed"
-grep -q "pct exec 9201 -- sh -c .*tatl-update --from" "$LOG" || fail "tatl-update not run"
+grep -q "pct exec 9201 -- sh -c .*/usr/local/bin/tatl-update --from" "$LOG" || fail "tatl-update not run"
 grep -q "pct create" "$LOG" && fail "update created a container"
 echo "ok: update"
 

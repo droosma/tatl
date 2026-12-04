@@ -97,7 +97,7 @@ two system users without a login shell (`tatl` for the web host, `tatl-worker` f
 
 ## Update and rollback
 
-From the Proxmox host, push the new release files and run `tatl-update --from` in the container:
+From the Proxmox host, push the new release files and run `/usr/local/bin/tatl-update --from` in the container:
 
 ```bash
 bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
@@ -105,7 +105,7 @@ bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
 
 The container checks the checksum and the version, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
-The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- tatl-rollback`. Run it again to switch forward.
+The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations.
 
 ## Change the config
