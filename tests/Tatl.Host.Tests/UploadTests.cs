@@ -50,6 +50,14 @@ public sealed class MemoryRecordings : IRecordingRepository
         Requeued.Add(tenant);
         return Task.FromResult(RequeueCount);
     }
+    public Task<bool?> ConfirmDetails(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult<bool?>(null);
+        var queue = r.State == RecordingState.AwaitingDetails;
+        Items[id] = r with { DetailsConfirmed = true, State = queue ? RecordingState.Queued : r.State };
+        return Task.FromResult<bool?>(queue);
+    }
+    public Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct) => Task.FromResult(0);
     public bool LiveJob;
     public readonly List<Guid> Retried = [];
     public Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)

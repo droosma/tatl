@@ -36,6 +36,8 @@ public class WorkerTests
         public Task QueueUploaded(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TryMarkQueuedForRetry(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Task<int> RequeueForCorrection(TenantId t, CancellationToken ct) => Task.FromResult(0);
+        public Task<bool?> ConfirmDetails(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<bool?>(null);
+        public Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class NoSteps : IStepStore, IArtifactStore

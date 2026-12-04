@@ -162,6 +162,10 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("content_type");
 
+                    b.Property<bool>("DetailsConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("details_confirmed");
+
                     b.Property<double?>("FailureDetail")
                         .HasColumnType("double precision")
                         .HasColumnName("failure_detail");

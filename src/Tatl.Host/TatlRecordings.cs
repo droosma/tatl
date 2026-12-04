@@ -127,6 +127,15 @@ public static class TatlRecordings
             return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
         });
 
+        // 202 when it queued the recording, 204 when it only set the flag.
+        group.MapPost("/{id:guid}/confirm", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository) =>
+            await repository.ConfirmDetails(Tenant(context), id, context.RequestAborted) switch
+            {
+                null => Results.NotFound(),
+                true => Results.Accepted(),
+                false => Results.NoContent(),
+            });
+
         // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
         group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,

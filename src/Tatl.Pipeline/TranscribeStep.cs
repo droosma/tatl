@@ -34,6 +34,8 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
     public async Task<StepResult> Run(StepContext ctx)
     {
         var rec = ctx.Recording;
+        // The owner may still change the locales: wait for the confirm, so no Azure call is wasted.
+        if (!rec.DetailsConfirmed) return new StepResult(TranscriptArtifact, RecordingState.AwaitingDetails);
         var connection = await connections.Get(rec.Tenant, ctx.Ct);
         var key = connection is null ? null : await connections.UnprotectKey(rec.Tenant, ctx.Ct);
         if (connection is null || key is null) throw new PipelineFailure(FailureCode.SpeechNotConfigured, "No Speech connection or key.");
