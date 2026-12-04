@@ -66,6 +66,24 @@ public class EdgeTests
     }
 
     [Fact]
+    public async Task Installer_env_key_makes_the_proxy_trusted()
+    {
+        // The key exactly as tatl-install.sh writes it into /etc/tatl/tatl.env.
+        Environment.SetEnvironmentVariable("ForwardedHeaders__KnownProxies__0", "10.0.0.206");
+        try
+        {
+            using var host = Host();
+            var response = await Client(host).SendAsync(Get("/.auth/login/github", ("X-Forwarded-Proto", "https"), ("X-Test-Remote", "10.0.0.206")));
+
+            Assert.Contains("redirect_uri=https%3A%2F%2F", response.Headers.Location!.ToString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ForwardedHeaders__KnownProxies__0", null);
+        }
+    }
+
+    [Fact]
     public async Task Forwarded_headers_from_an_unknown_remote_are_ignored()
     {
         using var host = Host();

@@ -72,6 +72,8 @@ ask() {
 # a second run keeps the values that it is not given.
 remember() {
     [ -n "${TATL_HOSTNAME:-}" ] || TATL_HOSTNAME="$(existing TATL_HOSTNAME)"
+    [ -n "${TATL_NGINX_IP:-}" ] || TATL_NGINX_IP="$(existing ForwardedHeaders__KnownProxies__0)"
+    # v0.1.0 wrote the scalar key, which the app ignores. Keep its address on update.
     [ -n "${TATL_NGINX_IP:-}" ] || TATL_NGINX_IP="$(existing ForwardedHeaders__KnownProxies)"
     [ -n "${TATL_ALLOWED_USERS:-}" ] || TATL_ALLOWED_USERS="$(existing Auth__AllowedUsers)"
     [ -n "${TATL_GH_CLIENT_ID:-}" ] || TATL_GH_CLIENT_ID="$(existing Auth__GitHub__ClientId)"
@@ -248,7 +250,7 @@ write_env() {
         line Auth__AllowedUsers "$TATL_ALLOWED_USERS"
         line Auth__GitHub__ClientId "$TATL_GH_CLIENT_ID"
         line Auth__GitHub__ClientSecret "$TATL_GH_CLIENT_SECRET"
-        line ForwardedHeaders__KnownProxies "$TATL_NGINX_IP"
+        line ForwardedHeaders__KnownProxies__0 "$TATL_NGINX_IP"
         # nginx sends the public host name; the scripts on the LXC call 127.0.0.1.
         line AllowedHosts "$TATL_HOSTNAME;localhost;127.0.0.1"
         line Database__MigrateOnStart false
