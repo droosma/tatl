@@ -174,7 +174,7 @@ install_in_container() {
         sh "$dir" "$(basename "$TARBALL")"; then
         die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
-    pve pct exec "$CTID" -- tatl-status
+    pve pct exec "$CTID" -- /usr/local/bin/tatl-status
 }
 
 update_container() {
@@ -182,7 +182,7 @@ update_container() {
     pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
     push_tarball "$dir"
     # shellcheck disable=SC2016 # $1, $2 and $? expand in the container's sh
-    pve pct exec "$CTID" -- sh -c 'dir="$1"; tatl-update --from "$dir/$2"; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")"
+    pve pct exec "$CTID" -- sh -c 'dir="$1"; /usr/local/bin/tatl-update --from "$dir/$2"; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")"
 }
 
 # A Proxmox backup job for the container. The backups hold secrets: keep them on trusted storage.
@@ -219,7 +219,7 @@ start() {
     msg "Installing $APP in LXC $CTID"
     install_in_container
     backup_job
-    msg "$APP is installed in LXC $CTID. Shell: pct enter $CTID. Status: pct exec $CTID -- tatl-status"
+    msg "$APP is installed in LXC $CTID. Shell: pct enter $CTID. Status: pct exec $CTID -- /usr/local/bin/tatl-status"
     echo "    Point nginx at the container address, port ${TATL_PORT}. See deploy/proxmox/README.md."
 }
 
