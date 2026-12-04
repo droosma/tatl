@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
@@ -35,7 +36,12 @@ public static class TatlRecordings
         [TranscribeStep.TranscriptArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectedArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectionsArtifact] = "application/json",
+        [FinalizeStep.SummaryArtifact] = "text/markdown; charset=utf-8",
     };
+
+    public sealed record AnswersPost(IReadOnlyList<string?> Answers);
+
+    private const int MaxAnswerLength = 2000;
 
     public static void MapTatlRecordings(this WebApplication app)
     {
@@ -87,6 +93,40 @@ public static class TatlRecordings
             return await repository.Get(tenant, id, ct) is { } updated ? await View(context, updated, artifacts, steps) : Results.NotFound();
         });
 
+        group.MapGet("/{id:guid}/questions", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (recording.State != RecordingState.AwaitingAnswers) return Results.Conflict();
+            var (questions, transcript) = await ReadQuestions(recording, artifacts, ct);
+            return Results.Ok(new
+            {
+                questions = questions.Select(q => new { text = q, context = SummaryText.QuestionContext(q, transcript).Select(c => new { line = c.Line, text = c.Text }) }),
+            });
+        });
+
+        group.MapPost("/{id:guid}/answers", async (Guid id, AnswersPost post, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            if (await repository.Get(tenant, id, ct) is not { } recording) return Results.NotFound();
+            if (recording.State != RecordingState.AwaitingAnswers) return Results.Conflict();
+            var answers = post.Answers ?? [];
+            if (answers.Any(a => a?.Length > MaxAnswerLength)) return Results.BadRequest();
+            var draft = await ReadAll(recording, SummarizeStep.DraftArtifact, artifacts, ct);
+            var transcript = Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct));
+            var questions = SummaryText.ExtractQuestions(Encoding.UTF8.GetString(draft));
+            if (answers.Count != questions.Count) return Results.BadRequest();
+            var items = questions.Zip(answers)
+                .Where(p => !string.IsNullOrWhiteSpace(p.Second) && !SummaryText.IsUnknownAnswer(p.Second))
+                .Select(p => new AnswerItem(WithContext(p.First, transcript), p.Second!.Trim())).ToList();
+            await artifacts.Write(tenant, id, FinalizeStep.AnswersArtifact,
+                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items))), ct);
+            return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
+        });
+
         // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
         group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
@@ -94,8 +134,9 @@ public static class TatlRecordings
         {
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
-            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed).
-            if (recording.State == RecordingState.Done && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
+            // A Done recording runs again only when its transcript no longer matches its inputs (the locales changed) or it has no summary yet.
+            if (recording.State == RecordingState.Done && await Exists(recording, FinalizeStep.SummaryArtifact, artifacts, context.RequestAborted)
+                && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted))
                 return Results.Conflict();
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         });
@@ -119,8 +160,32 @@ public static class TatlRecordings
         {
             ["raw"] = await Exists(recording, TranscribeStep.TranscriptArtifact, artifacts, context.RequestAborted),
             ["corrected"] = await Exists(recording, CorrectStep.CorrectedArtifact, artifacts, context.RequestAborted),
+            ["summary"] = await Exists(recording, FinalizeStep.SummaryArtifact, artifacts, context.RequestAborted),
         };
         return Results.Json(node, statusCode: 200);
+    }
+
+    private static async Task<byte[]> ReadAll(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
+    {
+        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) ?? throw new FileNotFoundException(name);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, ct);
+        return buffer.ToArray();
+    }
+
+    private static async Task<(IReadOnlyList<string> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        (SummaryText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, SummarizeStep.DraftArtifact, artifacts, ct))),
+            Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct)));
+
+    /// <summary>The CLI's add_transcript_context format: the question, then one "Transcript context:" block per run of lines.</summary>
+    private static string WithContext(string question, string transcript)
+    {
+        var blocks = new List<List<ContextLine>>();
+        foreach (var line in SummaryText.QuestionContext(question, transcript))
+            if (blocks.Count > 0 && blocks[^1][^1].Line + 1 == line.Line) blocks[^1].Add(line);
+            else blocks.Add([line]);
+        return question + string.Concat(blocks.Select(b =>
+            "\n     Transcript context:\n" + string.Join("\n", b.Select(c => $"       L{c.Line:D4}: {c.Text}"))));
     }
 
     private static async Task<bool> Exists(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
