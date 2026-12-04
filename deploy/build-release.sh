@@ -22,7 +22,7 @@ dotnet publish src/Tatl.Worker -c Release -r "$rid" --self-contained false -o "$
 rm -f "$stage/app/appsettings.Development.json" "$stage/worker/appsettings.Development.json"
 
 mkdir -p "$stage/app/web"
-tar -C web --exclude=node_modules --exclude=e2e --exclude='*.test.js' --exclude=package.json --exclude=package-lock.json -cf - . \
+tar -C web --exclude=node_modules --exclude=e2e --exclude=scripts --exclude='*.test.js' --exclude=package.json --exclude=package-lock.json -cf - . \
   | tar -C "$stage/app/web" -xf -
 
 dotnet tool restore
