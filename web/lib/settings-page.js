@@ -1,13 +1,20 @@
 import { expiresSoon } from './claude-expiry.js';
 const $ = (id) => document.getElementById(id);
+// ok: the connection is set. Not ok: not set, load error, or the Claude token expires soon.
+function mark(row, ok) {
+  row.className = 'current ' + (ok ? 'tone-ok' : 'tone-attn');
+  row.querySelector('.orb').hidden = false;
+  row.querySelector('.glyph').className = 'glyph ' + (ok ? 'g-done' : 'g-blocked');
+}
 async function load() {
   const response = await fetch('/api/settings/speech');
-  if (response.status === 401) { $('current').textContent = 'Sign in on the home page first.'; return; }
-  if (response.status === 403) { $('current').textContent = 'This user is not allowed.'; return; }
-  if (response.status === 404) { $('current').textContent = 'Not set.'; return; }
+  if (response.status === 401) { $('current').textContent = 'Sign in on the home page first.'; mark($('speechRow'), false); return; }
+  if (response.status === 403) { $('current').textContent = 'This user is not allowed.'; mark($('speechRow'), false); return; }
+  if (response.status === 404) { $('current').textContent = 'Not set. I cannot hear without it.'; mark($('speechRow'), false); return; }
   const c = await response.json();
   $('current').textContent = `${c.endpoint} ••••${c.keyLast4}`;
   $('endpoint').value = c.endpoint;
+  mark($('speechRow'), true);
 }
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -30,12 +37,14 @@ load();
 async function loadClaude() {
   const response = await fetch('/api/settings/claude');
   $('claude-warning').textContent = '';
-  if (response.status === 404) { $('claude-current').textContent = 'Not set.'; return; }
-  if (!response.ok) { $('claude-current').textContent = 'Could not load the Claude settings.'; return; }
+  if (response.status === 404) { $('claude-current').textContent = 'Not set. I cannot tattle without it.'; mark($('claudeRow'), false); return; }
+  if (!response.ok) { $('claude-current').textContent = 'Could not load the Claude settings.'; mark($('claudeRow'), false); return; }
   const c = await response.json();
   $('claude-current').textContent = `••••${c.tokenLast4}, model ${c.model}. Expires about ${new Date(c.expiresAbout).toLocaleDateString()}.`;
   $('claude-model').value = c.model;
-  if (expiresSoon(c.expiresAbout)) $('claude-warning').textContent = 'The token expires soon. Run claude setup-token and save the new token.';
+  const soon = expiresSoon(c.expiresAbout);
+  if (soon) $('claude-warning').textContent = 'The token expires soon. Run claude setup-token and save the new token.';
+  mark($('claudeRow'), !soon);
 }
 $('claude-form').addEventListener('submit', async (event) => {
   event.preventDefault();
