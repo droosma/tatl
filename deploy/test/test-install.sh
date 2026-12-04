@@ -127,7 +127,7 @@ check "tatl cannot read worker.env" lxc "! su -s /bin/sh tatl -c 'cat /etc/tatl/
 check "tatl-worker cannot read tatl.env" lxc "! su -s /bin/sh tatl-worker -c 'cat /etc/tatl/tatl.env'"
 check "the services cannot read migrate.env" lxc "! su -s /bin/sh tatl -c 'cat /etc/tatl/migrate.env' && ! su -s /bin/sh tatl-worker -c 'cat /etc/tatl/migrate.env'"
 check "both services connect as tatl_app and use the data root" lxc "grep -q \"^ConnectionStrings__Tatl='.*Username=tatl_app;\" /etc/tatl/tatl.env /etc/tatl/worker.env && grep -qx \"Storage__DataRoot='/var/lib/tatl/data'\" /etc/tatl/tatl.env /etc/tatl/worker.env"
-check "tatl.env has the settings of the issue" lxc "grep -qx \"Database__MigrateOnStart='false'\" /etc/tatl/tatl.env && grep -qx \"AllowedHosts='$HOST;localhost;127.0.0.1'\" /etc/tatl/tatl.env && grep -qx \"ForwardedHeaders__KnownProxies='$NGINX_IP'\" /etc/tatl/tatl.env"
+check "tatl.env has the settings of the issue" lxc "grep -qx \"Database__MigrateOnStart='false'\" /etc/tatl/tatl.env && grep -qx \"AllowedHosts='$HOST;localhost;127.0.0.1'\" /etc/tatl/tatl.env && grep -qx \"ForwardedHeaders__KnownProxies__0='$NGINX_IP'\" /etc/tatl/tatl.env"
 check "tatl_app cannot create a table" lxc "! PGPASSWORD=\$(sed -n \"s/.*Username=tatl_app;Password=\\([^;]*\\).*/\\1/p\" /etc/tatl/worker.env) psql -h 127.0.0.1 -U tatl_app -d tatl -c 'CREATE TABLE x (i int)' </dev/null"
 check "nftables has the nginx rule" lxc "nft list chain inet filter input | grep -q 'ip saddr $NGINX_IP tcp dport 8080 accept'"
 check "postgres listens on localhost only" lxc "! netstat -ltn | grep ':5432 ' | grep -vqE '127.0.0.1:5432|::1:5432'"
