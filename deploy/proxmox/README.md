@@ -7,7 +7,7 @@ The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. It nee
 |---|---|---|
 | `ct/tatl.sh` | Proxmox host | Checks the tarball, asks for the config, creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` runs `tatl-update --from` in the LXC |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
-| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-status` and the release checks |
+| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
 
 ## Before you start
@@ -104,13 +104,8 @@ bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
 ```
 
 The container checks the checksum and the version, migrates the database, switches to the new release and waits for `/health`.
-If the new release is not healthy, it stays an error: look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
-Releases are kept in `/opt/tatl/releases/`. To go back, switch the `/opt/tatl/current` link to the previous folder and restart:
-
-```bash
-pct exec 9201 -- sh -c 'ln -sfn releases/<previous version> /opt/tatl/current && rc-service tatl-web restart && rc-service tatl-worker restart'
-```
-
+If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
+The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations.
 
 ## Change the config
@@ -123,11 +118,27 @@ pct exec <ctid> -- env TATL_ALLOWED_USERS=github:12345678 bash /usr/local/lib/ta
 
 ## Backups
 
-- Inside the LXC: a nightly database dump in `/var/backups/tatl`.
+- Inside the LXC: `tatl-backup` runs every night (cron, keeps 14 of each) in `/var/backups/tatl` (0700). It writes a `pg_dump` of the database and a tar of `/etc/tatl` (the env files and `dp.pfx`). Without `dp.pfx` the stored Speech keys, Claude tokens and sessions cannot be read.
+- The data root `/var/lib/tatl/data` (audio, transcripts, summaries) is **not** in these files. It is only in the vzdump archive of the host.
 - On the host: the vzdump job that `ct/tatl.sh` offers (`pvesh`, daily, keep 7 daily and 4 weekly). Or create one in Datacenter > Backup.
-- Dumps and vzdump archives hold the cookie keys, the OAuth secret and the Claude token. Store them like secrets.
+- Dumps and vzdump archives hold the cookie keys, the OAuth secret and the database passwords. Store them like secrets.
 - Do one restore test before real use: `pct restore <new ctid> <archive> --storage local-lvm`, start it, run `tatl-status`, then destroy it.
 - Record the expiry date of the Claude token (1 year). To replace it, save the new token in Settings in the app.
+
+## Cut from Squirrel
+
+Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported:
+
+| Part | Reason |
+|---|---|
+| Download of a GitHub release (`curl`, `jq`, token-less API calls) | The host pushes a local tarball. No script downloads code from the network. Only `apk` packages, the Claude Code apk repository (key checked by SHA-256) and the Alpine template (`pveam`) come from the network |
+| `cosign` check of the build provenance (`.sigstore.json`) | The repository is private, so attestations are not available. The `.sha256` file and the `VERSION` check remain |
+| Browser extension origins (`SQUIRREL_EXTENSION_ORIGINS`) and `build-extension.sh` | Tatl has no browser extension |
+| Microsoft login settings | Tatl has GitHub login only |
+| Claude token question | Each user saves their own token in Settings (per-tenant). No token is in the env files |
+| `release-notes.sh`, arm64 build | Not needed for the first install |
+| Worker heartbeat in the health wait | Tatl waits for `/health` and for the worker service to run |
+| `squirrel-onlink6.sh` (reject worker output to on-link IPv6 prefixes) | **Not yet ported.** On a SLAAC network the fixed private ranges in `tatl.nft` do not cover the global prefix. Tracked in #116. Until it is done, give the container no global IPv6 address |
 
 ## nginx and Cloudflare
 
