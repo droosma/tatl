@@ -19,8 +19,8 @@ public sealed class PipelineOptions
     /// <summary>Path of the Claude Code CLI. The default finds it on PATH.</summary>
     public string Claude { get; set; } = "claude";
 
-    /// <summary>The CLI version the worker expects. Empty means no pin.</summary>
-    public string ClaudeVersion { get; set; } = "";
+    /// <summary>The CLI version the worker expects. Empty means no pin. The claude-live workflow installs this version.</summary>
+    public string ClaudeVersion { get; set; } = "2.1.336";
 
     public TimeSpan ClaudeTimeout { get; set; } = TimeSpan.FromMinutes(3);
 

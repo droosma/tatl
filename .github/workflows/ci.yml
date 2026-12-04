@@ -16,8 +16,8 @@ jobs:
           node-version: 22
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: dotnet build Tatl.slnx
-      # Runs all traits; Testcontainers uses the Docker on the runner.
-      - run: dotnet test Tatl.slnx --no-build
+      # Runs all traits except live Claude; Testcontainers uses the Docker on the runner.
+      - run: dotnet test Tatl.slnx --no-build --filter "Backend!=Claude"
       # A Release build has no fake login: the host must refuse to start with it on.
       - run: dotnet build -c Release Tatl.slnx
       - run: dotnet test tests/Tatl.Host.Tests -c Release --no-build --filter FullyQualifiedName~ReleaseGuardTests

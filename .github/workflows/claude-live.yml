@@ -1,0 +1,27 @@
+name: claude-live
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    # The owner limits this environment to main. Its secret is not readable from other branches.
+    environment: claude-live
+    env:
+      TATL_LIVE_CLAUDE: "1"
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: test -n "$CLAUDE_CODE_OAUTH_TOKEN" || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set in environment claude-live"; exit 1; }
+      # Keep this version equal to PipelineOptions.ClaudeVersion. A live test checks it.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.336
+      - run: dotnet test tests/Tatl.Pipeline.Tests --filter Backend=Claude
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: claude-live
+          path: tests/Tatl.Pipeline.Tests/TestResults/claude-live/
+          if-no-files-found: ignore

@@ -114,3 +114,23 @@ dotnet test Tatl.slnx         # all tests; Postgres and ffmpeg tests need Docker
 npm test --prefix web
 factory verify                # build + tests without Postgres/ffmpeg traits + web tests
 ```
+
+### Live Claude tests
+
+The tests with trait `Backend=Claude` call the real Claude Code CLI. They skip unless `TATL_LIVE_CLAUDE=1`. `factory verify` and `ci.yml` exclude them.
+
+Owner setup, one time:
+
+1. Create the GitHub environment `claude-live`. Set the deployment branch rule to `main` only.
+2. Add the secret `CLAUDE_CODE_OAUTH_TOKEN` to that environment.
+3. Run the workflow `claude-live` on `main`. It uploads `changes.json` from the correction test.
+
+Run locally:
+
+```bash
+mkdir -p ~/.config/tatl && install -m 600 /dev/null ~/.config/tatl/claude.env
+echo 'CLAUDE_CODE_OAUTH_TOKEN=<token>' >> ~/.config/tatl/claude.env
+TATL_LIVE_CLAUDE=1 dotnet test --filter Backend=Claude
+```
+
+The token comes from `CLAUDE_CODE_OAUTH_TOKEN` first, then from that file. The tests fail with a clear message when there is no token. The installed CLI must match `PipelineOptions.ClaudeVersion`.

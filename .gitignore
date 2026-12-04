@@ -26,3 +26,6 @@ data/
 
 # Release tarballs
 dist/
+
+# Live test output
+TestResults/
