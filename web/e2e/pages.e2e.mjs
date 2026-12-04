@@ -75,13 +75,25 @@ test('a title is rendered as text', async () => {
   await context.close();
 });
 
-test('Choose file puts the file in the outbox and opens the recording form', async () => {
+test('Choose file puts the file in the outbox and opens the add screen', async () => {
   const { context, page } = await signedIn();
   await list(page, []);
   await page.goto(`${base}/`);
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', { name: 'Weekly.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(2048, 1) });
-  await page.waitForURL(/\/recording\.html\?local=/);
+  await page.waitForURL(/\/add\.html\?local=/);
+  await page.getByText('Weekly.m4a').waitFor();
+  assert.equal(await page.locator('#title').inputValue(), 'Weekly');
+  await context.close();
+});
+
+test('the file picker has no audio wildcard and no capture attribute', async () => {
+  const { context, page } = await signedIn();
+  await list(page, []);
+  await page.goto(`${base}/`);
+  const pick = page.locator('#pick');
+  assert.doesNotMatch(await pick.getAttribute('accept'), /audio\/\*/);
+  assert.equal(await pick.getAttribute('capture'), null);
   await context.close();
 });
 

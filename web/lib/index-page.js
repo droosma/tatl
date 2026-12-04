@@ -29,7 +29,7 @@ function rowFor(r) {
 $('pick').addEventListener('change', async (event) => {
   const ids = [];
   for (const file of event.target.files) ids.push(await addToOutbox(file));
-  if (ids.length) location.href = `/recording.html?local=${ids[0]}`;
+  if (ids.length) location.href = `/add.html?local=${ids[0]}`;
 });
 
 fetch('/.auth/me').then(async (response) => {

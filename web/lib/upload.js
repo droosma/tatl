@@ -20,7 +20,9 @@ function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
       onProgress: (sent, total) => onProgress(localId, sent, total),
       onSuccess: async ({ lastResponse }) => {
         try {
-          await outbox.markUploaded(localId, lastResponse.getHeader('X-Tatl-Recording'));
+          const id = lastResponse.getHeader('X-Tatl-Recording');
+          await outbox.markUploaded(localId, id);
+          await sendMetadata(localId, id, outbox);
         } finally {
           resolve();
         }
@@ -32,6 +34,17 @@ function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
       upload.start();
     });
   });
+}
+
+// Details typed before the recording existed: PATCH them, then confirm when the owner pressed Save.
+async function sendMetadata(localId, id, outbox) {
+  const { confirmed, ...payload } = (await outbox.get(localId))?.metadata ?? {};
+  if (!Object.keys(payload).length) return;
+  const url = `/api/recordings/${encodeURIComponent(id)}`;
+  const send = (path, method, body) => fetch(url + path, { method, headers: { 'Content-Type': 'application/json' }, body });
+  if (!(await send('', 'PATCH', JSON.stringify(payload))).ok) return;
+  if (confirmed && !(await send('/confirm', 'POST')).ok) return;
+  await outbox.setMetadata(localId, null);
 }
 
 let listening = false;

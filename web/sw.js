@@ -5,11 +5,15 @@ const CACHE = `tatl-${VERSION}`;
 // sw-shell.test.js keeps this list equal to the files under web/.
 export const SHELL_FILES = [
   '/',
+  '/add.html',
   '/index.html',
   '/recording.html',
   '/settings.html',
   '/app.css',
   '/manifest.webmanifest',
+  '/lib/add-boot.js',
+  '/lib/add-page.js',
+  '/lib/add-run.js',
   '/lib/claude-expiry.js',
   '/lib/index-boot.js',
   '/lib/index-page.js',
@@ -56,7 +60,7 @@ self.addEventListener('activate', (event) => event.waitUntil(
 ));
 self.addEventListener('message', (event) => { if (event.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
 
-// Web Share Target: keep the shared file in the outbox, then open the form.
+// Web Share Target: keep the shared file in the outbox, then open the add screen.
 // Other same-origin GETs outside /api/ and /.auth/ come from the cache.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -93,5 +97,5 @@ async function share(request) {
   if (!files.length) return Response.redirect('/', 303);
   const ids = [];
   for (const file of files) ids.push(await addToOutbox(file));
-  return Response.redirect(`/recording.html?local=${ids[0]}`, 303);
+  return Response.redirect(`/add.html?local=${ids[0]}`, 303);
 }
