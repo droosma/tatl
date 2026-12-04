@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addToOutbox, pending, markUploaded, get, setMetadata } from './outbox.js';
+import { addToOutbox, pending, markUploaded, get, setMetadata, removeForRecording } from './outbox.js';
 
 test('adds, lists and marks files as uploaded', async () => {
   const file = new Blob(['abc']);
@@ -12,4 +12,13 @@ test('adds, lists and marks files as uploaded', async () => {
   await markUploaded(localId, 'rec-1');
   assert.ok(!(await pending()).some((p) => p.localId === localId));
   assert.deepEqual(await get(localId), { localId, file: null, metadata: { title: 'Kickoff' }, recordingId: 'rec-1' });
+});
+
+test('removeForRecording drops only the records of that recording', async () => {
+  const a = await addToOutbox(null), b = await addToOutbox(null);
+  await markUploaded(a, 'rec-gone');
+  await markUploaded(b, 'rec-kept');
+  await removeForRecording('rec-gone');
+  assert.equal(await get(a), undefined);
+  assert.ok(await get(b));
 });

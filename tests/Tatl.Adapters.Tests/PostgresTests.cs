@@ -248,6 +248,32 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Delete_removes_the_recording_its_job_and_steps_and_nothing_else()
+    {
+        await Migrate();
+        var gone = await AddRecording(RecordingState.Queued);
+        var kept = await AddRecording(RecordingState.Queued);
+        foreach (var r in new[] { gone, kept })
+        {
+            await new PostgresJobQueue(NewDb()).Enqueue(One, r.Id, default);
+            await new PostgresStepStore(NewDb()).Put(One, new StepRecord(r.Id, "convert", "f", "audio.wav", DateTimeOffset.UtcNow), default);
+        }
+
+        Assert.False(await new PostgresRecordingRepository(NewDb()).Delete(new TenantId("github", "2"), gone.Id, default));
+        Assert.True(await new PostgresRecordingRepository(NewDb()).Delete(One, gone.Id, default));
+        Assert.False(await new PostgresRecordingRepository(NewDb()).Delete(One, gone.Id, default));
+
+        var db = NewDb();
+        Assert.Equal([kept.Id], await db.Recordings.Select(r => r.Id).ToListAsync());
+        Assert.Equal([kept.Id], await db.PipelineJobs.Select(j => j.RecordingId).ToListAsync());
+        Assert.Equal([kept.Id], await db.StepRecords.Select(j => j.RecordingId).ToListAsync());
+
+        // A step that ends after the delete writes no row.
+        await new PostgresStepStore(NewDb()).Put(One, new StepRecord(gone.Id, "correct", "f", "c.txt", DateTimeOffset.UtcNow), default);
+        Assert.Equal(1, await NewDb().StepRecords.CountAsync());
+    }
+
+    [Fact]
     public async Task Concurrent_retries_give_one_success_and_one_live_job()
     {
         await Migrate();
@@ -443,7 +469,7 @@ public class PostgresTests : IAsyncLifetime
         using var services = Services();
         await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
         var store = new PostgresStepStore(NewDb());
-        var id = Guid.NewGuid();
+        var id = (await AddRecording(RecordingState.Queued)).Id;
         Assert.Null(await store.Get(One, id, "convert", default));
         await store.Put(One, new StepRecord(id, "convert", "f1", "a.wav", DateTimeOffset.UtcNow), default);
         await store.Put(One, new StepRecord(id, "convert", "f2", "b.wav", DateTimeOffset.UtcNow), default);

@@ -38,7 +38,8 @@ public sealed class PostgresStepStore(TatlDbContext db) : IStepStore
 
     public Task Put(TenantId tenant, StepRecord r, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
         INSERT INTO step_records (provider, user_id, recording_id, step, fingerprint, artifact_name, completed_at)
-        VALUES ({tenant.Provider}, {tenant.UserId}, {r.RecordingId}, {r.Step}, {r.Fingerprint}, {r.ArtifactName}, {r.CompletedAt})
+        SELECT {tenant.Provider}, {tenant.UserId}, {r.RecordingId}, {r.Step}, {r.Fingerprint}, {r.ArtifactName}, {r.CompletedAt}
+        WHERE EXISTS (SELECT 1 FROM recordings WHERE id = {r.RecordingId}) -- a step that ends after a delete writes no row
         ON CONFLICT (provider, user_id, recording_id, step) DO UPDATE
         SET fingerprint = EXCLUDED.fingerprint, artifact_name = EXCLUDED.artifact_name, completed_at = EXCLUDED.completed_at
         """, ct);

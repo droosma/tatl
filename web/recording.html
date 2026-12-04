@@ -57,6 +57,13 @@
   <div class="actions"><button class="primary" type="submit">Save</button></div>
 </form>
 <p id="status" role="status"></p>
+<section id="remove" class="card" hidden>
+  <div class="actions"><button id="deleteRecording" class="danger" type="button">Delete recording</button></div>
+  <div id="confirmDelete" hidden>
+    <p id="confirmText" role="alert"></p>
+    <div class="actions"><button id="confirmYes" class="danger" type="button">Delete</button><button id="confirmNo" type="button">Cancel</button></div>
+  </div>
+</section>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/recording-boot.js"></script>
 </body>

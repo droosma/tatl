@@ -40,6 +40,9 @@ public interface IRecordingRepository
 
     /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
     Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);
+
+    /// <summary>Deletes the recording, its job and its step rows. False when not found for this tenant.</summary>
+    Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct);
 }
 
 /// <summary>Reads one output type of a tenant. Null when it does not exist (any more).</summary>
@@ -56,6 +59,9 @@ public interface IArtifactStore
 
     /// <summary>A unique temp file in the artifact folder: <c>&lt;dir&gt;/&lt;name&gt;.&lt;guid&gt;.tmp</c>. Same volume as the artifact, so a rename is atomic.</summary>
     string TempPath(TenantId tenant, Guid recordingId, string name);
+
+    /// <summary>Deletes every artifact of the recording. No error when the folder does not exist.</summary>
+    Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct);
 }
 
 public interface IRecordingEvents

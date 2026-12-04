@@ -17,6 +17,7 @@ public class RetryTests : IDisposable
 
     private sealed class FakeSteps : IStepStore, IArtifactStore
     {
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
         public readonly Dictionary<string, StepRecord> Records = [];
         public Task<StepRecord?> Get(TenantId t, Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
         public Task Put(TenantId t, StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
