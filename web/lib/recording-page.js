@@ -1,10 +1,10 @@
 import { viewModel, stateView, loadError, correctionRows, formatWhen } from '/lib/status.js';
-import { toPayload, toForm, fieldErrors, localeChoices } from '/lib/recording-form.js';
+import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
 import { sync } from '/lib/sync-boot.js';
 const $ = (id) => document.getElementById(id);
-const fields = ['recordedAt', 'title', 'attendees', 'tags', 'locales'];
+const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
 const params = new URLSearchParams(location.search);
 const localId = params.get('local');
 let recordingId = params.get('id');
@@ -14,9 +14,16 @@ const setLocales = (stored) => {
   $('locales').value = value;
 };
 setLocales();
+let deletedTypeId = null;
+// A deleted type is not a valid typeId: leave the type as it is.
+const payload = () => {
+  const p = toPayload(values());
+  if (deletedTypeId && p.typeId === deletedTypeId) { delete p.typeId; delete p.clearTypeId; }
+  return p;
+};
 const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
 // Only fields the user filled in: an empty title or locale would fail validation.
-const patchOf = () => Object.fromEntries(Object.entries(toPayload(values())).filter(([, v]) => v !== null && v !== '' && v.length !== 0));
+const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
 let timer, retryConfirm;
 const renderStatus = (r) => {
@@ -48,6 +55,14 @@ const renderStatus = (r) => {
   $('downloadSummary').href = url() + '/artifacts/summary.md';
   $('copySummary').hidden = !vm.showSummary;
   $('copyStatus').textContent = '';
+  $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
+  $('startRow').hidden = r.state !== 'AwaitingType';
+  if (!$('startRow').hidden && !$('startType').options.length) {
+    fetch('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
+      $('startType').replaceChildren(...typeChoices(types).options.slice(1).map((o) => new Option(o.text, o.value)));
+      $('start').disabled = !$('startType').options.length;
+    });
+  }
   $('form').hidden = vm.showQuestions;
   showQuestions(vm.showQuestions);
   clearTimeout(timer);
@@ -131,6 +146,16 @@ const poll = async () => {
   else timer = setTimeout(poll, 5000);
 };
 const setFormEnabled = (on) => { for (const el of $('form').elements) el.disabled = !on; };
+$('start').addEventListener('click', async () => {
+  $('start').disabled = true;
+  try {
+    const res = await patch({ typeId: $('startType').value });
+    $('status').textContent = res.ok ? '' : 'Start failed.';
+    if (res.ok) show(await res.json());
+  } finally {
+    $('start').disabled = false;
+  }
+});
 $('accept').addEventListener('click', async () => {
   $('accept').disabled = true;
   try {
@@ -158,8 +183,10 @@ const show = (r) => {
   $('when').textContent = formatWhen(r.recordedAt ?? r.uploadedAt);
   renderStatus(r);
   const form = toForm(r);
-  for (const f of fields) if (f !== 'locales') $(f).value = form[f];
+  for (const f of fields) if (f !== 'locales' && f !== 'type') $(f).value = form[f];
   setLocales(form.locales);
+  deletedTypeId = r.typeDeleted ? r.typeId : null;
+  if (document.activeElement !== $('type')) fillTypes($('type'), form.type);
 };
 const patch = (body) => fetch(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -210,7 +237,7 @@ $('form').addEventListener('submit', async (event) => {
     $('status').textContent = 'Kept. It is saved when the upload is done.';
     return;
   }
-  const res = await patch(toPayload(values()));
+  const res = await patch(payload());
   const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
   for (const f of fields) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
   if (res.ok) show(await res.json());

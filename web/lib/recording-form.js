@@ -25,7 +25,24 @@ export function toPayload(values) {
     attendees: list(values.attendees),
     tags: list(values.tags).map((t) => t.toLowerCase()),
     locales: list(values.locales).join(','),
+    typeId: values.type || undefined,
+    clearTypeId: !values.type,
   };
+}
+
+/** Type options for a select: "Choose later" first. A current type that is not in the list shows as one extra "(deleted)" option. */
+export function typeChoices(types, current) {
+  const options = [{ value: '', text: 'Choose later' }, ...types.map((t) => ({ value: t.id, text: t.name }))];
+  if (current && !types.some((t) => t.id === current)) options.push({ value: current, text: '(deleted)' });
+  return { options, value: current ?? '' };
+}
+
+/** Fills a type select from GET /api/types. A failed load leaves only "Choose later". */
+export async function fillTypes(select, current) {
+  const res = await fetch('/api/types').catch(() => null);
+  const { options, value } = typeChoices(res?.ok ? await res.json() : [], current);
+  select.replaceChildren(...options.map((o) => new Option(o.text, o.value)));
+  select.value = value;
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -39,6 +56,7 @@ export function toForm(recording) {
     attendees: recording.attendees.join(', '),
     tags: recording.tags.join(', '),
     locales: recording.locales,
+    type: recording.typeId ?? '',
   };
 }
 

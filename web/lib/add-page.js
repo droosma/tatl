@@ -6,7 +6,7 @@ export const defaultTitle = (name) => name.replace(/\.[^./]*$/, '');
 /** Form values -> PATCH payload with only the fields the user filled in. recordedAt stays as the server has it. */
 export function payloadOf(values) {
   const { clearRecordedAt, recordedAt, ...rest } = toPayload({ recordedAt: '', ...values });
-  return Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== '' && v.length !== 0));
+  return Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== '' && v.length !== 0));
 }
 
 const sizeText = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);

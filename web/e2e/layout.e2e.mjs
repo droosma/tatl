@@ -15,6 +15,8 @@ const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, loca
 
 const WORKING = { ...FAILED, id: 'w1', state: 'Transcribing', failureReason: null };
 const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: null, artifacts: { summary: false } };
+const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: null, artifacts: { summary: false } };
+const TYPES = [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }];
 const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, summary: true } };
 const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'hello' }] }, { text: 'What is the budget?', context: [] }] };
 const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
@@ -26,6 +28,7 @@ const pages = [
   ['recording-outdated', '/recording.html?id=f2'],
   ['recording-working', '/recording.html?id=w1'],
   ['recording-questions', '/recording.html?id=a1'],
+  ['recording-awaiting-type', '/recording.html?id=t1'],
   ['recording-done', '/recording.html?id=d1'],
   ['add', '/add.html?local=none'],
   ['settings', '/settings.html'],
@@ -42,6 +45,8 @@ for (const scheme of ['light', 'dark']) {
       await page.route('**/api/recordings/f2', (route) => route.fulfill({ json: OUTDATED }));
       await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
       await page.route('**/api/recordings/a1', (route) => route.fulfill({ json: ASKING }));
+      await page.route('**/api/types', (route) => route.fulfill({ json: TYPES }));
+      await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: WAITING }));
       await page.route('**/api/recordings/d1', (route) => route.fulfill({ json: DONE }));
       await page.route('**/api/recordings/a1/questions', (route) => route.fulfill({ json: QUESTIONS }));
       await page.route('**/api/recordings/d1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: CORRECTIONS }));
@@ -57,6 +62,7 @@ for (const scheme of ['light', 'dark']) {
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
+      if (name === 'recording-awaiting-type') assert.equal(await page.textContent('#tattle'), 'Hey, listen!');
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), scheme === 'dark' ? 'rgb(18, 17, 38)' : 'rgb(247, 245, 239)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360), 'horizontal scroll');

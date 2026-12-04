@@ -429,3 +429,36 @@ test('Settings links to the Types page', async () => {
   assert.equal(await page.getByRole('link', { name: 'Manage output types' }).getAttribute('href'), '/types.html');
   await context.close();
 });
+
+test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with typeId', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const patches = [];
+  let current = { ...ASKED, state: 'AwaitingType' };
+  await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }] }));
+  await page.route('**/api/recordings/q1', (route) => {
+    if (route.request().method() === 'PATCH') { patches.push(route.request().postDataJSON()); current = { ...ASKED, state: 'Queued', typeId: 'T2' }; }
+    route.fulfill({ json: current });
+  });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByText('Hey, listen!').waitFor();
+  await page.locator('#startType option').nth(1).waitFor({ state: 'attached' });
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/type-1-awaiting.png`, fullPage: true });
+  await page.selectOption('#startType', 'T2');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText('Queued').first().waitFor();
+  assert.deepEqual(patches, [{ typeId: 'T2' }]);
+  assert.equal(await page.locator('#startRow').isVisible(), false);
+  await context.close();
+});
+
+test('Done with summaryOutdated shows Summarize again and typeDeleted shows its text', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', summaryOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, summary: true } } }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Summarize again' }).waitFor();
+  await page.getByText('Type deleted, the summary keeps its text.').waitFor();
+  await context.close();
+});

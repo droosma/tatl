@@ -109,7 +109,7 @@ const TABLE = {
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
   Summarizing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
-  AwaitingType: ['Waiting for a type', 'Needs you', 'Pick what I should write.', 'waiting', 'attn', 4],
+  AwaitingType: ['Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4],
   AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],
   Finalizing: ['Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4],
   Done: ['Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5],
@@ -130,7 +130,7 @@ test('stateView falls back to the raw value for an unknown state', () => {
 
 test('glyph and tone values come from the known sets', () => {
   const glyphs = ['listening', 'transcribing', 'correcting', 'tattling', 'waiting', 'done', 'blocked', 'failed'];
-  const tones = ['work', 'attn', 'ok', 'bad'];
+  const tones = ['work', 'attn', 'you', 'ok', 'bad'];
   for (const state of [...Object.keys(TABLE), 'Nonsense']) {
     assert.ok(glyphs.includes(stateView(state).glyph), state);
     assert.ok(tones.includes(stateView(state).tone), state);
@@ -147,4 +147,15 @@ test('viewModel carries busy and step', () => {
 test('formatWhen drops the time on request', () => {
   assert.match(formatWhen('2026-12-01T10:05:00Z'), /\d{2}:\d{2}/);
   assert.doesNotMatch(formatWhen('2026-12-01T10:05:00Z', false), /\d{2}:\d{2}/);
+});
+
+test('AwaitingType has the fairy line and the you tone', () => {
+  assert.equal(stateView('AwaitingType').tattle, 'Hey, listen!');
+  assert.equal(stateView('AwaitingType').tone, 'you');
+});
+
+test('Done with an outdated summary offers Summarize again', () => {
+  const vm = viewModel({ state: 'Done', summaryOutdated: true, artifacts: { summary: true } });
+  assert.equal(vm.showRetry, true);
+  assert.equal(vm.retryLabel, 'Summarize again');
 });

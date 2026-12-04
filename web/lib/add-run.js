@@ -1,6 +1,7 @@
 import * as outbox from '/lib/outbox.js';
 import { sync } from '/lib/sync-boot.js';
 import { start, save } from '/lib/add-page.js';
+import { fillTypes } from '/lib/recording-form.js';
 const $ = (id) => document.getElementById(id);
 const localId = new URLSearchParams(location.search).get('local');
 const json = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
@@ -16,10 +17,11 @@ const upload = () => sync((id, sent, total) => {
   $('uploadText').textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
 });
 
+await fillTypes($('type'));
 await start({ localId, outbox, upload, doc });
 $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const values = { title: $('title').value, attendees: $('attendees').value, tags: $('tags').value, locales: $('locales').value };
+  const values = { title: $('title').value, type: $('type').value, attendees: $('attendees').value, tags: $('tags').value, locales: $('locales').value };
   const known = (await outbox.get(localId))?.recordingId;
   try {
     await save(values, { localId, outbox, api, nav: (url) => { if (!known) $('status').textContent = 'Saved on this device. Tatl sends it when the upload is done.'; location.href = url; } });
