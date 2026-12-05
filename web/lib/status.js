@@ -102,8 +102,8 @@ export function viewModel(recording) {
 
 /** Rows for the Corrections table and the gaps text (null when no line was skipped). */
 export function correctionRows(file) {
-  const rows = (file?.changes ?? []).map((c) => ({ line: c.line, before: c.before, after: c.after }));
-  const skipped = file?.skipped ?? [];
+  const rows = (file?.changes ?? file?.Changes ?? []).map((c) => ({ line: c.line ?? c.Line, before: c.before ?? c.Before, after: c.after ?? c.After }));
+  const skipped = file?.skipped ?? file?.Skipped ?? []; // PascalCase: files written before #263 were not camelCase.
   return { rows, gapsText: skipped.length ? `Corrected with gaps: lines ${skipped.join(', ')} were not corrected.` : null };
 }
 
