@@ -224,6 +224,52 @@ test('settings Claude row: not set', async () => {
   await context.close();
 });
 
+const STEPS = [
+  { step: 'correct', label: 'Fix obvious mistakes', enabled: true, model: 'haiku', canSwitchOff: true },
+  { step: 'speakers', label: 'Name the attendees', enabled: true, model: 'haiku', canSwitchOff: true },
+  { step: 'output', label: 'Write the output', enabled: true, model: 'sonnet', canSwitchOff: false },
+];
+
+test('settings shows three pipeline steps, the Output row has no switch, the token form has no model', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/settings/speech', (route) => route.fulfill({ json: SPEECH }));
+  await page.route('**/api/settings/claude', (route) => route.fulfill({ json: claude(days(60)) }));
+  await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
+  await page.goto(`${base}/settings.html`);
+  await page.locator('form.step').nth(2).waitFor();
+  assert.equal(await page.locator('form.step').count(), 3);
+  assert.equal(await page.locator('form.step input[type=checkbox]').count(), 2);
+  assert.equal(await page.locator('form.step').nth(2).locator('input[type=checkbox]').count(), 0);
+  assert.equal(await page.locator('#model-suggestions option').count(), 3);
+  assert.equal(await page.locator('#claude-model').count(), 0);
+  await context.close();
+});
+
+test('switching Correct off and Save puts the step; a 400 shows the error under the model field', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/settings/speech', (route) => route.fulfill({ json: SPEECH }));
+  await page.route('**/api/settings/claude', (route) => route.fulfill({ json: claude(days(60)) }));
+  await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
+  const puts = [];
+  await page.route('**/api/settings/steps/*', (route) => {
+    puts.push({ url: route.request().url(), body: route.request().postDataJSON() });
+    return puts.length === 1 ? route.fulfill({ status: 204 }) : route.fulfill({ status: 400, json: { errors: ['model: use a lowercase model name such as haiku.'] } });
+  });
+  await page.goto(`${base}/settings.html`);
+  const correct = page.locator('form.step').first();
+  await correct.getByLabel('On').uncheck();
+  await correct.getByRole('button', { name: 'Save' }).click();
+  await page.waitForFunction(() => document.getElementById('steps-status').textContent.startsWith('Saved'));
+  assert.match(puts[0].url, /\/api\/settings\/steps\/correct$/);
+  assert.deepEqual(puts[0].body, { enabled: false, model: 'haiku' });
+  await correct.getByLabel('Model').fill('Bad Model');
+  await correct.getByRole('button', { name: 'Save' }).click();
+  await correct.locator('[role=alert]:not(:empty)').waitFor();
+  assert.match(await correct.locator('[role=alert]').textContent(), /lowercase model name/);
+  assert.equal(await correct.getByLabel('Model').getAttribute('aria-describedby'), 'step-correct-err');
+  await context.close();
+});
+
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { summary: false } };
 const QUESTIONS = { questions: [
   { text: 'Who owns L0002? <img src=x onerror=alert(1)>', context: [{ line: 1, text: 'hello' }, { line: 2, text: 'world' }] },

@@ -331,3 +331,9 @@ td:nth-child(3) { font-weight: 600; }
 
 /* --- update bar --- */
 .update-bar { position: fixed; inset: auto var(--s3) var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--shadow); }
+
+/* --- settings: pipeline steps --- */
+.step + .step { border-top: 1px solid var(--hairline); margin-top: var(--s3); padding-top: var(--s3); }
+.step h3 { margin: 0; font-size: var(--fs-lead); }
+.switch { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); }
+.switch input { width: 24px; min-height: 24px; flex: none; }
