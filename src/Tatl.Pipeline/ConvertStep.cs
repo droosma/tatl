@@ -44,6 +44,9 @@ public sealed class ProcessRunner : IProcessRunner
     {
         var info = new ProcessStartInfo(file) { RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true };
         foreach (var a in args) info.ArgumentList.Add(a);
+        // The child gets PATH only, not the worker's secrets.
+        info.Environment.Clear();
+        if (Environment.GetEnvironmentVariable("PATH") is { } path) info.Environment["PATH"] = path;
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {file}.");
         process.StandardInput.Close();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -73,6 +76,9 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     public const string ArtifactName = ArtifactNames.Wav;
     private const string Format = "|ffmpeg:16000:1:pcm_s16le";
 
+    /// <summary>ffmpeg demuxers for the upload types: m4a, mp3, wav, ogg, aac, opus (ogg), webm. Both the full names and their parts are listed.</summary>
+    public const string InputFormats = "mov,mp4,m4a,3gp,3g2,mj2,mp3,wav,ogg,aac,matroska,webm";
+
     public string Name => "convert";
 
     public RecordingState RunningState => RecordingState.Converting;
@@ -92,7 +98,7 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
         try
         {
             var o = options.Value;
-            var args = new[] { "-y", "-protocol_whitelist", "file", "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", temp };
+            var args = new[] { "-y", "-protocol_whitelist", "file", "-format_whitelist", InputFormats, "-i", input, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", temp };
             // WaitAsync also stops a runner that ignores the token.
             ProcessResult result;
             try
