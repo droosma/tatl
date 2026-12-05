@@ -241,7 +241,7 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
     route.fulfill({ status: 200, body: '' });
   });
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.getByRole('heading', { name: 'Questions' }).waitFor();
+  await page.locator('#answer1').waitFor({ state: 'attached' }); // the list fills after the heading shows
   assert.equal(await page.locator('textarea').count(), 2);
   assert.equal(await page.getByLabel('What is the budget?').count(), 1);
   assert.equal(await page.locator('#form').isVisible(), false);
@@ -397,7 +397,7 @@ test('status card: Transcribing', async () => {
 
 test('status card: AwaitingAnswers', async () => {
   const { context, page } = await view({});
-  await page.getByRole('heading', { name: 'Questions' }).waitFor();
+  await page.locator('#answer1').waitFor({ state: 'attached' }); // the list fills after the heading shows
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-attn') && !c.includes('is-busy'));
   await page.locator('.slide').nth(1).waitFor({ state: 'attached' });
