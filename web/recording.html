@@ -41,10 +41,13 @@
   <h2 id="filesHeading">Files</h2>
   <div class="actions"><button id="copyOutput" class="primary" type="button" hidden>Copy output</button></div>
   <p id="copyStatus" class="meta" role="status"></p>
+  <p id="outdated" class="meta" role="status" hidden>The output is outdated. Use Write output again to refresh it.</p>
+  <div class="actions"><button id="reopenSpeakers" type="button" hidden>Match speakers again</button></div>
   <p id="typeDeleted" class="meta" hidden>Type deleted, the output keeps its text.</p>
   <ul class="files">
     <li><a id="downloadOutput" hidden><span class="glyph g-download" aria-hidden="true"></span>Download output</a></li>
     <li><a id="downloadCorrected" hidden><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
+    <li><a id="downloadPlain" hidden><span class="glyph g-download" aria-hidden="true"></span>Download without names</a></li>
     <li><a id="download" hidden><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
   </ul>
 </section>

@@ -368,6 +368,9 @@ public static class TatlRecordings
         node["typeDeleted"] = recording.TypeId is not null && type is null;
         node["outputOutdated"] = await OutputOutdated(recording, artifacts, types, context.RequestAborted)
             || await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted);
+        node["namedTranscript"] = await Exists(recording, artifacts, context.RequestAborted, SpeakersStep.NamedArtifact);
+        node["speakersDone"] = recording.State == RecordingState.Done && steps is not null
+            && await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Speakers, context.RequestAborted) is not null;
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),

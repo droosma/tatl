@@ -665,6 +665,31 @@ test('Done with outputOutdated shows Write output again and typeDeleted shows it
   await context.close();
 });
 
+test('Done with names: two transcript links, Match speakers again reopens, the outdated notice shows', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 900 });
+  const DONE = { ...ASKED, state: 'Done', namedTranscript: true, speakersDone: true, outputOutdated: true, artifacts: { raw: true, corrected: true, summary: true } };
+  let current = DONE, reopened = 0;
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/q1/speakers/reopen', (route) => { reopened++; current = { ...DONE, state: 'AwaitingSpeakers', speakersDone: false }; route.fulfill({ status: 202 }); });
+  await page.goto(`${base}/recording.html?id=q1`);
+  assert.match(await page.getByRole('link', { name: 'Download corrected transcript' }).getAttribute('href'), /\/artifacts\/transcript\.named\.txt$/);
+  assert.match(await page.getByRole('link', { name: 'Download without names' }).getAttribute('href'), /\/artifacts\/transcript\.corrected\.txt$/);
+  await page.getByText('The output is outdated').waitFor();
+  await page.getByRole('button', { name: 'Write output again' }).waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-named-transcript.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Match speakers again' }).click();
+  await page.getByText('Waiting for speaker names').first().waitFor();
+  assert.equal(reopened, 1);
+  assert.equal(await page.getByRole('button', { name: 'Match speakers again' }).isVisible(), false);
+  current = { ...DONE, namedTranscript: false, speakersDone: false, outputOutdated: false };
+  await page.reload();
+  assert.equal(await page.getByRole('link', { name: 'Download without names' }).isVisible(), false);
+  assert.match(await page.getByRole('link', { name: 'Download corrected transcript' }).getAttribute('href'), /transcript\.corrected\.txt$/);
+  await context.close();
+});
+
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
 const liveSocket = async (page) => {
   let ws;

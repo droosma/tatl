@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateView, viewModel, reasonView, loadError, correctionRows, formatWhen, pose } from './status.js';
+import { transcriptLinks, stateView, viewModel, reasonView, loadError, correctionRows, formatWhen, pose } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
@@ -165,4 +165,11 @@ test('pose follows the step, and tone you waves', () => {
   const table = { Transcribing: 'listen', Correcting: 'scribble', Writing: 'scroll', AwaitingAnswers: 'wave', AwaitingType: 'wave', Done: 'loop', Failed: 'idle', Queued: 'idle' };
   for (const [state, expected] of Object.entries(table)) assert.equal(pose(viewModel({ state })), expected, state);
   assert.equal(pose({ tone: 'you', step: 1, busy: true }), 'wave');
+});
+
+test('transcriptLinks prefers the named file and keeps the unnamed one as a fallback', () => {
+  assert.deepEqual(transcriptLinks({ namedTranscript: true, artifacts: { corrected: true } }).map((l) => [l.text, l.href]),
+    [['Download corrected transcript', 'transcript.named.txt'], ['Download without names', 'transcript.corrected.txt']]);
+  assert.deepEqual(transcriptLinks({ artifacts: { corrected: true, raw: true } }).map((l) => l.href), ['transcript.corrected.txt']);
+  assert.deepEqual(transcriptLinks({ artifacts: { raw: true } }).map((l) => l.href), ['transcript.raw.txt']);
 });
