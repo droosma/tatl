@@ -7,6 +7,29 @@ public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string
     IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
     double? FailureDetail = null, bool DetailsConfirmed = true, Guid? TypeId = null);
 
+public sealed record Suggestion(string Value, int Count, DateTimeOffset LastUsedAt);
+
+public sealed record Suggestions(IReadOnlyList<Suggestion> Tags, IReadOnlyList<Suggestion> Attendees)
+{
+    /// <summary>The fake-repository version: counts recordings that have the value. Postgres gets the same rows from SQL and calls <see cref="Build"/>.</summary>
+    public static Suggestions Of(IEnumerable<Recording> recordings)
+    {
+        var all = recordings.ToList();
+        static IEnumerable<Suggestion> Rows(IEnumerable<Recording> rs, Func<Recording, IEnumerable<string>> values) =>
+            rs.SelectMany(r => values(r).Distinct().Select(v => (v, r.UploadedAt))).GroupBy(x => x.v)
+              .Select(g => new Suggestion(g.Key, g.Count(), g.Max(x => x.UploadedAt)));
+        return Build(Rows(all, r => r.Tags), Rows(all, r => r.Attendees));
+    }
+
+    /// <summary>Tags stay case-exact. Attendees that differ only in case merge and keep the most used spelling. Sorted by count descending, then value.</summary>
+    public static Suggestions Build(IEnumerable<Suggestion> tags, IEnumerable<Suggestion> attendees) =>
+        new(Sort(tags), Sort(attendees.GroupBy(a => a.Value, StringComparer.OrdinalIgnoreCase).Select(g =>
+            new Suggestion(g.OrderByDescending(a => a.Count).ThenBy(a => a.Value, StringComparer.Ordinal).First().Value, g.Sum(a => a.Count), g.Max(a => a.LastUsedAt)))));
+
+    private static IReadOnlyList<Suggestion> Sort(IEnumerable<Suggestion> rows) =>
+        [.. rows.OrderByDescending(s => s.Count).ThenBy(s => s.Value, StringComparer.Ordinal)];
+}
+
 /// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
 public interface IRecordingRepository
 {
@@ -40,6 +63,9 @@ public interface IRecordingRepository
 
     /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
     Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);
+
+    /// <summary>The tenant's distinct tags and attendees with a count and the newest UploadedAt of a recording that has the value.</summary>
+    Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct);
 
     /// <summary>Deletes the recording, its job and its step rows. False when not found for this tenant.</summary>
     Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct);

@@ -26,6 +26,7 @@ public class WorkerTests
     {
         public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Recording? Item;
+        public Task<Suggestions> Suggestions(TenantId t, CancellationToken ct) => throw new NotSupportedException();
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Item is { } r && r.Tenant == t ? r : null);
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([]);

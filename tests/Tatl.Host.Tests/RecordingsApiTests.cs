@@ -140,4 +140,43 @@ public class RecordingsApiTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await other.PatchAsJsonAsync($"/api/recordings/{id}", new { title = "x" })).StatusCode);
         Assert.Equal("mine", recordings.Items[id].Title);
     }
+
+    private void AddWith(string user, DateTimeOffset at, string[] attendees, string[] tags)
+    {
+        var r = new Recording(Guid.NewGuid(), new TenantId("github", user), "a.m4a", "audio/mp4", 1, at, null, "t", attendees, tags,
+            "nl-NL", RecordingState.Uploaded, null);
+        recordings.Items[r.Id] = r;
+    }
+
+    [Fact]
+    public async Task Tags_are_counted_per_tenant_sorted_and_not_cached()
+    {
+        AddWith("1", T0, [], ["weekly"]);
+        AddWith("1", T0.AddDays(1), [], ["weekly", "sales"]);
+        AddWith("2", T0.AddDays(2), [], ["secret"]);
+        var response = await (await SignedIn("1")).GetAsync("/api/tags");
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var tags = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("tags").EnumerateArray().ToList();
+        Assert.Equal(["weekly", "sales"], tags.Select(t => t.GetProperty("value").GetString()));
+        Assert.Equal(2, tags[0].GetProperty("count").GetInt32());
+        Assert.Equal(T0.AddDays(1), tags[0].GetProperty("lastUsedAt").GetDateTimeOffset());
+    }
+
+    [Fact]
+    public async Task Attendees_that_differ_in_case_merge_and_keep_the_most_used_spelling()
+    {
+        AddWith("1", T0, ["Ann"], []);
+        AddWith("1", T0.AddDays(1), ["ann", "Bob"], []);
+        AddWith("1", T0.AddDays(2), ["Ann"], []);
+        var json = await (await SignedIn("1")).GetFromJsonAsync<JsonElement>("/api/attendees");
+        var all = json.GetProperty("attendees").EnumerateArray().ToList();
+        Assert.Equal(["Ann", "Bob"], all.Select(a => a.GetProperty("value").GetString()));
+        Assert.Equal(3, all[0].GetProperty("count").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("/api/tags")]
+    [InlineData("/api/attendees")]
+    public async Task Suggestions_need_a_login(string url) =>
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }).GetAsync(url)).StatusCode);
 }
