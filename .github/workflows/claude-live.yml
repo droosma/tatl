@@ -9,17 +9,19 @@ jobs:
     environment: claude-live
     env:
       TATL_LIVE_CLAUDE: "1"
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: test -n "$CLAUDE_CODE_OAUTH_TOKEN" || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set in environment claude-live"; exit 1; }
       # Keep this version equal to PipelineOptions.ClaudeVersion. A live test checks it.
       - run: npm install -g @anthropic-ai/claude-code@2.1.336
-      - run: dotnet test tests/Tatl.Pipeline.Tests --filter Backend=Claude
-      - uses: actions/upload-artifact@v4
+      - env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          test -n "$CLAUDE_CODE_OAUTH_TOKEN" || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set in environment claude-live"; exit 1; }
+          dotnet test tests/Tatl.Pipeline.Tests --filter Backend=Claude
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: claude-live
