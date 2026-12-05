@@ -2,6 +2,7 @@ import * as outbox from '/lib/outbox.js';
 import { syncPending, recordingApi } from '/lib/sync.js';
 import { tusUpload, check } from '/lib/tus-fetch.js';
 import { withLock } from '/lib/lock.js';
+import { fromShareSheet } from '/lib/share-origin.js';
 const { addToOutbox } = outbox;
 
 const VERSION = '__TATL_VERSION__';
@@ -34,6 +35,7 @@ export const SHELL_FILES = [
   '/lib/recording-form.js',
   '/lib/recording-page.js',
   '/lib/session.js',
+  '/lib/share-origin.js',
   '/lib/sync.js',
   '/lib/settings-boot.js',
   '/lib/settings-page.js',
@@ -101,7 +103,7 @@ self.addEventListener('sync', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method === 'POST' && url.pathname === '/share') return event.respondWith(share(request));
+  if (request.method === 'POST' && url.pathname === '/share') return event.respondWith(fromShareSheet(request) ? share(request) : new Response('Forbidden', { status: 403 }));
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.auth/')) return;
   event.respondWith(serve(request, url));
