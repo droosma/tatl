@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { pose } from './status.js';
 
 const root = new URL('../', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.webmanifest', root), 'utf8'));
@@ -35,7 +36,7 @@ test('SVG icons contain nothing the CSP blocks', () => {
 
 test('fairy pose SVGs are 96x96 decoration with nothing the CSP blocks', () => {
   const dir = new URL('icons/', root);
-  for (const n of ['listen', 'scribble', 'scroll', 'wave', 'loop']) {
+  for (const n of ['idle', 'listen', 'scribble', 'scroll', 'wave', 'loop']) {
     const f = `fairy-${n}.svg`;
     const svg = readFileSync(new URL(f, dir), 'utf8');
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 96 96">/, f);
@@ -56,5 +57,18 @@ test('profile menu glyphs are plain SVG paths', () => {
     const svg = readFileSync(new URL(`icons/glyph-${n}.svg`, root), 'utf8');
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24">[\s\S]*<\/svg>\s*$/, n);
     assert.doesNotMatch(svg, /<script|<style|style=/, n);
+  }
+});
+
+test('every pose() result has an icon file and a service worker shell entry', () => {
+  const sw = readFileSync(new URL('sw.js', root), 'utf8');
+  const poses = new Set();
+  for (const tone of ['you', 'attn', 'work', 'done', 'fail', undefined])
+    for (const step of [0, 1, 2, 3, 4, 5, 6])
+      for (const busy of [true, false]) poses.add(pose({ tone, step, busy }));
+  assert.ok(poses.has('idle'));
+  for (const p of poses) {
+    assert.ok(readdirSync(new URL('icons/', root)).includes(`fairy-${p}.svg`), p);
+    assert.ok(sw.includes(`'/icons/fairy-${p}.svg'`), p);
   }
 });
