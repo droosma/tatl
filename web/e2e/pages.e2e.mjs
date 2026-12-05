@@ -782,11 +782,15 @@ const delPage = async (options, status = 204) => {
 };
 
 test('Row delete on touch: swipe shows a 44 px trash, Keep restores, Delete removes the row', async () => {
-  const { context, page, deletes } = await delPage({ hasTouch: true, colorScheme: 'dark', viewport: { width: 390, height: 800 } });
+  const { context, page, deletes } = await delPage({ hasTouch: true, isMobile: true, colorScheme: 'dark', viewport: { width: 390, height: 800 } });
   const track = page.locator('li[data-id=x1] .track');
   await track.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  assert.equal(await page.evaluate(() => matchMedia('(hover: none)').matches), true);
   const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
   const box = await trash.boundingBox();
+  assert.ok(await track.evaluate((e) => e.scrollLeft) > 0, 'track scrolled');
+  assert.ok(box.x >= 0 && box.x + box.width <= 390, 'trash is inside the viewport');
+  assert.equal(await trash.evaluate((e) => getComputedStyle(e).opacity), '1');
   assert.equal(Math.round(box.width), 44);
   assert.equal(Math.round(box.height), 44);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/row-delete-1-swipe.png` });
@@ -811,7 +815,7 @@ test('Row delete on touch: swipe shows a 44 px trash, Keep restores, Delete remo
 });
 
 test('Row delete ignores a Delete tap in the first 400 ms and Escape restores the row', async () => {
-  const { context, page, deletes } = await delPage({ hasTouch: true, viewport: { width: 390, height: 800 } });
+  const { context, page, deletes } = await delPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
   await page.locator('li[data-id=x1] .track').evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   await page.getByRole('button', { name: 'Delete Weekly sync' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).dispatchEvent('click');
