@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Host.Tests;
 
@@ -28,6 +29,18 @@ public class RecordingTypeTests : IDisposable
         public Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct) => throw new NotSupportedException();
     }
 
+    private sealed class Steps : IStepStore, IStepSettingsStore
+    {
+        public readonly Dictionary<string, StepRecord> Records = [];
+        public Task<StepRecord?> Get(TenantId t, Guid id, string step, CancellationToken ct) => Task.FromResult(Records.GetValueOrDefault(step));
+        public Task Put(TenantId t, StepRecord r, CancellationToken ct) { Records[r.Step] = r; return Task.CompletedTask; }
+        Task<IReadOnlyList<StepSetting>> IStepSettingsStore.List(TenantId t, CancellationToken ct) => Task.FromResult(PipelineStepCatalog.Defaults);
+        Task<StepSetting> IStepSettingsStore.Get(TenantId t, string step, CancellationToken ct) => Task.FromResult(PipelineStepCatalog.Defaults.First(d => d.Step == step));
+        Task IStepSettingsStore.Save(TenantId t, StepSetting s, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private readonly Steps steps = new();
+
     private sealed class Store(Dictionary<string, byte[]> files) : IArtifactStore
     {
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
@@ -47,6 +60,8 @@ public class RecordingTypeTests : IDisposable
                 services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
                 services.Replace(ServiceDescriptor.Singleton<IArtifactStore>(new Store(files)));
                 services.Replace(ServiceDescriptor.Singleton<IOutputTypeRepository>(new Types(this)));
+                services.Replace(ServiceDescriptor.Singleton<IStepStore>(steps));
+                services.Replace(ServiceDescriptor.Singleton<IStepSettingsStore>(steps));
             }));
 
     public void Dispose() => host.Dispose();
@@ -137,5 +152,20 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(JsonValueKind.Null, view.GetProperty("typeName").ValueKind);
         Assert.True(view.GetProperty("typeDeleted").GetBoolean());
         Assert.False(view.GetProperty("outputOutdated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task OutputOutdated_follows_the_transcript_chain_input()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        files["summary.md"] = [1];
+        files["transcript.corrected.txt"] = "[Guest-1]: hi"u8.ToArray();
+        steps.Records["output"] = new StepRecord(r.Id, "output",
+            Tatl.Pipeline.OutputStep.ComputeFingerprint("transcript.corrected.txt", files["transcript.corrected.txt"], "sonnet", type.Instructions), "x", DateTimeOffset.UtcNow);
+        var client = await SignedIn();
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
+        files["transcript.named.txt"] = "[Ann]: hi"u8.ToArray();
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
     }
 }
