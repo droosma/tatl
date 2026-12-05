@@ -132,6 +132,17 @@ public class SpeakersStepTests
     }
 
     [Fact]
+    public async Task A_pending_ask_changes_the_fingerprint_so_the_runner_does_not_skip_a_reopened_step()
+    {
+        var (step, ctx, store, _) = Setup(Reply);
+        var before = await step.Fingerprint(ctx);
+        store.Files[SpeakersStep.AskArtifact] = Encoding.UTF8.GetBytes("""{"label":"Guest-2","lines":[2]}""");
+        Assert.NotEqual(before, await step.Fingerprint(ctx));
+        store.Files[SpeakersStep.AskArtifact] = [];
+        Assert.Equal(before, await step.Fingerprint(ctx));
+    }
+
+    [Fact]
     public async Task Unknown_attendee_becomes_null_and_non_json_fails()
     {
         var (step, ctx, store, _) = Setup("""[{"label":"Guest-1","attendee":"Zed","reason":"x"}]""");
