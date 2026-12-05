@@ -306,6 +306,35 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("step_records", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.Postgres.StepSettingRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Step")
+                        .HasColumnType("text")
+                        .HasColumnName("step");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.HasKey("Provider", "UserId", "Step")
+                        .HasName("pk_step_settings");
+
+                    b.ToTable("step_settings", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.SpeechConnectionRow", b =>
                 {
                     b.Property<string>("Provider")

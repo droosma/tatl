@@ -16,6 +16,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
     builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
+    builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
 }
 else if (!builder.Environment.IsDevelopment())
 {

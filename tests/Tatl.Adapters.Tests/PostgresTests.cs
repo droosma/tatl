@@ -407,6 +407,40 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_step_settings_migration_copies_the_claude_model_into_a_correct_row()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261204202740_RecordingType");
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO claude_connections (provider, user_id, protected_token, token_last4, model, saved_at)
+            VALUES ('github', '1', 'p', 'abcd', 'sonnet', now())
+            """);
+        await migrator.MigrateAsync();
+        var store = new PostgresStepSettingsStore(NewDb());
+        Assert.Equal(new StepSetting("correct", true, "sonnet"), await store.Get(One, "correct", default));
+    }
+
+    [Fact]
+    public async Task Step_settings_list_defaults_save_per_tenant_and_reject_bad_input()
+    {
+        await Migrate();
+        var store = new PostgresStepSettingsStore(NewDb());
+        var other = TenantId.Parse("github:2");
+        Assert.Equal(PipelineStepCatalog.Defaults, await store.List(One, default));
+
+        await store.Save(One, new StepSetting("correct", false, "sonnet"), default);
+        await store.Save(One, new StepSetting("correct", false, "sonnet"), default); // upsert
+        Assert.Equal(new StepSetting("correct", false, "sonnet"), await new PostgresStepSettingsStore(NewDb()).Get(One, "correct", default));
+        Assert.Equal(PipelineStepCatalog.Defaults, await store.List(other, default));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.Save(One, new StepSetting("correct", true, "--x"), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.Save(One, new StepSetting("output", false, "sonnet"), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.Save(One, new StepSetting("nope", true, "haiku"), default));
+    }
+
+    [Fact]
     public async Task The_migration_confirms_the_details_of_existing_recordings()
     {
         using var services = Services();

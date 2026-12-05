@@ -30,6 +30,7 @@ public static class WorkerServices
         builder.Services.AddSingleton<IPipelineStep, ConvertStep>();
         builder.Services.AddScoped<IPipelineStep, TranscribeStep>();
         builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
+        builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
         builder.Services.AddSingleton<IClaudeCli>(sp => new ProcessClaudeCli(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.Claude));
         builder.Services.AddSingleton<ClaudeCall>();
         builder.Services.AddScoped<IPipelineStep, CorrectStep>();
