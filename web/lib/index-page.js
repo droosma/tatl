@@ -44,9 +44,10 @@ let records = [];
 let reloading = false;
 // Draws the list. false when it did not load.
 async function loadList() {
-  const list = await fetch('/api/recordings');
-  if (list.status === 403) { $('denied').hidden = false; return false; }
-  if (!list.ok) { $('loadError').hidden = false; return false; }
+  const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
+  if (list?.status === 403) { $('denied').hidden = false; return false; }
+  if (!list?.ok) { $('loadError').hidden = false; return false; }
+  $('loadError').hidden = true;
   records = await list.json();
   $('recordings').replaceChildren(...records.map(rowFor));
   $('empty').hidden = records.length > 0;
@@ -60,10 +61,16 @@ let again = false;
 async function reload() {
   if (reloading) { again = true; return; }
   reloading = true;
+  let ok;
   try {
-    do { again = false; await loadList(); } while (again);
+    do { again = false; ok = await loadList(); } while (again);
   } finally { reloading = false; }
+  // A failed load heals itself: without this the list stays empty until the owner reloads the page.
+  if (!ok && $('denied').hidden) setTimeout(reload, 2000);
 }
+
+addEventListener('tatl-uploaded', reload);
+navigator.serviceWorker?.addEventListener('message', (event) => { if (event.data?.type === 'sync-result' && event.data.uploaded) reload(); });
 
 async function onLive(m) {
   if (m.type !== 'state') return;
@@ -86,8 +93,8 @@ fetch('/.auth/me').then(async (response) => {
   } else if (response.ok) {
     const me = await response.json();
     user.textContent = `Signed in as ${me.displayName ?? me.userId}`;
-    if (!(await loadList())) return;
     $('add').hidden = false;
+    reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
     connectLive(onLive, { onOpen: reload });
   }
 });
