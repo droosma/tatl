@@ -31,25 +31,55 @@ async function share(page, name, bytes) {
   await page.waitForURL(/\/add\.html\?local=/);
 }
 
+// Not page.waitForFunction: it takes a returned Promise as true, so it passed before the upload ended.
+// The outbox file is cleared only when the server has answered the last request.
+async function uploaded(page) {
+  for (const deadline = Date.now() + 60000; Date.now() < deadline; await sleep(500)) {
+    const done = await page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('tatl');
+      open.onsuccess = () => {
+        const all = open.result.transaction('outbox').objectStore('outbox').getAll();
+        all.onsuccess = () => { open.result.close(); resolve(all.result.length > 0 && all.result.every((r) => r.recordingId && !r.file)); };
+      };
+    }));
+    if (done) return;
+  }
+  assert.fail('the upload did not finish');
+}
+
 const MB = 1024 * 1024;
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` });
 
 test('a multipart POST to /share uploads the file and lists the recording', async () => {
   const { context, page } = await newPage();
+  const seen = [];
+  page.on('console', (m) => seen.push(`console ${m.type()}: ${m.text()}`));
+  page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
+  page.on('response', async (r) => seen.push(`${Date.now() % 100000} ${r.status()} ${r.url()}${r.url().endsWith('/api/recordings') ? ` ${await r.text().catch((e) => e.message)}` : ''}`));
   await share(page, 'Weekly 2026-12-01 10-00.m4a', 12 * MB);
   await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
-  // 100% is the last byte sent, not the server's answer: leaving the page now aborts the final request and the home page uploads the file again.
-  // The outbox file is cleared only when the upload is complete.
-  await page.waitForFunction(() => new Promise((resolve) => {
-    const open = indexedDB.open('tatl');
-    open.onsuccess = () => {
-      const all = open.result.transaction('outbox').objectStore('outbox').getAll();
-      all.onsuccess = () => { open.result.close(); resolve(all.result.length > 0 && all.result.every((r) => r.recordingId && !r.file)); };
-    };
-  }), null, { timeout: 60000, polling: 500 });
+  // Leaving the page before the last answer aborts the final request, and the home page uploads the file again.
+  await uploaded(page);
   await page.goto(`${base}/`);
-  await page.waitForSelector('#recordings li a');
+  try {
+    await page.waitForSelector('#recordings li a', { timeout: 30000 });
+  } catch (e) {
+    const state = await page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('tatl');
+      open.onsuccess = () => {
+        const all = open.result.transaction('outbox').objectStore('outbox').getAll();
+        all.onsuccess = () => { open.result.close(); resolve({
+          rows: document.getElementById('recordings').children.length,
+          empty: !document.getElementById('empty').hidden,
+          loadError: !document.getElementById('loadError').hidden,
+          denied: !document.getElementById('denied').hidden,
+          outbox: all.result.map((r) => ({ localId: r.localId, recordingId: r.recordingId, file: !!r.file })),
+        }); };
+      };
+    }));
+    throw new Error(`${e.message}\n${page.url()}\n${JSON.stringify(state)}\n${seen.join('\n')}`);
+  }
   assert.ok((await page.locator('#recordings li').count()) >= 1);
   await context.close();
 });
@@ -74,5 +104,26 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   assert.equal(await page.locator('#title').inputValue(), 'Typed during upload');
   const list = await page.evaluate(() => fetch('/api/recordings').then((r) => r.json()));
   assert.ok(list.some((r) => r.title === 'Typed during upload'));
+  await context.close();
+});
+
+test('the home list recovers when the first list request fails', async () => {
+  const { context, page } = await newPage();
+  await share(page, 'Retry 2026-12-03 08-00.m4a', 1 * MB);
+  await uploaded(page);
+  let calls = 0;
+  await context.route('**/api/recordings', (route) => (calls++ === 0 ? route.fulfill({ status: 500, body: 'boom' }) : route.continue()));
+  await page.goto(`${base}/`);
+  await page.waitForSelector('#recordings li a', { timeout: 30000 });
+  assert.ok(calls >= 2);
+  assert.ok(await page.locator('#loadError').isHidden());
+  await context.close();
+});
+
+test('the home list shows a recording that the home page itself uploads', async () => {
+  const { context, page } = await newPage();
+  await share(page, 'Leave 2026-12-04 11-00.m4a', 12 * MB);
+  await page.goto(`${base}/`); // aborts the add page upload; the home page sends the file again
+  await page.waitForSelector('#recordings li a', { timeout: 60000 });
   await context.close();
 });
