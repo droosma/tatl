@@ -27,10 +27,16 @@
   <p id="claude-warning" role="alert"></p>
   <form id="claude-form">
     <p><label for="claude-token">Token</label><input id="claude-token" type="password" minlength="20" maxlength="512" pattern="\S+" autocomplete="off"></p>
-    <p><label for="claude-model">Model</label><input id="claude-model" type="text" value="haiku" maxlength="64" pattern="[a-z0-9][a-z0-9.\-]*" required></p>
     <div class="actions"><button class="primary" type="submit">Save</button><button class="danger" type="button" id="claude-delete">Delete</button></div>
   </form>
   <p id="claude-status" role="status"></p>
+</section>
+<section class="card">
+  <h2>Pipeline steps</h2>
+  <p class="tattle">My chores.</p>
+  <div id="steps"></div>
+  <p id="steps-status" role="status"></p>
+  <datalist id="model-suggestions"><option value="haiku"><option value="sonnet"><option value="opus"></datalist>
 </section>
 <section class="card">
   <h2>Output types</h2>

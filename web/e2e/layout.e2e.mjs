@@ -21,6 +21,11 @@ const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifact
 const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
 const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
 
+const STEPS = [
+  { step: 'correct', label: 'Fix obvious mistakes', enabled: true, model: 'haiku', canSwitchOff: true },
+  { step: 'speakers', label: 'Name the attendees', enabled: true, model: 'haiku', canSwitchOff: true },
+  { step: 'output', label: 'Write the output', enabled: true, model: 'sonnet', canSwitchOff: false },
+];
 const pages = [
   ['index', '/'],
   ['index-empty', '/'],
@@ -56,6 +61,7 @@ for (const scheme of ['light', 'dark']) {
       if (name === 'settings') {
         await page.route('**/api/settings/speech', (route) => route.fulfill({ json: { endpoint: 'https://x.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' } }));
         await page.route('**/api/settings/claude', (route) => route.fulfill({ json: { tokenLast4: '9876', model: 'haiku', expiresAbout: new Date(Date.now() + 5 * 864e5).toISOString() } }));
+        await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       if (name === 'types') await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Meeting', instructions: 'Summarise the meeting.\nSecond' }, { id: 't2', name: 'Interview', instructions: 'Questions asked' }] }));
       await page.goto(base + path);

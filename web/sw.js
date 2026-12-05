@@ -36,6 +36,7 @@ export const SHELL_FILES = [
   '/lib/sync.js',
   '/lib/settings-boot.js',
   '/lib/settings-page.js',
+  '/lib/settings-steps.js',
   '/lib/status.js',
   '/lib/types-boot.js',
   '/lib/types-page.js',
