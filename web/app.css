@@ -18,6 +18,7 @@
   --primary: #2F2A72;      /* primary button fill: 11.36 on bg */
   --on-primary: #FFFFFF;   /* 12.39 on primary */
   --focus: #3A33A8;        /* focus ring: 8.68 on bg */
+  --bar: #9A6A00;          /* gold bar on white: 4.7. --glow is 1.4 there, so the bar was nearly invisible */
   --glow: #FFD66B;         /* the fairy light */
   --info: #2F2A72;    --info-bg: #E7E5FA;    /* working states: 10.02 */
   --attn: #6B4A00;    --attn-bg: #FFEFC0;    /* needs you, blocked: 7.05 (8.06 on surface) */
@@ -59,6 +60,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --bar: #FFD66B;
     /* Dark: night sky with a gold fairy light */
     --bg: #121126;
     --bg-glow: #2A2766;
@@ -244,11 +246,22 @@ progress { width: 100%; height: 8px; accent-color: var(--primary); }
 .reason a { color: inherit; font-weight: 600; }
 
 /* --- recording: questions --- */
-.question { padding: var(--s3) 0; }
-.question + .question { border-top: 1px solid var(--hairline); }
-.question label { margin-top: 0; font-size: var(--fs-body); }
-.context { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid var(--glow); color: var(--muted); font-size: var(--fs-small); }
-.question textarea { margin-top: var(--s2); }
+.slide { padding: var(--s3) 0; }
+.slide label { margin-top: 0; font-size: var(--fs-body); }
+.carousel { touch-action: pan-y; }
+.carousel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.dots { display: flex; gap: var(--s1); }
+.dot { width: 12px; height: 12px; border: 2px solid var(--border); border-radius: 50%; }
+.dot.done { background: var(--text); border-color: var(--text); }
+.dot.now { background: var(--glow); border-color: var(--bar); }
+.ctx-window { margin: var(--s2) 0; }
+.ctx-window .quiet { width: 100%; }
+.ctx-line { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid transparent; color: var(--muted); font-size: var(--fs-small); }
+.ctx-line.ref { border-left-color: var(--bar); color: var(--text); }
+.ctx-line > span { margin-right: var(--s2); font-variant-numeric: tabular-nums; }
+.speaker { margin-right: var(--s1); }
+.speaker::after { content: ':'; }
+.slide textarea { margin-top: var(--s2); }
 
 /* --- recording: corrections --- */
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }

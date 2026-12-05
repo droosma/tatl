@@ -1,6 +1,6 @@
 import { viewModel, stateView, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
-import { answersPayload, contextLabel } from '/lib/questions.js';
+import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
@@ -91,38 +91,113 @@ const showCorrections = async (available) => {
     return tr;
   }));
 };
-// Question and context text come from the model: textContent only.
+// Question and context text come from the model and the transcript: textContent only.
 let questionCount = 0;
+let slide = 0;
+let transcriptLines; // undefined: not fetched yet; null: the fetch failed
+const ctxLine = (n, text, isRef) => {
+  const p = document.createElement('p');
+  p.className = isRef ? 'ctx-line ref' : 'ctx-line';
+  p.appendChild(document.createElement('span')).textContent = contextLabel(n);
+  const { speaker, text: rest } = splitSpeaker(text);
+  if (speaker) {
+    const b = p.appendChild(document.createElement('strong'));
+    b.className = 'speaker';
+    b.textContent = speaker;
+  }
+  p.appendChild(document.createTextNode(rest));
+  return p;
+};
+const ctxWindow = (q) => {
+  const refs = questionRefs(q.text);
+  const box = document.createElement('div');
+  box.className = 'ctx-window';
+  const lines = document.createElement('div');
+  const draw = (win) => lines.replaceChildren(...Array.from({ length: win.to - win.from + 1 }, (_, i) => ctxLine(win.from + i, transcriptLines[win.from + i - 1], refs.includes(win.from + i))));
+  const total = transcriptLines?.length ?? 0;
+  const inside = refs.filter((n) => n >= 1 && n <= total);
+  if (!inside.length) { // no transcript, or no line it names: the lines from /questions, fixed
+    lines.replaceChildren(...q.context.map((c) => ctxLine(c.line, c.text, refs.includes(c.line))));
+    box.appendChild(lines);
+    return box;
+  }
+  let win = windowAround(inside, total);
+  const mover = (name, delta) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'quiet'; b.textContent = name;
+    b.addEventListener('click', () => { win = moveWindow(win, delta, total); draw(win); });
+    return b;
+  };
+  draw(win);
+  box.append(mover('Earlier', -3), lines, mover('Later', 3));
+  return box;
+};
+const showSlide = (i, focus) => {
+  const count = questionCount;
+  slide = Math.max(0, Math.min(count - 1, i));
+  const st = slideState(slide, count);
+  [...$('questionList').children].forEach((el, n) => { el.hidden = n !== slide; });
+  $('slideLabel').textContent = st.label;
+  $('backSlide').disabled = !st.canBack;
+  $('nextSlide').hidden = st.isLast;
+  $('saveAnswers').hidden = !st.isLast;
+  [...$('dots').children].forEach((d, n) => { d.classList.toggle('now', n === slide); });
+  if (focus) {
+    $('slideLive').textContent = st.label;
+    $('questionList').children[slide].querySelector('label').focus();
+  }
+};
+const markAnswered = () => [...$('dots').children].forEach((d, n) => d.classList.toggle('done', $('answer' + n).value.trim() !== ''));
 const showQuestions = async (on) => {
   $('questions').hidden = !on;
   if (!on || questionCount) return;
   const res = await fetch(url() + '/questions');
   if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
   const { questions } = await res.json();
+  if (transcriptLines === undefined) {
+    try {
+      const t = await fetch(url() + '/artifacts/transcript.corrected.txt');
+      transcriptLines = t.ok ? (await t.text()).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : null;
+    } catch { transcriptLines = null; }
+  }
   questionCount = questions.length;
   $('questionCount').textContent = questionCount;
   $('questionList').replaceChildren(...questions.map((q, i) => {
     const div = document.createElement('div');
-    div.className = 'question';
+    div.className = 'slide';
     const label = div.appendChild(document.createElement('label'));
     label.htmlFor = 'answer' + i;
+    label.tabIndex = -1;
     label.textContent = q.text;
-    for (const c of q.context) {
-      const p = div.appendChild(document.createElement('p'));
-      p.className = 'context';
-      p.textContent = `${contextLabel(c.line)}: ${c.text}`;
-    }
+    div.appendChild(ctxWindow(q));
     const area = div.appendChild(document.createElement('textarea'));
     area.id = 'answer' + i;
+    area.addEventListener('input', markAnswered);
     return div;
   }));
+  $('dots').replaceChildren(...questions.map(() => Object.assign(document.createElement('span'), { className: 'dot' })));
+  showSlide(0, false);
 };
+$('backSlide').addEventListener('click', () => showSlide(slide - 1, true));
+$('nextSlide').addEventListener('click', () => showSlide(slide + 1, true));
+document.addEventListener('keydown', (e) => {
+  if ($('questions').hidden || !questionCount || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
+  showSlide(slide + (e.key === 'ArrowRight' ? 1 : -1), true);
+});
+let swipeFrom;
+$('questionList').addEventListener('pointerdown', (e) => { swipeFrom = e.target.closest('textarea, button') ? null : e; });
+$('questionList').addEventListener('pointerup', (e) => {
+  if (!swipeFrom) return;
+  const dx = e.clientX - swipeFrom.clientX, dy = e.clientY - swipeFrom.clientY;
+  swipeFrom = null;
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showSlide(slide + (dx < 0 ? 1 : -1), true);
+});
 const sendAnswers = async (answers) => {
   $('saveAnswers').disabled = $('skipAnswers').disabled = true;
   try {
     const res = await fetch(url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
     $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-    if (res.ok) { questionCount = 0; await poll(); }
+    if (res.ok) { questionCount = 0; transcriptLines = undefined; await poll(); }
   } catch {
     $('answersStatus').textContent = 'The answers were not saved. Try again.';
   } finally {

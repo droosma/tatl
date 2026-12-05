@@ -18,7 +18,7 @@ const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: n
 const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: null, artifacts: { summary: false } };
 const TYPES = [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }];
 const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, summary: true } };
-const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'hello' }] }, { text: 'What is the budget?', context: [] }] };
+const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
 const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
 
 const pages = [
@@ -64,6 +64,12 @@ for (const scheme of ['light', 'dark']) {
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
+      if (name === 'recording-questions') {
+        await page.locator('.ctx-line.ref').first().waitFor();
+        const bar = await page.$eval('.ctx-line.ref', (e) => { const c = getComputedStyle(e); return { w: parseFloat(c.borderLeftWidth), color: c.borderLeftColor }; });
+        assert.ok(bar.w > 0, 'gold bar width');
+        assert.equal(bar.color, scheme === 'dark' ? 'rgb(255, 214, 107)' : 'rgb(154, 106, 0)');
+      }
       if (name === 'recording-awaiting-type') assert.equal(await page.textContent('#tattle'), 'Hey, listen!');
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), scheme === 'dark' ? 'rgb(18, 17, 38)' : 'rgb(247, 245, 239)');
