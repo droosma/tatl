@@ -55,7 +55,6 @@ Config keys:
 | `Auth:FakeLogin:Enabled` | host | Development and Debug build only. |
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
-| `Pipeline:SummaryModel` | worker | Claude model of the Summarize and Finalize steps. Default `sonnet`. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
 
 ### Web design

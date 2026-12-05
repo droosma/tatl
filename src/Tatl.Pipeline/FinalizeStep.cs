@@ -13,7 +13,7 @@ public sealed record AnswerItem(string Question, string Answer);
 public sealed record AnswersFile(string DraftSha256, IReadOnlyList<AnswerItem> Items);
 
 /// <summary>Ports step 3 and the save of cli.py _run: wait for answers, integrate them, strip coordinates, write output.md.</summary>
-public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
+public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IStepSettingsStore settings) : IPipelineStep
 {
     public const string OutputArtifact = "output.md";
     public const string LegacyOutputArtifact = "summary.md";
@@ -42,8 +42,9 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
     {
         var draft = await StepArtifacts.TryReadFirst(ctx, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{OutputStep.DraftArtifact} is missing.");
         var answers = await Read(ctx, AnswersArtifact) ?? [];
+        var model = (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{DraftHash(draft)}|{DraftHash(answers)}|{options.Value.SummaryModel}|{PromptVersion}")));
+            $"{DraftHash(draft)}|{DraftHash(answers)}|{model}|{PromptVersion}")));
     }
 
     public async Task<StepResult> Run(StepContext ctx)
@@ -72,8 +73,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         var tenant = ctx.Recording.Tenant;
         var token = await connections.Get(tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(tenant, ctx.Ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
-        var model = options.Value.SummaryModel;
-        if (!ClaudeSettings.IsValidModel(model)) throw new PipelineFailure(FailureCode.Internal, $"Pipeline:SummaryModel '{model}' is not a valid model.");
+        var model = (await settings.Get(tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var answersText = string.Join("\n", items.Select((a, i) => $"{i + 1}. Q: {a.Question}\n   A: {a.Answer}"));
         var reply = await claude.Ask(IntegratePrompt, IntegrateRequest, model,
             $"## Current Summary\n\n{draft}\n\n## Answers to Clarification Questions\n\n{answersText}", token, options.Value.SummaryTimeout, ctx.Ct);

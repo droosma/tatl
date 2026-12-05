@@ -82,7 +82,7 @@ public sealed class LiveClaudeTests
         var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
         var store = new Store(raw);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new CorrectStep(new Connection(Token(), Model), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new CorrectStep(new Connection(Token(), Model), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new FakeStepSettings().Set(PipelineSteps.Correct, true, Model));
 
         var result = await step.Run(new StepContext(rec, store, default));
 
@@ -105,14 +105,15 @@ public sealed class LiveClaudeTests
         store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
         var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", SummaryPrompts.MeetingType, DateTimeOffset.UtcNow);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
-        var options = Options.Create(new PipelineOptions { SummaryModel = "haiku" });
+        var options = Options.Create(new PipelineOptions());
+        var settings = new FakeStepSettings().Set(PipelineSteps.Output, true, "haiku");
         var connection = new Connection(Token(), "haiku");
         var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
         var ctx = new StepContext(rec, store, default);
 
         // Each step throws unless every Claude call is a success. The 12 KB system prompt goes in as --system-prompt.
-        await new OutputStep(connection, claude, options, new LiveTypes(type)).Run(ctx);
-        var finalize = new FinalizeStep(connection, claude, options);
+        await new OutputStep(connection, claude, options, new LiveTypes(type), settings).Run(ctx);
+        var finalize = new FinalizeStep(connection, claude, options, settings);
         var result = await finalize.Run(ctx);
         if (result.WaitIn is not null)
         {

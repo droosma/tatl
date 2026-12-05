@@ -10,7 +10,7 @@ namespace Tatl.Pipeline;
 public sealed record OutputState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited);
 
 /// <summary>Ports summarize() from the CLI without the correction part: ledgers, draft, audit. Each finished stage is kept in output.state.json, so a rerun never pays twice.</summary>
-public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types) : IPipelineStep
+public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types, IStepSettingsStore settings) : IPipelineStep
 {
     public const string DraftArtifact = "output.draft.md";
     public const string LegacyDraftArtifact = "summary.draft.md";
@@ -28,15 +28,19 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
     private async Task<OutputType?> ReadType(Recording rec, CancellationToken ct) =>
         rec.TypeId is { } id ? await types.Get(rec.Tenant, id, ct) : null;
 
-    public async Task<string> Fingerprint(StepContext ctx) =>
-        ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
+    public async Task<string> Fingerprint(StepContext ctx)
+    {
+        var (name, bytes) = await TranscriptChain.Latest(ctx);
+        var model = (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
+        return ComputeFingerprint(name, bytes, model, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
+    }
 
     /// <summary>The one hash of type text: the fingerprint and the host's outputOutdated both use it, on the UTF-8 bytes.</summary>
     public static string TypeHash(byte[] typeBytes) => Convert.ToHexString(SHA256.HashData(typeBytes));
 
     // The title is not part of it: the owner edits the title while the pipeline runs.
-    public static string ComputeFingerprint(byte[] corrected, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Convert.ToHexString(SHA256.HashData(corrected))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+    public static string ComputeFingerprint(string inputName, byte[] input, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{inputName}|{Convert.ToHexString(SHA256.HashData(input))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
 
     public async Task<StepResult> Run(StepContext ctx)
     {
@@ -45,12 +49,11 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         if (await ReadType(rec, ctx.Ct) is not { } type) return new StepResult(DraftArtifact, RecordingState.AwaitingType);
         var token = await connections.Get(rec.Tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(rec.Tenant, ctx.Ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
-        var model = options.Value.SummaryModel;
-        if (!ClaudeSettings.IsValidModel(model)) throw new PipelineFailure(FailureCode.Internal, $"Pipeline:SummaryModel '{model}' is not a valid model.");
+        var model = (await settings.Get(rec.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var timeout = options.Value.SummaryTimeout;
 
-        var correctedBytes = await ReadCorrected(ctx);
-        var fingerprint = ComputeFingerprint(correctedBytes, model, type.Instructions);
+        var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx);
+        var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),
             SummaryText.ExtractionChunkChars, SummaryText.ChunkOverlapLines);
         // The snapshot is stored before the first Claude call.
@@ -106,8 +109,6 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var second = await ExtractLedger(chunk.Skip(mid).ToList(), subject, ask);
         return $"### Sub-ledger 1\n\n{first}\n\n### Sub-ledger 2\n\n{second}";
     }
-
-    private static Task<byte[]> ReadCorrected(StepContext ctx) => StepArtifacts.Read(ctx, CorrectStep.CorrectedArtifact);
 
     private static async Task<OutputState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
         await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null && s.Fingerprint == fingerprint && s.Ledgers.Count <= chunkCount)
