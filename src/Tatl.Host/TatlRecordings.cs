@@ -36,7 +36,8 @@ public static class TatlRecordings
         [TranscribeStep.TranscriptArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectedArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectionsArtifact] = "application/json",
-        [FinalizeStep.SummaryArtifact] = "text/markdown; charset=utf-8",
+        [FinalizeStep.OutputArtifact] = "text/markdown; charset=utf-8",
+        [FinalizeStep.LegacyOutputArtifact] = "text/markdown; charset=utf-8",
     };
 
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
@@ -131,7 +132,7 @@ public static class TatlRecordings
             if (recording.State != RecordingState.AwaitingAnswers) return Results.Conflict();
             var answers = post.Answers ?? [];
             if (answers.Any(a => a?.Length > MaxAnswerLength)) return Results.BadRequest();
-            var draft = await ReadAll(recording, SummarizeStep.DraftArtifact, artifacts, ct);
+            var draft = await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact);
             var transcript = Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct));
             var questions = SummaryText.ExtractQuestions(Encoding.UTF8.GetString(draft));
             if (answers.Count != questions.Count) return Results.BadRequest();
@@ -171,7 +172,7 @@ public static class TatlRecordings
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
             // A Done recording runs again only when its transcript or its type text changed since the snapshot, or it has no summary yet.
-            if (recording.State == RecordingState.Done && await Exists(recording, FinalizeStep.SummaryArtifact, artifacts, context.RequestAborted)
+            if (recording.State == RecordingState.Done && await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact)
                 && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted)
                 && !await SummaryOutdated(recording, artifacts, types, context.RequestAborted))
                 return Results.Conflict();
@@ -194,12 +195,12 @@ public static class TatlRecordings
     {
         if (recording.State != RecordingState.Done || recording.TypeId is not { } typeId || types is null
             || await types.Get(recording.Tenant, typeId, ct) is not { } type
-            || await artifacts.OpenRead(recording.Tenant, recording.Id, SummarizeStep.TypeArtifact, ct) is not { } stored) return false;
+            || await artifacts.OpenRead(recording.Tenant, recording.Id, OutputStep.TypeArtifact, ct) is not { } stored) return false;
         await using (stored)
         {
             using var buffer = new MemoryStream();
             await stored.CopyToAsync(buffer, ct);
-            return SummarizeStep.TypeHash(buffer.ToArray()) != SummarizeStep.TypeHash(Encoding.UTF8.GetBytes(type.Instructions));
+            return OutputStep.TypeHash(buffer.ToArray()) != OutputStep.TypeHash(Encoding.UTF8.GetBytes(type.Instructions));
         }
     }
 
@@ -213,23 +214,24 @@ public static class TatlRecordings
         node["summaryOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
-            ["raw"] = await Exists(recording, TranscribeStep.TranscriptArtifact, artifacts, context.RequestAborted),
-            ["corrected"] = await Exists(recording, CorrectStep.CorrectedArtifact, artifacts, context.RequestAborted),
-            ["summary"] = await Exists(recording, FinalizeStep.SummaryArtifact, artifacts, context.RequestAborted),
+            ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),
+            ["corrected"] = await Exists(recording, artifacts, context.RequestAborted, CorrectStep.CorrectedArtifact),
+            ["summary"] = await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact),
         };
         return Results.Json(node, statusCode: 200);
     }
 
-    private static async Task<byte[]> ReadAll(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
+    private static async Task<byte[]> ReadAll(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct, string? fallback = null)
     {
-        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) ?? throw new FileNotFoundException(name);
+        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct)
+            ?? (fallback is null ? null : await artifacts.OpenRead(recording.Tenant, recording.Id, fallback, ct)) ?? throw new FileNotFoundException(name);
         using var buffer = new MemoryStream();
         await stream.CopyToAsync(buffer, ct);
         return buffer.ToArray();
     }
 
     private static async Task<(IReadOnlyList<string> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
-        (SummaryText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, SummarizeStep.DraftArtifact, artifacts, ct))),
+        (SummaryText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
             Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct)));
 
     /// <summary>The CLI's add_transcript_context format: the question, then one "Transcript context:" block per run of lines.</summary>
@@ -243,10 +245,14 @@ public static class TatlRecordings
             "\n     Transcript context:\n" + string.Join("\n", b.Select(c => $"       L{c.Line:D4}: {c.Text}"))));
     }
 
-    private static async Task<bool> Exists(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
+    private static async Task<bool> Exists(Recording recording, IArtifactStore artifacts, CancellationToken ct, params string[] names)
     {
-        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct);
-        return stream is not null;
+        foreach (var name in names)
+        {
+            await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct);
+            if (stream is not null) return true;
+        }
+        return false;
     }
 
     private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());

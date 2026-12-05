@@ -7,14 +7,15 @@ using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
-public sealed record SummarizeState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited);
+public sealed record OutputState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited);
 
-/// <summary>Ports summarize() from the CLI without the correction part: ledgers, draft, audit. Each finished stage is kept in summarize.state.json, so a rerun never pays twice.</summary>
-public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types) : IPipelineStep
+/// <summary>Ports summarize() from the CLI without the correction part: ledgers, draft, audit. Each finished stage is kept in output.state.json, so a rerun never pays twice.</summary>
+public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types) : IPipelineStep
 {
-    public const string DraftArtifact = "summary.draft.md";
+    public const string DraftArtifact = "output.draft.md";
+    public const string LegacyDraftArtifact = "summary.draft.md";
     public const string TypeArtifact = "type.md";
-    public const string StateArtifact = "summarize.state.json";
+    public const string StateArtifact = "output.state.json";
     public const int PromptVersion = 2;
     public const string LedgerRequest = "Extract the fact ledger from the transcript chunk on stdin. Follow the system prompt.";
     public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system prompt.";
@@ -108,9 +109,9 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
 
     private static Task<byte[]> ReadCorrected(StepContext ctx) => StepArtifacts.Read(ctx, CorrectStep.CorrectedArtifact);
 
-    private static async Task<SummarizeState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
-        await StepArtifacts.LoadState<SummarizeState>(ctx, StateArtifact, s => s.Ledgers is not null && s.Fingerprint == fingerprint && s.Ledgers.Count <= chunkCount)
-        ?? new SummarizeState(fingerprint, [], null, null);
+    private static async Task<OutputState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
+        await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null && s.Fingerprint == fingerprint && s.Ledgers.Count <= chunkCount)
+        ?? new OutputState(fingerprint, [], null, null);
 
-    private static Task Write(StepContext ctx, SummarizeState state) => StepArtifacts.WriteJson(ctx, StateArtifact, state);
+    private static Task Write(StepContext ctx, OutputState state) => StepArtifacts.WriteJson(ctx, StateArtifact, state);
 }

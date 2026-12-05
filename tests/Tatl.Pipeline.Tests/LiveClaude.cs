@@ -111,19 +111,19 @@ public sealed class LiveClaudeTests
         var ctx = new StepContext(rec, store, default);
 
         // Each step throws unless every Claude call is a success. The 12 KB system prompt goes in as --system-prompt.
-        await new SummarizeStep(connection, claude, options, new LiveTypes(type)).Run(ctx);
+        await new OutputStep(connection, claude, options, new LiveTypes(type)).Run(ctx);
         var finalize = new FinalizeStep(connection, claude, options);
         var result = await finalize.Run(ctx);
         if (result.WaitIn is not null)
         {
-            var draft = store.Files[SummarizeStep.DraftArtifact];
+            var draft = store.Files[OutputStep.DraftArtifact];
             store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), []));
             result = await finalize.Run(ctx);
         }
 
         Assert.Null(result.WaitIn);
-        var draftText = Encoding.UTF8.GetString(store.Files[SummarizeStep.DraftArtifact]);
-        var summary = Encoding.UTF8.GetString(store.Files[FinalizeStep.SummaryArtifact]);
+        var draftText = Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact]);
+        var summary = Encoding.UTF8.GetString(store.Files[FinalizeStep.OutputArtifact]);
         Assert.False(string.IsNullOrWhiteSpace(draftText));
         Assert.False(string.IsNullOrWhiteSpace(summary));
         Assert.Contains("Attendees", summary);
@@ -132,7 +132,7 @@ public sealed class LiveClaudeTests
 
         var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
         Directory.CreateDirectory(dir);
-        await File.WriteAllTextAsync(Path.Combine(dir, "summary.md"), summary);
+        await File.WriteAllTextAsync(Path.Combine(dir, "output.md"), summary);
         await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), SummaryText.ExtractQuestions(draftText).Count.ToString());
     }
 
