@@ -89,7 +89,22 @@ public class SpeakersStepTests
         Assert.Equal(SpeakersStep.NamedArtifact, result.ArtifactName);
         Assert.StartsWith("[Ann]: Hi, Ann here", Encoding.UTF8.GetString(store.Files[SpeakersStep.NamedArtifact]));
         Assert.Single(cli.Stdin);
-        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx)).Name);
+        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new FakeStepSettings())).Name);
+    }
+
+    [Fact]
+    public async Task The_chain_skips_a_corrected_file_when_Correct_is_off_and_a_named_file_when_Speakers_does_not_apply()
+    {
+        var (_, ctx, store, _) = Setup(Reply);
+        store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes("[Guest-1]: corrected\n");
+        store.Files[SpeakersStep.NamedArtifact] = Encoding.UTF8.GetBytes("[Ann]: named\n");
+        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new FakeStepSettings())).Name);
+
+        var noAttendees = ctx with { Recording = ctx.Recording with { Attendees = [] } };
+        Assert.Equal(CorrectStep.CorrectedArtifact, (await TranscriptChain.Latest(noAttendees, new FakeStepSettings())).Name);
+
+        var correctOff = new FakeStepSettings().Set(PipelineSteps.Correct, false, "sonnet");
+        Assert.Equal(TranscribeStep.TranscriptArtifact, (await TranscriptChain.Latest(noAttendees, correctOff)).Name);
     }
 
     [Fact]

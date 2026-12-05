@@ -30,7 +30,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
 
     public async Task<string> Fingerprint(StepContext ctx)
     {
-        var (name, bytes) = await TranscriptChain.Latest(ctx);
+        var (name, bytes) = await TranscriptChain.Latest(ctx, settings);
         var model = (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
         return ComputeFingerprint(name, bytes, model, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
     }
@@ -52,7 +52,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var model = (await settings.Get(rec.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var timeout = options.Value.OutputTimeout;
 
-        var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx);
+        var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx, settings);
         var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),
             OutputText.ExtractionChunkChars, OutputText.ChunkOverlapLines);
