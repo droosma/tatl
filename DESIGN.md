@@ -149,6 +149,17 @@ Proposed, based on Squirrel's PWA.
 | Tags | Manual entry | For example `vertimart`. Selects context for correction and summary. |
 | Language | Default `nl-NL,en-US` | Same default as the CLI. |
 
+## Home list filters
+
+Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home list filters and sorts in the browser. The server returns the full list and has no filter parameters.
+
+- Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth, BlockedQuota), `working` (every other state, also an unknown one), `done` (Done) and `failed` (Failed). `statusGroup` in `list-filter.js` is the only place that maps a state to a group.
+- Match rule: status is any-of. Tags and attendees are all-of and ignore case.
+- Sort: `recorded` (newest first, default), `recorded-asc`, `uploaded` and `title`.
+- URL format: `/?status=needs&status=failed&tag=vertimart&attendee=Ann&sort=title`. Each filter value repeats its key. The default sort is not written. An unknown status or sort is dropped. The page updates the URL with `history.replaceState`, so a reload or a shared link keeps the filters.
+- Live updates: a state message changes the row in memory and draws the list again with the same query, so a row can enter or leave the filtered list.
+- Layout: a panel on wide screens (collapsible, remembered in `localStorage`) and a drawer behind a Filter button on phones.
+
 ## Tags and context (Obsidian vault)
 
 The owner keeps notes in an Obsidian vault. A tag such as a customer name (`vertimart`) can select context
