@@ -7,24 +7,48 @@ using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Tatl.Adapters.Tests;
 
 [Trait("Backend", "Postgres")]
-public class PostgresTests : IAsyncLifetime
+public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    // One container per class; each test gets its own database on it.
+    public sealed class Server : IAsyncLifetime
+    {
+        private readonly PostgreSqlContainer container = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
-    public Task InitializeAsync() => postgres.StartAsync();
+        public Task InitializeAsync() => container.StartAsync();
 
-    public Task DisposeAsync() => postgres.DisposeAsync().AsTask();
+        public Task DisposeAsync() => container.DisposeAsync().AsTask();
+
+        public async Task<string> CreateDatabase()
+        {
+            var name = "t" + Guid.NewGuid().ToString("N");
+            await using var connection = new NpgsqlConnection(container.GetConnectionString());
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
+            await command.ExecuteNonQueryAsync();
+            return new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = name, Pooling = false }.ConnectionString;
+        }
+    }
+
+    private readonly Server server;
+    private string connectionString = "";
+
+    public PostgresTests(Server server) => this.server = server;
+
+    public async Task InitializeAsync() => connectionString = await server.CreateDatabase();
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private ServiceProvider Services()
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, postgres.GetConnectionString()));
+        services.AddDbContext<TatlDbContext>(options => TatlDbContext.Configure(options, connectionString));
         services.AddDataProtection().SetApplicationName("tatl").PersistKeysToDbContext<TatlDbContext>();
         services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
         services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
@@ -577,7 +601,7 @@ public class PostgresTests : IAsyncLifetime
     private TatlDbContext NewDb()
     {
         var options = new DbContextOptionsBuilder<TatlDbContext>();
-        TatlDbContext.Configure(options, postgres.GetConnectionString());
+        TatlDbContext.Configure(options, connectionString);
         return new TatlDbContext(options.Options);
     }
 
