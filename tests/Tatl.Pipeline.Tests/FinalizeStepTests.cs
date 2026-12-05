@@ -50,7 +50,7 @@ public class FinalizeStepTests
         var cli = new Cli(reply ?? (() => Ok("reply")));
         var store = new Artifacts();
         var bytes = Encoding.UTF8.GetBytes(draft);
-        store.Files[SummarizeStep.DraftArtifact] = bytes;
+        store.Files[OutputStep.DraftArtifact] = bytes;
         if (items is { } n)
             store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(sha ?? FinalizeStep.DraftHash(bytes),
                 Enumerable.Range(1, n).Select(i => new AnswerItem($"Who owns X (L0010)?", $"Anna {i}")).ToList()));
@@ -59,7 +59,17 @@ public class FinalizeStepTests
         return (step, new StepContext(rec, store, default), store, cli);
     }
 
-    private static string Summary(Artifacts s) => Encoding.UTF8.GetString(s.Files[FinalizeStep.SummaryArtifact]);
+    private static string Summary(Artifacts s) => Encoding.UTF8.GetString(s.Files[FinalizeStep.OutputArtifact]);
+
+    [Fact]
+    public async Task A_legacy_summary_draft_still_finalizes()
+    {
+        var (step, ctx, store, _) = Setup("# Summary\n\nText.\n");
+        store.Files["summary.draft.md"] = store.Files[OutputStep.DraftArtifact];
+        store.Files.Remove(OutputStep.DraftArtifact);
+        Assert.Equal("output.md", (await step.Run(ctx)).ArtifactName);
+        Assert.Equal("# Summary\n\nText.", Summary(store));
+    }
 
     [Fact]
     public async Task No_question_section_writes_the_summary_without_a_call()
@@ -67,7 +77,7 @@ public class FinalizeStepTests
         var (step, ctx, store, cli) = Setup("# Summary\n\nText (L0001).\n");
         var result = await step.Run(ctx);
         Assert.Null(result.WaitIn);
-        Assert.Equal("summary.md", result.ArtifactName);
+        Assert.Equal("output.md", result.ArtifactName);
         Assert.Equal("# Summary\n\nText.", Summary(store));
         Assert.Empty(cli.Stdins);
     }
@@ -87,7 +97,7 @@ public class FinalizeStepTests
         var (step, ctx, store, cli) = Setup(Material);
         var result = await step.Run(ctx);
         Assert.Equal(RecordingState.AwaitingAnswers, result.WaitIn);
-        Assert.DoesNotContain(FinalizeStep.SummaryArtifact, store.Files.Keys);
+        Assert.DoesNotContain(FinalizeStep.OutputArtifact, store.Files.Keys);
         Assert.Empty(cli.Stdins);
     }
 
@@ -115,7 +125,7 @@ public class FinalizeStepTests
         var (step, ctx, store, cli) = Setup(Material, items: 1,
             reply: () => Ok("# Summary\n\n| Item | Evidence |\n|---|---|\n| Anna owns X (L0010) | L0010 |\n"));
         var result = await step.Run(ctx);
-        Assert.Equal("summary.md", result.ArtifactName);
+        Assert.Equal("output.md", result.ArtifactName);
         var stdin = Assert.Single(cli.Stdins);
         Assert.Contains("## Current Summary\n\n# Summary", stdin);
         Assert.Contains("1. Q: Who owns X (L0010)?\n   A: Anna 1", stdin);
@@ -130,7 +140,7 @@ public class FinalizeStepTests
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
         Assert.Equal(FailureCode.ClaudeFailed, e.Code);
         Assert.Contains(FinalizeStep.AnswersArtifact, store.Files.Keys);
-        Assert.DoesNotContain(FinalizeStep.SummaryArtifact, store.Files.Keys);
+        Assert.DoesNotContain(FinalizeStep.OutputArtifact, store.Files.Keys);
     }
 
     [Fact]

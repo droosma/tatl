@@ -34,7 +34,7 @@ public static class WorkerServices
         builder.Services.AddSingleton<IClaudeCli>(sp => new ProcessClaudeCli(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.Claude));
         builder.Services.AddSingleton<ClaudeCall>();
         builder.Services.AddScoped<IPipelineStep, CorrectStep>();
-        builder.Services.AddScoped<IPipelineStep, SummarizeStep>();
+        builder.Services.AddScoped<IPipelineStep, OutputStep>();
         builder.Services.AddScoped<IPipelineStep, FinalizeStep>();
         builder.Services.AddHostedService<FfmpegCheck>();
         builder.Services.AddHostedService<ClaudeCheck>();

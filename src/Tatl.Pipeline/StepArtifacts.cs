@@ -15,6 +15,14 @@ internal static class StepArtifacts
         return m.ToArray();
     }
 
+    /// <summary>The first name that exists, or null.</summary>
+    public static async Task<byte[]?> TryReadFirst(StepContext ctx, params string[] names)
+    {
+        foreach (var name in names)
+            if (await TryRead(ctx, name) is { } bytes) return bytes;
+        return null;
+    }
+
     public static async Task<byte[]> Read(StepContext ctx, string name) =>
         await TryRead(ctx, name) ?? throw new PipelineFailure(FailureCode.Internal, $"{name} is missing.");
 

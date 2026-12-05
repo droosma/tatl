@@ -12,10 +12,11 @@ public sealed record AnswerItem(string Question, string Answer);
 /// <summary>The contract with the host: the owner's answers to one draft. <paramref name="DraftSha256"/> is the hex SHA-256 of that draft.</summary>
 public sealed record AnswersFile(string DraftSha256, IReadOnlyList<AnswerItem> Items);
 
-/// <summary>Ports step 3 and the save of cli.py _run: wait for answers, integrate them, strip coordinates, write summary.md.</summary>
+/// <summary>Ports step 3 and the save of cli.py _run: wait for answers, integrate them, strip coordinates, write output.md.</summary>
 public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
 {
-    public const string SummaryArtifact = "summary.md";
+    public const string OutputArtifact = "output.md";
+    public const string LegacyOutputArtifact = "summary.md";
     public const string AnswersArtifact = "answers.json";
     public const int PromptVersion = 1;
     public const string IntegrateRequest = "Integrate the answers on stdin into the summary. Follow the system prompt.";
@@ -39,7 +40,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
 
     public async Task<string> Fingerprint(StepContext ctx)
     {
-        var draft = await Read(ctx, SummarizeStep.DraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{SummarizeStep.DraftArtifact} is missing.");
+        var draft = await StepArtifacts.TryReadFirst(ctx, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{OutputStep.DraftArtifact} is missing.");
         var answers = await Read(ctx, AnswersArtifact) ?? [];
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{DraftHash(draft)}|{DraftHash(answers)}|{options.Value.SummaryModel}|{PromptVersion}")));
@@ -48,7 +49,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
     public async Task<StepResult> Run(StepContext ctx)
     {
         var rec = ctx.Recording;
-        var draftBytes = await Read(ctx, SummarizeStep.DraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{SummarizeStep.DraftArtifact} is missing.");
+        var draftBytes = await StepArtifacts.TryReadFirst(ctx, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{OutputStep.DraftArtifact} is missing.");
         var draft = Encoding.UTF8.GetString(draftBytes);
         var questions = SummaryText.ExtractQuestions(draft);
         string final;
@@ -57,13 +58,13 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         {
             // shortcut: answers belong to one draft; a new draft (new transcript, model or prompt) asks again.
             var answers = await LoadAnswers(ctx, DraftHash(draftBytes));
-            if (answers is null) return new StepResult(SummarizeStep.DraftArtifact, RecordingState.AwaitingAnswers);
+            if (answers is null) return new StepResult(OutputStep.DraftArtifact, RecordingState.AwaitingAnswers);
             final = answers.Items.Count == 0 ? draft : await Integrate(ctx, draft, answers.Items);
         }
 
         final = SummaryText.RemoveCoordinates(final);
-        await ctx.Artifacts.Write(rec.Tenant, rec.Id, SummaryArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(final)), ctx.Ct);
-        return new StepResult(SummaryArtifact);
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, OutputArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(final)), ctx.Ct);
+        return new StepResult(OutputArtifact);
     }
 
     private async Task<string> Integrate(StepContext ctx, string draft, IReadOnlyList<AnswerItem> items)

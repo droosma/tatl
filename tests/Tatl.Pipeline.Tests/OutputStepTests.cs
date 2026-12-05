@@ -9,7 +9,7 @@ using Tatl.Pipeline;
 
 namespace Tatl.Pipeline.Tests;
 
-public class SummarizeStepTests
+public class OutputStepTests
 {
     private const string Token = "oauth-token-0123456789abcdef";
     private static readonly TenantId Tenant = new("github", "1");
@@ -65,14 +65,14 @@ public class SummarizeStepTests
 
     private static OutputType TypeOf(string text) => new(Guid.NewGuid(), Tenant, "T", text, DateTimeOffset.UtcNow);
 
-    private static (SummarizeStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string corrected, string title = "", bool configured = true, string model = "sonnet",
+    private static (OutputStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string corrected, string title = "", bool configured = true, string model = "sonnet",
         OutputType? type = null, bool noType = false, IArtifactStore? artifacts = null)
     {
         type ??= TypeOf(DefaultTypeText);
         var store = (Artifacts?)artifacts ?? new Artifacts();
         store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
-        var step = new SummarizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }), new Types(type));
+        var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }), new Types(type));
         return (step, new StepContext(rec, store, default), store);
     }
 
@@ -84,7 +84,7 @@ public class SummarizeStepTests
         var result = await step.Run(ctx);
         Assert.Equal(RecordingState.AwaitingType, result.WaitIn);
         Assert.Empty(cli.Calls);
-        Assert.DoesNotContain(SummarizeStep.TypeArtifact, store.Files.Keys);
+        Assert.DoesNotContain(OutputStep.TypeArtifact, store.Files.Keys);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class SummarizeStepTests
     {
         var store = new Artifacts();
         byte[]? atFirstCall = null;
-        var cli = new Cli((n, args, stdin) => { if (n == 1) atFirstCall = store.Files.GetValueOrDefault(SummarizeStep.TypeArtifact); return Normal(n, args, stdin); });
+        var cli = new Cli((n, args, stdin) => { if (n == 1) atFirstCall = store.Files.GetValueOrDefault(OutputStep.TypeArtifact); return Normal(n, args, stdin); });
         var (step, ctx, _) = Setup(cli, "a\n", type: TypeOf("Write a haiku."), artifacts: store);
         await step.Run(ctx);
         Assert.Equal("Write a haiku.", Encoding.UTF8.GetString(atFirstCall!));
@@ -116,8 +116,8 @@ public class SummarizeStepTests
     public async Task Another_type_text_gives_another_fingerprint()
     {
         var (step, ctx, _) = Setup(new Cli(Normal), "a\n", type: TypeOf("one"));
-        Assert.NotEqual(SummarizeStep.ComputeFingerprint([1], "m", "one"), SummarizeStep.ComputeFingerprint([1], "m", "two"));
-        Assert.Equal(SummarizeStep.ComputeFingerprint(Encoding.UTF8.GetBytes("a\n"), "sonnet", "one"), await step.Fingerprint(ctx));
+        Assert.NotEqual(OutputStep.ComputeFingerprint([1], "m", "one"), OutputStep.ComputeFingerprint([1], "m", "two"));
+        Assert.Equal(OutputStep.ComputeFingerprint(Encoding.UTF8.GetBytes("a\n"), "sonnet", "one"), await step.Fingerprint(ctx));
     }
 
     [Fact]
@@ -137,8 +137,8 @@ public class SummarizeStepTests
         var (step, ctx, store) = Setup(cli, TwoChunks());
         var result = await step.Run(ctx);
 
-        Assert.Equal("summary.draft.md", result.ArtifactName);
-        Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["summary.draft.md"]));
+        Assert.Equal("output.draft.md", result.ArtifactName);
+        Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["output.draft.md"]));
         Assert.Equal(4, cli.Calls.Count);
         Assert.Equal([SummaryPrompts.FactExtraction, SummaryPrompts.FactExtraction, DefaultDraft, SummaryPrompts.Audit], cli.Calls.Select(c => Prompt(c.Args)));
         Assert.Contains("## Fact Ledger 2", cli.Calls[2].Stdin);
@@ -159,7 +159,7 @@ public class SummarizeStepTests
             Assert.DoesNotContain(args, a => a.Contains(Token));
             Assert.Equal(Token, env["CLAUDE_CODE_OAUTH_TOKEN"]);
         }
-        Assert.Equal([SummarizeStep.LedgerRequest, SummarizeStep.DraftRequest, SummarizeStep.AuditRequest], cli.Calls.Select(c => c.Args[1]));
+        Assert.Equal([OutputStep.LedgerRequest, OutputStep.DraftRequest, OutputStep.AuditRequest], cli.Calls.Select(c => c.Args[1]));
     }
 
     [Theory]
@@ -182,14 +182,14 @@ public class SummarizeStepTests
         var (step, ctx, store) = Setup(cli, "a\n");
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
         Assert.Equal("claude-failed", e.Code.ToReason());
-        Assert.False(store.Files.ContainsKey("summary.draft.md"));
+        Assert.False(store.Files.ContainsKey("output.draft.md"));
 
         failing = false;
         cli.Calls.Clear();
         await step.Run(ctx);
         Assert.Single(cli.Calls);
         Assert.Equal(SummaryPrompts.Audit, Prompt(cli.Calls[0].Args));
-        Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["summary.draft.md"]));
+        Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["output.draft.md"]));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class SummarizeStepTests
     {
         var cli = new Cli(Normal);
         var (step, ctx, store) = Setup(cli, "a\n");
-        store.Files["summarize.state.json"] = JsonSerializer.SerializeToUtf8Bytes(new SummarizeState("other", ["old"], "old draft", "old audit"));
+        store.Files["output.state.json"] = JsonSerializer.SerializeToUtf8Bytes(new OutputState("other", ["old"], "old draft", "old audit"));
         await step.Run(ctx);
         Assert.Equal(3, cli.Calls.Count);
     }
@@ -211,7 +211,7 @@ public class SummarizeStepTests
         Assert.Equal(5, cli.Calls.Count);
         Assert.EndsWith("L0001: a", cli.Calls[1].Stdin);
         Assert.EndsWith("L0002: b", cli.Calls[2].Stdin);
-        var state = JsonSerializer.Deserialize<SummarizeState>(store.Files["summarize.state.json"])!;
+        var state = JsonSerializer.Deserialize<OutputState>(store.Files["output.state.json"])!;
         Assert.Equal("### Sub-ledger 1\n\nreply\n\n### Sub-ledger 2\n\nreply", state.Ledgers.Single());
     }
 
@@ -232,7 +232,7 @@ public class SummarizeStepTests
         var (step, ctx, store) = Setup(cli, TwoChunks());
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
         Assert.Equal(FailureCode.ClaudeFailed, e.Code);
-        Assert.False(store.Files.ContainsKey("summary.draft.md"));
+        Assert.False(store.Files.ContainsKey("output.draft.md"));
     }
 
     [Fact]
@@ -296,8 +296,8 @@ public class SummarizeStepTests
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
-        Assert.Equal(2, SummarizeStep.PromptVersion);
-        Assert.NotEqual(old, SummarizeStep.ComputeFingerprint(bytes, "m", ""));
+        Assert.Equal(2, OutputStep.PromptVersion);
+        Assert.NotEqual(old, OutputStep.ComputeFingerprint(bytes, "m", ""));
     }
 
     [Fact]
