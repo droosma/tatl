@@ -72,7 +72,8 @@ Hard requirements:
         }
 
         var corrections = new CorrectionsFile(state.Chunks.SelectMany(c => c.Changes).ToList(), state.Chunks.SelectMany(c => c.Skipped).ToList());
-        await Write(ctx, CorrectionsArtifact, corrections);
+        // The web page reads camelCase keys.
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, CorrectionsArtifact, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(corrections, WebJson)), ctx.Ct);
         var text = TranscriptCorrection.Unnumber(state.Chunks.SelectMany(c => c.Lines), raw.EndsWith('\n'));
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, CorrectedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(text)), ctx.Ct);
         return new StepResult(CorrectedArtifact);
@@ -83,6 +84,8 @@ Hard requirements:
     private static async Task<CorrectionState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
         await StepArtifacts.LoadState<CorrectionState>(ctx, StateArtifact, s => s.Chunks is not null && s.Fingerprint == fingerprint && s.Chunks.Count <= chunkCount)
         ?? new CorrectionState(fingerprint, []);
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static Task Write<T>(StepContext ctx, string name, T value) => StepArtifacts.WriteJson(ctx, name, value);
 }
