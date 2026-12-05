@@ -28,20 +28,20 @@ public sealed class OutputTextTests
     [Fact]
     public void Only_material_questions_are_returned()
     {
-        const string summary = """
+        const string output = """
             ## Clarification Questions
 
             1. What does a garbled phrase mean (L0002)?
             2. [MATERIAL] Was the migration approved or proposed? **Why this matters**: it changes the decision status.
             """;
         Assert.Equal(["Was the migration approved or proposed? **Why this matters**: it changes the decision status."],
-            OutputText.ExtractQuestions(summary));
+            OutputText.ExtractQuestions(output));
     }
 
     [Fact]
     public void All_supported_markers_are_returned()
     {
-        const string summary = """
+        const string output = """
             ## Clarification Questions
 
             [MATERIAL] 1. What were Bas's other concerns?
@@ -49,7 +49,7 @@ public sealed class OutputTextTests
             [IDENTITY] 3. Are Kees and Koos the same person?
             """;
         Assert.Equal(["What were Bas's other concerns?", "Is the company name FettyMart or Vertimart?", "Are Kees and Koos the same person?"],
-            OutputText.ExtractQuestions(summary));
+            OutputText.ExtractQuestions(output));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class OutputTextTests
     [Fact]
     public void Unaskable_section_is_removed()
     {
-        const string summary = """
+        const string output = """
             # Summary
 
             ## Clarification Questions
@@ -73,7 +73,7 @@ public sealed class OutputTextTests
 
             1. Garbled phrase.
             """;
-        var cleaned = OutputText.RemoveQuestionsSection(summary);
+        var cleaned = OutputText.RemoveQuestionsSection(output);
         Assert.DoesNotContain("Clarification Questions", cleaned);
         Assert.DoesNotContain("Unmarked question", cleaned);
         Assert.Contains("Transcript Quality Review", cleaned);
@@ -108,9 +108,9 @@ public sealed class OutputTextTests
     public void Real_answer_is_not_unknown() => Assert.False(OutputText.IsUnknownAnswer("It needs approval"));
 
     [Fact]
-    public void Coordinates_are_removed_from_durable_summary()
+    public void Coordinates_are_removed_from_durable_output()
     {
-        const string summary = """
+        const string output = """
             | # | Decision | Evidence |
             |---|----------|----------|
             | 1 | Move repository | L0010-L0012 |
@@ -120,7 +120,7 @@ public sealed class OutputTextTests
 
             [IDENTITY] 1. Are Kees and Koos distinct?
             """;
-        var cleaned = OutputText.RemoveCoordinates(summary);
+        var cleaned = OutputText.RemoveCoordinates(output);
         Assert.DoesNotContain("Evidence", cleaned);
         Assert.DoesNotMatch(@"L\d{4}", cleaned);
         Assert.Contains("| 1 | Move repository |", cleaned);
