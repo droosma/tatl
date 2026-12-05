@@ -187,7 +187,7 @@ function onNeeds() {
   if (!next) return;
   lastNeedsId = next.id;
   const li = $('recordings').querySelector(`li[data-id="${CSS.escape(next.id)}"]`);
-  const row = li.firstElementChild;
+  const row = li.querySelector('.row');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   row.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
   row.classList.remove('flash');
