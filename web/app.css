@@ -205,7 +205,7 @@ button:disabled { opacity: .6; cursor: default; }
 .del { flex: none; width: 44px; height: 44px; margin: 0 var(--s2); padding: 0; scroll-snap-align: end; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
 .del .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
-  .swipe .track { overflow: hidden; }
+  .swipe .track { position: relative; overflow: hidden; } /* the absolute .del is clipped only when the track is its containing block */
   .swipe .del { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
   .swipe:is(:hover, :focus-within) .del { opacity: 1; transform: translate(0, -50%); }
   .swipe .chip { transition: opacity var(--t-fast) var(--ease); }
