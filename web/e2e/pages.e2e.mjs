@@ -40,7 +40,7 @@ const list = (page, json, status = 200) => page.route('**/api/recordings', (rout
 test('chips and orbs follow the state tone', async () => {
   const { context, page } = await signedIn();
   const at = '2026-12-01T10:05:00Z';
-  await list(page, [{ id: 'a', title: 'A', state: 'AwaitingAnswers', uploadedAt: at }, { id: 'b', title: 'B', state: 'Summarizing', uploadedAt: at }, { id: 'c', title: 'C', state: 'Failed', uploadedAt: at }]);
+  await list(page, [{ id: 'a', title: 'A', state: 'AwaitingAnswers', uploadedAt: at }, { id: 'b', title: 'B', state: 'Writing', uploadedAt: at }, { id: 'c', title: 'C', state: 'Failed', uploadedAt: at }]);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   assert.deepEqual(await page.locator('.chip').allInnerTexts(), ['Needs you', 'Tattling', 'Failed']);

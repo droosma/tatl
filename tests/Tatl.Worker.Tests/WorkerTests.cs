@@ -86,7 +86,7 @@ public class WorkerTests
     private sealed class Pauses : IPipelineStep
     {
         public string Name => "pause";
-        public RecordingState RunningState => RecordingState.Summarizing;
+        public RecordingState RunningState => RecordingState.Writing;
         public Task<string> Fingerprint(StepContext ctx) => Task.FromResult("f");
         public Task<StepResult> Run(StepContext ctx) => Task.FromResult(new StepResult("x", RecordingState.AwaitingAnswers));
     }

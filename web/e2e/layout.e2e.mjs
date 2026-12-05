@@ -51,7 +51,7 @@ for (const scheme of ['light', 'dark']) {
       await page.route('**/api/recordings/d1', (route) => route.fulfill({ json: DONE }));
       await page.route('**/api/recordings/a1/questions', (route) => route.fulfill({ json: QUESTIONS }));
       await page.route('**/api/recordings/d1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: CORRECTIONS }));
-      const seeded = [FAILED, ...['AwaitingAnswers', 'Summarizing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
+      const seeded = [FAILED, ...['AwaitingAnswers', 'Writing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
       if (name.startsWith('index')) await page.route('**/api/recordings', (route) => route.fulfill({ json: name === 'index' ? seeded : [] }));
       if (name === 'settings') {
         await page.route('**/api/settings/speech', (route) => route.fulfill({ json: { endpoint: 'https://x.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' } }));
@@ -112,7 +112,7 @@ test('no element animates under reduced motion', async () => {
   await context.close();
 });
 
-const POSE_STATES = ['Transcribing', 'Correcting', 'Summarizing', 'AwaitingAnswers', 'Done'];
+const POSE_STATES = ['Transcribing', 'Correcting', 'Writing', 'AwaitingAnswers', 'Done'];
 for (const reduced of [true, false]) {
   test(`fairy animation ${reduced ? 'stops under reduced motion' : 'runs in the busy states'}`, async () => {
     const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
@@ -127,7 +127,7 @@ for (const reduced of [true, false]) {
       await page.waitForTimeout(100);
       const running = await page.evaluate(() => document.querySelector('#pipeline .fairy').getAnimations().filter((a) => a.playState === 'running').length);
       if (reduced) assert.equal(running, 0, state);
-      else if (['Transcribing', 'Correcting', 'Summarizing'].includes(state)) assert.ok(running > 0, state);
+      else if (['Transcribing', 'Correcting', 'Writing'].includes(state)) assert.ok(running > 0, state);
     }
     await context.close();
   });

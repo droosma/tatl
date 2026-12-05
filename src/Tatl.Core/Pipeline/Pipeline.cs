@@ -7,7 +7,7 @@ public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, 
 public static class PipelineSteps
 {
     public const string Correct = "correct";
-    public const string Summarize = "summarize";
+    public const string Output = "output";
     public const string Finalize = "finalize";
 }
 

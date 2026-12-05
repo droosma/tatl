@@ -20,9 +20,9 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
     public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system prompt.";
     public const string AuditRequest = "Audit the draft summary on stdin against the fact ledgers. Follow the system prompt.";
 
-    public string Name => PipelineSteps.Summarize;
+    public string Name => PipelineSteps.Output;
 
-    public RecordingState RunningState => RecordingState.Summarizing;
+    public RecordingState RunningState => RecordingState.Writing;
 
     private async Task<OutputType?> ReadType(Recording rec, CancellationToken ct) =>
         rec.TypeId is { } id ? await types.Get(rec.Tenant, id, ct) : null;

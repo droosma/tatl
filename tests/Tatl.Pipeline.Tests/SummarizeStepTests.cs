@@ -71,7 +71,7 @@ public class SummarizeStepTests
         type ??= TypeOf(DefaultTypeText);
         var store = (Artifacts?)artifacts ?? new Artifacts();
         store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
-        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Summarizing, null, TypeId: noType ? null : type.Id);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
         var step = new SummarizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }), new Types(type));
         return (step, new StepContext(rec, store, default), store);
     }
