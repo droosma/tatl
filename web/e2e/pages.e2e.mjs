@@ -787,8 +787,9 @@ test('Row delete on touch: swipe shows a 44 px trash, Keep restores, Delete remo
   await track.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   assert.equal(await page.evaluate(() => matchMedia('(hover: none)').matches), true);
   const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
+  await page.waitForFunction(() => document.querySelector('li[data-id=x1] .track').scrollLeft > 0);
+  await sleep(300); // let the scroll-snap settle
   const box = await trash.boundingBox();
-  assert.ok(await track.evaluate((e) => e.scrollLeft) > 0, 'track scrolled');
   assert.ok(box.x >= 0 && box.x + box.width <= 390, 'trash is inside the viewport');
   assert.equal(await trash.evaluate((e) => getComputedStyle(e).opacity), '1');
   assert.equal(Math.round(box.width), 44);
