@@ -778,6 +778,7 @@ const delPage = async (options, status = 204) => {
   });
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
+  await sleep(600); // the live socket reloads the list once on open; let that redraw pass
   return { context, page, deletes };
 };
 
@@ -787,7 +788,8 @@ test('Row delete on touch: swipe shows a 44 px trash, Keep restores, Delete remo
   await track.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   assert.equal(await page.evaluate(() => matchMedia('(hover: none)').matches), true);
   const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
-  await page.waitForFunction(() => document.querySelector('li[data-id=x1] .track').scrollLeft > 0);
+  // A live reload can swap the track just after the first scroll; scroll the current one until it holds.
+  await page.waitForFunction(() => { const t = document.querySelector('li[data-id=x1] .track'); t.scrollLeft = t.scrollWidth; return t.scrollLeft > 0; });
   await sleep(300); // let the scroll-snap settle
   const box = await trash.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390, 'trash is inside the viewport');
