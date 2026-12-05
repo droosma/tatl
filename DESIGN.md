@@ -56,6 +56,10 @@ Lessons from its `HANDOFF.md` that Tatl must keep:
 Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Summarize, Finalize. The code steps are `convert`, `transcribe`, `correct`, `summarize` and `finalize`.
 `AwaitingAnswers` is a pause between Summarize and Finalize. This replaces, for now, the 2026-12-03 decision that the summary moves to groups.
 The later group and profile flow can replace Summarize and Finalize.
+
+Decided (#158 audit, matches the code): the add screen (`web/add.html`) takes a file from the file picker or the share sheet, and stores it in the outbox. The service worker or the page then uploads it in the background. The owner may type the title, type, attendees, tags and languages while the upload runs, and press Save.
+`AwaitingDetails` is a state after Convert and before Transcribe. The job waits there until `POST /api/recordings/{id}/confirm` sets `DetailsConfirmed`. Save in the add screen sends PATCH, then confirm.
+The 10-minute rule: when the owner does not confirm within 10 minutes of the upload (`UploadSweeper.StaleAfter`), the sweeper confirms the recording and the pipeline goes on with the details it has.
 Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
 The fingerprint idea from the CLI decides when an artifact is still valid.
 
