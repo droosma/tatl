@@ -227,6 +227,14 @@ input, textarea, select {
   display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
   font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-control);
 }
+select {
+  appearance: none; -webkit-appearance: none; padding-right: calc(var(--s3) * 2 + 16px);
+  background-image: url('/icons/glyph-chevron.svg'); background-repeat: no-repeat; background-position: right var(--s3) center; background-size: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  select { background-image: url('/icons/glyph-chevron-dark.svg'); }
+  select option { color: var(--text); background: var(--surface); }
+}
 textarea { min-height: 88px; resize: vertical; }
 ::placeholder { color: var(--muted); opacity: 1; }
 [role=alert]:not(:empty) { color: var(--danger); font-size: var(--fs-small); }
