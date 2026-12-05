@@ -12,7 +12,7 @@ public sealed record CorrectionState(string Fingerprint, List<ChunkResult> Chunk
 public sealed record CorrectionsFile(IReadOnlyList<CorrectionChange> Changes, IReadOnlyList<int> Skipped);
 
 /// <summary>Corrects transcript.raw.txt with one Claude call per chunk. Finished chunks are kept in correct.state.json, so a rerun never pays twice.</summary>
-public sealed class CorrectStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
+public sealed class CorrectStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IStepSettingsStore settings) : IPipelineStep
 {
     public const string CorrectedArtifact = "transcript.corrected.txt";
     public const string CorrectionsArtifact = "transcript.corrections.json";
@@ -43,11 +43,10 @@ Hard requirements:
 
     public RecordingState RunningState => RecordingState.Correcting;
 
-    public async Task<string> Fingerprint(StepContext ctx)
-    {
-        var connection = await connections.Get(ctx.Recording.Tenant, ctx.Ct);
-        return ComputeFingerprint(await ReadRaw(ctx), connection?.Model ?? "");
-    }
+    public async Task<bool> Applies(StepContext ctx) => (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Correct, ctx.Ct)).Enabled;
+
+    public async Task<string> Fingerprint(StepContext ctx) =>
+        ComputeFingerprint(await ReadRaw(ctx), (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Correct, ctx.Ct)).Model);
 
     public static string ComputeFingerprint(byte[] raw, string model) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         $"{Convert.ToHexString(SHA256.HashData(raw))}|{model}|{PromptVersion}|{SystemPrompt}|{Request}|{TranscriptCorrection.ChunkChars}|{TranscriptCorrection.MaxSplitDepth}")));
@@ -61,13 +60,14 @@ Hard requirements:
 
         var rawBytes = await ReadRaw(ctx);
         var raw = Encoding.UTF8.GetString(rawBytes);
-        var fingerprint = ComputeFingerprint(rawBytes, connection.Model);
+        var model = (await settings.Get(rec.Tenant, PipelineSteps.Correct, ctx.Ct)).Model;
+        var fingerprint = ComputeFingerprint(rawBytes, model);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(raw));
         var state = await LoadState(ctx, fingerprint, chunks.Count);
 
         for (var i = state.Chunks.Count; i < chunks.Count; i++)
         {
-            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => claude.Ask(SystemPrompt, Request, connection.Model, stdin, token, options.Value.ClaudeTimeout, ct), ctx.Ct));
+            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => claude.Ask(SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ct), ctx.Ct));
             await Write(ctx, StateArtifact, state);
         }
 

@@ -51,12 +51,12 @@ public class CorrectStepTests
     // 2 chunks: each line is about 2000 chars, so 24000 chars hold 11 lines.
     private static string TwoChunkRaw() => string.Concat(Enumerable.Range(1, 14).Select(i => $"[Guest-1]: {new string('x', 2000)} {i}\n"));
 
-    private static (CorrectStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string raw, Connections? connections = null)
+    private static (CorrectStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string raw, Connections? connections = null, FakeStepSettings? settings = null)
     {
         var store = new Artifacts();
         store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(raw);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new CorrectStep(connections ?? new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new CorrectStep(connections ?? new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), settings ?? new FakeStepSettings());
         return (step, new StepContext(rec, store, default), store);
     }
 
@@ -189,11 +189,31 @@ public class CorrectStepTests
     [Fact]
     public async Task Model_change_changes_the_fingerprint()
     {
-        var connections = new Connections();
-        var (step, ctx, _) = Setup(new Cli(NoChange), "a\n", connections);
+        var settings = new FakeStepSettings();
+        var (step, ctx, _) = Setup(new Cli(NoChange), "a\n", settings: settings);
         var before = await step.Fingerprint(ctx);
-        connections.Model = "sonnet";
+        settings.Set(PipelineSteps.Correct, true, "sonnet");
         Assert.NotEqual(before, await step.Fingerprint(ctx));
+    }
+
+    [Fact]
+    public async Task Disabled_setting_means_the_step_does_not_apply()
+    {
+        var settings = new FakeStepSettings();
+        var (step, ctx, _) = Setup(new Cli(NoChange), "a\n", settings: settings);
+        Assert.True(await step.Applies(ctx));
+        settings.Set(PipelineSteps.Correct, false, "haiku");
+        Assert.False(await step.Applies(ctx));
+    }
+
+    [Fact]
+    public async Task The_model_comes_from_the_step_settings_not_the_connection()
+    {
+        var cli = new Cli((_, _) => Ok("NO_CORRECTIONS"));
+        var (step, ctx, _) = Setup(cli, "a\n", settings: new FakeStepSettings().Set(PipelineSteps.Correct, true, "sonnet"));
+        await step.Run(ctx);
+        var args = cli.Calls.Single().Args;
+        Assert.Equal("sonnet", args[args.ToList().IndexOf("--model") + 1]);
     }
 
     [Fact]

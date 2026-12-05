@@ -72,7 +72,7 @@ public class OutputStepTests
         var store = (Artifacts?)artifacts ?? new Artifacts();
         store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
-        var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions { SummaryModel = model }), new Types(type));
+        var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new Types(type), new FakeStepSettings().Set(PipelineSteps.Output, true, model));
         return (step, new StepContext(rec, store, default), store);
     }
 
@@ -116,8 +116,8 @@ public class OutputStepTests
     public async Task Another_type_text_gives_another_fingerprint()
     {
         var (step, ctx, _) = Setup(new Cli(Normal), "a\n", type: TypeOf("one"));
-        Assert.NotEqual(OutputStep.ComputeFingerprint([1], "m", "one"), OutputStep.ComputeFingerprint([1], "m", "two"));
-        Assert.Equal(OutputStep.ComputeFingerprint(Encoding.UTF8.GetBytes("a\n"), "sonnet", "one"), await step.Fingerprint(ctx));
+        Assert.NotEqual(OutputStep.ComputeFingerprint("n", [1], "m", "one"), OutputStep.ComputeFingerprint("n", [1], "m", "two"));
+        Assert.Equal(OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, Encoding.UTF8.GetBytes("a\n"), "sonnet", "one"), await step.Fingerprint(ctx));
     }
 
     [Fact]
@@ -295,9 +295,32 @@ public class OutputStepTests
     {
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
         Assert.Equal(2, OutputStep.PromptVersion);
-        Assert.NotEqual(old, OutputStep.ComputeFingerprint(bytes, "m", ""));
+        Assert.NotEqual(old, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
+    }
+
+    [Fact]
+    public async Task Output_reads_the_raw_transcript_when_there_is_no_corrected_one()
+    {
+        var cli = new Cli(Normal);
+        var (step, ctx, store) = Setup(cli, "corrected\n");
+        var withCorrected = await step.Fingerprint(ctx);
+        store.Files.Remove(CorrectStep.CorrectedArtifact);
+        store.Files[TranscribeStep.TranscriptArtifact] = Encoding.UTF8.GetBytes("raw line\n");
+        Assert.NotEqual(withCorrected, await step.Fingerprint(ctx));
+        await step.Run(ctx);
+        Assert.Contains("raw line", cli.Calls[0].Stdin);
+        Assert.DoesNotContain("corrected", cli.Calls[0].Stdin);
+    }
+
+    [Fact]
+    public async Task The_output_model_comes_from_the_step_settings()
+    {
+        var cli = new Cli(Normal);
+        var (step, ctx, _) = Setup(cli, "a\n", model: "opus");
+        await step.Run(ctx);
+        Assert.All(cli.Calls, c => Assert.Equal("opus", c.Args[c.Args.ToList().IndexOf("--model") + 1]));
     }
 
     [Fact]
