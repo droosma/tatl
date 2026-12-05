@@ -430,6 +430,18 @@ test('Settings links to the Types page', async () => {
   await context.close();
 });
 
+test('the Types form stops the name at 60 characters, as the API does', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.route('**/api/types', (route) => route.fulfill({ json: [] }));
+  await page.goto(`${base}/types.html`);
+  await page.getByRole('button', { name: 'Add type' }).click();
+  await page.locator('#f-name').pressSequentially('n'.repeat(70));
+  assert.equal((await page.inputValue('#f-name')).length, 60);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/types-name-limit.png`, fullPage: true });
+  await context.close();
+});
+
 test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with typeId', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
@@ -443,12 +455,14 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByText('Hey, listen!').waitFor();
   await page.locator('#startType option').nth(1).waitFor({ state: 'attached' });
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/type-1-awaiting.png`, fullPage: true });
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/awaiting-type-one-picker.png`, fullPage: true });
+  assert.equal(await page.locator('#typeRow').isVisible(), false); // one type picker, not two
   await page.selectOption('#startType', 'T2');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText('Queued').first().waitFor();
   assert.deepEqual(patches, [{ typeId: 'T2' }]);
   assert.equal(await page.locator('#startRow').isVisible(), false);
+  assert.equal(await page.locator('#typeRow').isVisible(), true);
   await context.close();
 });
 

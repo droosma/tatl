@@ -59,6 +59,7 @@ const renderStatus = (r) => {
   $('copyStatus').textContent = '';
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
   $('startRow').hidden = r.state !== 'AwaitingType';
+  $('typeRow').hidden = !$('startRow').hidden; // the status card already asks for the type
   if (!$('startRow').hidden && !$('startType').options.length) {
     fetch('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
       $('startType').replaceChildren(...typeChoices(types).options.slice(1).map((o) => new Option(o.text, o.value)));
