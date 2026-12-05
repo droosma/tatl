@@ -44,6 +44,15 @@ test('reconnects after 1, 2, 5, 15 and 15 s', (t) => {
   }
 });
 
+test('onOpen runs on every open, so the page can reload what it missed', (t) => {
+  FakeSocket.all = [];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let opens = 0;
+  connectLive(() => {}, { WebSocketImpl: FakeSocket, doc: fakeDoc(), onOpen: () => opens++ });
+  FakeSocket.all[0].onopen();
+  assert.equal(opens, 1);
+});
+
 test('hidden closes the socket, visible reopens it', (t) => {
   const { doc, live } = setup(t);
   FakeSocket.all[0].onopen();

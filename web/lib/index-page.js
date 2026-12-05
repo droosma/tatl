@@ -54,15 +54,25 @@ async function loadList() {
 }
 
 // A state message changes one row in place. An id the list does not know reloads the list once.
+// A message sent before the socket opens is lost, so every open reloads the list too.
+// A request that comes while one runs makes one more run, because the running fetch may predate it.
+let again = false;
+async function reload() {
+  if (reloading) { again = true; return; }
+  reloading = true;
+  try {
+    do { again = false; await loadList(); } while (again);
+  } finally { reloading = false; }
+}
+
 async function onLive(m) {
   if (m.type !== 'state') return;
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
     $('recordings').querySelector(`[data-id="${CSS.escape(m.id)}"]`)?.replaceWith(rowFor(known));
-  } else if (!reloading) {
-    reloading = true;
-    try { await loadList(); } finally { reloading = false; }
+  } else {
+    await reload();
   }
 }
 
@@ -78,6 +88,6 @@ fetch('/.auth/me').then(async (response) => {
     user.textContent = `Signed in as ${me.displayName ?? me.userId}`;
     if (!(await loadList())) return;
     $('add').hidden = false;
-    connectLive(onLive);
+    connectLive(onLive, { onOpen: reload });
   }
 });
