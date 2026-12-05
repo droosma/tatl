@@ -99,7 +99,26 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   await shot(page, '2-offline-paused');
   assert.ok(Number(await page.locator('#progress').getAttribute('value')) < 100);
   await context.setOffline(false);
-  await page.waitForFunction(() => document.getElementById('title').value === 'Typed during upload', null, { timeout: 90000 });
+  const seen = [];
+  page.on('console', (m) => seen.push(`console ${m.type()}: ${m.text()}`));
+  page.on('requestfailed', (r) => seen.push(`failed ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => seen.push(`${r.status()} ${r.request().method()} ${r.url()}`));
+  try {
+    await page.waitForFunction(() => document.getElementById('title').value === 'Typed during upload', null, { timeout: 90000 });
+  } catch (e) {
+    const state = await page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('tatl');
+      open.onsuccess = () => {
+        const all = open.result.transaction('outbox').objectStore('outbox').getAll();
+        all.onsuccess = () => { open.result.close(); resolve({
+          url: location.href, title: document.getElementById('title').value, status: document.getElementById('status').textContent,
+          upload: document.getElementById('uploadText').textContent, progress: document.getElementById('progress').value,
+          outbox: all.result.map((r) => ({ recordingId: r.recordingId, file: !!r.file, metadata: r.metadata, uploadUrl: r.uploadUrl })),
+        }); };
+      };
+    }));
+    throw new Error(`${e.message}\n${JSON.stringify(state)}\n${seen.join('\n')}`);
+  }
   await shot(page, '3-resumed-saved');
   assert.equal(await page.locator('#title').inputValue(), 'Typed during upload');
   const list = await page.evaluate(() => fetch('/api/recordings').then((r) => r.json()));
