@@ -1,0 +1,117 @@
+CLAUDE.md:8:- Port pipeline behavior from the CLI in `/mnt/d/vibecode/transcription` (`droosma/vibe-transcription`). Keep its tested rules: sparse cor
+DESIGN.md:40:| Correct | `summarizer.py` `_correct_transcript` | Cheap model returns sparse `L####` line patches. The tool applies them locally, so un
+DESIGN.md:41:| Summarize | `summarizer.py` | Three stages: fact-ledger extraction per chunk, synthesis, audit for omissions and unsupported claims. Pr
+DESIGN.md:42:| Resume | `summarizer.py` `_pipeline_fingerprint`, `*.steps.json` | Each completed stage is saved. A rerun reuses steps with the same fi
+DESIGN.md:43:| Questions | `summarizer.py` `extract_clarification_questions` | Only `[MATERIAL]` questions are asked. `[TERM]` (spelling) and `[IDENTI
+DESIGN.md:44:| LLM | `summarizer.py` `_get_client` | OpenAI client on `https://api.githubcopilot.com` with the `gh auth token`. |
+DESIGN.md:45:| Output | `cli.py` | `<audio>.txt` transcript with `[Guest-N]` labels, `<name>_summary.md`. Line coordinates are removed from the saved 
+DESIGN.md:52:- A single summary pass loses detail. Keep the multi-stage pipeline.
+DESIGN.md:147:| Title / subject | File name without the time stamp, editable | Passed to the summary as `--subject` is today. |
+DESIGN.md:195:- `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.m
+DESIGN.md:197:- Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while 
+DESIGN.md:247:- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Decided (owner, 2026-12-04): the model
+HANDOFF.md:17:**Original ask (summary of the owner's words, 2026-12-02):**
+HANDOFF.md:18:> Build self-hosted software in the spirit of Squirrel. A PWA on Android to share a recording to. It uploads the recording and saves it 
+HANDOFF.md:42:- **Step names:** `convert`, `transcribe`, `correct`, `output` and `finalize`. **Artifact names:** `original.<ext>`, `audio.wav`, `trans
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:10:    [Migration("20261205130000_RenameSummarizeToOutput")]
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:11:    public partial class RenameSummarizeToOutput : Migration
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:15:            migrationBuilder.Sql("UPDATE recordings SET state = 'Wr
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:16:            migrationBuilder.Sql("UPDATE step_records SET step = 'o
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:17:            migrationBuilder.Sql("UPDATE step_records SET artifact_
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:22:            migrationBuilder.Sql("UPDATE step_records SET artifact_
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:23:            migrationBuilder.Sql("UPDATE step_records SET step = 's
+src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:24:            migrationBuilder.Sql("UPDATE recordings SET state = 'Su
+src/Tatl.Adapters/Postgres/Migrations/20261205140000_OutputTypeStatusLine.cs:16:            migrationBuilder.Sql("UPDATE output_types SET status_line 
+src/Tatl.Host/TatlRecordings.cs:78:            // Recordings finished before the rename only have summary.md. The URL stays output.md.
+src/Tatl.Host/TatlTypes.cs:19:    private const string MeetingStatusLine = "Summarizing";
+src/Tatl.Pipeline/CorrectStep.cs:26:before it is summarized. Correct only high-confidence transcription mistakes using local
+src/Tatl.Pipeline/CorrectStep.cs:35:- Do not summarize, combine, split, sanitize, or add facts.
+src/Tatl.Pipeline/FinalizeStep.cs:19:    public const string LegacyOutputArtifact = "summary.md";
+src/Tatl.Pipeline/FinalizeStep.cs:22:    public const string IntegrateRequest = "Integrate the answers on stdin into the summary. Follow the system pr
+src/Tatl.Pipeline/FinalizeStep.cs:26:        "You are a meeting summary editor. You will receive a meeting summary that contains " +
+src/Tatl.Pipeline/FinalizeStep.cs:28:        "Integrate each supplied answer into the relevant sections of the summary. Remove only " +
+src/Tatl.Pipeline/FinalizeStep.cs:31:        "complete updated summary in the same Markdown format. Preserve the language of the current " +
+src/Tatl.Pipeline/FinalizeStep.cs:32:        "summary and do not translate it, regardless of the language used in the answers. " +
+src/Tatl.Pipeline/FinalizeStep.cs:33:        "Do not add commentary — return only the updated summary.";
+src/Tatl.Pipeline/FinalizeStep.cs:79:            $"## Current Summary\n\n{draft}\n\n## Answers to Clarification Questions\n\n{answersText}", token, op
+src/Tatl.Pipeline/FinalizeStep.cs:81:        if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The integrated summary reply wa
+src/Tatl.Pipeline/OutputPrompts.cs:19:You are performing the coverage pass for a meeting summary.
+src/Tatl.Pipeline/OutputPrompts.cs:58:You are the final accuracy and coverage auditor for a meeting summary.
+src/Tatl.Pipeline/OutputPrompts.cs:60:Preserve the language of the draft summary. Do not translate it, even if source fact ledgers
+src/Tatl.Pipeline/OutputPrompts.cs:74:revised summary. Put low-impact garbled wording and uncertain names in Transcript Quality Review,
+src/Tatl.Pipeline/OutputPrompts.cs:80:company, product, project, or person name used in the durable summary may be mistranscribed, add
+src/Tatl.Pipeline/OutputPrompts.cs:83:The saved summary is the durable record and the transcript may be deleted. Remove transcript line
+src/Tatl.Pipeline/OutputStep.cs:16:    public const string LegacyDraftArtifact = "summary.draft.md";
+src/Tatl.Pipeline/OutputStep.cs:21:    public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system
+src/Tatl.Pipeline/OutputStep.cs:22:    public const string AuditRequest = "Audit the draft summary on stdin against the fact ledgers. Follow the syste
+src/Tatl.Pipeline/OutputStep.cs:77:                "Produce the final meeting summary from these exhaustive fact ledgers. " +
+src/Tatl.Pipeline/OutputStep.cs:81:                $"transcript coordinates in the durable summary.\n\n{combined}");
+src/Tatl.Pipeline/OutputStep.cs:83:            if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The draft summary reply was c
+src/Tatl.Pipeline/OutputStep.cs:91:                $"{subject}## Output type instructions\n\n{type.Instructions}\n\n## Draft summary\n\n{state.Draft}\
+src/Tatl.Pipeline/Prompts/output-base.md:1:You are an expert meeting analyst. You will receive a raw meeting transcription (possibly machine-generated
+src/Tatl.Pipeline/Prompts/output-base.md:3:**Language rule**: Write the summary in the same language as the transcript. If the transcript is in Dutch,
+src/Tatl.Pipeline/Prompts/output-base.md:7:The supplied fact ledgers are the result of a chronological coverage pass over the transcript. Treat every 
+src/Tatl.Pipeline/Prompts/output-base.md:14:- Coverage is more important than brevity. It is acceptable for a complex bilateral meeting summary to be 
+src/Tatl.Pipeline/Prompts/output-base.md:15:- The summary is the sole durable record and the transcript may be deleted. Include every substantive fact
+src/Tatl.Pipeline/Prompts/output-base.md:16:- Do not expose transcript line labels, evidence columns, or source coordinates in the final summary. Line
+src/Tatl.Pipeline/Prompts/output-base.md:20:Participants know this meeting is being recorded and summarized by AI. They may speak directly to the tran
+src/Tatl.Pipeline/Prompts/output-base.md:59:- If a company, product, project, or person name used in the durable summary may be mistranscribed,
+src/Tatl.Pipeline/Prompts/output-base.md:74:- a short **Why this matters** statement naming what would change in the summary.
+src/Tatl.Pipeline/Prompts/output-base.md:78:Once a clarification question has been answered, incorporate the answer into the relevant section of the s
+src/Tatl.Pipeline/Prompts/type-meeting.md:34:Summarize all substantive topics discussed during the meeting. Do NOT be brief — capture the full depth
+src/Tatl.Pipeline/Prompts/type-meeting.md:85:# Meeting Summary — [Date if mentioned, otherwise "Date Unknown"]
+src/Tatl.Pipeline/SpeakersStep.cs:65:                (output is null ? "" : $"\n\n## Meeting summary\n{Encoding.UTF8.GetString(output)}");
+tests/Tatl.Adapters.Tests/PostgresTests.cs:539:    public async Task Rename_migration_rewrites_summarizing_rows_and_back()
+tests/Tatl.Adapters.Tests/PostgresTests.cs:548:            VALUES ({recording}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', ARRAY[]::text[], A
+tests/Tatl.Adapters.Tests/PostgresTests.cs:551:            INSERT INTO step_records (provider, user_id, recording_id, step, fingerprint, artifact_name
+tests/Tatl.Adapters.Tests/PostgresTests.cs:561:        Assert.Equal("Summarizing", await NewDb().Database.SqlQuery<string>($"SELECT state AS \"Value\"
+tests/Tatl.Adapters.Tests/PostgresTests.cs:562:        Assert.Equal("summarize", await NewDb().Database.SqlQuery<string>($"SELECT step AS \"Value\" FR
+tests/Tatl.Adapters.Tests/PostgresTests.cs:658:    public async Task Migration_sets_Summarizing_on_existing_Meeting_types_only()
+tests/Tatl.Adapters.Tests/PostgresTests.cs:663:        await migrator.MigrateAsync("20261205130000_RenameSummarizeToOutput");
+tests/Tatl.Adapters.Tests/PostgresTests.cs:668:        Assert.Equal("Summarizing", lines["Meeting"]);
+tests/Tatl.Host.Tests/ArtifactDownloadTests.cs:64:        var r = await Add("summary.md", "# old");
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:16:    private const string Draft = "# Summary\n\nText.\n\n## Clarification Questions\n\n1. [MATERIAL] Who 
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:56:    private Task<Recording> Awaiting() => Add(RecordingState.AwaitingAnswers, ("summary.draft.md", Draft
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:160:        var r = await Add(RecordingState.Done, ("summary.md", "# S"), ("summary.draft.md", "d"), ("answ
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:162:        var ok = await client.GetAsync($"/api/recordings/{r.Id}/artifacts/summary.md");
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:166:        foreach (var name in new[] { "summary.draft.md", "answers.json", "summarize.state.json" })
+tests/Tatl.Host.Tests/QuestionsApiTests.cs:179:        var with = await Add(RecordingState.Done, ("summary.md", "# S"));
+tests/Tatl.Host.Tests/RecordingTypeTests.cs:115:        files["summary.md"] = [1];
+tests/Tatl.Host.Tests/RecordingTypeTests.cs:132:    public async Task A_deleted_type_has_no_name_and_does_not_outdate_the_summary()
+tests/Tatl.Host.Tests/TypesApiTests.cs:90:    public async Task Status_line_round_trips_and_Meeting_is_seeded_with_Summarizing()
+tests/Tatl.Host.Tests/TypesApiTests.cs:94:        Assert.Equal("Summarizing", list[0].GetProperty("statusLine").GetString());
+tests/Tatl.Pipeline.Tests/CorrectStepTests.cs:222:        Assert.StartsWith("You are correcting a machine-generated meeting transcript\nbefore it is s
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:15:    private const string Material = "# Summary\n\nText (L0001).\n\n## Clarification Questions\n\n1. 
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:67:        var (step, ctx, store, _) = Setup("# Summary\n\nText.\n");
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:68:        store.Files["summary.draft.md"] = store.Files[OutputStep.DraftArtifact];
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:71:        Assert.Equal("# Summary\n\nText.", Output(store));
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:77:        var (step, ctx, store, cli) = Setup("# Summary\n\nText (L0001).\n");
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:81:        Assert.Equal("# Summary\n\nText.", Output(store));
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:88:        var (step, ctx, store, cli) = Setup("# Summary\n\nText.\n\n## Clarification Questions\n\n1. 
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:126:            reply: () => Ok("# Summary\n\n| Item | Evidence |\n|---|---|\n| Anna owns X (L0010) | L
+tests/Tatl.Pipeline.Tests/FinalizeStepTests.cs:130:        Assert.Contains("## Current Summary\n\n# Summary", stdin);
+tests/Tatl.Pipeline.Tests/Fixtures/correct-sample.txt:17:[Guest-1]: Understood. And the summary step?
+tests/Tatl.Pipeline.Tests/OutputStepTests.cs:145:        Assert.Contains("## Draft summary\n\nreply", cli.Calls[3].Stdin);
+tests/Tatl.Pipeline.Tests/OutputStepTests.cs:146:        Assert.StartsWith("You are performing the coverage pass for a meeting summary.\n", OutputProm
+tests/Tatl.Pipeline.Tests/OutputStepTests.cs:269:        "# Meeting Summary — [Date if mentioned, otherwise \"Date Unknown\"]", "## Attendees", "## 
+tests/Tatl.Pipeline.Tests/OutputTextTests.cs:58:        Assert.Empty(OutputText.ExtractQuestions("# Summary\n\nText."));
+tests/Tatl.Pipeline.Tests/OutputTextTests.cs:66:            # Summary
+web/e2e/layout.e2e.mjs:66:      if (name === 'types') await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Meeting', 
+web/e2e/layout.e2e.mjs:100:      await page.locator('details.profile > summary').click(); // axe runs with the menu open
+web/e2e/pages.e2e.mjs:131:  await page.locator('details.profile > summary').click();
+web/e2e/pages.e2e.mjs:141:    await page.locator('details.profile > summary').click();
+web/e2e/pages.e2e.mjs:406:  await page.route('**/api/recordings/q1/artifacts/output.md', (route) => route.fulfill({ body: '# Summary', contentType: 't
+web/e2e/pages.e2e.mjs:458:test('no visible text says summar in Done, Writing and AwaitingAnswers', async () => {
+web/e2e/pages.e2e.mjs:463:    assert.doesNotMatch(text.replace(/\bProfile\b/g, ''), /summar/i, state);
+web/e2e/pages.e2e.mjs:586:  let types = [{ id: 't1', name: 'Meeting', instructions: '\nSummarise the meeting.\nSecond line' }];
+web/e2e/pages.e2e.mjs:596:  await page.getByText('Summarise the meeting.').waitFor();
+web/e2e/pages.e2e.mjs:742:  assert.equal(await page.locator('details.profile > summary').evaluate((e) => e.textContent.trim()), 'Profile');
+web/e2e/pages.e2e.mjs:744:  await profile.locator('summary').click();
+web/e2e/pages.e2e.mjs:749:  assert.equal(await profile.locator('summary').evaluate((e) => e === document.activeElement), true);
+web/e2e/pages.e2e.mjs:750:  await profile.locator('summary').click();
+web/e2e/pages.e2e.mjs:753:  await profile.locator('summary').click();
+web/e2e/pages.e2e.mjs:755:  await profile.locator('summary').click();
+web/lib/list-filter.test.js:11:  for (const s of ['Writing', 'Summarizing', 'Nope']) assert.equal(statusGroup(s), 'working');
+web/lib/profile-menu.js:10:    details.querySelector('summary').focus();
+web/lib/types-page.test.js:9:  assert.deepEqual(viewModel([{ id: 'a', name: 'Meeting', instructions: '\n  \n Summary of the call\nmore' }]),
+web/lib/types-page.test.js:10:    [{ id: 'a', name: 'Meeting', preview: 'Summary of the call', canDelete: true }]);
