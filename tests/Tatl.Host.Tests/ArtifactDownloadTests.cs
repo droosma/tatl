@@ -59,7 +59,7 @@ public class ArtifactDownloadTests : IDisposable
     }
 
     [Fact]
-    public async Task Output_md_falls_back_to_summary_md_with_the_dated_name()
+    public async Task Output_md_falls_back_to_legacy_md_with_the_dated_name()
     {
         var r = await Add("summary.md", "# old");
         var response = await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/artifacts/output.md");

@@ -60,9 +60,9 @@ Rules:
             var ask = Deserialize<SpeakerAsk>(askBytes);
             var wanted = ask.Lines.ToHashSet();
             var lines = Speakers.Parse(input).Where(l => l.Label == ask.Label && wanted.Contains(l.Line)).ToList();
-            var summary = await StepArtifacts.TryRead(ctx, FinalizeStep.OutputArtifact);
+            var output = await StepArtifacts.TryRead(ctx, FinalizeStep.OutputArtifact);
             var stdin = $"## Attendees\n{Attendees(rec)}\n\n## {ask.Label}\n{string.Join("\n", lines.Select(l => $"[{l.Label}]: {l.Text}"))}" +
-                (summary is null ? "" : $"\n\n## Meeting summary\n{Encoding.UTF8.GetString(summary)}");
+                (output is null ? "" : $"\n\n## Meeting summary\n{Encoding.UTF8.GetString(output)}");
             var fresh = await Propose(ctx, stdin);
             var current = await LoadProposals(ctx) ?? [];
             foreach (var p in fresh.Where(p => p.Label == ask.Label))

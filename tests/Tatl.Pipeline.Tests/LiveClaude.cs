@@ -98,7 +98,7 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeFact]
-    public async Task Summarize_and_finalize_write_a_summary_with_the_headings_and_no_line_labels()
+    public async Task Output_and_finalize_write_an_output_with_the_headings_and_no_line_labels()
     {
         var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
         var store = new Store(raw);
@@ -124,16 +124,16 @@ public sealed class LiveClaudeTests
 
         Assert.Null(result.WaitIn);
         var draftText = Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact]);
-        var summary = Encoding.UTF8.GetString(store.Files[FinalizeStep.OutputArtifact]);
+        var output = Encoding.UTF8.GetString(store.Files[FinalizeStep.OutputArtifact]);
         Assert.False(string.IsNullOrWhiteSpace(draftText));
-        Assert.False(string.IsNullOrWhiteSpace(summary));
-        Assert.Contains("Attendees", summary);
-        Assert.Contains("Action Items", summary);
-        Assert.DoesNotMatch(@"L\d{4}", summary);
+        Assert.False(string.IsNullOrWhiteSpace(output));
+        Assert.Contains("Attendees", output);
+        Assert.Contains("Action Items", output);
+        Assert.DoesNotMatch(@"L\d{4}", output);
 
         var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
         Directory.CreateDirectory(dir);
-        await File.WriteAllTextAsync(Path.Combine(dir, "output.md"), summary);
+        await File.WriteAllTextAsync(Path.Combine(dir, "output.md"), output);
         await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), OutputText.ExtractQuestions(draftText).Count.ToString());
     }
 

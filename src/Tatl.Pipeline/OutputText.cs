@@ -32,17 +32,17 @@ public static partial class OutputText
 
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
-    public static IReadOnlyList<string> ExtractQuestions(string summary)
+    public static IReadOnlyList<string> ExtractQuestions(string output)
     {
-        var match = SectionRx().Match(Lf(summary));
+        var match = SectionRx().Match(Lf(output));
         if (!match.Success) return [];
         var section = match.Groups[1].Value.Trim();
         if (section.Length == 0 || section.Contains("no clarification", StringComparison.OrdinalIgnoreCase)) return [];
         return ItemRx().Matches(section).Select(m => m.Groups[1].Value.Trim()).ToList();
     }
 
-    public static string RemoveQuestionsSection(string summary) =>
-        RemoveSectionRx().Replace(Lf(summary), "").TrimEnd();
+    public static string RemoveQuestionsSection(string output) =>
+        RemoveSectionRx().Replace(Lf(output), "").TrimEnd();
 
     public static IReadOnlyList<ContextLine> QuestionContext(string question, string transcript, int radius = 1)
     {
@@ -67,11 +67,11 @@ public static partial class OutputText
     public static bool IsUnknownAnswer(string answer) =>
         Unknown.Contains(new string(answer.ToLowerInvariant().Where(c => c is >= 'a' and <= 'z').ToArray()));
 
-    public static string RemoveCoordinates(string summary)
+    public static string RemoveCoordinates(string output)
     {
         var cleaned = new List<string>();
         int? evidence = null;
-        var text = Lf(summary);
+        var text = Lf(output);
         if (text.EndsWith('\n')) text = text[..^1];
         foreach (var raw in text.Split('\n'))
         {

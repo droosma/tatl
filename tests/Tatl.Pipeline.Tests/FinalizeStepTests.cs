@@ -59,26 +59,26 @@ public class FinalizeStepTests
         return (step, new StepContext(rec, store, default), store, cli);
     }
 
-    private static string Summary(Artifacts s) => Encoding.UTF8.GetString(s.Files[FinalizeStep.OutputArtifact]);
+    private static string Output(Artifacts s) => Encoding.UTF8.GetString(s.Files[FinalizeStep.OutputArtifact]);
 
     [Fact]
-    public async Task A_legacy_summary_draft_still_finalizes()
+    public async Task A_legacy_draft_still_finalizes()
     {
         var (step, ctx, store, _) = Setup("# Summary\n\nText.\n");
         store.Files["summary.draft.md"] = store.Files[OutputStep.DraftArtifact];
         store.Files.Remove(OutputStep.DraftArtifact);
         Assert.Equal("output.md", (await step.Run(ctx)).ArtifactName);
-        Assert.Equal("# Summary\n\nText.", Summary(store));
+        Assert.Equal("# Summary\n\nText.", Output(store));
     }
 
     [Fact]
-    public async Task No_question_section_writes_the_summary_without_a_call()
+    public async Task No_question_section_writes_the_output_without_a_call()
     {
         var (step, ctx, store, cli) = Setup("# Summary\n\nText (L0001).\n");
         var result = await step.Run(ctx);
         Assert.Null(result.WaitIn);
         Assert.Equal("output.md", result.ArtifactName);
-        Assert.Equal("# Summary\n\nText.", Summary(store));
+        Assert.Equal("# Summary\n\nText.", Output(store));
         Assert.Empty(cli.Stdins);
     }
 
@@ -87,7 +87,7 @@ public class FinalizeStepTests
     {
         var (step, ctx, store, cli) = Setup("# Summary\n\nText.\n\n## Clarification Questions\n\n1. Is it fine?\n");
         await step.Run(ctx);
-        Assert.DoesNotContain("Clarification", Summary(store));
+        Assert.DoesNotContain("Clarification", Output(store));
         Assert.Empty(cli.Stdins);
     }
 
@@ -114,9 +114,9 @@ public class FinalizeStepTests
         var (step, ctx, store, cli) = Setup(Material, items: 0);
         await step.Run(ctx);
         Assert.Empty(cli.Stdins);
-        Assert.Contains("## Clarification Questions\n\n1. Who owns X?", Summary(store));
-        Assert.DoesNotContain("[MATERIAL]", Summary(store));
-        Assert.DoesNotContain("L0010", Summary(store));
+        Assert.Contains("## Clarification Questions\n\n1. Who owns X?", Output(store));
+        Assert.DoesNotContain("[MATERIAL]", Output(store));
+        Assert.DoesNotContain("L0010", Output(store));
     }
 
     [Fact]
@@ -129,12 +129,12 @@ public class FinalizeStepTests
         var stdin = Assert.Single(cli.Stdins);
         Assert.Contains("## Current Summary\n\n# Summary", stdin);
         Assert.Contains("1. Q: Who owns X (L0010)?\n   A: Anna 1", stdin);
-        Assert.DoesNotContain("L0010", Summary(store).Replace("\n", " ").Replace("Anna owns X", ""));
-        Assert.DoesNotContain("Evidence", Summary(store));
+        Assert.DoesNotContain("L0010", Output(store).Replace("\n", " ").Replace("Anna owns X", ""));
+        Assert.DoesNotContain("Evidence", Output(store));
     }
 
     [Fact]
-    public async Task Failed_call_keeps_the_answers_and_writes_no_summary()
+    public async Task Failed_call_keeps_the_answers_and_writes_no_output()
     {
         var (step, ctx, store, _) = Setup(Material, items: 1, reply: () => new ClaudeCliResult(1, "", "boom"));
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => step.Run(ctx));
