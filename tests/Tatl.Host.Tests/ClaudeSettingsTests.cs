@@ -111,7 +111,7 @@ public class ClaudeSettingsTests
     }
 
     [Fact]
-    public async Task Get_after_save_shows_last4_model_and_expiry_but_never_the_token()
+    public async Task Get_after_save_shows_last4_and_expiry_but_never_the_token_or_a_model()
     {
         var (host, _, _) = Host();
         using var _h = host;
@@ -122,7 +122,7 @@ public class ClaudeSettingsTests
         Assert.DoesNotContain(Token, text);
         var body = JsonDocument.Parse(text).RootElement;
         Assert.Equal("WXYZ", body.GetProperty("tokenLast4").GetString());
-        Assert.Equal("haiku", body.GetProperty("model").GetString());
+        Assert.False(body.TryGetProperty("model", out _));
         Assert.Equal(body.GetProperty("savedAt").GetDateTimeOffset().AddYears(1), body.GetProperty("expiresAbout").GetDateTimeOffset());
         Assert.False(body.TryGetProperty("token", out _));
     }
