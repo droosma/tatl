@@ -40,8 +40,16 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
   await page.waitForFunction(() => Number(document.getElementById('progress').value) === 100, null, { timeout: 60000 });
+  const seen = [];
+  page.on('console', (m) => seen.push(`console ${m.type()}: ${m.text()}`));
+  page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
+  page.on('response', (r) => seen.push(`${r.status()} ${r.url()}`));
   await page.goto(`${base}/`);
-  await page.waitForSelector('#recordings li a');
+  try {
+    await page.waitForSelector('#recordings li a');
+  } catch (e) {
+    throw new Error(`${e.message}\n${page.url()}\n${await page.locator('body').innerText()}\n${seen.join('\n')}`);
+  }
   assert.ok((await page.locator('#recordings li').count()) >= 1);
   await context.close();
 });
