@@ -60,9 +60,12 @@ public class PipelineTests
         public Action? OnRun;
         public RecordingState? WaitIn;
         public string? SeenLocales;
+        public bool Applicable = true;
+        public int FingerprintCalls;
+        public Task<bool> Applies(StepContext ctx) => Task.FromResult(Applicable);
         public string Name => name;
         public RecordingState RunningState => state;
-        public Task<string> Fingerprint(StepContext ctx) => Task.FromResult(Fingerprint1);
+        public Task<string> Fingerprint(StepContext ctx) { FingerprintCalls++; return Task.FromResult(Fingerprint1); }
         public async Task<StepResult> Run(StepContext ctx)
         {
             calls.Add(name);
@@ -97,6 +100,29 @@ public class PipelineTests
         await Run();
         Assert.Equal(["a", "b"], calls);
         Assert.Equal([RecordingState.Converting, RecordingState.Transcribing, RecordingState.Done], repo.States);
+    }
+
+    [Fact]
+    public async Task A_step_that_does_not_apply_is_skipped_without_record_or_state_change()
+    {
+        a.Applicable = false;
+        await Run();
+        Assert.Equal(["b"], calls);
+        Assert.Equal(0, a.FingerprintCalls);
+        Assert.Null(await store.Get(recording.Tenant, recording.Id, "a", default));
+        Assert.Equal([RecordingState.Transcribing, RecordingState.Done], repo.States);
+    }
+
+    [Fact]
+    public async Task A_step_that_stops_applying_keeps_its_old_record_and_artifact()
+    {
+        await Run();
+        a.Applicable = false;
+        calls.Clear();
+        await Run();
+        Assert.Empty(calls);
+        Assert.NotNull(await store.Get(recording.Tenant, recording.Id, "a", default));
+        Assert.Contains("a.txt", artifacts.Names);
     }
 
     [Fact]

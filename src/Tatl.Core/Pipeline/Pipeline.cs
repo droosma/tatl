@@ -10,7 +10,6 @@ public static class PipelineSteps
     public const string Output = "output";
     public const string Finalize = "finalize";
     public const string Speakers = "speakers";
-    public const string Output = "output";
 }
 
 /// <summary>A step sets <paramref name="WaitIn"/> to pause the recording for owner input. The runner stores no step record and stops.</summary>
@@ -20,6 +19,9 @@ public interface IPipelineStep
 {
     string Name { get; }
     RecordingState RunningState { get; }
+
+    /// <summary>False: the runner skips the step for this recording. Called before Fingerprint.</summary>
+    Task<bool> Applies(StepContext ctx) => Task.FromResult(true);
 
     /// <summary>A hash over the inputs of the step.</summary>
     Task<string> Fingerprint(StepContext ctx);
@@ -85,6 +87,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 // Read fresh: a metadata edit (the locales) made since the lease must reach this step.
                 recording = await recordings.Get(recording.Tenant, recording.Id, ct) ?? recording;
                 var ctx = new StepContext(recording, artifacts, ct);
+                if (!await step.Applies(ctx)) continue;
                 var fingerprint = await step.Fingerprint(ctx);
                 if (!rerun && await store.Get(recording.Tenant, recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
                     && await ArtifactExists(recording, done.ArtifactName, ct))
