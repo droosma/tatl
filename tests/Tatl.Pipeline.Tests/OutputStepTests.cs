@@ -72,7 +72,7 @@ public class OutputStepTests
         var store = (Artifacts?)artifacts ?? new Artifacts();
         store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
-        var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new Types(type), new FakeStepSettings().Set(PipelineSteps.Output, true, model));
+        var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new Types(type), new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, model));
         return (step, new StepContext(rec, store, default), store);
     }
 

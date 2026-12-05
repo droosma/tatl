@@ -55,7 +55,7 @@ public class FinalizeStepTests
             store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(sha ?? FinalizeStep.DraftHash(bytes),
                 Enumerable.Range(1, n).Select(i => new AnswerItem($"Who owns X (L0010)?", $"Anna {i}")).ToList()));
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "", [], [], "nl-NL", RecordingState.Finalizing, null);
-        var step = new FinalizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new FakeStepSettings());
+        var step = new FinalizeStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new InMemoryStepSettingsStore());
         return (step, new StepContext(rec, store, default), store, cli);
     }
 

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Tatl.TestSupport" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Tatl.TestSupport\Tatl.TestSupport.csproj" />
     <ProjectReference Include="..\..\src\Tatl.Pipeline\Tatl.Pipeline.csproj" />
     <ProjectReference Include="..\..\src\Tatl.Adapters\Tatl.Adapters.csproj" />
   </ItemGroup>

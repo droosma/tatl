@@ -82,7 +82,7 @@ public sealed class LiveClaudeTests
         var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
         var store = new Store(raw);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new CorrectStep(new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new FakeStepSettings().Set(PipelineSteps.Correct, true, Model));
+        var step = new CorrectStep(new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new InMemoryStepSettingsStore().Set(PipelineSteps.Correct, true, Model));
 
         var result = await step.Run(new StepContext(rec, store, default));
 
@@ -106,7 +106,7 @@ public sealed class LiveClaudeTests
         var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", OutputPrompts.MeetingType, DateTimeOffset.UtcNow);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
         var options = Options.Create(new PipelineOptions());
-        var settings = new FakeStepSettings().Set(PipelineSteps.Output, true, "haiku");
+        var settings = new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, "haiku");
         var connection = new Connection(Token());
         var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
         var ctx = new StepContext(rec, store, default);
@@ -142,7 +142,7 @@ public sealed class LiveClaudeTests
     {
         var store = new Store("[Guest-1]: Hi, I am Ann and I lead the project.\n[Guest-2]: Thanks Ann, Bob here.\n");
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new SpeakersStep(new FakeStepSettings(), new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
 
         var result = await step.Run(new StepContext(rec, store, default));
 

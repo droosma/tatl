@@ -12,6 +12,7 @@
     <Project Path="tests/Tatl.EndToEnd.Tests/Tatl.EndToEnd.Tests.csproj" />
     <Project Path="tests/Tatl.Host.Tests/Tatl.Host.Tests.csproj" />
     <Project Path="tests/Tatl.Pipeline.Tests/Tatl.Pipeline.Tests.csproj" />
+    <Project Path="tests/Tatl.TestSupport/Tatl.TestSupport.csproj" />
     <Project Path="tests/Tatl.Worker.Tests/Tatl.Worker.Tests.csproj" />
   </Folder>
 </Solution>
