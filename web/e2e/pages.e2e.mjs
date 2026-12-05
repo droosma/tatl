@@ -26,7 +26,9 @@ test('signed-in user sees their name, and each recording links to its form with 
   const { context, page } = await signedIn();
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ id: 'r1', title: 'Weekly sync', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' }] }));
   await page.goto(`${base}/`);
-  await page.getByText('Signed in as dev-user').waitFor();
+  await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
+  assert.equal(await page.getByText('Signed in as').count(), 1, 'only inside the menu');
+  assert.equal(await page.locator('p.meta').count(), 0);
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.chip').innerText(), 'Queued');
@@ -120,6 +122,7 @@ test('a 403 shows the allow-list message', async () => {
   await page.route('**/api/recordings', (route) => route.fulfill({ status: 403 }));
   await page.goto(`${base}/`);
   await page.getByText('not on the allow-list').waitFor();
+  await page.locator('details.profile > summary').click();
   assert.equal(await page.getByRole('button', { name: 'Sign out' }).isVisible(), true);
   await context.close();
 });
@@ -129,6 +132,7 @@ test('every page has a Sign out button that posts to /.auth/logout', async () =>
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   for (const path of pages) {
     await page.goto(`${base}${path}`);
+    await page.locator('details.profile > summary').click();
     const form = page.locator('form[action="/.auth/logout"]');
     assert.equal(await form.getAttribute('method'), 'post', path);
     assert.equal(await form.getByRole('button', { name: 'Sign out' }).isVisible(), true, path);
@@ -544,5 +548,28 @@ test('Delete recording asks in the page, sends DELETE once confirmed and lands o
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-2-home.png`, fullPage: true });
   await page.reload();
   assert.equal(await page.locator('#status').textContent(), '');
+  await context.close();
+});
+
+test('the profile menu opens, names the user, closes on Escape and outside click, and links Settings', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
+  await page.goto(`${base}/`);
+  assert.equal(await page.locator('details.profile > summary').evaluate((e) => e.textContent.trim()), 'Profile');
+  const profile = page.locator('details.profile');
+  await profile.locator('summary').click();
+  assert.equal(await profile.evaluate((e) => e.open), true);
+  assert.equal(await profile.locator('.who strong').innerText(), 'dev-user');
+  await page.keyboard.press('Escape');
+  assert.equal(await profile.evaluate((e) => e.open), false);
+  assert.equal(await profile.locator('summary').evaluate((e) => e === document.activeElement), true);
+  await profile.locator('summary').click();
+  await page.mouse.click(5, 400);
+  assert.equal(await profile.evaluate((e) => e.open), false);
+  await profile.locator('summary').click();
+  await Promise.all([page.waitForURL('**/settings.html'), profile.getByRole('link', { name: 'Settings' }).click()]);
+  await profile.locator('summary').click();
+  const [request] = await Promise.all([page.waitForRequest((r) => r.url().endsWith('/.auth/logout')), profile.getByRole('button', { name: 'Sign out' }).click()]);
+  assert.equal(request.method(), 'POST');
   await context.close();
 });

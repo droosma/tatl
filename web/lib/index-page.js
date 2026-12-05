@@ -1,6 +1,7 @@
 import { stateView, formatWhen } from '/lib/status.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
+import { initProfileMenu } from '/lib/profile-menu.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -90,9 +91,10 @@ fetch('/.auth/me').then(async (response) => {
     link.href = '/.auth/login/github?post_login_redirect_uri=/';
     link.textContent = 'Sign in with GitHub';
     user.append(link);
+    document.querySelector('details.profile').hidden = true;
   } else if (response.ok) {
     const me = await response.json();
-    user.textContent = `Signed in as ${me.displayName ?? me.userId}`;
+    initProfileMenu({ details: document.querySelector('details.profile'), me });
     $('add').hidden = false;
     reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
     connectLive(onLive, { onOpen: reload });

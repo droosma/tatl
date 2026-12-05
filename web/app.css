@@ -125,12 +125,22 @@ button:disabled { opacity: .6; cursor: default; }
 .actions .primary { flex: 1 1 auto; }
 .actions:not(:has(> :not([hidden]))) { display: none; }  /* no visible button: no gap */
 
-/* --- top bar: brand left, nav right --- */
+/* --- top bar: brand left, profile menu right --- */
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) 0; }
 .brand { gap: var(--s1); font-size: var(--fs-h2); font-weight: 800; letter-spacing: -.02em; color: var(--text); text-decoration: none; }
 .brand img { width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgb(255 214 107 / .6)); }
-nav { display: flex; align-items: center; gap: var(--s1); }
-nav a { padding: 0 var(--s2); }
+/* Profile menu: <details>, so it opens without JavaScript. */
+.profile { position: relative; }
+.profile > summary { display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; list-style: none; cursor: pointer; }
+.profile > summary::-webkit-details-marker { display: none; }
+.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: background-color var(--t-fast) var(--ease); }
+.profile > summary:hover .avatar { background: var(--surface); }
+.profile[open] > summary .avatar { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.menu { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 10; min-width: 15rem; padding: var(--s2); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.who { margin: 0 0 var(--s2); padding: var(--s1) var(--s3) var(--s3); border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-small); }
+.who strong { display: block; color: var(--text); font-size: var(--fs-body); }
+.menu a, .menu button { justify-content: flex-start; width: 100%; padding: 0 var(--s3); border: 0; border-radius: var(--r-control); color: var(--text); background: none; font-weight: 400; text-decoration: none; }
+.menu a:hover, .menu button:hover { background: var(--surface-2); }
 .backlink { justify-content: flex-start; margin-left: -6px; font-size: var(--fs-small); text-decoration: none; }
 
 /* --- cards --- */
@@ -159,6 +169,9 @@ nav a { padding: 0 var(--s2); }
 .g-download { mask-image: url(/icons/glyph-download.svg); }
 .g-upload { mask-image: url(/icons/glyph-upload.svg); }
 .g-back { mask-image: url(/icons/glyph-back.svg); }
+.g-profile { mask-image: url(/icons/glyph-profile.svg); }
+.g-settings { mask-image: url(/icons/glyph-settings.svg); }
+.g-signout { mask-image: url(/icons/glyph-signout.svg); }
 
 /* --- home: add a recording --- */
 .add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
