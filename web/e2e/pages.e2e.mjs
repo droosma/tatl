@@ -785,6 +785,43 @@ test('the filter panel collapses and remembers it', async () => {
   await context.close();
 });
 
+test('on a phone the filter panel is a drawer behind a Filter button', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
+  await list(page, FILTER_ROWS);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  const button = page.locator('#filterButton');
+  await page.locator('#filters').waitFor({ state: 'hidden' });
+  assert.equal(await button.textContent(), 'Filter');
+  await shot(page, 'filter-drawer-closed');
+  await button.click();
+  await page.locator('#filters').waitFor({ state: 'visible' });
+  await page.getByLabel('Done').check();
+  assert.deepEqual(await titles(page), ['Charlie']);
+  await shot(page, 'filter-drawer-open');
+  await page.keyboard.press('Escape');
+  await page.locator('#filters').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'filterButton');
+  assert.equal(await button.textContent(), 'Filter · 1');
+  await button.click();
+  await page.mouse.click(380, 400);
+  await page.locator('#filters').waitFor({ state: 'hidden' });
+  await button.click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'filterButton');
+  await context.close();
+});
+
+test('on a wide screen the Filter button is hidden and the side panel shows', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FILTER_ROWS);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.locator('#filterButton').isVisible(), false);
+  assert.equal(await page.locator('#filters').isVisible(), true);
+  await context.close();
+});
+
 test('an empty result shows the no-match line, and a live change re-applies the filter', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
   await list(page, FILTER_ROWS);

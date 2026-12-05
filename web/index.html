@@ -17,6 +17,7 @@
 </section>
 <div class="home-grid">
 <aside id="filters" aria-label="Filters">
+  <button id="filtersClose" type="button">Close</button>
   <button id="filtersToggle" type="button" aria-expanded="true" aria-controls="filtersBody">Filters</button>
   <div id="filtersBody">
     <label>Sort <select id="sort"><option value="recorded">Newest recorded</option><option value="recorded-asc">Oldest recorded</option><option value="uploaded">Newest uploaded</option><option value="title">Title A to Z</option></select></label>
@@ -31,7 +32,9 @@
     <a href="/" id="clearFilters">Clear filters</a>
   </div>
 </aside>
+<div id="filtersBackdrop"></div>
 <div class="home-list">
+<button id="filterButton" type="button" aria-controls="filters">Filter</button>
 <ul id="recordings" class="rows"></ul>
 <p id="noMatch" hidden>No recordings match these filters. <a href="/" class="clear-link">Clear filters</a></p>
 <section class="empty" id="empty" hidden>

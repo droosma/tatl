@@ -159,3 +159,18 @@ test('index with the filter panel open passes axe at 1280 px', async () => {
   assert.deepEqual(bad.map((v) => v.id), []);
   await context.close();
 });
+
+test('index at 390 px: no horizontal scroll, axe clean with the drawer open, no slide under reduced motion', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED, { ...FAILED, id: 's1', state: 'Done', title: 'Recording Done' }] }));
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('#filterButton').click();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('filters')).transitionDuration), '0s');
+  const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+  assert.deepEqual(bad.map((v) => v.id), []);
+  await context.close();
+});

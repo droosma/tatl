@@ -80,6 +80,7 @@ function renderFacets() {
   fillFacet($('tagFacet'), tags, query.tags, (tags) => setQuery({ ...query, tags }));
   fillFacet($('attendeeFacet'), attendees, query.attendees, (attendees) => setQuery({ ...query, attendees }));
 }
+const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1);
 function render() {
   renderFacets();
   const shown = applyQuery(records, query);
@@ -87,6 +88,8 @@ function render() {
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
   $('sort').value = query.sort;
+  const active = activeCount(query);
+  $('filterButton').textContent = active ? `Filter · ${active}` : 'Filter';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
 }
 function setQuery(next) {
@@ -108,6 +111,17 @@ $('filtersToggle').addEventListener('click', () => {
   try { localStorage.setItem('tatl.filters.collapsed', collapsed ? '1' : '0'); } catch { /* private mode: not kept */ }
 });
 try { if (localStorage.getItem('tatl.filters.collapsed') === '1') $('filtersToggle').click(); } catch { /* not kept */ }
+// Below 900 px the panel is a drawer. CSS hides the button and the drawer controls on wide screens.
+function openDrawer() { $('filters').classList.add('open'); $('filtersClose').focus(); }
+function closeDrawer() {
+  if (!$('filters').classList.contains('open')) return;
+  $('filters').classList.remove('open');
+  $('filterButton').focus();
+}
+$('filterButton').addEventListener('click', openDrawer);
+$('filtersClose').addEventListener('click', closeDrawer);
+$('filtersBackdrop').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
