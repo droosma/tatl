@@ -1,5 +1,5 @@
 import * as outbox from '/lib/outbox.js';
-import { syncPending } from '/lib/sync.js';
+import { syncPending, recordingApi } from '/lib/sync.js';
 import { tusUpload, check } from '/lib/tus-fetch.js';
 import { withLock } from '/lib/lock.js';
 const { addToOutbox } = outbox;
@@ -125,10 +125,7 @@ async function share(request) {
 }
 
 const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
-const api = {
-  patch: (id, payload) => json('PATCH', `/api/recordings/${encodeURIComponent(id)}`, payload),
-  confirm: (id) => json('POST', `/api/recordings/${encodeURIComponent(id)}/confirm`),
-};
+const api = recordingApi(json);
 const upload = ({ localId }) => withLock(localId, async () => {
   const { file, uploadUrl } = (await outbox.get(localId)) ?? {};
   if (!file) return null; // the page uploaded it meanwhile

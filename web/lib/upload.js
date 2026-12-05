@@ -1,4 +1,5 @@
 import { withLock } from './lock.js';
+import { sendMetadata, recordingApi } from './sync.js';
 const MB = 1024 * 1024;
 let running = null;
 
@@ -31,7 +32,8 @@ function tusOne({ localId, file }, { tus, outbox, onProgress }) {
         try {
           const id = lastResponse.getHeader('X-Tatl-Recording');
           await outbox.markUploaded(localId, id);
-          await sendMetadata(localId, id, outbox);
+          await sendMetadata(localId, id, outbox, recordingApi(send));
+        } catch { /* the details stay in the outbox; the next sync sends them */
         } finally {
           resolve();
         }
@@ -45,16 +47,8 @@ function tusOne({ localId, file }, { tus, outbox, onProgress }) {
   });
 }
 
-// Details typed before the recording existed: PATCH them, then confirm when the owner pressed Save.
-async function sendMetadata(localId, id, outbox) {
-  const { confirmed, ...payload } = (await outbox.get(localId))?.metadata ?? {};
-  if (!Object.keys(payload).length) return;
-  const url = `/api/recordings/${encodeURIComponent(id)}`;
-  const send = (path, method, body) => fetch(url + path, { method, headers: { 'Content-Type': 'application/json' }, body });
-  if (!(await send('', 'PATCH', JSON.stringify(payload))).ok) return;
-  if (confirmed && !(await send('/confirm', 'POST')).ok) return;
-  await outbox.setMetadata(localId, null);
-}
+const send = (method, path, body) => fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+  .then((r) => { if (!r.ok) throw new Error(String(r.status)); });
 
 let listening = false;
 

@@ -3,7 +3,13 @@ import { UploadError } from './tus-fetch.js';
 const kindOf = (e) => (e instanceof UploadError ? e.kind : 'retry'); // a bare error (fetch TypeError) is a network error
 
 // Details typed before the recording existed: PATCH them, then confirm when the owner pressed Save.
-async function sendMetadata(localId, id, outbox, api) {
+/** The PATCH and confirm calls of one recording. send(method, path, body) rejects when the response is not ok. */
+export const recordingApi = (send) => ({
+  patch: (id, payload) => send('PATCH', `/api/recordings/${encodeURIComponent(id)}`, payload),
+  confirm: (id) => send('POST', `/api/recordings/${encodeURIComponent(id)}/confirm`),
+});
+
+export async function sendMetadata(localId, id, outbox, api) {
   const { confirmed, ...payload } = (await outbox.get(localId))?.metadata ?? {};
   if (!Object.keys(payload).length) return;
   await api.patch(id, payload);

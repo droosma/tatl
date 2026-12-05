@@ -1,4 +1,5 @@
 import * as outbox from '/lib/outbox.js';
+import { recordingApi } from '/lib/sync.js';
 import { sync } from '/lib/sync-boot.js';
 import { start, save } from '/lib/add-page.js';
 import { fillTypes } from '/lib/recording-form.js';
@@ -6,10 +7,7 @@ const $ = (id) => document.getElementById(id);
 const localId = new URLSearchParams(location.search).get('local');
 const json = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
   .then((r) => { if (!r.ok) throw new Error(String(r.status)); });
-const api = {
-  patch: (id, payload) => json('PATCH', `/api/recordings/${encodeURIComponent(id)}`, payload),
-  confirm: (id) => json('POST', `/api/recordings/${encodeURIComponent(id)}/confirm`),
-};
+const api = recordingApi(json);
 const doc = { fileName: $('fileName'), fileSize: $('fileSize'), title: $('title'), locales: $('locales') };
 const upload = () => sync((id, sent, total) => {
   if (id !== localId) return;
