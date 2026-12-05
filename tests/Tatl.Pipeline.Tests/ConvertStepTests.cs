@@ -125,10 +125,10 @@ public sealed class ConvertStepTests : IDisposable
         Environment.SetEnvironmentVariable("TATL_TEST_SECRET", "x");
         var script = Path.Combine(root, "env.sh");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(script, "#!/bin/sh\n/usr/bin/env >&2\n");
+        await File.WriteAllTextAsync(script, "#!/bin/sh\n/usr/bin/env | cut -d= -f1 >&2\n");
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var r = await new ProcessRunner().Run(script, [], TimeSpan.FromSeconds(10), default);
         Assert.DoesNotContain("TATL_TEST_SECRET", r.StdErrTail);
-        Assert.Contains("PATH=", r.StdErrTail);
+        Assert.Contains("PATH", r.StdErrTail);
     }
 }
