@@ -202,7 +202,10 @@ function render() {
   const shown = applyQuery(records, query);
   drawn = new Date();
   $('recordings').classList.toggle('groups', !flat(query));
+  // A redraw (live message, reload) must not close a row the owner has swiped open.
+  const swiped = [...$('recordings').querySelectorAll('.track')].filter((t) => t.scrollLeft > 0).map((t) => [t.closest('li').dataset.id, t.scrollLeft]);
   $('recordings').replaceChildren(...listNodes(shown, query, drawn));
+  for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
   $('sort').value = query.sort;
