@@ -39,7 +39,15 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   await share(page, 'Weekly 2026-12-01 10-00.m4a', 12 * MB);
   await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
-  await page.waitForFunction(() => Number(document.getElementById('progress').value) === 100, null, { timeout: 60000 });
+  // 100% is the last byte sent, not the server's answer: leaving the page now aborts the final request and the home page uploads the file again.
+  // The outbox file is cleared only when the upload is complete.
+  await page.waitForFunction(() => new Promise((resolve) => {
+    const open = indexedDB.open('tatl');
+    open.onsuccess = () => {
+      const all = open.result.transaction('outbox').objectStore('outbox').getAll();
+      all.onsuccess = () => { open.result.close(); resolve(all.result.length > 0 && all.result.every((r) => r.recordingId && !r.file)); };
+    };
+  }), null, { timeout: 60000, polling: 500 });
   await page.goto(`${base}/`);
   await page.waitForSelector('#recordings li a');
   assert.ok((await page.locator('#recordings li').count()) >= 1);
