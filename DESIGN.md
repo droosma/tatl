@@ -53,10 +53,20 @@ Lessons from its `HANDOFF.md` that Tatl must keep:
 
 ## Pipeline as a state machine
 
-Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Output, Finalize. The code steps are `convert`, `transcribe`, `correct`, `output` and `finalize`. The running state of the Output step is `Writing`.
+Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Output, Finalize. The code steps are `convert`, `transcribe`, `correct`, `output` and `finalize`. Built (#237 audit): the Speakers step runs between Correct and Output. The chain order is `convert`, `transcribe`, `correct`, `speakers`, `output`, `finalize` (the order of `IPipelineStep` registration in `WorkerServices`). The running state of the Output step is `Writing`.
 
 Decided (#230 audit, matches the code): `PipelineStepCatalog` (`src/Tatl.Core/StepSettings.cs`) is the one list of steps with settings: `correct` (default `haiku`), `speakers` (default `haiku`) and `output` (default `sonnet`). The API (`GET /api/settings/steps`, `PUT /api/settings/steps/{step}`) and the settings page both read that list. Each tenant has an enabled flag and a model per step. A stored row overrides the default. `output` cannot be switched off (`CanSwitchOff`), and every store runs `PipelineStepCatalog.Validate`. The Claude connection (`/api/settings/claude`) holds only the token. No code reads `ClaudeConnection.Model` any more.
 The transcript chain (`TranscriptChain.Order`, newest first) is `transcript.named.txt` (Speakers), `transcript.corrected.txt` (Correct), `transcript.raw.txt` (Transcribe). A later step reads the newest artifact that exists. So a disabled Correct or Speakers step is skipped and the chain falls back to the next older transcript.
+Built (#237 audit): speaker naming.
+- The `speakers` step applies only when it is enabled, the recording has attendees and the transcript has `Guest-N` labels (`SpeakersStep.Applies`). Otherwise the runner skips it.
+- First run: the worker picks excerpts per label with `Speakers.Pick` (`src/Tatl.Core/Speakers.cs`). That is the one excerpt picker. The Host API uses the same function. One Claude call (model of the `speakers` setting) returns a proposal per label. The step stores `speakers.proposal.json` and then the state becomes `AwaitingSpeakers`.
+- `AwaitingSpeakers` is a pause for owner input. The task page shows a carousel: one label per slide, with excerpts, Claude's proposal and a select of the attendees plus "Not an attendee".
+- The owner can ask Claude again for one label on chosen lines (`POST /speakers/ask` writes `speakers.ask.json`, the worker answers and clears it). More excerpts come from `GET /speakers/excerpts`. The Host makes no Claude call: it reads and writes artifacts only.
+- Save or Skip (`POST /speakers`, `POST /speakers/skip`) writes `speakers.json` (label to name, null keeps the label) and queues the job. The step then applies the map with `Speakers.ApplyNames` and stores `transcript.named.txt`. A saved map is written before the state changes.
+- A Done recording can reopen the step (`POST /speakers/reopen`). The saved map and proposals stay. A new named transcript changes the Output fingerprint, so Retry writes the output again (`ChainOutdated`).
+- Artifacts: `speakers.proposal.json`, `speakers.ask.json` (empty file means no ask), `speakers.json`, `transcript.named.txt`.
+- The live Claude test `Speakers_step_reply_parses` (trait `Backend=Claude`) covers the proposal. It runs with `TATL_LIVE_CLAUDE=1`.
+
 `AwaitingAnswers` is a pause between Output and Finalize. This replaces, for now, the 2026-12-03 decision that the output moves to groups.
 The later group and profile flow can replace Output and Finalize.
 
@@ -74,6 +84,8 @@ stateDiagram-v2
     Queued --> Converting
     Converting --> Transcribing: WAV stored
     Transcribing --> Correcting: raw transcript stored
+    Correcting --> AwaitingSpeakers: proposal stored (attendees and Guest labels)
+    AwaitingSpeakers --> Queued: owner saves or skips the names
     Correcting --> Writing: transcript.corrected.txt stored
     Writing --> AwaitingType: no type, or the type was deleted
     AwaitingType --> Queued: owner picks a type
@@ -199,7 +211,7 @@ How Tatl reads the vault is open:
 - Download name: `<date> - <title> - <type>.md` (`OutputFileName.Of`), for example `2026-12-05 - Weekly sync - Meeting.md`.
 - Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while the state is `Writing`. Without one it reads `Writing <type name>`. The seeded `Meeting` type has "Summarizing".
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
-- `transcript.md` (the corrected transcript with speaker labels mapped to names) is not built. The task page offers `transcript.raw.txt` and `transcript.corrected.txt`.
+- Transcript with names: built as `transcript.named.txt` (the corrected transcript with `Guest-N` labels mapped to names, #237 audit). The file name `transcript.md` is not used. The task page offers it first as "Download corrected transcript", then `transcript.corrected.txt` as "Download without names", else the raw and corrected files.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
 
 ## Identity, tenancy and Azure access
