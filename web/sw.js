@@ -43,6 +43,7 @@ export const SHELL_FILES = [
   '/lib/upload.js',
   '/vendor/tus.min.js',
   '/icons/apple-touch-icon.png',
+  '/icons/fairy-idle.svg',
   '/icons/fairy-listen.svg',
   '/icons/fairy-loop.svg',
   '/icons/fairy-scribble.svg',
