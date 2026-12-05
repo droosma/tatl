@@ -1,6 +1,6 @@
 namespace Tatl.Core;
 
-public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Writing, AwaitingAnswers, Finalizing, AwaitingDetails, AwaitingType }
+public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correcting, Done, Failed, BlockedAuth, BlockedQuota, Writing, AwaitingAnswers, Finalizing, AwaitingDetails, AwaitingType, AwaitingSpeakers }
 
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,

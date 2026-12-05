@@ -10,7 +10,7 @@ public static class RecordingSteps
     {
         RecordingState.Uploaded or RecordingState.Queued or RecordingState.Converting or RecordingState.AwaitingDetails => 1,
         RecordingState.Transcribing => 2,
-        RecordingState.Correcting => 3,
+        RecordingState.Correcting or RecordingState.AwaitingSpeakers => 3,
         RecordingState.Writing or RecordingState.AwaitingType or RecordingState.AwaitingAnswers or RecordingState.Finalizing => 4,
         RecordingState.Done => 5,
         _ => null,
