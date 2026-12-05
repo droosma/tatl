@@ -155,7 +155,7 @@ public class QuestionsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Summary_is_served_and_internal_files_are_404()
+    public async Task Output_is_served_and_internal_files_are_404()
     {
         var r = await Add(RecordingState.Done, ("summary.md", "# S"), ("summary.draft.md", "d"), ("answers.json", "{}"), ("summarize.state.json", "{}"));
         var client = await SignedIn("1");
@@ -168,16 +168,16 @@ public class QuestionsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Done_without_summary_can_be_retried_and_with_summary_cannot()
+    public async Task Done_without_output_can_be_retried_and_with_output_cannot()
     {
         var without = await Add(RecordingState.Done);
         var client = await SignedIn("1");
         var detail = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{without.Id}");
-        Assert.False(detail.GetProperty("artifacts").GetProperty("summary").GetBoolean());
+        Assert.False(detail.GetProperty("artifacts").GetProperty("output").GetBoolean());
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{without.Id}/retry", null)).StatusCode);
 
         var with = await Add(RecordingState.Done, ("summary.md", "# S"));
-        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{with.Id}")).GetProperty("artifacts").GetProperty("summary").GetBoolean());
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{with.Id}")).GetProperty("artifacts").GetProperty("output").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{with.Id}/retry", null)).StatusCode);
     }
 

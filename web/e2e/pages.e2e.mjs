@@ -270,7 +270,7 @@ test('switching Correct off and Save puts the step; a 400 shows the error under 
   await context.close();
 });
 
-const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { summary: false } };
+const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { output: false } };
 const QUESTIONS = { questions: [
   { text: 'Who owns L0002? <img src=x onerror=alert(1)>', context: [{ line: 1, text: 'hello' }, { line: 2, text: 'world' }] },
   { text: 'What is the budget?', context: [{ line: 5, text: 'money' }] },
@@ -397,11 +397,11 @@ test('Skip all sends only nulls', async () => {
   await context.close();
 });
 
-test('Done with a summary offers the download and Copy output; without one it offers Write output', async () => {
+test('Done with an output offers the download and Copy output; without one it offers Write output', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
-  let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: true, summary: true } };
+  let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: true, output: true } };
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
   await page.route('**/api/recordings/q1/artifacts/output.md', (route) => route.fulfill({ body: '# Summary', contentType: 'text/markdown' }));
   await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
@@ -410,12 +410,12 @@ test('Done with a summary offers the download and Copy output; without one it of
   assert.equal(await page.getByRole('button', { name: 'Write output' }).isVisible(), false);
   await page.getByRole('button', { name: 'Copy output' }).click();
   await page.getByText('Copied.').waitFor();
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-2-summary.png`, fullPage: true });
-  current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } };
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-2-output.png`, fullPage: true });
+  current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: false } };
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Write output' }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Download output' }).isVisible(), false);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-summarize.png`, fullPage: true });
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-write.png`, fullPage: true });
   await context.close();
 });
 
@@ -455,9 +455,9 @@ test('status card: AwaitingAnswers', async () => {
   await context.close();
 });
 
-test('no visible text says summary in Done, Writing and AwaitingAnswers', async () => {
+test('no visible text says summar in Done, Writing and AwaitingAnswers', async () => {
   for (const state of ['Done', 'Writing', 'AwaitingAnswers']) {
-    const { context, page } = await view({ state, artifacts: { raw: true, corrected: true, summary: state === 'Done' } });
+    const { context, page } = await view({ state, artifacts: { raw: true, corrected: true, output: state === 'Done' } });
     await page.waitForLoadState('networkidle');
     const text = await page.evaluate(() => document.body.innerText);
     assert.doesNotMatch(text.replace(/\bProfile\b/g, ''), /summar/i, state);
@@ -466,22 +466,22 @@ test('no visible text says summary in Done, Writing and AwaitingAnswers', async 
 });
 
 test('status card shows the writing line during Writing', async () => {
-  const { context, page } = await view({ state: 'Writing', writingLine: 'Drafting the memo', artifacts: { raw: true, corrected: true, summary: false } });
+  const { context, page } = await view({ state: 'Writing', writingLine: 'Drafting the memo', artifacts: { raw: true, corrected: true, output: false } });
   await page.getByText('Drafting the memo').first().waitFor();
   assert.equal(await page.textContent('#state'), 'Drafting the memo');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/writing-line.png`, fullPage: true });
   await context.close();
 });
 
-test('status card: Done with all artifacts, then without a summary', async () => {
-  const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, summary: true } });
+test('status card: Done with all artifacts, then without an output', async () => {
+  const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, output: true } });
   assert.ok((await cls(page, 'pipeline')).includes('tone-ok'));
   assert.equal(await page.locator('#steps li.on').count(), 5);
   assert.equal(await page.textContent('#filesHeading'), 'The tattle');
   for (const n of ['Download output', 'Download corrected transcript', 'Download raw transcript']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
   assert.equal(await page.getByRole('button', { name: 'Copy output' }).isVisible(), true);
   await page.unroute('**/api/recordings/q1');
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } } }));
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: false } } }));
   await page.reload();
   await page.getByRole('button', { name: 'Write output' }).waitFor();
   assert.equal(await page.textContent('#filesHeading'), 'Files');
@@ -654,7 +654,7 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
 test('Done with outputOutdated shows Write output again and typeDeleted shows its text', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, summary: true } } }));
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, output: true } } }));
   await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Write output again' }).waitFor();

@@ -1,6 +1,6 @@
 export const displayName = (me) => me?.displayName || `github:${me?.userId}`;
 
-// Fills the name and closes the menu on Escape (focus returns to the summary) and on a click outside it.
+// Fills the name and closes the menu on Escape (focus returns to the toggle) and on a click outside it.
 export function initProfileMenu({ details, doc = document, me }) {
   details.querySelector('.who strong').textContent = displayName(me);
   const close = () => { details.open = false; };

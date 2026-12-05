@@ -4,8 +4,8 @@ namespace Tatl.Pipeline;
 
 public sealed record ContextLine(int Line, string Text);
 
-/// <summary>Pure summary text rules ported from the CLI. No I/O and no model call.</summary>
-public static partial class SummaryText
+/// <summary>Pure output text rules ported from the CLI. No I/O and no model call.</summary>
+public static partial class OutputText
 {
     public const int ExtractionChunkChars = 30_000;
     public const int ChunkOverlapLines = 8;

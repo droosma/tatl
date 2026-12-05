@@ -40,7 +40,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
 
     // The title is not part of it: the owner edits the title while the pipeline runs.
     public static string ComputeFingerprint(string inputName, byte[] input, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{inputName}|{Convert.ToHexString(SHA256.HashData(input))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+        $"{inputName}|{Convert.ToHexString(SHA256.HashData(input))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
 
     public async Task<StepResult> Run(StepContext ctx)
     {
@@ -50,15 +50,15 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var token = await connections.Get(rec.Tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(rec.Tenant, ctx.Ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
         var model = (await settings.Get(rec.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
-        var timeout = options.Value.SummaryTimeout;
+        var timeout = options.Value.OutputTimeout;
 
         var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx);
         var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),
-            SummaryText.ExtractionChunkChars, SummaryText.ChunkOverlapLines);
+            OutputText.ExtractionChunkChars, OutputText.ChunkOverlapLines);
         // The snapshot is stored before the first Claude call.
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, TypeArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(type.Instructions)), ctx.Ct);
-        var draftPrompt = SummaryPrompts.Compose(SummaryPrompts.Base, type.Instructions);
+        var draftPrompt = OutputPrompts.Compose(OutputPrompts.Base, type.Instructions);
         var state = await LoadState(ctx, fingerprint, chunks.Count);
         var subject = string.IsNullOrEmpty(rec.Title) ? "" : $"**Subject/Agenda**: {rec.Title}\n\n";
 
@@ -87,7 +87,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
 
         if (state.Audited is null)
         {
-            var reply = await Ask(SummaryPrompts.Audit, AuditRequest,
+            var reply = await Ask(OutputPrompts.Audit, AuditRequest,
                 $"{subject}## Output type instructions\n\n{type.Instructions}\n\n## Draft summary\n\n{state.Draft}\n\n## Source fact ledgers\n\n{combined}");
             // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
             if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The audit reply was cut off.");
@@ -101,7 +101,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
 
     private static async Task<string> ExtractLedger(IReadOnlyList<string> chunk, string subject, Func<string, string, string, Task<ModelReply>> ask)
     {
-        var reply = await ask(SummaryPrompts.FactExtraction, LedgerRequest, $"{subject}## Transcript chunk\n\n{string.Join("\n", chunk)}");
+        var reply = await ask(OutputPrompts.FactExtraction, LedgerRequest, $"{subject}## Transcript chunk\n\n{string.Join("\n", chunk)}");
         if (!reply.Truncated) return reply.Text;
         if (chunk.Count < 2) throw new PipelineFailure(FailureCode.ClaudeFailed, "A single transcript line gave a cut-off ledger.");
         var mid = chunk.Count / 2;

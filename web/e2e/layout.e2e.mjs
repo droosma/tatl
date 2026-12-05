@@ -14,10 +14,10 @@ const FAILED = {
 const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, locales: 'en-US', transcriptOutdated: true };
 
 const WORKING = { ...FAILED, id: 'w1', state: 'Transcribing', failureReason: null };
-const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: null, artifacts: { summary: false } };
-const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: null, artifacts: { summary: false } };
+const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: null, artifacts: { output: false } };
+const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: null, artifacts: { output: false } };
 const TYPES = [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }];
-const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, summary: true } };
+const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, output: true } };
 const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
 const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
 
@@ -125,7 +125,7 @@ for (const reduced of [true, false]) {
     const page = await context.newPage();
     await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
     for (const state of POSE_STATES) {
-      await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: { ...FAILED, id: 'p1', state, failureReason: null, artifacts: { summary: false } } }));
+      await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: { ...FAILED, id: 'p1', state, failureReason: null, artifacts: { output: false } } }));
       await page.goto(`${base}/recording.html?id=p1`);
       await page.waitForFunction(() => document.getElementById('pipeline')?.className.includes('pose-'));
       const pose = await page.evaluate(() => document.querySelector('#pipeline .fairy').src);

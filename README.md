@@ -1,8 +1,8 @@
 # Tatl
 
-Self-hosted meeting transcription. Share a recording from your phone, answer a few questions, get a clean transcript and a summary.
+Self-hosted meeting transcription. Share a recording from your phone, answer a few questions, get a clean transcript and an output.
 
-Pipeline: Convert, Transcribe, Correct, Summarize, then `AwaitingAnswers` (a pause for your answers), Finalize and `Done`. Recording states: `Uploaded`, `Queued`, `Converting`, `Transcribing`, `Correcting`, `Summarizing`, `AwaitingAnswers`, `Finalizing`, `Done`, `Failed`, `BlockedAuth`, `BlockedQuota`.
+Pipeline: Convert, Transcribe, Correct, Output, then `AwaitingAnswers` (a pause for your answers), Finalize and `Done`. Recording states: `Uploaded`, `Queued`, `Converting`, `Transcribing`, `Correcting`, `Writing`, `AwaitingAnswers`, `Finalizing`, `Done`, `Failed`, `BlockedAuth`, `BlockedQuota`.
 
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
@@ -10,7 +10,7 @@ Install on a Proxmox host with one command: see [deploy/proxmox/README.md](deplo
 
 ## Run locally
 
-Needs the .NET SDK from `global.json`, Docker and ffmpeg. The worker also needs the Claude Code CLI (`claude`) on its `PATH`, at the version in `PipelineOptions.ClaudeVersion` (`Pipeline:ClaudeVersion`, now `2.1.336`). The Correct, Summarize and Finalize steps fail with `claude-missing` without it. Node 20 or later is needed only for the web tests.
+Needs the .NET SDK from `global.json`, Docker and ffmpeg. The worker also needs the Claude Code CLI (`claude`) on its `PATH`, at the version in `PipelineOptions.ClaudeVersion` (`Pipeline:ClaudeVersion`, now `2.1.336`). The Correct, Output and Finalize steps fail with `claude-missing` without it. Node 20 or later is needed only for the web tests.
 
 ```bash
 cp .env.example .env            # dev database password (POSTGRES_PASSWORD)

@@ -5,7 +5,7 @@
 # Config: /etc/tatl/worker.env (root:tatl-worker, 0640).
 
 name="tatl-worker"
-description="Tatl pipeline worker (transcription, Claude Code summary)"
+description="Tatl pipeline worker (transcription, Claude Code output)"
 supervisor="supervise-daemon"
 command="/usr/bin/dotnet"
 command_args="/opt/tatl/current/worker/Tatl.Worker.dll"

@@ -1,6 +1,6 @@
 namespace Tatl.Core;
 
-/// <summary>A named set of summary instructions that belongs to one tenant.</summary>
+/// <summary>A named set of output instructions that belongs to one tenant.</summary>
 public sealed record OutputType(Guid Id, TenantId Tenant, string Name, string Instructions, DateTimeOffset UpdatedAt, string? StatusLine = null);
 
 public enum DeleteOutcome { Deleted, NotFound, InUse }

@@ -124,7 +124,7 @@ public class RecordingTypeTests : IDisposable
     }
 
     [Fact]
-    public async Task SummaryOutdated_follows_the_type_text_and_retry_queues_it()
+    public async Task OutputOutdated_follows_the_type_text_and_retry_queues_it()
     {
         var r = Add(RecordingState.Done, type.Id);
         files["summary.md"] = [1];
