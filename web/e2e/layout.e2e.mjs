@@ -146,3 +146,16 @@ test('install: the manifest loads and every icon answers 200 image/png', async (
   }
   await context.close();
 });
+
+test('index with the filter panel open passes axe at 1280 px', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED, { ...FAILED, id: 's1', state: 'Done', title: 'Recording Done' }] }));
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.locator('#filtersBody').isVisible(), true);
+  const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+  assert.deepEqual(bad.map((v) => v.id), []);
+  await context.close();
+});

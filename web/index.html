@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
-<body>
+<body class="home">
 <header class="top">
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
   <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="vh">Profile</span></summary><div class="menu"><p class="who">Signed in as<strong></strong></p><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
@@ -15,12 +15,30 @@
   <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
   <input class="vh" type="file" id="pick" accept=".m4a,.mp3,.wav,.ogg,.aac,.opus,.webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/aac"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
 </section>
+<div class="home-grid">
+<aside id="filters" aria-label="Filters">
+  <button id="filtersToggle" type="button" aria-expanded="true" aria-controls="filtersBody">Filters</button>
+  <div id="filtersBody">
+    <label>Sort <select id="sort"><option value="recorded">Newest recorded</option><option value="recorded-asc">Oldest recorded</option><option value="uploaded">Newest uploaded</option><option value="title">Title A to Z</option></select></label>
+    <fieldset><legend>Status</legend>
+      <input type="checkbox" id="st-needs" name="status" value="needs"><label for="st-needs">Needs you</label>
+      <input type="checkbox" id="st-working" name="status" value="working"><label for="st-working">Working</label>
+      <input type="checkbox" id="st-done" name="status" value="done"><label for="st-done">Done</label>
+      <input type="checkbox" id="st-failed" name="status" value="failed"><label for="st-failed">Failed</label>
+    </fieldset>
+    <a href="/" id="clearFilters">Clear filters</a>
+  </div>
+</aside>
+<div class="home-list">
 <ul id="recordings" class="rows"></ul>
+<p id="noMatch" hidden>No recordings match these filters. <a href="/" class="clear-link">Clear filters</a></p>
 <section class="empty" id="empty" hidden>
   <img src="/icons/fairy-trail.svg" alt="" width="168" height="168">
   <p class="tattle">Nothing to tattle yet.</p>
   <p>Bring me a recording. I listen, then I tell you who said what.</p>
 </section>
+</div>
+</div>
 <p id="user" class="meta"></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/index-boot.js"></script>
