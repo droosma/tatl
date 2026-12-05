@@ -146,7 +146,10 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var ids = await db.Database.SqlQuery<Guid>($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId}
-              AND (state = 'BlockedAuth' OR (state = 'Done' AND NOT EXISTS (
+              AND (state = 'BlockedAuth' OR (state = 'Done'
+                AND NOT EXISTS (SELECT 1 FROM step_settings c WHERE c.provider = recordings.provider AND c.user_id = recordings.user_id
+                    AND c.step = {PipelineSteps.Correct} AND NOT c.enabled)
+                AND NOT EXISTS (
                 SELECT 1 FROM step_records s WHERE s.provider = recordings.provider AND s.user_id = recordings.user_id
                     AND s.recording_id = recordings.id AND s.step = {PipelineSteps.Correct})))
             RETURNING id AS "Value"

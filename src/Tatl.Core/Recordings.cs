@@ -61,7 +61,7 @@ public interface IRecordingRepository
     /// <summary>Confirms and queues AwaitingDetails recordings uploaded before <paramref name="before"/>. Returns the count.</summary>
     Task<int> ConfirmStale(DateTimeOffset before, CancellationToken ct);
 
-    /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record, in one transaction. Returns the count.</summary>
+    /// <summary>Queues BlockedAuth recordings and Done recordings with no Correct step record while the Correct step is on, in one transaction. Returns the count.</summary>
     Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct);
 
     /// <summary>The tenant's distinct tags and attendees with a count and the newest UploadedAt of a recording that has the value.</summary>

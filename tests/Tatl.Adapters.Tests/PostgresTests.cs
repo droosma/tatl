@@ -407,6 +407,19 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RequeueForCorrection_leaves_done_recordings_alone_while_Correct_is_off()
+    {
+        await Migrate();
+        var blocked = await AddRecording(RecordingState.BlockedAuth);
+        var done = await AddRecording(RecordingState.Done);
+        await new PostgresStepSettingsStore(NewDb()).Save(One, new StepSetting(PipelineSteps.Correct, false, "haiku"), default);
+
+        Assert.Equal(1, await new PostgresRecordingRepository(NewDb()).RequeueForCorrection(One, default));
+        var states = await NewDb().Recordings.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.State);
+        Assert.Equal(("Queued", "Done"), (states[blocked.Id], states[done.Id]));
+    }
+
+    [Fact]
     public async Task The_step_settings_migration_copies_the_claude_model_into_a_correct_row()
     {
         using var services = Services();
