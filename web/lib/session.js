@@ -15,13 +15,14 @@ export async function guard() {
   const s = await checkSession();
   if (s.state === 'login') { location.replace(s.url); return false; }
   if (s.state === 'denied') {
-    for (const el of document.body.children) el.hidden = el.tagName !== 'NAV';
+    for (const el of document.body.children) el.hidden = el.tagName !== 'HEADER';
     const p = document.createElement('p');
     p.textContent = 'This account has no access.';
     document.body.append(p);
     document.body.hidden = false;
     return false;
   }
+  if (s.state === 'ok') (await import('/lib/profile-menu.js')).initProfileMenu({ details: document.querySelector('details.profile'), me: s.principal });
   // offline: the PWA keeps working for local recordings; the API still enforces auth.
   document.body.hidden = false;
   return true;

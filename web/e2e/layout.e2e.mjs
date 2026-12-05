@@ -91,6 +91,7 @@ for (const scheme of ['light', 'dark']) {
         assert.equal(box.select.radius, box.input.radius, 'select radius');
       }
 
+      await page.locator('details.profile > summary').click(); // axe runs with the menu open
       const { violations } = await new AxeBuilder({ page }).analyze();
       const bad = violations.filter((v) => ['serious', 'critical'].includes(v.impact));
       console.log(`axe ${name} ${scheme}: ${violations.length} violations, ${bad.length} serious or critical`);
