@@ -40,6 +40,8 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
   await page.waitForFunction(() => Number(document.getElementById('progress').value) === 100, null, { timeout: 60000 });
+  // 100% is the last chunk sent, not the end: leaving now would abort the final PATCH.
+  await page.waitForFunction(() => fetch('/api/recordings').then((r) => r.json()).then((l) => l.length > 0), null, { timeout: 60000, polling: 500 });
   await page.goto(`${base}/`);
   await page.waitForSelector('#recordings li a');
   assert.ok((await page.locator('#recordings li').count()) >= 1);
