@@ -216,6 +216,7 @@ public static class TatlRecordings
         node["transcriptOutdated"] = await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted);
         var type = recording.TypeId is { } typeId && types is not null ? await types.Get(recording.Tenant, typeId, context.RequestAborted) : null;
         node["typeName"] = type?.Name;
+        node["writingLine"] = type?.StatusLine is { Length: > 0 } s ? s : $"Writing {type?.Name ?? "output"}";
         node["typeDeleted"] = recording.TypeId is not null && type is null;
         node["outputOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
         node["artifacts"] = new JsonObject

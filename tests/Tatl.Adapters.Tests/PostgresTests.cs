@@ -655,6 +655,21 @@ public class PostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Migration_sets_Summarizing_on_existing_Meeting_types_only()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261205130000_RenameSummarizeToOutput");
+        var one = TenantId.Parse("github:1");
+        await db.Database.ExecuteSqlAsync($"INSERT INTO output_types (provider, user_id, id, name, instructions, updated_at) VALUES ('github', '1', {Guid.NewGuid()}, 'Meeting', 'x', now()), ('github', '1', {Guid.NewGuid()}, 'Call', 'x', now())");
+        await db.Database.MigrateAsync();
+        var lines = (await new PostgresOutputTypeRepository(db).List(one, default)).ToDictionary(t => t.Name, t => t.StatusLine);
+        Assert.Equal("Summarizing", lines["Meeting"]);
+        Assert.Null(lines["Call"]);
+    }
+
+    [Fact]
     public async Task Concurrent_EnsureSeeded_creates_one_row()
     {
         using var services = Services();

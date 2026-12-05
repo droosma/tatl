@@ -8,7 +8,7 @@ namespace Tatl.Host;
 /// <summary>Output types per tenant. The tenant comes from the login, never from the request.</summary>
 public static class TatlTypes
 {
-    public sealed record TypeBody(string? Name, string? Instructions);
+    public sealed record TypeBody(string? Name, string? Instructions, string? StatusLine);
 
     public static void AddTatlTypes(this WebApplicationBuilder builder)
     {
@@ -16,7 +16,11 @@ public static class TatlTypes
             builder.Services.AddScoped<IOutputTypeRepository, PostgresOutputTypeRepository>();
     }
 
-    private static object View(OutputType t) => new { id = t.Id, name = t.Name, instructions = t.Instructions, updatedAt = t.UpdatedAt };
+    private const string MeetingStatusLine = "Summarizing";
+
+    private static string? StatusOf(TypeBody b) => b.StatusLine?.Trim() is { Length: > 0 } s ? s : null;
+
+    private static object View(OutputType t) => new { id = t.Id, name = t.Name, instructions = t.Instructions, statusLine = t.StatusLine, updatedAt = t.UpdatedAt };
 
     private static IResult Invalid(IEnumerable<string> errors) =>
         Results.ValidationProblem(errors.GroupBy(e => e[..e.IndexOf(':')])
@@ -34,16 +38,16 @@ public static class TatlTypes
             var tenant = Tenant(context);
             var types = await repository.List(tenant, context.RequestAborted);
             if (types.Count == 0)
-                types = [await repository.EnsureSeeded(tenant, "Meeting", SummaryPrompts.MeetingType, context.RequestAborted)];
+                types = [await repository.EnsureSeeded(tenant, "Meeting", SummaryPrompts.MeetingType, context.RequestAborted, MeetingStatusLine)];
             return Results.Ok(types.Select(View));
         });
 
         group.MapPost("", async (TypeBody body, HttpContext context, [FromServices] IOutputTypeRepository repository) =>
         {
-            if (OutputTypeValidator.Validate(body.Name, body.Instructions) is { Count: > 0 } errors) return Invalid(errors);
+            if (OutputTypeValidator.Validate(body.Name, body.Instructions, body.StatusLine) is { Count: > 0 } errors) return Invalid(errors);
             try
             {
-                var added = await repository.Add(Tenant(context), body.Name!.Trim(), body.Instructions!, context.RequestAborted);
+                var added = await repository.Add(Tenant(context), body.Name!.Trim(), body.Instructions!, context.RequestAborted, StatusOf(body));
                 return Results.Created($"/api/types/{added.Id}", View(added));
             }
             catch (DuplicateNameException) { return Duplicate(); }
@@ -53,10 +57,10 @@ public static class TatlTypes
         {
             var ct = context.RequestAborted;
             if (await repository.Get(Tenant(context), id, ct) is null) return Results.NotFound();
-            if (OutputTypeValidator.Validate(body.Name, body.Instructions) is { Count: > 0 } errors) return Invalid(errors);
+            if (OutputTypeValidator.Validate(body.Name, body.Instructions, body.StatusLine) is { Count: > 0 } errors) return Invalid(errors);
             try
             {
-                return await repository.Update(Tenant(context), id, body.Name!.Trim(), body.Instructions!, ct) is { } updated
+                return await repository.Update(Tenant(context), id, body.Name!.Trim(), body.Instructions!, ct, StatusOf(body)) is { } updated
                     ? Results.Ok(View(updated)) : Results.NotFound();
             }
             catch (DuplicateNameException) { return Duplicate(); }
@@ -74,7 +78,7 @@ public static class TatlTypes
                 var name = source.Name[..Math.Min(source.Name.Length, OutputTypeValidator.MaxName - suffix.Length)] + suffix;
                 try
                 {
-                    var copy = await repository.Add(tenant, name, source.Instructions, ct);
+                    var copy = await repository.Add(tenant, name, source.Instructions, ct, source.StatusLine);
                     return Results.Created($"/api/types/{copy.Id}", View(copy));
                 }
                 catch (DuplicateNameException) { }

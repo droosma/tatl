@@ -12,7 +12,7 @@ test('viewModel takes the first non-empty line as the preview', () => {
 
 test('save maps 400 field errors to { name, instructions }', async () => {
   const api = reply(400, { errors: { name: ['name is required.'], instructions: ['too short.'] } });
-  assert.deepEqual(await save({ name: '', instructions: '' }, { api }), { name: 'name is required.', instructions: 'too short.' });
+  assert.deepEqual(await save({ name: '', instructions: '' }, { api }), { name: 'name is required.', instructions: 'too short.', statusLine: undefined });
 });
 
 test('save posts a new type and puts an existing one', async () => {
@@ -34,4 +34,12 @@ test('the form limits match OutputTypeValidator (name 60, instructions 20000)', 
   const limit = (re, src) => Number(src.match(re)[1].replace(/_/g, ''));
   assert.equal(limit(/id: 'f-name'[^}]*maxLength: (\d+)/, ui), limit(/MaxName = ([\d_]+)/, core));
   assert.equal(limit(/id: 'f-instr'[^}]*maxLength: (\d+)/, ui), limit(/MaxInstructions = ([\d_]+)/, core));
+});
+
+test('save sends the status line and maps its 400 error', async () => {
+  let sent;
+  await save({ name: 'a', instructions: 'b', statusLine: 'Drafting the memo' }, { api: async (m, p, b) => { sent = b; return { ok: true, status: 200 }; } });
+  assert.equal(sent.statusLine, 'Drafting the memo');
+  const api = reply(400, { errors: { statusLine: ['at most 80 characters.'] } });
+  assert.equal((await save({ name: 'a', instructions: 'b', statusLine: 'x' }, { api })).statusLine, 'at most 80 characters.');
 });
