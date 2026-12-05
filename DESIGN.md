@@ -175,6 +175,22 @@ Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home lis
 - Live updates: a state message changes the row in memory and draws the list again with the same query, so a row can enter or leave the filtered list.
 - Layout: a panel on wide screens (collapsible, remembered in `localStorage`) and a drawer behind a Filter button on phones.
 
+## Home list date groups
+
+Decided (owner, 2026-12-05; code in `web/lib/date-groups.js`): the home list shows the recordings in date groups. The browser decides the group, in the local time zone. The server does no grouping.
+
+- Groups, in this order: `today`, `this-week`, `last-week`, `this-month`, `last-month`, then one group per month of this year (`month-YYYY-MM`), then one group per year (`year-YYYY`). The first group that fits wins, so a recording is in one group only. There is no Yesterday group. A group with no rows is hidden. A date after now is in `today`.
+- The week is the ISO week (Monday start). Early in a month, This week and Last week can hold days of the month before.
+- Group date: `recordedAt ?? uploadedAt`. With sort "Newest uploaded", the groups use `uploadedAt`.
+- Order: newest on top, in the groups and inside each group. Sort "Oldest recorded" reverses the groups and the rows. Sort "Title A to Z" has no groups. A period filter also removes the groups.
+- Labels: `Today`, `This week`, `Last week`, `This month`, `Last month`, the month name (`October`) or the year (`2025`).
+- Span: the dates that the group covers, clipped by the groups before it and never after today. Today: `Thu 17 Dec`. This week: Monday to yesterday (`14 to 16 Dec`, empty on a Monday). Last week: Monday to Sunday, clipped. This month: the 1st to the day before the first day that an earlier group covers. Last month: the month name when the whole month is in it, else the clipped range (`1 to 22 Nov`). Month and year groups have no span.
+- Row date: today shows the time (`11:02`). This week shows weekday and time (`Wed 14:08`). Other groups of this year use the `formatWhen` format (`Thu 22 Oct, 14:08`). Earlier years add the year (`Wed 10 Dec 2025, 10:00`).
+- The page draws the groups again at local midnight (`msToNextDay`), so Today does not go stale.
+- Period filter URL format: `?period=2026-12-17` (day), `?period=2026-w50` (ISO week, ISO week-year) and `?period=2026-m12` (month). `isoWeek` gives the week.
+- Needs-you button: it shows a count of the recordings with `statusGroup(state) === 'needs'` and hides when there are none. A press clears the filters (the sort stays) and jumps to the next one, newest to oldest by `recordedAt ?? uploadedAt`. It cycles.
+- Delete: a small red trash button on each row. It always asks first ("Delete for good?"). A recording in any state can be deleted, also one that is still working (since #280).
+
 ## Tags and context (Obsidian vault)
 
 The owner keeps notes in an Obsidian vault. A tag such as a customer name (`vertimart`) can select context
