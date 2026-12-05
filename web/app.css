@@ -219,6 +219,17 @@ button:disabled { opacity: .6; cursor: default; }
 .day-head > span:first-child { flex: 1; }
 .day-head .count { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* --- home: period chip and picker --- */
+.period { display: flex; align-items: center; gap: var(--s1); margin: var(--s2) 0; padding-left: var(--s3); width: fit-content; border-radius: var(--r-pill); background: var(--info-bg); color: var(--info); font-size: var(--fs-small); font-weight: 600; }
+.period[hidden] { display: none; }
+.period button { min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--r-pill); background: none; color: inherit; }
+.seg { display: flex; padding: 3px; border-radius: var(--r-control); background: var(--surface-2); }
+.seg button { flex: 1; min-height: 44px; border: 0; background: none; color: var(--muted); }
+.seg button[aria-pressed=true] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+#filters #periodSet { display: block; }
+#filters #periodSet input { width: 100%; margin-top: var(--s2); }
+#filters #periodSet [hidden] { display: none; }
+
 /* --- home: filter panel. Side panel from 900 px, a drawer below --- */
 #noMatch { margin: var(--s5) 0; color: var(--muted); }
 #filters { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); font-size: var(--fs-small); }

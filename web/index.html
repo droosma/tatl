@@ -15,6 +15,7 @@
   <input class="vh" type="file" id="pick" accept=".m4a,.mp3,.wav,.ogg,.aac,.opus,.webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/aac"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
 </section>
 <div class="list-head"><h1>Recordings</h1><button id="needs" class="needs" type="button" title="Next that needs you" hidden><img src="/icons/fairy.svg" alt=""><span id="needsText"></span></button><button id="filterButton" type="button" aria-controls="filters">Filter</button></div>
+<p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <div class="home-grid">
 <aside id="filters" aria-label="Filters">
   <button id="filtersClose" type="button">Close</button>
@@ -26,6 +27,10 @@
       <input type="checkbox" id="st-working" name="status" value="working"><label for="st-working">Working</label>
       <input type="checkbox" id="st-done" name="status" value="done"><label for="st-done">Done</label>
       <input type="checkbox" id="st-failed" name="status" value="failed"><label for="st-failed">Failed</label>
+    </fieldset>
+    <fieldset id="periodSet"><legend>Period</legend>
+      <div class="seg"><button type="button" data-kind="day" aria-pressed="false">Day</button><button type="button" data-kind="week" aria-pressed="false">Week</button><button type="button" data-kind="month" aria-pressed="false">Month</button></div>
+      <label for="periodInput" class="vh">Period date</label><input type="date" id="periodInput" hidden><a href="/" id="clearPeriod" hidden>Clear</a>
     </fieldset>
     <fieldset><legend>Tags</legend><div class="facet" id="tagFacet"></div></fieldset>
     <fieldset><legend>Attendees</legend><div class="facet" id="attendeeFacet"></div></fieldset>
