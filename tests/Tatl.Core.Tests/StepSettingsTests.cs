@@ -2,25 +2,6 @@ using Tatl.Core;
 
 namespace Tatl.Core.Tests;
 
-/// <summary>The in-memory store other tests use. It follows the same rules as the Postgres store.</summary>
-public sealed class InMemoryStepSettingsStore : IStepSettingsStore
-{
-    private readonly Dictionary<(TenantId, string), StepSetting> rows = [];
-
-    public Task<IReadOnlyList<StepSetting>> List(TenantId tenant, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<StepSetting>>([.. PipelineStepCatalog.Defaults.Select(d => rows.GetValueOrDefault((tenant, d.Step), d))]);
-
-    public async Task<StepSetting> Get(TenantId tenant, string step, CancellationToken ct) =>
-        (await List(tenant, ct)).FirstOrDefault(s => s.Step == step) ?? throw new ArgumentException($"Unknown step '{step}'.", nameof(step));
-
-    public Task Save(TenantId tenant, StepSetting setting, CancellationToken ct)
-    {
-        PipelineStepCatalog.Validate(setting);
-        rows[(tenant, setting.Step)] = setting;
-        return Task.CompletedTask;
-    }
-}
-
 public class StepSettingsTests
 {
     private static readonly TenantId One = TenantId.Parse("github:1");

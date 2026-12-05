@@ -47,7 +47,7 @@ public class SpeakersStepTests
         store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(transcript);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", attendees ?? ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
         var cli = new Cli(reply);
-        var step = new SpeakersStep(new FakeStepSettings(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
         return (step, new StepContext(rec, store, default), store, cli);
     }
 
@@ -89,7 +89,7 @@ public class SpeakersStepTests
         Assert.Equal(SpeakersStep.NamedArtifact, result.ArtifactName);
         Assert.StartsWith("[Ann]: Hi, Ann here", Encoding.UTF8.GetString(store.Files[SpeakersStep.NamedArtifact]));
         Assert.Single(cli.Stdin);
-        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new FakeStepSettings())).Name);
+        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new InMemoryStepSettingsStore())).Name);
     }
 
     [Fact]
@@ -98,12 +98,12 @@ public class SpeakersStepTests
         var (_, ctx, store, _) = Setup(Reply);
         store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes("[Guest-1]: corrected\n");
         store.Files[SpeakersStep.NamedArtifact] = Encoding.UTF8.GetBytes("[Ann]: named\n");
-        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new FakeStepSettings())).Name);
+        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx, new InMemoryStepSettingsStore())).Name);
 
         var noAttendees = ctx with { Recording = ctx.Recording with { Attendees = [] } };
-        Assert.Equal(CorrectStep.CorrectedArtifact, (await TranscriptChain.Latest(noAttendees, new FakeStepSettings())).Name);
+        Assert.Equal(CorrectStep.CorrectedArtifact, (await TranscriptChain.Latest(noAttendees, new InMemoryStepSettingsStore())).Name);
 
-        var correctOff = new FakeStepSettings().Set(PipelineSteps.Correct, false, "sonnet");
+        var correctOff = new InMemoryStepSettingsStore().Set(PipelineSteps.Correct, false, "sonnet");
         Assert.Equal(TranscribeStep.TranscriptArtifact, (await TranscriptChain.Latest(noAttendees, correctOff)).Name);
     }
 
@@ -114,7 +114,7 @@ public class SpeakersStepTests
         await step.Run(ctx);
         store.Files[SpeakersStep.AskArtifact] = Encoding.UTF8.GetBytes("""{"label":"Guest-2","lines":[2]}""");
         var second = new Cli("""[{"label":"Guest-2","attendee":"Ann","reason":"r"}]""");
-        var again = new SpeakersStep(new FakeStepSettings(), new Connections(), new ClaudeCall(second, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var again = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(second, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
 
         var result = await again.Run(ctx);
 

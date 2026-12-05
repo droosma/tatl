@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -11,29 +10,11 @@ namespace Tatl.Host.Tests;
 
 public class StepSettingsApiTests
 {
-    private sealed class MemoryStore : IStepSettingsStore
-    {
-        private readonly ConcurrentDictionary<(TenantId, string), StepSetting> rows = new();
-
-        public Task<IReadOnlyList<StepSetting>> List(TenantId tenant, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<StepSetting>>([.. PipelineStepCatalog.Defaults.Select(d => rows.GetValueOrDefault((tenant, d.Step), d))]);
-
-        public async Task<StepSetting> Get(TenantId tenant, string step, CancellationToken ct) =>
-            (await List(tenant, ct)).First(s => s.Step == step);
-
-        public Task Save(TenantId tenant, StepSetting setting, CancellationToken ct)
-        {
-            PipelineStepCatalog.Validate(setting);
-            rows[(tenant, setting.Step)] = setting;
-            return Task.CompletedTask;
-        }
-    }
-
     private static WebApplicationFactory<Program> Host() => new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
         .UseEnvironment("Development")
         .UseSetting("Auth:AllowedUsers", "github:1, github:2")
         .UseSetting("Auth:FakeLogin:Enabled", "true")
-        .ConfigureServices(s => s.AddSingleton<IStepSettingsStore>(new MemoryStore())));
+        .ConfigureServices(s => s.AddSingleton<IStepSettingsStore>(new InMemoryStepSettingsStore())));
 
     private static async Task<HttpClient> SignedIn(WebApplicationFactory<Program> host, string userId)
     {
