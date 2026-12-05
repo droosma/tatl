@@ -44,7 +44,8 @@ public class PipelineTests
 
     private sealed class Artifacts : IArtifactStore
     {
-        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public int Deletes;
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) { Deletes++; Names.Clear(); return Task.CompletedTask; }
         public readonly HashSet<string> Names = [];
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { Names.Add(name); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) =>
@@ -100,6 +101,28 @@ public class PipelineTests
         await Run();
         Assert.Equal(["a", "b"], calls);
         Assert.Equal([RecordingState.Converting, RecordingState.Transcribing, RecordingState.Done], repo.States);
+    }
+
+    [Fact]
+    public async Task A_recording_deleted_during_a_step_stops_the_run_and_clears_its_artifacts()
+    {
+        a.OnRun = () => repo.Items.TryRemove(recording.Id, out _);
+        await Run();
+        Assert.Equal(["a"], calls);
+        Assert.Equal(1, artifacts.Deletes);
+        Assert.Empty(artifacts.Names);
+        Assert.Empty(store.Items);
+        Assert.DoesNotContain(RecordingState.Done, repo.States);
+    }
+
+    [Fact]
+    public async Task A_recording_deleted_before_a_step_runs_nothing()
+    {
+        var stale = repo.Items[recording.Id];
+        repo.Items.TryRemove(recording.Id, out _);
+        await new PipelineRunner([a, b], store, artifacts, repo).Run(stale, default);
+        Assert.Empty(calls);
+        Assert.Empty(repo.States);
     }
 
     [Fact]
