@@ -22,9 +22,9 @@ public class RecordingTypeTests : IDisposable
     {
         public Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct) => Task.FromResult<OutputType?>(t.type.Id == id && t.type.Tenant == tenant ? t.type : null);
         public Task<IReadOnlyList<OutputType>> List(TenantId tenant, CancellationToken ct) => throw new NotSupportedException();
-        public Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
-        public Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
-        public Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null) => throw new NotSupportedException();
+        public Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null) => throw new NotSupportedException();
+        public Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct, string? statusLine = null) => throw new NotSupportedException();
         public Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -75,6 +75,18 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("unknown type", await response.Content.ReadAsStringAsync());
         Assert.Equal(RecordingState.AwaitingType, recordings.Items[r.Id].State);
+    }
+
+    [Theory]
+    [InlineData("Drafting the memo", "Drafting the memo")]
+    [InlineData(null, "Writing Memo")]
+    [InlineData("", "Writing Memo")]
+    public async Task View_of_a_Writing_recording_has_the_writing_line(string? line, string expected)
+    {
+        type = type with { Name = "Memo", StatusLine = line };
+        var r = Add(RecordingState.Writing, type.Id);
+        var view = await (await SignedIn()).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.Equal(expected, view.GetProperty("writingLine").GetString());
     }
 
     [Fact]

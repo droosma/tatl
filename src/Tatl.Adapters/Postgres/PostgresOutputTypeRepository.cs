@@ -13,8 +13,9 @@ public sealed class OutputTypeRow
     public string Name { get; set; } = "";
     public string Instructions { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
+    public string? StatusLine { get; set; }
 
-    public OutputType ToType() => new(Id, new TenantId(Provider, UserId), Name, Instructions, UpdatedAt);
+    public OutputType ToType() => new(Id, new TenantId(Provider, UserId), Name, Instructions, UpdatedAt, StatusLine);
 }
 
 public sealed class PostgresOutputTypeRepository(TatlDbContext db) : IOutputTypeRepository
@@ -27,28 +28,28 @@ public sealed class PostgresOutputTypeRepository(TatlDbContext db) : IOutputType
     public async Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct) =>
         (await Mine(tenant).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct))?.ToType();
 
-    public async Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct)
+    public async Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null)
     {
-        await Insert(tenant, Guid.NewGuid(), name, instructions, ct);
+        await Insert(tenant, Guid.NewGuid(), name, instructions, statusLine, ct);
         // The index compares lower(name), so read the row back the same way.
         var lower = name.ToLowerInvariant();
         return (await Mine(tenant).AsNoTracking().FirstAsync(r => r.Name.ToLower() == lower, ct)).ToType();
     }
 
-    public async Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct)
+    public async Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null)
     {
         var id = Guid.NewGuid();
-        if (!await Insert(tenant, id, name, instructions, ct)) throw new DuplicateNameException(name);
+        if (!await Insert(tenant, id, name, instructions, statusLine, ct)) throw new DuplicateNameException(name);
         return (await Get(tenant, id, ct))!;
     }
 
-    public async Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct)
+    public async Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct, string? statusLine = null)
     {
         var now = DateTimeOffset.UtcNow;
         try
         {
             return await Mine(tenant).Where(r => r.Id == id).ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Name, name).SetProperty(r => r.Instructions, instructions).SetProperty(r => r.UpdatedAt, now), ct) > 0
+                .SetProperty(r => r.Name, name).SetProperty(r => r.Instructions, instructions).SetProperty(r => r.StatusLine, statusLine).SetProperty(r => r.UpdatedAt, now), ct) > 0
                 ? await Get(tenant, id, ct) : null;
         }
         catch (Exception e) when ((e as PostgresException ?? e.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.UniqueViolation)
@@ -69,7 +70,7 @@ public sealed class PostgresOutputTypeRepository(TatlDbContext db) : IOutputType
     }
 
     /// <summary>Insert-if-missing. False when the name is taken.</summary>
-    private async Task<bool> Insert(TenantId t, Guid id, string name, string instructions, CancellationToken ct) =>
+    private async Task<bool> Insert(TenantId t, Guid id, string name, string instructions, string? statusLine, CancellationToken ct) =>
         await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO output_types (provider, user_id, id, name, instructions, updated_at) VALUES ({t.Provider}, {t.UserId}, {id}, {name}, {instructions}, {DateTimeOffset.UtcNow}) ON CONFLICT DO NOTHING", ct) > 0;
+            $"INSERT INTO output_types (provider, user_id, id, name, instructions, status_line, updated_at) VALUES ({t.Provider}, {t.UserId}, {id}, {name}, {instructions}, {statusLine}, {DateTimeOffset.UtcNow}) ON CONFLICT DO NOTHING", ct) > 0;
 }

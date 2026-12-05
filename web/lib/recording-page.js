@@ -34,7 +34,7 @@ let timer, retryConfirm;
 const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
 const renderStatus = (r) => {
   const vm = viewModel(r);
-  $('state').textContent = vm.label;
+  $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
   const p = pose(vm);
   $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
   $('tattle').textContent = vm.tattle;

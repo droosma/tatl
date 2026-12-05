@@ -23,22 +23,22 @@ public class TypesApiTests : IDisposable
             Task.FromResult<IReadOnlyList<OutputType>>(Mine(tenant).OrderBy(x => x.UpdatedAt).ToList());
         public Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct) =>
             Task.FromResult(Items.TryGetValue(id, out var x) && x.Tenant == tenant ? x : null);
-        public Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct) =>
-            Task.FromResult(Mine(tenant).FirstOrDefault(x => x.Name == name) ?? Put(tenant, name, instructions));
-        public Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct) =>
-            Taken(tenant, name) ? throw new DuplicateNameException(name) : Task.FromResult(Put(tenant, name, instructions));
-        public Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct)
+        public Task<OutputType> EnsureSeeded(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null) =>
+            Task.FromResult(Mine(tenant).FirstOrDefault(x => x.Name == name) ?? Put(tenant, name, instructions, statusLine));
+        public Task<OutputType> Add(TenantId tenant, string name, string instructions, CancellationToken ct, string? statusLine = null) =>
+            Taken(tenant, name) ? throw new DuplicateNameException(name) : Task.FromResult(Put(tenant, name, instructions, statusLine));
+        public Task<OutputType?> Update(TenantId tenant, Guid id, string name, string instructions, CancellationToken ct, string? statusLine = null)
         {
             if (!Items.TryGetValue(id, out var x) || x.Tenant != tenant) return Task.FromResult<OutputType?>(null);
             if (Taken(tenant, name, id)) throw new DuplicateNameException(name);
-            return Task.FromResult<OutputType?>(Items[id] = x with { Name = name, Instructions = instructions, UpdatedAt = DateTimeOffset.UtcNow });
+            return Task.FromResult<OutputType?>(Items[id] = x with { Name = name, Instructions = instructions, StatusLine = statusLine, UpdatedAt = DateTimeOffset.UtcNow });
         }
         public Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
             Task.FromResult(Items.TryGetValue(id, out var x) && x.Tenant == tenant && Items.TryRemove(id, out _)
                 ? new DeleteResult(DeleteOutcome.Deleted) : new DeleteResult(DeleteOutcome.NotFound));
-        private OutputType Put(TenantId t, string name, string instructions)
+        private OutputType Put(TenantId t, string name, string instructions, string? statusLine = null)
         {
-            var x = new OutputType(Guid.NewGuid(), t, name, instructions, DateTimeOffset.UtcNow);
+            var x = new OutputType(Guid.NewGuid(), t, name, instructions, DateTimeOffset.UtcNow, statusLine);
             Items[x.Id] = x;
             return x;
         }
@@ -84,6 +84,20 @@ public class TypesApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal("Interview", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("name").GetString());
         Assert.Equal(2, (await Names(client)).Length);
+    }
+
+    [Fact]
+    public async Task Status_line_round_trips_and_Meeting_is_seeded_with_Summarizing()
+    {
+        var client = await SignedIn("1");
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/types");
+        Assert.Equal("Summarizing", list[0].GetProperty("statusLine").GetString());
+        var id = list[0].GetProperty("id").GetGuid();
+        var put = await client.PutAsJsonAsync($"/api/types/{id}", new { name = "Meeting", instructions = "x", statusLine = "Drafting the memo" });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal("Drafting the memo", (await client.GetFromJsonAsync<JsonElement>("/api/types"))[0].GetProperty("statusLine").GetString());
+        var tooLong = await client.PutAsJsonAsync($"/api/types/{id}", new { name = "Meeting", instructions = "x", statusLine = new string('s', 81) });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
     }
 
     [Fact]

@@ -465,6 +465,14 @@ test('no visible text says summary in Done, Writing and AwaitingAnswers', async 
   }
 });
 
+test('status card shows the writing line during Writing', async () => {
+  const { context, page } = await view({ state: 'Writing', writingLine: 'Drafting the memo', artifacts: { raw: true, corrected: true, summary: false } });
+  await page.getByText('Drafting the memo').first().waitFor();
+  assert.equal(await page.textContent('#state'), 'Drafting the memo');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/writing-line.png`, fullPage: true });
+  await context.close();
+});
+
 test('status card: Done with all artifacts, then without a summary', async () => {
   const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, summary: true } });
   assert.ok((await cls(page, 'pipeline')).includes('tone-ok'));
@@ -588,6 +596,8 @@ test('Types page: list, add, copy and a refused delete', async () => {
   await page.getByRole('button', { name: 'Add type' }).click();
   await page.fill('#f-name', 'Interview');
   await page.fill('#f-instr', 'Questions asked');
+  await page.fill('#f-status', 'Drafting the memo');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/types-status-line.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('heading', { name: 'Interview' }).waitFor();
   await page.getByRole('button', { name: 'Copy' }).first().click();

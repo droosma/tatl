@@ -11,6 +11,13 @@ public class OutputTypeValidatorTests
         Assert.Empty(OutputTypeValidator.Validate(new string('a', 60), new string('b', 20_000)));
     }
 
+    [Fact]
+    public void Status_line_over_80_characters_fails()
+    {
+        Assert.Contains("statusLine: at most 80 characters.", OutputTypeValidator.Validate("n", "x", new string('s', 81)));
+        Assert.Empty(OutputTypeValidator.Validate("n", "x", new string('s', 80)));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

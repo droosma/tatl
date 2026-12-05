@@ -36,13 +36,15 @@ function form(host, type) {
     el('p', { id: 'f-name-err', role: 'alert' }),
     el('label', { htmlFor: 'f-instr', textContent: 'Instructions' }), el('textarea', { id: 'f-instr', rows: 16, maxLength: 20000, value: type?.instructions ?? '' }),
     el('p', { id: 'f-instr-err', role: 'alert' }),
+    el('label', { htmlFor: 'f-status', textContent: 'Status line (shown while writing)' }), el('input', { id: 'f-status', maxLength: 80, placeholder: 'Writing <name>', value: type?.statusLine ?? '' }),
+    el('p', { id: 'f-status-err', role: 'alert' }),
     el('div', { className: 'actions' }, el('button', { type: 'submit', className: 'primary', textContent: 'Save' }), button('Cancel', '', () => { f.remove(); render(); })));
   f.querySelector('textarea').style.fontFamily = 'var(--font-mono)';
   f.onsubmit = async (event) => {
     event.preventDefault();
-    const r = await save({ id: type?.id, name: $('f-name').value, instructions: $('f-instr').value }, { api });
+    const r = await save({ id: type?.id, name: $('f-name').value, instructions: $('f-instr').value, statusLine: $('f-status').value }, { api });
     if (r.ok) { await load(); return; }
-    $('f-name-err').textContent = r.name ?? ''; $('f-instr-err').textContent = r.instructions ?? '';
+    $('f-name-err').textContent = r.name ?? ''; $('f-instr-err').textContent = r.instructions ?? ''; $('f-status-err').textContent = r.statusLine ?? '';
   };
   if (host) host.replaceWith(f); else $('types').before(f);
   $('f-name').focus();
