@@ -495,13 +495,15 @@ test('the home row changes in place, and an unknown id reloads the list', async 
   const send = await liveSocket(page);
   await page.goto(`${base}/`);
   await page.getByText('Transcribing', { exact: true }).waitFor();
+  await sleep(500); // let the first list requests settle: a request can reach page.route more than once
+  const first = loads;
   await send({ type: 'state', id: 'h1', state: 'Correcting', step: 3 });
   await page.getByText('Correcting', { exact: true }).waitFor();
-  assert.equal(loads, 1);
+  assert.equal(loads, first);
   rows.push({ id: 'h2', title: 'Two', state: 'Queued', uploadedAt: at });
   await send({ type: 'state', id: 'h2', state: 'Queued', step: 1 });
   await page.getByRole('link', { name: 'Two' }).waitFor();
-  assert.equal(loads, 2);
+  assert.equal(loads, first + 1);
   await context.close();
 });
 
