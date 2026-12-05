@@ -1,6 +1,6 @@
 import { stateView, formatWhen } from '/lib/status.js';
 import { dateGroups, rowWhen, msToNextDay } from '/lib/date-groups.js';
-import { addToOutbox } from '/lib/outbox.js';
+import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
 import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
@@ -16,7 +16,8 @@ const $ = (id) => document.getElementById(id);
 
 function rowFor(r, dateText = when(r)) {
   const view = stateView(r.state);
-  const li = document.createElement('li');
+  const li = el('li', 'swipe');
+  const track = el('div', 'track');
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
   const orb = el('span', `orb tone-${view.tone}`);
@@ -25,9 +26,57 @@ function rowFor(r, dateText = when(r)) {
   const main = el('span', 'row-main');
   main.append(el('span', 'row-title', r.title), el('span', 'row-meta', dateText));
   a.append(orb, main, el('span', `chip tone-${view.tone}`, view.chip));
-  li.append(a);
+  const del = el('button', 'del');
+  del.type = 'button';
+  del.setAttribute('aria-label', `Delete ${r.title}`);
+  del.append(el('span', 'glyph g-delete'));
+  del.firstChild.setAttribute('aria-hidden', 'true');
+  del.addEventListener('click', () => askDelete(li, r));
+  track.append(a, del);
+  li.append(track);
   li.dataset.id = r.id;
   return li;
+}
+
+// The confirm row replaces the row. Keep or Escape puts the row back and focuses its trash button.
+function askDelete(li, record) {
+  const track = li.firstChild;
+  const orb = el('span', 'orb tone-bad');
+  orb.append(el('span', 'glyph g-delete'));
+  orb.firstChild.setAttribute('aria-hidden', 'true');
+  const main = el('span', 'row-main');
+  main.append(el('span', 'row-title', record.title), el('span', 'row-meta', 'Delete for good?'));
+  const keep = el('button', 'btn quiet', 'Keep');
+  keep.type = 'button';
+  const yes = el('button', 'btn yes');
+  yes.type = 'button';
+  const glyph = el('span', 'glyph g-delete');
+  glyph.setAttribute('aria-hidden', 'true');
+  yes.append(glyph, 'Delete');
+  const asking = el('div', 'row asking');
+  asking.append(orb, main, keep, yes);
+  const restore = () => { asking.replaceWith(track); track.querySelector('.del').focus(); };
+  const shownAt = Date.now();
+  keep.addEventListener('click', restore);
+  asking.addEventListener('keydown', (e) => { if (e.key === 'Escape') restore(); });
+  yes.addEventListener('click', async () => {
+    if (Date.now() - shownAt < 400) return; // a fast double tap on the phone hits this button too
+    yes.disabled = true;
+    if (!(await deleteRecording(record))) { yes.disabled = false; asking.replaceWith(track); track.querySelector('.del').focus(); }
+  });
+  track.replaceWith(asking);
+  keep.focus();
+}
+
+// true when the recording is gone and the list is drawn again.
+async function deleteRecording(record) {
+  const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), { method: 'DELETE' }).catch(() => null);
+  if (!res || (!res.ok && res.status !== 404)) { $('status').textContent = 'Delete failed.'; return false; }
+  await removeForRecording(record.id);
+  records = records.filter((r) => r.id !== record.id);
+  render();
+  $('status').textContent = `Deleted "${record.title}".`;
+  return true;
 }
 
 let groupSeq = 0;
