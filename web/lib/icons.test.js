@@ -32,3 +32,13 @@ test('SVG icons contain nothing the CSP blocks', () => {
     assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /<script|<style|style=|href="http/, f);
   }
 });
+
+test('fairy pose SVGs are 96x96 decoration with nothing the CSP blocks', () => {
+  const dir = new URL('icons/', root);
+  for (const n of ['listen', 'scribble', 'scroll', 'wave', 'loop']) {
+    const f = `fairy-${n}.svg`;
+    const svg = readFileSync(new URL(f, dir), 'utf8');
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 96 96">/, f);
+    assert.doesNotMatch(svg, /<script|<style|style=|href="http|role=/, f);
+  }
+});
