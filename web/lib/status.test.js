@@ -108,7 +108,7 @@ const TABLE = {
   Transcribing: ['Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2],
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
   AwaitingSpeakers: ['Waiting for speaker names', 'Needs you', 'Who is who? Tell me the names.', 'waiting', 'you', 3],
-  Writing: ['Writing', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
+  Writing: ['Writing', 'Tattling', 'Turning the transcript into your output.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
   AwaitingType: ['Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4],
   AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],

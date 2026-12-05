@@ -469,6 +469,7 @@ test('status card shows the writing line during Writing', async () => {
   const { context, page } = await view({ state: 'Writing', writingLine: 'Drafting the memo', artifacts: { raw: true, corrected: true, output: false } });
   await page.getByText('Drafting the memo').first().waitFor();
   assert.equal(await page.textContent('#state'), 'Drafting the memo');
+  assert.doesNotMatch(await page.textContent('#tattle'), /who said what|promised/);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/writing-line.png`, fullPage: true });
   await context.close();
 });
