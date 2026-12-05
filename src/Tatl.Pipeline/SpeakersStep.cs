@@ -47,7 +47,7 @@ Rules:
         && Speakers.GuestLabels(Encoding.UTF8.GetString(await ReadInput(ctx))).Count > 0;
 
     public async Task<string> Fingerprint(StepContext ctx) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Hash(await ReadInput(ctx))}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}" +
+        $"{Hash(await ReadInput(ctx))}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}|{Hash(await StepArtifacts.TryRead(ctx, AskArtifact) ?? [])}" +
         $"|{(await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model}|{PromptVersion}|{SystemPrompt}")));
 
     public async Task<StepResult> Run(StepContext ctx)
