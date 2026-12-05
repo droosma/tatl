@@ -158,6 +158,7 @@ public class RecordingTypeTests : IDisposable
     public async Task OutputOutdated_follows_the_transcript_chain_input()
     {
         var r = Add(RecordingState.Done, type.Id);
+        recordings.Items[r.Id] = r with { Attendees = ["Ann"] };
         files["summary.md"] = [1];
         files["transcript.corrected.txt"] = "[Guest-1]: hi"u8.ToArray();
         steps.Records["output"] = new StepRecord(r.Id, "output",
@@ -167,5 +168,9 @@ public class RecordingTypeTests : IDisposable
 
         files["transcript.named.txt"] = "[Ann]: hi"u8.ToArray();
         Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
+        // Attendees removed: the named file is stale and the chain falls back to the corrected one.
+        recordings.Items[r.Id] = r with { Attendees = [] };
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
     }
 }
