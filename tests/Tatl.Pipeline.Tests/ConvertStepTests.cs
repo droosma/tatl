@@ -42,10 +42,10 @@ public sealed class ConvertStepTests : IDisposable
 
         Assert.Equal("audio.wav", result.ArtifactName);
         Assert.Equal("ff", fake.File);
-        Assert.Equal(["-y", "-protocol_whitelist", "file", "-i", store.LocalPath(tenant, id, "original.m4a"), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav"], fake.Args!.Take(13));
+        Assert.Equal(["-y", "-protocol_whitelist", "file", "-format_whitelist", ConvertStep.InputFormats, "-i", store.LocalPath(tenant, id, "original.m4a"), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav"], fake.Args!.Take(15));
         Assert.EndsWith(".tmp", fake.Args![^1]);
         Assert.Equal(Path.GetDirectoryName(store.LocalPath(tenant, id, "audio.wav")), Path.GetDirectoryName(fake.Args[^1]));
-        Assert.Equal(14, fake.Args.Count);
+        Assert.Equal(16, fake.Args.Count);
         Assert.False(File.Exists(fake.Args[^1]));
         await using var stored = await store.OpenRead(tenant, id, "audio.wav", default);
         Assert.NotNull(stored);
@@ -117,5 +117,18 @@ public sealed class ConvertStepTests : IDisposable
         Assert.Equal(1, BitConverter.ToUInt16(h, 22));
         Assert.Equal(16000u, BitConverter.ToUInt32(h, 24));
         Assert.Equal(16, BitConverter.ToUInt16(h, 34));
+    }
+
+    [Fact]
+    public async Task Process_runner_passes_only_PATH_to_the_child()
+    {
+        Environment.SetEnvironmentVariable("TATL_TEST_SECRET", "x");
+        var script = Path.Combine(root, "env.sh");
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(script, "#!/bin/sh\n/usr/bin/env >&2\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var r = await new ProcessRunner().Run(script, [], TimeSpan.FromSeconds(10), default);
+        Assert.DoesNotContain("TATL_TEST_SECRET", r.StdErrTail);
+        Assert.Contains("PATH=", r.StdErrTail);
     }
 }
