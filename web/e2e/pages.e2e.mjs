@@ -698,3 +698,65 @@ test('the profile menu opens, names the user, closes on Escape and outside click
   assert.equal(request.method(), 'POST');
   await context.close();
 });
+
+const FILTER_ROWS = [
+  { id: 'f-done', title: 'Charlie', state: 'Done', uploadedAt: '2026-12-01T10:05:00Z' },
+  { id: 'f-failed', title: 'Alpha', state: 'Failed', uploadedAt: '2026-12-02T10:05:00Z' },
+  { id: 'f-type', title: 'Bravo', state: 'AwaitingType', uploadedAt: '2026-12-03T10:05:00Z' },
+];
+const titles = (page) => page.locator('.row-title').allInnerTexts();
+
+test('the filter panel filters, sorts, keeps the query in the URL and clears', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FILTER_ROWS);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.getByLabel('Failed').check();
+  assert.deepEqual(await titles(page), ['Alpha']);
+  assert.equal(new URL(page.url()).search, '?status=failed');
+  await page.reload();
+  await page.locator('#recordings li').first().waitFor();
+  assert.deepEqual(await titles(page), ['Alpha']);
+  assert.equal(await page.getByLabel('Failed').isChecked(), true);
+  await shot(page, 'filters-open');
+  await page.getByRole('link', { name: 'Clear filters' }).click();
+  assert.equal(await page.locator('#recordings li').count(), 3);
+  assert.equal(new URL(page.url()).search, '');
+  await page.selectOption('#sort', 'title');
+  assert.deepEqual(await titles(page), ['Alpha', 'Bravo', 'Charlie']);
+  assert.equal(new URL(page.url()).search, '?sort=title');
+  await context.close();
+});
+
+test('the filter panel collapses and remembers it', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FILTER_ROWS);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.getByRole('button', { name: 'Filters' }).click();
+  assert.equal(await page.locator('#filtersBody').isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Filters' }).getAttribute('aria-expanded'), 'false');
+  await shot(page, 'filters-collapsed');
+  await page.reload();
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.locator('#filtersBody').isVisible(), false);
+  await context.close();
+});
+
+test('an empty result shows the no-match line, and a live change re-applies the filter', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FILTER_ROWS);
+  const send = await liveSocket(page);
+  await page.goto(`${base}/?status=done`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.getByLabel('Done').uncheck();
+  await page.getByLabel('Needs you').check();
+  assert.deepEqual(await titles(page), ['Bravo']);
+  await send({ type: 'state', id: 'f-type', state: 'Queued', step: 1 });
+  await page.getByText('No recordings match these filters.').waitFor();
+  assert.equal(await page.locator('#recordings li').count(), 0);
+  assert.equal(await page.locator('#empty').isVisible(), false);
+  await page.locator('#noMatch').getByRole('link', { name: 'Clear filters' }).click();
+  assert.equal(await page.locator('#recordings li').count(), 3);
+  await context.close();
+});

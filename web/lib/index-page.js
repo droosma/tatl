@@ -2,6 +2,7 @@ import { stateView, formatWhen } from '/lib/status.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
+import { applyQuery, parseQuery, toSearch } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -43,6 +44,35 @@ $('pick').addEventListener('change', async (event) => {
 
 let records = [];
 let reloading = false;
+let query = parseQuery(location.search);
+
+function render() {
+  const shown = applyQuery(records, query);
+  $('recordings').replaceChildren(...shown.map(rowFor));
+  $('empty').hidden = records.length > 0;
+  $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
+  $('sort').value = query.sort;
+  for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
+}
+function setQuery(next) {
+  query = next;
+  history.replaceState(null, '', location.pathname + toSearch(query));
+  render();
+}
+$('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
+$('filters').addEventListener('change', (e) => {
+  if (e.target.name !== 'status') return;
+  setQuery({ ...query, status: [...document.querySelectorAll('#filters input[name=status]:checked')].map((b) => b.value) });
+});
+for (const link of document.querySelectorAll('#clearFilters, .clear-link')) {
+  link.addEventListener('click', (e) => { e.preventDefault(); setQuery(parseQuery('')); });
+}
+$('filtersToggle').addEventListener('click', () => {
+  const collapsed = $('filters').classList.toggle('collapsed');
+  $('filtersToggle').setAttribute('aria-expanded', String(!collapsed));
+  try { localStorage.setItem('tatl.filters.collapsed', collapsed ? '1' : '0'); } catch { /* private mode: not kept */ }
+});
+try { if (localStorage.getItem('tatl.filters.collapsed') === '1') $('filtersToggle').click(); } catch { /* not kept */ }
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
@@ -50,8 +80,7 @@ async function loadList() {
   if (!list?.ok) { $('loadError').hidden = false; return false; }
   $('loadError').hidden = true;
   records = await list.json();
-  $('recordings').replaceChildren(...records.map(rowFor));
-  $('empty').hidden = records.length > 0;
+  render();
   return true;
 }
 
@@ -78,7 +107,7 @@ async function onLive(m) {
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
-    $('recordings').querySelector(`[data-id="${CSS.escape(m.id)}"]`)?.replaceWith(rowFor(known));
+    render();
   } else {
     await reload();
   }
