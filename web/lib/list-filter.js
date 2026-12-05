@@ -1,4 +1,4 @@
-import { isoWeek } from './date-groups.js';
+import { isoWeek, listDate } from './date-groups.js';
 
 const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth', 'BlockedQuota'];
 const GROUPS = ['needs', 'working', 'done', 'failed'];
@@ -113,11 +113,11 @@ const hasAll = (wanted, have = []) => {
   const set = new Set(have.map(lower));
   return wanted.every((w) => set.has(lower(w)));
 };
-const recorded = (r) => r.recordedAt ?? r.uploadedAt ?? '';
+const byDate = (by, sign) => (a, b) => sign * (listDate(a, by) - listDate(b, by));
 const SORTERS = {
-  recorded: (a, b) => recorded(b).localeCompare(recorded(a)),
-  'recorded-asc': (a, b) => recorded(a).localeCompare(recorded(b)),
-  uploaded: (a, b) => (b.uploadedAt ?? '').localeCompare(a.uploadedAt ?? ''),
+  recorded: byDate('recorded', -1),
+  'recorded-asc': byDate('recorded', 1),
+  uploaded: byDate('uploaded', -1),
   title: (a, b) => (a.title ?? '').localeCompare(b.title ?? '', undefined, { sensitivity: 'base' }),
 };
 
@@ -126,7 +126,7 @@ export function applyQuery(records, query) {
   return records
     .filter((r) => (!query.status.length || query.status.includes(statusGroup(r.state)))
       && hasAll(query.tags, r.tags) && hasAll(query.attendees, r.attendees)
-      && (!query.period || inPeriod(query.sort === 'uploaded' ? r.uploadedAt : (r.recordedAt ?? r.uploadedAt), query.period)))
+      && (!query.period || inPeriod(listDate(r, query.sort === 'uploaded' ? 'uploaded' : 'recorded'), query.period)))
     .sort(SORTERS[query.sort] ?? SORTERS.recorded);
 }
 
@@ -160,7 +160,7 @@ export function facets(records) {
 /** Ids of the needs-you records, newest first by recordedAt ?? uploadedAt. */
 export function needsOrder(records) {
   return records.filter((r) => statusGroup(r.state) === 'needs')
-    .sort((a, b) => recorded(b).localeCompare(recorded(a)))
+    .sort(SORTERS.recorded)
     .map((r) => r.id);
 }
 

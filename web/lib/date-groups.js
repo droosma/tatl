@@ -11,6 +11,9 @@ const monthIndex = (d) => d.getFullYear() * 12 + d.getMonth();
 const pad = (n) => String(n).padStart(2, '0');
 const time = { hour: '2-digit', minute: '2-digit' };
 
+/** The one list date: recordedAt ?? uploadedAt, or uploadedAt with by 'uploaded'. */
+export const listDate = (r, by = 'recorded') => new Date(by === 'uploaded' ? r.uploadedAt : (r.recordedAt ?? r.uploadedAt));
+
 export function isoWeek(date) {
   const d = new Date(date);
   const thursday = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) + (3 - ((d.getDay() + 6) % 7)) * DAY;
@@ -91,9 +94,8 @@ function label(key) {
 }
 
 export function dateGroups(records, { now, by = 'recorded', order = 'desc' }) {
-  const dateOf = (r) => new Date(by === 'uploaded' ? r.uploadedAt : (r.recordedAt ?? r.uploadedAt));
   const sign = order === 'asc' ? 1 : -1;
-  const sorted = records.map((record) => ({ record, date: dateOf(record) })).sort((a, b) => sign * (a.date - b.date));
+  const sorted = records.map((record) => ({ record, date: listDate(record, by) })).sort((a, b) => sign * (a.date - b.date));
   const span = spans(now);
   const groups = new Map();
   for (const { record, date } of sorted) {
