@@ -24,6 +24,7 @@ export const SHELL_FILES = [
   '/lib/claude-expiry.js',
   '/lib/index-boot.js',
   '/lib/index-page.js',
+  '/lib/list-filter.js',
   '/lib/live.js',
   '/lib/outbox.js',
   '/lib/profile-menu.js',
