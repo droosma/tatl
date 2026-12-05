@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using tusdotnet;
 using tusdotnet.Models;
@@ -59,7 +60,14 @@ public static class TatlUploads
                 OnFileCompleteAsync = ctx => Complete(ctx, store, dir),
             },
         })).RequireAuthorization(TatlAuth.AllowedPolicy);
+
+        // A client that lost the final PATCH answer asks here, so it does not upload the same file again.
+        app.MapGet("/api/upload-result/{fileId}", async (string fileId, HttpContext context, [FromServices] IRecordingRepository repository) =>
+            await repository.Get(Tenant(context), RecordingId(fileId), context.RequestAborted) is { } recording ? Results.Ok(new { id = recording.Id }) : Results.NotFound())
+            .RequireAuthorization(TatlAuth.AllowedPolicy);
     }
+
+    private static Guid RecordingId(string fileId) => new(MD5.HashData(Encoding.UTF8.GetBytes(fileId)));
 
     private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());
 
@@ -93,7 +101,7 @@ public static class TatlUploads
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : now);
         var title = parsed.Title.Trim() is { Length: > 0 } t ? t[..Math.Min(t.Length, MaxTitleLength)] : "recording";
 
-        var id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes(fileId)));
+        var id = RecordingId(fileId);
         var repository = services.GetRequiredService<IRecordingRepository>();
         var recording = await repository.Get(tenant, id, ct);
         if (recording is null)

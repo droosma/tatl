@@ -45,7 +45,7 @@ test('a stored upload URL gives HEAD and resumes at the returned offset', async 
 test('a HEAD 404 starts a new upload', async () => {
   const { calls, fetchFn } = server({ headStatus: 404 });
   await tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl: '/gone', fetchFn });
-  assert.deepEqual(calls.map((c) => c.method), ['HEAD', 'POST', 'PATCH']);
+  assert.deepEqual(calls.map((c) => c.method), ['HEAD', undefined, 'POST', 'PATCH']); // undefined: the result lookup finds no recording
 });
 
 test('a 5xx on a PATCH is retryable', async () => {
@@ -66,4 +66,15 @@ for (const res of [reply(302), reply(0, {}, 'opaqueredirect'), reply(401), reply
 
 test('a 4xx refusal is fatal', async () => {
   await assert.rejects(tusUpload({ file, endpoint: '/e', metadata, fetchFn: async () => reply(413) }), (e) => e.kind === 'fatal');
+});
+
+test('a resume that finds the upload finished takes the recording id and sends no new upload', async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push(`${init.method ?? 'GET'} ${url}`);
+    return url.startsWith('/api/upload-result/') ? { ok: true, json: async () => ({ id: 'R1' }) } : reply(404);
+  };
+  const sent = await tusUpload({ file: new File(['x'], 'a.m4a'), endpoint: '/api/uploads', metadata: {}, uploadUrl: 'https://h/api/uploads/abc', fetchFn });
+  assert.equal(sent.recordingId, 'R1');
+  assert.deepEqual(calls, ['HEAD https://h/api/uploads/abc', 'GET /api/upload-result/abc']);
 });

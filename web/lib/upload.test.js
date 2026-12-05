@@ -55,3 +55,11 @@ for (const [confirmed, paths] of [[true, ['PATCH /api/recordings/R1', 'POST /api
     assert.deepEqual(sent, paths);
   });
 }
+
+test('a stored upload url whose upload finished is marked uploaded without a new upload', async () => {
+  const { marked, outbox, tus } = setup(() => assert.fail('must not upload again'));
+  outbox.get = async () => ({ file, uploadUrl: 'https://h/api/uploads/abc' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ id: 'R1' }) });
+  await uploadPending({ tus, outbox });
+  assert.deepEqual(marked, [['L1', 'R1']]);
+});

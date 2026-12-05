@@ -14,6 +14,13 @@ export function check(response) {
   return response;
 }
 
+/** The recording id of a finished upload whose final PATCH answer was lost, or null when the server has no recording for it. */
+export async function finishedRecording(uploadUrl, fetchFn = fetch) {
+  const fileId = new URL(uploadUrl, 'http://x').pathname.split('/').pop();
+  const response = await fetchFn(`/api/upload-result/${encodeURIComponent(fileId)}`, { redirect: 'manual' });
+  return response.ok ? (await response.json()).id : null;
+}
+
 const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const encode = (metadata) => Object.entries(metadata).map(([k, v]) => `${k} ${b64(String(v))}`).join(',');
 
@@ -32,8 +39,12 @@ export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn =
   let offset = 0;
   if (uploadUrl) {
     const head = await send(uploadUrl, { method: 'HEAD' });
-    // The server dropped the upload (expired or finished): start again.
-    if (head.status === 404 || head.status === 410) uploadUrl = null;
+    // The server dropped the upload (expired or finished). A finished one has a recording: use it. Otherwise start again.
+    if (head.status === 404 || head.status === 410) {
+      const recordingId = await finishedRecording(uploadUrl, fetchFn).catch(() => null);
+      if (recordingId) return { recordingId, uploadUrl };
+      uploadUrl = null;
+    }
     else offset = Number(check(head).headers.get('Upload-Offset'));
   }
   if (!uploadUrl) {
@@ -44,7 +55,6 @@ export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn =
     await onUrl?.(uploadUrl);
   }
 
-  // shortcut: a lost final-PATCH response makes the next run re-upload (the server has already finished that file); fix with a recording lookup if it shows up.
   let recordingId = null;
   while (offset < file.size) {
     const body = file.slice(offset, offset + chunkSize);

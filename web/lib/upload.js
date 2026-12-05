@@ -1,5 +1,6 @@
 import { withLock } from './lock.js';
 import { sendMetadata, recordingApi } from './sync.js';
+import { finishedRecording } from './tus-fetch.js';
 const MB = 1024 * 1024;
 let running = null;
 
@@ -19,7 +20,11 @@ function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
   }, { wait: true });
 }
 
-function tusOne({ localId, file }, { tus, outbox, onProgress }) {
+async function tusOne({ localId, file }, { tus, outbox, onProgress }) {
+  // The page can leave at 100% before the last answer: the server may have the recording already.
+  const { uploadUrl } = (await outbox.get(localId)) ?? {};
+  const done = uploadUrl && await finishedRecording(uploadUrl).catch(() => null);
+  if (done) return finish(localId, done, outbox).then(() => onProgress(localId, 1, 1), () => {});
   return new Promise((resolve) => {
     const upload = new tus.Upload(file, {
       endpoint: '/api/uploads',
@@ -28,16 +33,8 @@ function tusOne({ localId, file }, { tus, outbox, onProgress }) {
       storeFingerprintForResuming: true,
       metadata: { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) },
       onProgress: (sent, total) => onProgress(localId, sent, total),
-      onSuccess: async ({ lastResponse }) => {
-        try {
-          const id = lastResponse.getHeader('X-Tatl-Recording');
-          await outbox.markUploaded(localId, id);
-          await sendMetadata(localId, id, outbox, recordingApi(send));
-        } catch { /* the details stay in the outbox; the next sync sends them */
-        } finally {
-          resolve();
-        }
-      },
+      onUploadUrlAvailable: () => outbox.setUploadUrl?.(localId, upload.url),
+      onSuccess: ({ lastResponse }) => finish(localId, lastResponse.getHeader('X-Tatl-Recording'), outbox).finally(resolve),
       onError: () => resolve(),
     });
     upload.findPreviousUploads().then((previous) => {
@@ -45,6 +42,13 @@ function tusOne({ localId, file }, { tus, outbox, onProgress }) {
       upload.start();
     });
   });
+}
+
+async function finish(localId, id, outbox) {
+  try {
+    await outbox.markUploaded(localId, id);
+    await sendMetadata(localId, id, outbox, recordingApi(send));
+  } catch { /* the details stay in the outbox; the next sync sends them */ }
 }
 
 const send = (method, path, body) => fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
