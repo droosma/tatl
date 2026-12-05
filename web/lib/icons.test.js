@@ -42,3 +42,11 @@ test('fairy pose SVGs are 96x96 decoration with nothing the CSP blocks', () => {
     assert.doesNotMatch(svg, /<script|<style|style=|href="http|role=/, f);
   }
 });
+
+test('chevron SVGs parse and hold no style or script', () => {
+  for (const f of ['glyph-chevron.svg', 'glyph-chevron-dark.svg']) {
+    const svg = readFileSync(new URL(`icons/${f}`, root), 'utf8');
+    assert.match(svg, /^<svg [^>]*viewBox="0 0 24 24"[^>]*>[\s\S]*<\/svg>\s*$/, f);
+    assert.doesNotMatch(svg, /<script|<style|style=/, f);
+  }
+});

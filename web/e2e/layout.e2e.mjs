@@ -74,6 +74,17 @@ for (const scheme of ['light', 'dark']) {
       const unlabeled = await page.$$eval('input', (els) => els.filter((e) => !document.querySelector(`label[for="${e.id}"]`)).map((e) => e.id));
       assert.deepEqual(unlabeled, [], 'inputs without label[for]');
 
+      if (name === 'recording-failed') {
+        const box = await page.evaluate(() => {
+          const pick = (e) => { const c = getComputedStyle(e); return { appearance: c.appearance, height: e.getBoundingClientRect().height, border: c.borderTopColor, radius: c.borderTopLeftRadius }; };
+          return { select: pick(document.getElementById('locales')), input: pick(document.getElementById('title')) };
+        });
+        assert.equal(box.select.appearance, 'none');
+        assert.equal(box.select.height, box.input.height, 'select height');
+        assert.equal(box.select.border, box.input.border, 'select border');
+        assert.equal(box.select.radius, box.input.radius, 'select radius');
+      }
+
       const { violations } = await new AxeBuilder({ page }).analyze();
       const bad = violations.filter((v) => ['serious', 'critical'].includes(v.impact));
       console.log(`axe ${name} ${scheme}: ${violations.length} violations, ${bad.length} serious or critical`);
