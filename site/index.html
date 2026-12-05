@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tatl: self-hosted meeting transcription</title>
+<meta name="description" content="Share a meeting recording from your phone. Tatl gives you a clean transcript and an output. Self-hosted on Proxmox.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/icon.svg" alt="" width="36" height="36">Tatl</a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/droosma/tatl">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Share a meeting recording from your phone. Get a clean transcript and an output.</h1>
+        <p class="lead">Tatl listens, fixes the misheard words, asks you only what it cannot work out, and writes the output.</p>
+        <p class="voice">Psst. I could not work these out alone.</p>
+        <div class="buttons">
+          <a class="btn primary" href="https://github.com/droosma/tatl/blob/main/deploy/proxmox/README.md">Install on Proxmox</a>
+          <a class="btn quiet" href="https://github.com/droosma/tatl">View the source</a>
+        </div>
+        <p class="muted">Open source. MIT license.</p>
+      </div>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="assets/needs-you-dark.png"><img class="shot" src="assets/needs-you-light.png" alt="The Tatl app asking a question about a recording called Garden club planning, with the nearby transcript lines under it." width="390" height="780"></picture>
+    </div>
+  </section>
+
+  <section id="who">
+    <div class="wrap">
+      <h2>Who it is for</h2>
+      <ul class="cards">
+        <li class="card"><h3>One person</h3><p>Tatl is your own tool. You are the only user.</p></li>
+        <li class="card"><h3>Self-hosted on Proxmox</h3><p>One command on the Proxmox host sets up a small container. Tatl runs on your own server.</p></li>
+        <li class="card"><h3>Allow-list sign-in</h3><p>You sign in with GitHub. Only the GitHub accounts on your allow-list get in.</p></li>
+        <li class="card"><h3>Your own keys</h3><p>You bring your own Azure Speech key and your own Claude subscription. Tatl runs the Claude Code CLI with your token.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><h3>Share</h3><p>Share the recording from your phone to Tatl, or choose a file.</p></li>
+        <li><h3>Convert</h3><p>ffmpeg turns the audio into a format the speech service accepts.</p></li>
+        <li><h3>Transcribe</h3><p>Azure Speech writes the raw transcript.</p></li>
+        <li><h3>Correct</h3><p>Claude fixes misheard words with small, sparse patches. You can read the list of changes.</p></li>
+        <li><h3>Speakers</h3><p>If you gave the attendees and the transcript has unnamed speakers, Claude proposes names. You confirm or skip.</p></li>
+        <li><h3>Output</h3><p>Claude Code writes the output. It runs with no tools. The transcript is untrusted input, because anyone in the meeting can say text that looks like an instruction.</p></li>
+        <li><h3>Questions</h3><p>Tatl asks only the questions that matter, each with the nearby transcript lines. You answer on one page.</p></li>
+        <li><h3>Done</h3><p>You get the final output, the corrected transcript and the raw transcript to download.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="app">
+    <div class="wrap">
+      <h2>The app</h2>
+      <p class="muted">Light and dark follow your phone. These screens show made-up recordings.</p>
+      <ul class="gallery">
+        <li><figure><picture><source media="(prefers-color-scheme: dark)" srcset="assets/home-dark.png"><img class="shot" src="assets/home-light.png" alt="The Tatl home screen with a list of four recordings. One has a Needs you chip, one is being written, two are done." width="390" height="780" loading="lazy"></picture><figcaption>The home list. Each recording shows where it is in the pipeline.</figcaption></figure></li>
+        <li><figure><picture><source media="(prefers-color-scheme: dark)" srcset="assets/needs-you-dark.png"><img class="shot" src="assets/needs-you-light.png" alt="A question page for the recording Garden club planning, with the transcript lines around the question and an answer box." width="390" height="780" loading="lazy"></picture><figcaption>A recording that needs you. One question at a time, with the lines it is about.</figcaption></figure></li>
+        <li><figure><picture><source media="(prefers-color-scheme: dark)" srcset="assets/done-dark.png"><img class="shot" src="assets/done-light.png" alt="A finished recording with buttons to copy or download the output, the corrected transcript and the raw transcript, and a table of corrections." width="390" height="780" loading="lazy"></picture><figcaption>A finished output, with the transcripts and the list of corrections.</figcaption></figure></li>
+        <li><figure><picture><source media="(prefers-color-scheme: dark)" srcset="assets/settings-dark.png"><img class="shot" src="assets/settings-light.png" alt="The Tatl settings page with the Azure Speech and Claude Code connections set." width="390" height="780" loading="lazy"></picture><figcaption>Settings: your Azure Speech key and your Claude token.</figcaption></figure></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Features</h2>
+      <ul class="cards">
+        <li class="card"><h3>Share from your phone</h3><p>Tatl installs as an app on your phone and takes recordings from the share sheet.</p></li>
+        <li class="card"><h3>Saves each step</h3><p>Each step stores its result before the next one starts. A retry does not repeat a step that is still valid.</p></li>
+        <li class="card"><h3>Asks, never guesses</h3><p>Uncertain names become questions. Tatl has no built-in word list.</p></li>
+        <li class="card"><h3>Model per step</h3><p>Choose the Claude model for Correct, Speakers and Output. Switch off the steps you do not need.</p></li>
+        <li class="card"><h3>Output types</h3><p>Set the kind of output you want for each recording.</p></li>
+        <li class="card"><h3>Clear failures</h3><p>When a step fails, Tatl shows the reason and a Retry button. A missing Claude token or a reached usage limit pauses the recording instead of losing it.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p>One command on the Proxmox host creates an unprivileged Alpine container and installs Tatl in it. You need a GitHub OAuth app, an Azure Speech key and a Claude token.</p>
+      <div class="buttons"><a class="btn primary" href="https://github.com/droosma/tatl/blob/main/deploy/proxmox/README.md">Read the install guide</a></div>
+      <p class="muted">Tatl is an early build.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p>Tatl is open source under the MIT license. <a href="https://github.com/droosma/tatl">Tatl on GitHub</a></p>
+  </div>
+</footer>
+</body>
+</html>

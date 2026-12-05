@@ -1,0 +1,62 @@
+/* Tatl landing page. Tokens copied from web/app.css: light paper, dark night sky. No fonts, no scripts. */
+:root {
+  color-scheme: light dark;
+  --bg: #F7F5EF; --bg-glow: #FFF1C9; --surface: #FFFFFF; --text: #1B1838; --muted: #55517A;
+  --link: #3A33A8; --hairline: #DEDAEC; --primary: #2F2A72; --on-primary: #FFFFFF; --focus: #3A33A8;
+  --shadow: 0 1px 2px rgb(27 24 56 / .08), 0 6px 16px rgb(27 24 56 / .06);
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121126; --bg-glow: #2A2766; --surface: #1C1B3A; --text: #F2F0FB; --muted: #B8B4D8;
+    --link: #B8BEFF; --hairline: #33315F; --primary: #FFD66B; --on-primary: #1B1838; --focus: #FFD66B;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; font: 1rem/1.5 var(--font-ui); color: var(--text); background: var(--bg) radial-gradient(ellipse 80% 420px at 50% 0, var(--bg-glow), transparent) no-repeat; }
+a { color: var(--link); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+img { max-width: 100%; height: auto; }
+.skip { position: absolute; left: 8px; top: -60px; background: var(--primary); color: var(--on-primary); padding: 8px 14px; border-radius: 10px; z-index: 2; }
+.skip:focus { top: 8px; }
+.wrap { max-width: 64rem; margin: 0 auto; padding: 0 20px; }
+header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-top: 16px; padding-bottom: 8px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.375rem; color: var(--text); text-decoration: none; margin-right: auto; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+nav a { display: inline-flex; align-items: center; min-height: 44px; }
+section { padding: 40px 0; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 16px; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 16px; }
+h3 { font-size: 1.125rem; margin: 0 0 4px; }
+.lead { font-size: 1.125rem; max-width: 36rem; }
+.voice { font-family: var(--font-voice); font-style: italic; color: var(--muted); }
+.muted { color: var(--muted); }
+.hero .wrap { display: grid; gap: 32px; align-items: center; }
+.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 16px; }
+.btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 10px; font-weight: 700; text-decoration: none; border: 2px solid var(--primary); }
+.btn.primary { background: var(--primary); color: var(--on-primary); }
+.btn.quiet { color: var(--text); }
+.shot { border-radius: 16px; border: 1px solid var(--hairline); box-shadow: var(--shadow); display: block; background: var(--surface); }
+ol.steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; gap: 12px; }
+ol.steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 16px 16px 16px 64px; position: relative; box-shadow: var(--shadow); }
+ol.steps li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 32px; height: 32px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-weight: 700; display: grid; place-items: center; }
+ol.steps p, .card p { margin: 0; color: var(--muted); }
+.cards { display: grid; gap: 12px; padding: 0; margin: 0; list-style: none; }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); }
+.gallery { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.gallery figure { margin: 0; }
+.gallery figcaption { margin-top: 8px; color: var(--muted); font-size: .875rem; max-width: 390px; }
+code { font-family: var(--font-mono); font-size: .9em; }
+footer { border-top: 1px solid var(--hairline); margin-top: 24px; padding: 24px 0 40px; color: var(--muted); }
+@media (min-width: 48rem) {
+  h1 { font-size: 2.75rem; }
+  .hero .wrap { grid-template-columns: 1fr auto; }
+  ol.steps { grid-template-columns: 1fr 1fr; }
+  .cards { grid-template-columns: 1fr 1fr 1fr; }
+  .gallery { grid-template-columns: repeat(auto-fit, minmax(0, 390px)); }
+}
