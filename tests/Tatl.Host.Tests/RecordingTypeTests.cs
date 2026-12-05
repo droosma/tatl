@@ -104,14 +104,14 @@ public class RecordingTypeTests : IDisposable
         files["type.md"] = Encoding.UTF8.GetBytes(type.Instructions);
         var client = await SignedIn();
         var view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
-        Assert.False(view.GetProperty("summaryOutdated").GetBoolean());
+        Assert.False(view.GetProperty("outputOutdated").GetBoolean());
         Assert.Equal("Meeting", view.GetProperty("typeName").GetString());
         Assert.False(view.GetProperty("typeDeleted").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
 
         type = type with { Instructions = "Write a haiku." };
         view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
-        Assert.True(view.GetProperty("summaryOutdated").GetBoolean());
+        Assert.True(view.GetProperty("outputOutdated").GetBoolean());
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
         Assert.Equal(RecordingState.Queued, recordings.Items[r.Id].State);
     }
@@ -124,6 +124,6 @@ public class RecordingTypeTests : IDisposable
         var view = await (await SignedIn()).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
         Assert.Equal(JsonValueKind.Null, view.GetProperty("typeName").ValueKind);
         Assert.True(view.GetProperty("typeDeleted").GetBoolean());
-        Assert.False(view.GetProperty("summaryOutdated").GetBoolean());
+        Assert.False(view.GetProperty("outputOutdated").GetBoolean());
     }
 }

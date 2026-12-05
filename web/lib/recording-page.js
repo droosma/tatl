@@ -59,9 +59,9 @@ const renderStatus = (r) => {
   $('downloadCorrected').hidden = !vm.showCorrectedDownload;
   $('downloadCorrected').href = url() + '/artifacts/transcript.corrected.txt';
   showCorrections(vm.showCorrectedDownload);
-  $('downloadSummary').hidden = !vm.showSummary;
-  $('downloadSummary').href = url() + '/artifacts/summary.md';
-  $('copySummary').hidden = !vm.showSummary;
+  $('downloadOutput').hidden = !vm.showSummary;
+  $('downloadOutput').href = url() + '/artifacts/output.md';
+  $('copyOutput').hidden = !vm.showSummary;
   $('copyStatus').textContent = '';
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
   $('startRow').hidden = r.state !== 'AwaitingType';
@@ -213,9 +213,9 @@ $('answersForm').addEventListener('submit', (event) => {
   sendAnswers(answersPayload([...document.querySelectorAll('#questionList textarea')].map((t) => t.value)).answers);
 });
 $('skipAnswers').addEventListener('click', () => sendAnswers(Array(questionCount).fill(null)));
-$('copySummary').addEventListener('click', async () => {
+$('copyOutput').addEventListener('click', async () => {
   try {
-    const res = await fetch(url() + '/artifacts/summary.md');
+    const res = await fetch(url() + '/artifacts/output.md');
     if (!res.ok) throw new Error();
     await navigator.clipboard.writeText(await res.text());
     $('copyStatus').textContent = 'Copied.';
@@ -263,7 +263,7 @@ $('retry').addEventListener('click', async () => {
 });
 let recordingTitle = '';
 $('deleteRecording').addEventListener('click', () => {
-  $('confirmText').textContent = `Delete "${recordingTitle}"? The audio, the transcript and the summary are removed. This cannot be undone.`;
+  $('confirmText').textContent = `Delete "${recordingTitle}"? The audio, the transcript and the output are removed. This cannot be undone.`;
   $('confirmDelete').hidden = false;
   $('deleteRecording').hidden = true;
   $('confirmNo').focus();
