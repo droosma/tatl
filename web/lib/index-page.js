@@ -3,7 +3,7 @@ import { dateGroups, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
-import { applyQuery, facets, parseQuery, toSearch } from '/lib/list-filter.js';
+import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -109,6 +109,29 @@ function renderFacets() {
   fillFacet($('attendeeFacet'), attendees, query.attendees, (attendees) => setQuery({ ...query, attendees }));
 }
 const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1);
+let lastNeedsId = null;
+function renderNeeds() {
+  const total = needsOrder(records).length;
+  $('needs').hidden = total === 0;
+  $('needsText').textContent = String(total);
+  $('needs').setAttribute('aria-label', `Go to the next recording that needs you. ${total} need you.`);
+}
+function onNeeds() {
+  if (!isEmpty(query)) setQuery({ ...parseQuery(''), sort: query.sort }); // setQuery renders
+  const next = nextNeeds(needsOrder(records), lastNeedsId);
+  if (!next) return;
+  lastNeedsId = next.id;
+  const li = $('recordings').querySelector(`li[data-id="${CSS.escape(next.id)}"]`);
+  const row = li.firstElementChild;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  row.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+  row.classList.remove('flash');
+  void row.offsetWidth; // restart the animation on a repeat press
+  row.classList.add('flash');
+  row.focus({ preventScroll: true });
+  $('needsText').textContent = `${next.position}/${next.total}`;
+}
+$('needs').addEventListener('click', onNeeds);
 function render() {
   renderFacets();
   const shown = applyQuery(records, query);
@@ -118,6 +141,7 @@ function render() {
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
   $('sort').value = query.sort;
+  renderNeeds();
   const active = activeCount(query);
   $('filterButton').textContent = active ? `Filter · ${active}` : 'Filter';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);

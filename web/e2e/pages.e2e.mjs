@@ -930,7 +930,7 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   await page.goto(`${base}/?status=done`);
   await page.locator('#recordings li').first().waitFor();
   await page.getByLabel('Done').uncheck();
-  await page.getByLabel('Needs you').check();
+  await page.getByLabel('Needs you', { exact: true }).check();
   assert.deepEqual(await titles(page), ['Bravo']);
   await send({ type: 'state', id: 'f-type', state: 'Queued', step: 1 });
   await page.getByText('No recordings match these filters.').waitFor();
@@ -1007,5 +1007,56 @@ test('home list groups by date, reverses, goes flat for title, and redraws after
   await page.clock.fastForward(24 * 3600 * 1000);
   await page.waitForFunction(() => document.querySelector('.day-head').firstChild.firstChild.textContent !== 'Today');
   assert.equal((await labels())[0], 'This week');
+  await context.close();
+});
+
+const NEEDS_ROWS = [
+  { id: 'n1', title: 'Need one', state: 'AwaitingType', uploadedAt: '2026-12-01T10:00:00Z', tags: ['x'] },
+  { id: 'n2', title: 'Need two', state: 'AwaitingAnswers', uploadedAt: '2026-12-02T10:00:00Z', tags: ['x'] },
+  { id: 'n3', title: 'Need three', state: 'AwaitingSpeakers', uploadedAt: '2026-12-03T10:00:00Z' },
+  { id: 'd1', title: 'Done one', state: 'Done', uploadedAt: '2026-12-04T10:00:00Z', tags: ['x'] },
+  { id: 'd2', title: 'Done two', state: 'Done', uploadedAt: '2026-12-05T10:00:00Z', tags: ['x'] },
+];
+// Old rows below the last needs-you row, so the page can scroll that row to the top.
+const FILLER = Array.from({ length: 14 }, (_, i) => ({ id: `f${i}`, title: `Old ${i}`, state: 'Done', uploadedAt: `2025-0${1 + (i % 9)}-10T10:00:00Z` }));
+
+test('the needs-you button clears the filters and cycles through the recordings that need you', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await list(page, [...NEEDS_ROWS, ...FILLER]);
+  await page.goto(`${base}/?tag=x`);
+  const button = page.locator('#needs');
+  await button.waitFor();
+  assert.equal(await button.innerText(), '3');
+  assert.equal(await button.getAttribute('aria-label'), 'Go to the next recording that needs you. 3 need you.');
+  const box = await button.boundingBox();
+  assert.ok(box.width >= 44 && box.height >= 44, `${box.width}x${box.height}`);
+  await page.goto(`${base}/?tag=x`);
+  await button.waitFor();
+  assert.deepEqual(await titles(page), ['Done two', 'Done one', 'Need two', 'Need one']);
+  const seen = [];
+  for (const expected of ['Need three', 'Need two', 'Need one', 'Need three']) {
+    await button.click();
+    seen.push(await button.innerText());
+    assert.equal(new URL(page.url()).search, '');
+    assert.equal(await page.evaluate(() => document.activeElement.querySelector('.row-title').textContent), expected);
+    await page.waitForFunction(() => document.querySelector('.row.flash'));
+    await sleep(150);
+    const gap = await page.evaluate(() => {
+      const row = document.activeElement.getBoundingClientRect();
+      const head = document.activeElement.closest('.group').querySelector('.day-head').getBoundingClientRect();
+      return row.top - head.bottom;
+    });
+    assert.ok(Math.abs(gap) <= 4, `${expected} is ${gap} px under its label`);
+  }
+  assert.deepEqual(seen, ['1/3', '2/3', '3/3', '1/3']);
+  await context.close();
+});
+
+test('the needs-you button is hidden without a recording that needs you', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  await list(page, NEEDS_ROWS.filter((r) => r.state === 'Done'));
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.locator('#needs').isVisible(), false);
   await context.close();
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_QUERY, applyQuery, facets, isEmpty, parseQuery, statusGroup, toSearch } from './list-filter.js';
+import { EMPTY_QUERY, applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
 
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
@@ -69,4 +69,23 @@ test('facets merge attendees, count per record and sort', () => {
   assert.deepEqual(f.attendees, [{ value: 'ann', count: 3 }, { value: 'Bob', count: 1 }]);
   assert.deepEqual(f.tags, [{ value: 'a', count: 2 }, { value: 'b', count: 1 }, { value: 'c', count: 1 }]);
   assert.deepEqual(facets([{ attendees: ['Ann'] }, { attendees: ['ann'] }, { attendees: ['ann'] }]).attendees, [{ value: 'ann', count: 3 }]);
+});
+
+test('needsOrder lists needs-you ids newest first and ignores other states', () => {
+  const records = [
+    { id: 'old', state: 'AwaitingType', uploadedAt: '2026-12-01T10:00:00Z' },
+    { id: 'done', state: 'Done', uploadedAt: '2026-12-09T10:00:00Z' },
+    { id: 'new', state: 'BlockedAuth', uploadedAt: '2026-12-01T10:00:00Z', recordedAt: '2026-12-05T10:00:00Z' },
+    { id: 'mid', state: 'AwaitingAnswers', uploadedAt: '2026-12-03T10:00:00Z' },
+  ];
+  assert.deepEqual(needsOrder(records), ['new', 'mid', 'old']);
+});
+
+test('nextNeeds cycles and falls back to the first', () => {
+  const order = ['a', 'b', 'c'];
+  assert.deepEqual(nextNeeds(order, null), { id: 'a', position: 1, total: 3 });
+  assert.deepEqual(nextNeeds(order, 'a'), { id: 'b', position: 2, total: 3 });
+  assert.deepEqual(nextNeeds(order, 'c'), { id: 'a', position: 1, total: 3 });
+  assert.deepEqual(nextNeeds(order, 'gone'), { id: 'a', position: 1, total: 3 });
+  assert.equal(nextNeeds([], 'a'), null);
 });

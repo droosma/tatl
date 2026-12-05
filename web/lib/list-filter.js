@@ -89,3 +89,17 @@ export function facets(records) {
       .sort(byCountThenValue),
   };
 }
+
+/** Ids of the needs-you records, newest first by recordedAt ?? uploadedAt. */
+export function needsOrder(records) {
+  return records.filter((r) => statusGroup(r.state) === 'needs')
+    .sort((a, b) => recorded(b).localeCompare(recorded(a)))
+    .map((r) => r.id);
+}
+
+/** The id after lastId, wrapping at the end. An unknown lastId gives the first. null for an empty order. */
+export function nextNeeds(order, lastId) {
+  if (!order.length) return null;
+  const index = (order.indexOf(lastId) + 1) % order.length;
+  return { id: order[index], position: index + 1, total: order.length };
+}
