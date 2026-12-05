@@ -593,7 +593,7 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   await context.close();
 });
 
-test('Done with outputOutdated shows Summarize again and typeDeleted shows its text', async () => {
+test('Done with outputOutdated shows Write output again and typeDeleted shows its text', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, summary: true } } }));
@@ -601,6 +601,8 @@ test('Done with outputOutdated shows Summarize again and typeDeleted shows its t
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Write output again' }).waitFor();
   await page.getByText('Type deleted, the output keeps its text.').waitFor();
+  await page.getByRole('link', { name: 'Download output' }).waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-write-output-again.png`, fullPage: true });
   await context.close();
 });
 
