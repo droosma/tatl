@@ -32,9 +32,9 @@ function render() {
 
 function form(host, type) {
   const f = el('form', { className: 'card' },
-    el('label', { htmlFor: 'f-name', textContent: 'Name' }), el('input', { id: 'f-name', required: true, maxLength: 100, value: type?.name ?? '' }),
+    el('label', { htmlFor: 'f-name', textContent: 'Name' }), el('input', { id: 'f-name', required: true, maxLength: 60, value: type?.name ?? '' }),
     el('p', { id: 'f-name-err', role: 'alert' }),
-    el('label', { htmlFor: 'f-instr', textContent: 'Instructions' }), el('textarea', { id: 'f-instr', rows: 16, value: type?.instructions ?? '' }),
+    el('label', { htmlFor: 'f-instr', textContent: 'Instructions' }), el('textarea', { id: 'f-instr', rows: 16, maxLength: 20000, value: type?.instructions ?? '' }),
     el('p', { id: 'f-instr-err', role: 'alert' }),
     el('div', { className: 'actions' }, el('button', { type: 'submit', className: 'primary', textContent: 'Save' }), button('Cancel', '', () => { f.remove(); render(); })));
   f.querySelector('textarea').style.fontFamily = 'var(--font-mono)';

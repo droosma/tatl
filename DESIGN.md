@@ -68,6 +68,8 @@ stateDiagram-v2
     Converting --> Transcribing: WAV stored
     Transcribing --> Correcting: raw transcript stored
     Correcting --> Summarizing: transcript.corrected.txt stored
+    Summarizing --> AwaitingType: no type, or the type was deleted
+    AwaitingType --> Queued: owner picks a type
     Summarizing --> AwaitingAnswers: summary.draft.md has questions
     Summarizing --> Finalizing: summary.draft.md has no questions
     AwaitingAnswers --> Finalizing: answers.json stored
@@ -87,6 +89,11 @@ stateDiagram-v2
     BlockedQuota --> Queued: job deferred about 1 hour, or retry
     Failed --> Queued: retry from last good artifact
 ```
+
+Output types (decided, owner, 2026-12-04): the summary prompt has two layers. The base layer (`summary-base.md`) holds the structure and rules. The type layer is the owner's instructions of one output type (`Meeting` is seeded). `SummaryPrompts.Compose` joins them as `base + "## Output type" + type text`. The draft call uses the composed prompt. The audit call uses the fixed audit prompt and gets the same type text in its input under "Output type instructions".
+`AwaitingType` is a pause after Correcting. A recording with no type, or with a deleted type, waits there before Summarize spends any Claude time. Choosing a type queues it again.
+Summarize stores the type text as `type.md` before the first Claude call. The recording view sets `summaryOutdated` when the SHA-256 of `type.md` differs from that of the current type text (`SummarizeStep.TypeHash`, the hash that the step fingerprint also uses). Retry then runs Summarize again.
+A type that a recording before Summarize or in `AwaitingType` uses cannot be deleted (409). A type that only finished recordings use can be deleted. Those recordings keep their summary and show `typeDeleted`.
 
 `BlockedAuth` and `BlockedQuota` are not failures. A usage limit does not count as an attempt: the worker defers the job by one hour (`Worker.QuotaDelay`).
 When the owner saves a Claude token, Tatl queues the blocked recordings again (`RequeueForCorrection`).
