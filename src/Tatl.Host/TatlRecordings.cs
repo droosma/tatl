@@ -147,7 +147,7 @@ public static class TatlRecordings
             var answers = post.Answers ?? [];
             if (answers.Any(a => a?.Length > MaxAnswerLength)) return Results.BadRequest();
             var draft = await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact);
-            var transcript = Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct));
+            var transcript = Encoding.UTF8.GetString(await ReadLatestTranscript(recording, artifacts, ct));
             var questions = OutputText.ExtractQuestions(Encoding.UTF8.GetString(draft));
             if (answers.Count != questions.Count) return Results.BadRequest();
             var items = questions.Zip(answers)
@@ -386,9 +386,16 @@ public static class TatlRecordings
         return buffer.ToArray();
     }
 
+    private static async Task<byte[]> ReadLatestTranscript(Recording recording, IArtifactStore artifacts, CancellationToken ct)
+    {
+        foreach (var name in TranscriptChain.Order)
+            if (await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) is not null) return await ReadAll(recording, name, artifacts, ct);
+        throw new FileNotFoundException(TranscribeStep.TranscriptArtifact);
+    }
+
     private static async Task<(IReadOnlyList<string> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
         (OutputText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
-            Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct)));
+            Encoding.UTF8.GetString(await ReadLatestTranscript(recording, artifacts, ct)));
 
     /// <summary>The CLI's add_transcript_context format: the question, then one "Transcript context:" block per run of lines.</summary>
     private static string WithContext(string question, string transcript)

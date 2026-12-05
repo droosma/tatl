@@ -73,6 +73,22 @@ public class QuestionsApiTests : IDisposable
         Assert.Equal(0, questions[1].GetProperty("context").GetArrayLength());
     }
 
+    [Theory]
+    [InlineData("transcript.raw.txt")]
+    [InlineData("transcript.named.txt")]
+    public async Task Questions_and_answers_use_the_latest_transcript_when_Correct_is_off(string transcriptName)
+    {
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", Draft), (transcriptName, Transcript));
+        var client = await SignedIn("1");
+        var get = await client.GetAsync($"/api/recordings/{r.Id}/questions");
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        var questions = (await get.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions");
+        Assert.Equal(3, questions[0].GetProperty("context").GetArrayLength());
+        var post = await client.PostAsync($"/api/recordings/{r.Id}/answers", Json("Yes, approved", "weet ik niet"));
+        Assert.Equal(HttpStatusCode.Accepted, post.StatusCode);
+        Assert.Equal([r.Id], recordings.Retried);
+    }
+
     [Fact]
     public async Task Get_questions_in_Done_is_409()
     {
