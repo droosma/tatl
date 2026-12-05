@@ -54,6 +54,9 @@ Lessons from its `HANDOFF.md` that Tatl must keep:
 ## Pipeline as a state machine
 
 Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Summarize, Finalize. The code steps are `convert`, `transcribe`, `correct`, `summarize` and `finalize`.
+
+Decided (#230 audit, matches the code): `PipelineStepCatalog` (`src/Tatl.Core/StepSettings.cs`) is the one list of steps with settings: `correct` (default `haiku`), `speakers` (default `haiku`) and `output` (default `sonnet`). The API (`GET /api/settings/steps`, `PUT /api/settings/steps/{step}`) and the settings page both read that list. Each tenant has an enabled flag and a model per step. A stored row overrides the default. `output` cannot be switched off (`CanSwitchOff`), and every store runs `PipelineStepCatalog.Validate`. The Claude connection (`/api/settings/claude`) holds only the token. No code reads `ClaudeConnection.Model` any more.
+The transcript chain (`TranscriptChain.Order`, newest first) is `transcript.named.txt` (Speakers), `transcript.corrected.txt` (Correct), `transcript.raw.txt` (Transcribe). A later step reads the newest artifact that exists. So a disabled Correct or Speakers step is skipped and the chain falls back to the next older transcript.
 `AwaitingAnswers` is a pause between Summarize and Finalize. This replaces, for now, the 2026-12-03 decision that the summary moves to groups.
 The later group and profile flow can replace Summarize and Finalize.
 
