@@ -1060,3 +1060,35 @@ test('the needs-you button is hidden without a recording that needs you', async 
   assert.equal(await page.locator('#needs').isVisible(), false);
   await context.close();
 });
+
+test('the period filter shows one week as a flat list with a chip, keeps it in the URL and clears', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 }, colorScheme: 'dark' });
+  await list(page, [
+    { id: 'p-in', title: 'Inside', state: 'Done', recordedAt: '2026-12-09T10:00:00', uploadedAt: '2026-12-09T10:05:00Z' },
+    { id: 'p-out', title: 'Outside', state: 'Done', recordedAt: '2026-12-02T10:00:00', uploadedAt: '2026-12-02T10:05:00Z' },
+  ]);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await shot(page, 'period-panel');
+  await page.locator('#periodInput').fill('2026-W50');
+  await shot(page, 'period-panel-filled');
+  assert.equal(new URL(page.url()).search, '?period=2026-w50');
+  const check = async () => {
+    assert.deepEqual(await titles(page), ['Inside']);
+    assert.equal(await page.locator('.day-head').count(), 0);
+    assert.match(await page.locator('#periodText').innerText(), /^Week 50 · 7 to 13 /);
+  };
+  await check();
+  await page.reload();
+  await page.locator('#recordings li').first().waitFor();
+  await check();
+  await shot(page, 'period-list');
+  const box = await page.getByRole('button', { name: 'Clear the period' }).boundingBox();
+  assert.ok(box.width >= 44 && box.height >= 44, `clear button is ${box.width} x ${box.height}`);
+  await page.getByRole('button', { name: 'Clear the period' }).click();
+  assert.ok(await page.locator('.day-head').count() > 0);
+  assert.equal(new URL(page.url()).search, '');
+  await context.close();
+});

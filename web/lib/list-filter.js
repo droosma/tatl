@@ -1,3 +1,5 @@
+import { isoWeek } from './date-groups.js';
+
 const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth', 'BlockedQuota'];
 const GROUPS = ['needs', 'working', 'done', 'failed'];
 const SORTS = ['recorded', 'recorded-asc', 'uploaded', 'title'];
@@ -10,8 +12,70 @@ export function statusGroup(state) {
   return 'working';
 }
 
-/** @typedef {{ status: string[], tags: string[], attendees: string[], sort: 'recorded'|'recorded-asc'|'uploaded'|'title' }} ListQuery */
-export const EMPTY_QUERY = { status: [], tags: [], attendees: [], sort: 'recorded' };
+/** @typedef {{ kind: 'day'|'week'|'month', value: string }} Period */
+/** @typedef {{ status: string[], tags: string[], attendees: string[], sort: 'recorded'|'recorded-asc'|'uploaded'|'title', period: Period|null }} ListQuery */
+export const EMPTY_QUERY = { status: [], tags: [], attendees: [], sort: 'recorded', period: null };
+
+const pad = (n) => String(n).padStart(2, '0');
+const mondayOfWeek = (year, week) => {
+  const jan4 = new Date(year, 0, 4);
+  return new Date(year, 0, 4 - ((jan4.getDay() + 6) % 7) + (week - 1) * 7);
+};
+const short = (d, o) => d.toLocaleDateString(undefined, o);
+
+/** '2026-12-17' | '2026-w50' | '2026-m12' -> Period; anything else, or an impossible date, -> null. */
+export function parsePeriod(text) {
+  const m = /^(\d{4})-(?:(\d{2})-(\d{2})|w(\d{2})|m(\d{2}))$/i.exec(text ?? '');
+  if (!m) return null;
+  const year = +m[1];
+  if (m[2]) {
+    const d = new Date(year, +m[2] - 1, +m[3]);
+    return d.getFullYear() === year && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? { kind: 'day', value: text } : null;
+  }
+  if (m[4]) {
+    const iso = isoWeek(mondayOfWeek(year, +m[4]));
+    return +m[4] >= 1 && iso.year === year && iso.week === +m[4] ? { kind: 'week', value: `${m[1]}-w${m[4]}` } : null;
+  }
+  return +m[5] >= 1 && +m[5] <= 12 ? { kind: 'month', value: `${m[1]}-m${m[5]}` } : null;
+}
+
+/** Is the local date inside the period? */
+export function inPeriod(date, period) {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return false;
+  const [year, part] = period.value.split('-');
+  if (period.kind === 'day') return period.value === `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  if (period.kind === 'month') return +year === d.getFullYear() && +part.slice(1) === d.getMonth() + 1;
+  const iso = isoWeek(d);
+  return iso.year === +year && iso.week === +part.slice(1);
+}
+
+/** 'Week 50 · 7 to 13 Dec' | 'December 2026' | 'Thu 17 Dec' */
+export function periodLabel(period) {
+  const [year, part, dd] = period.value.split('-');
+  if (period.kind === 'day') return short(new Date(+year, +part - 1, +dd), { weekday: 'short', day: 'numeric', month: 'short' });
+  if (period.kind === 'month') return short(new Date(+year, +part.slice(1) - 1, 1), { month: 'long', year: 'numeric' });
+  const from = mondayOfWeek(+year, +part.slice(1));
+  const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6);
+  const m = (d) => short(d, { month: 'short' });
+  const span = from.getMonth() === to.getMonth() ? `${from.getDate()} to ${to.getDate()} ${m(to)}` : `${from.getDate()} ${m(from)} to ${to.getDate()} ${m(to)}`;
+  return `Week ${+part.slice(1)} · ${span}`;
+}
+
+/** Native input value ('2026-W50', '2026-12', '2026-12-17') -> Period; a partial or typed value -> null. */
+export function fromInput(kind, value) {
+  const v = (value ?? '').trim();
+  if (kind === 'week') return /^\d{4}-W\d{2}$/i.test(v) ? parsePeriod(v) : null;
+  if (kind === 'month') return /^\d{4}-\d{2}$/.test(v) ? parsePeriod(v.replace('-', '-m')) : null;
+  return parsePeriod(v);
+}
+
+/** Period -> native input value. */
+export function toInputValue(period) {
+  if (period.kind === 'week') return period.value.replace('-w', '-W');
+  if (period.kind === 'month') return period.value.replace('-m', '-');
+  return period.value;
+}
 
 const lower = (s) => s.toLowerCase();
 
@@ -25,6 +89,7 @@ export function parseQuery(search) {
     tags: all('tag'),
     attendees: all('attendee'),
     sort: SORTS.includes(sort) ? sort : EMPTY_QUERY.sort,
+    period: parsePeriod(p.get('period')),
   };
 }
 
@@ -35,12 +100,13 @@ export function toSearch(query) {
   for (const t of query.tags) p.append('tag', t);
   for (const a of query.attendees) p.append('attendee', a);
   if (query.sort !== EMPTY_QUERY.sort) p.set('sort', query.sort);
+  if (query.period) p.set('period', query.period.value);
   const text = p.toString();
   return text ? `?${text}` : '';
 }
 
 export function isEmpty(query) {
-  return !query.status.length && !query.tags.length && !query.attendees.length && query.sort === EMPTY_QUERY.sort;
+  return !query.status.length && !query.tags.length && !query.attendees.length && query.sort === EMPTY_QUERY.sort && !query.period;
 }
 
 const hasAll = (wanted, have = []) => {
@@ -59,7 +125,8 @@ const SORTERS = {
 export function applyQuery(records, query) {
   return records
     .filter((r) => (!query.status.length || query.status.includes(statusGroup(r.state)))
-      && hasAll(query.tags, r.tags) && hasAll(query.attendees, r.attendees))
+      && hasAll(query.tags, r.tags) && hasAll(query.attendees, r.attendees)
+      && (!query.period || inPeriod(query.sort === 'uploaded' ? r.uploadedAt : (r.recordedAt ?? r.uploadedAt), query.period)))
     .sort(SORTERS[query.sort] ?? SORTERS.recorded);
 }
 

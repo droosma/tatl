@@ -3,7 +3,7 @@ import { dateGroups, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
-import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch } from '/lib/list-filter.js';
+import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -44,9 +44,10 @@ function groupFor(group) {
   section.append(head, ul);
   return section;
 }
-// Sort 'title' has no dates to group by: one flat list with full dates.
+// Sort 'title' and a period have no date groups: one flat list with full dates.
+const flat = (q) => q.sort === 'title' || q.period !== null;
 function listNodes(shown, q, now) {
-  if (q.sort === 'title') {
+  if (flat(q)) {
     const ul = el('ul', 'rows');
     ul.append(...shown.map((r) => rowFor(r)));
     return [ul];
@@ -108,7 +109,22 @@ function renderFacets() {
   fillFacet($('tagFacet'), tags, query.tags, (tags) => setQuery({ ...query, tags }));
   fillFacet($('attendeeFacet'), attendees, query.attendees, (attendees) => setQuery({ ...query, attendees }));
 }
-const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1);
+const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1) + (q.period ? 1 : 0);
+// The picked kind lives here while no period is set, so the input type follows the buttons.
+let periodKind = 'week';
+function renderPeriod() {
+  const p = query.period;
+  if (p) periodKind = p.kind;
+  for (const b of document.querySelectorAll('#periodSet .seg button')) b.setAttribute('aria-pressed', String(b.dataset.kind === periodKind && (p !== null || pickedKind)));
+  const input = $('periodInput');
+  input.type = periodKind === 'day' ? 'date' : periodKind;
+  input.hidden = !pickedKind && !p;
+  input.value = p ? toInputValue(p) : input.value;
+  $('clearPeriod').hidden = !p;
+  $('periodChip').hidden = !p;
+  if (p) $('periodText').textContent = periodLabel(p);
+}
+let pickedKind = false;
 let lastNeedsId = null;
 function renderNeeds() {
   const total = needsOrder(records).length;
@@ -136,12 +152,13 @@ function render() {
   renderFacets();
   const shown = applyQuery(records, query);
   drawn = new Date();
-  $('recordings').classList.toggle('groups', query.sort !== 'title');
+  $('recordings').classList.toggle('groups', !flat(query));
   $('recordings').replaceChildren(...listNodes(shown, query, drawn));
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
   $('sort').value = query.sort;
   renderNeeds();
+  renderPeriod();
   const active = activeCount(query);
   $('filterButton').textContent = active ? `Filter · ${active}` : 'Filter';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
@@ -160,6 +177,23 @@ function setQuery(next) {
   render();
 }
 $('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
+for (const b of document.querySelectorAll('#periodSet .seg button')) {
+  b.addEventListener('click', () => {
+    periodKind = b.dataset.kind;
+    pickedKind = true;
+    $('periodInput').value = '';
+    setQuery({ ...query, period: null });
+  });
+}
+// Firefox shows a text box for week and month: a typed value counts once it is complete.
+$('periodInput').addEventListener('input', (e) => {
+  const period = fromInput(periodKind, e.target.value);
+  if (period) setQuery({ ...query, period });
+});
+$('periodInput').addEventListener('change', (e) => setQuery({ ...query, period: fromInput(periodKind, e.target.value) }));
+for (const link of document.querySelectorAll('#clearPeriod, #periodClear')) {
+  link.addEventListener('click', (e) => { e.preventDefault(); setQuery({ ...query, period: null }); });
+}
 $('filters').addEventListener('change', (e) => {
   if (e.target.name !== 'status') return;
   setQuery({ ...query, status: [...document.querySelectorAll('#filters input[name=status]:checked')].map((b) => b.value) });

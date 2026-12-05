@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_QUERY, applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
+import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, isEmpty, needsOrder, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
 
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
@@ -88,4 +88,51 @@ test('nextNeeds cycles and falls back to the first', () => {
   assert.deepEqual(nextNeeds(order, 'c'), { id: 'a', position: 1, total: 3 });
   assert.deepEqual(nextNeeds(order, 'gone'), { id: 'a', position: 1, total: 3 });
   assert.equal(nextNeeds([], 'a'), null);
+});
+
+test('parseQuery reads a day, week or month period and drops bad values', () => {
+  assert.deepEqual(parseQuery('?period=2026-w50').period, { kind: 'week', value: '2026-w50' });
+  assert.deepEqual(parseQuery('?period=2026-m12').period, { kind: 'month', value: '2026-m12' });
+  assert.deepEqual(parseQuery('?period=2026-12-17').period, { kind: 'day', value: '2026-12-17' });
+  for (const bad of ['2026-w54', '2026-w00', '2025-w53', '2026-m13', '2026-m00', '2026-02-31', 'abc', '']) {
+    assert.equal(parsePeriod(bad), null, bad);
+  }
+  assert.deepEqual(parsePeriod('2020-w53'), { kind: 'week', value: '2020-w53' });
+});
+
+test('toSearch round-trips a period and isEmpty sees it', () => {
+  for (const v of ['2026-12-17', '2026-w50', '2026-m12']) {
+    const query = q({ period: parsePeriod(v), tags: ['a'] });
+    assert.equal(toSearch(query), `?tag=a&period=${v}`);
+    assert.deepEqual(parseQuery(toSearch(query)), query);
+    assert.equal(isEmpty(query), false);
+  }
+});
+
+test('inPeriod uses the local ISO week, day and month', () => {
+  const week = parsePeriod('2026-w50');
+  assert.equal(inPeriod(new Date(2026, 11, 13, 23, 59), week), true);
+  assert.equal(inPeriod(new Date(2026, 11, 14, 0, 0), week), false);
+  assert.equal(inPeriod(new Date(2024, 11, 31), parsePeriod('2025-w01')), true);
+  const month = parsePeriod('2026-m12');
+  assert.equal(inPeriod(new Date(2026, 11, 1), month) && inPeriod(new Date(2026, 11, 31, 23, 59), month), true);
+  assert.equal(inPeriod(new Date(2026, 10, 30, 23, 59), month), false);
+  assert.equal(inPeriod(new Date(2026, 11, 17, 8), parsePeriod('2026-12-17')), true);
+});
+
+test('applyQuery with a period uses uploadedAt when sorted by upload', () => {
+  const rs = [{ title: 'a', recordedAt: new Date(2026, 11, 8).toISOString(), uploadedAt: new Date(2026, 11, 20).toISOString() }];
+  const period = parsePeriod('2026-w50');
+  assert.equal(applyQuery(rs, q({ period })).length, 1);
+  assert.equal(applyQuery(rs, q({ period, sort: 'uploaded' })).length, 0);
+});
+
+test('periodLabel, fromInput and toInputValue', () => {
+  assert.equal(periodLabel(parsePeriod('2026-w50')), `Week 50 · 7 to 13 ${new Date(2026, 11, 7).toLocaleDateString(undefined, { month: 'short' })}`);
+  assert.match(periodLabel(parsePeriod('2026-m12')), /2026/);
+  assert.deepEqual(fromInput('week', '2026-W50'), { kind: 'week', value: '2026-w50' });
+  assert.deepEqual(fromInput('month', '2026-12'), { kind: 'month', value: '2026-m12' });
+  assert.equal(fromInput('week', '2026-W5'), null);
+  assert.equal(toInputValue(parsePeriod('2026-w50')), '2026-W50');
+  assert.equal(toInputValue(parsePeriod('2026-m12')), '2026-12');
 });
