@@ -40,8 +40,6 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
   await page.waitForFunction(() => Number(document.getElementById('progress').value) === 100, null, { timeout: 60000 });
-  // 100% is the client's byte count: the server registers the recording a moment later, and the list loads once.
-  await page.waitForFunction(async () => (await (await fetch('/api/recordings')).json()).length > 0, null, { timeout: 60000 });
   await page.goto(`${base}/`);
   await page.waitForSelector('#recordings li a');
   assert.ok((await page.locator('#recordings li').count()) >= 1);
