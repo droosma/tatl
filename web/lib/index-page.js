@@ -1,4 +1,5 @@
 import { stateView, formatWhen } from '/lib/status.js';
+import { dateGroups, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
@@ -13,7 +14,7 @@ const el = (tag, className, text) => {
 };
 const $ = (id) => document.getElementById(id);
 
-function rowFor(r) {
+function rowFor(r, dateText = when(r)) {
   const view = stateView(r.state);
   const li = document.createElement('li');
   const a = el('a', 'row');
@@ -22,11 +23,37 @@ function rowFor(r) {
   orb.append(el('span', `glyph g-${view.glyph}`));
   orb.firstChild.setAttribute('aria-hidden', 'true');
   const main = el('span', 'row-main');
-  main.append(el('span', 'row-title', r.title), el('span', 'row-meta', when(r)));
+  main.append(el('span', 'row-title', r.title), el('span', 'row-meta', dateText));
   a.append(orb, main, el('span', `chip tone-${view.tone}`, view.chip));
   li.append(a);
   li.dataset.id = r.id;
   return li;
+}
+
+let groupSeq = 0;
+function groupFor(group) {
+  const section = el('section', `group${group.key === 'today' ? ' today' : ''}`);
+  const head = el('h2', 'day-head');
+  head.id = `group-${groupSeq++}`;
+  const text = el('span', '', group.label);
+  if (group.span) text.append(el('span', 'span', group.span));
+  head.append(text, el('span', 'count', String(group.rows.length)));
+  section.setAttribute('aria-labelledby', head.id);
+  const ul = el('ul', 'rows');
+  ul.append(...group.rows.map(({ record, when: text }) => rowFor(record, text)));
+  section.append(head, ul);
+  return section;
+}
+// Sort 'title' has no dates to group by: one flat list with full dates.
+function listNodes(shown, q, now) {
+  if (q.sort === 'title') {
+    const ul = el('ul', 'rows');
+    ul.append(...shown.map((r) => rowFor(r)));
+    return [ul];
+  }
+  const groups = dateGroups(shown, { now, by: q.sort === 'uploaded' ? 'uploaded' : 'recorded', order: q.sort === 'recorded-asc' ? 'asc' : 'desc' });
+  groupSeq = 0;
+  return groups.map(groupFor);
 }
 
 const deleted = sessionStorage.getItem('tatl.deleted');
@@ -43,6 +70,7 @@ $('pick').addEventListener('change', async (event) => {
 });
 
 let records = [];
+let drawn = new Date();
 let reloading = false;
 let query = parseQuery(location.search);
 
@@ -84,7 +112,9 @@ const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length 
 function render() {
   renderFacets();
   const shown = applyQuery(records, query);
-  $('recordings').replaceChildren(...shown.map(rowFor));
+  drawn = new Date();
+  $('recordings').classList.toggle('groups', query.sort !== 'title');
+  $('recordings').replaceChildren(...listNodes(shown, query, drawn));
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
   $('sort').value = query.sort;
@@ -92,6 +122,14 @@ function render() {
   $('filterButton').textContent = active ? `Filter · ${active}` : 'Filter';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
 }
+// Draw again when the local date changes, so Today moves to This week without a reload.
+function redrawAtMidnight() {
+  setTimeout(() => { render(); redrawAtMidnight(); }, msToNextDay(new Date()) + 50);
+}
+redrawAtMidnight();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && new Date().toDateString() !== drawn.toDateString()) render();
+});
 function setQuery(next) {
   query = next;
   history.replaceState(null, '', location.pathname + toSearch(query));
