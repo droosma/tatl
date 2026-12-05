@@ -42,7 +42,9 @@ public static class TatlAuth
         var auth = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
-                options.Cookie.Name = "tatl.auth";
+                // __Host- makes the browser require Secure, Path=/ and no Domain. Sessions under the old name sign in again once.
+                options.Cookie.Name = "__Host-tatl.auth";
+                options.Cookie.Path = "/";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 options.Cookie.SameSite = SameSiteMode.Lax;
