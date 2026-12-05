@@ -85,8 +85,8 @@ test('AwaitingAnswers stops polling and shows the questions', () => {
   assert.equal(vm.label, 'Waiting for your answers');
 });
 
-test('Summarizing and Finalizing poll', () => {
-  assert.equal(viewModel({ state: 'Summarizing' }).poll, true);
+test('Writing and Finalizing poll', () => {
+  assert.equal(viewModel({ state: 'Writing' }).poll, true);
   assert.equal(viewModel({ state: 'Finalizing' }).poll, true);
 });
 
@@ -107,7 +107,7 @@ const TABLE = {
   Converting: ['Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1],
   Transcribing: ['Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2],
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
-  Summarizing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
+  Writing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
   AwaitingType: ['Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4],
   AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],
@@ -161,7 +161,7 @@ test('Done with an outdated summary offers Summarize again', () => {
 });
 
 test('pose follows the step, and tone you waves', () => {
-  const table = { Transcribing: 'listen', Correcting: 'scribble', Summarizing: 'scroll', AwaitingAnswers: 'wave', AwaitingType: 'wave', Done: 'loop', Failed: 'idle', Queued: 'idle' };
+  const table = { Transcribing: 'listen', Correcting: 'scribble', Writing: 'scroll', AwaitingAnswers: 'wave', AwaitingType: 'wave', Done: 'loop', Failed: 'idle', Queued: 'idle' };
   for (const [state, expected] of Object.entries(table)) assert.equal(pose(viewModel({ state })), expected, state);
   assert.equal(pose({ tone: 'you', step: 1, busy: true }), 'wave');
 });

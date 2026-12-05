@@ -104,7 +104,7 @@ public sealed class LiveClaudeTests
         var store = new Store(raw);
         store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
         var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", SummaryPrompts.MeetingType, DateTimeOffset.UtcNow);
-        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Summarizing, null, TypeId: type.Id);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
         var options = Options.Create(new PipelineOptions { SummaryModel = "haiku" });
         var connection = new Connection(Token(), "haiku");
         var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);

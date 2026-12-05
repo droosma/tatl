@@ -57,13 +57,13 @@ public sealed class PostgresOutputTypeRepository(TatlDbContext db) : IOutputType
         }
     }
 
-    // In use: a recording of the tenant that has not reached Summarizing yet, or waits in AwaitingType.
-    private static readonly string[] BeforeSummarize = ["Uploaded", "Queued", "AwaitingDetails", "Converting", "Transcribing", "Correcting", "AwaitingType"];
+    // In use: a recording of the tenant that has not reached Writing yet, or waits in AwaitingType.
+    private static readonly string[] BeforeWriting = ["Uploaded", "Queued", "AwaitingDetails", "Converting", "Transcribing", "Correcting", "AwaitingType"];
 
     public async Task<DeleteResult> Delete(TenantId tenant, Guid id, CancellationToken ct)
     {
         if (!await Mine(tenant).AnyAsync(r => r.Id == id, ct)) return new(DeleteOutcome.NotFound);
-        var inUse = await db.Recordings.CountAsync(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.TypeId == id && BeforeSummarize.Contains(r.State), ct);
+        var inUse = await db.Recordings.CountAsync(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.TypeId == id && BeforeWriting.Contains(r.State), ct);
         if (inUse > 0) return new(DeleteOutcome.InUse, inUse);
         return await Mine(tenant).Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? new(DeleteOutcome.Deleted) : new(DeleteOutcome.NotFound);
     }

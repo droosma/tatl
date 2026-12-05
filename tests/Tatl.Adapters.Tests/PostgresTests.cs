@@ -501,6 +501,33 @@ public class PostgresTests : IAsyncLifetime
         Assert.Equal("f", (await new PostgresStepStore(NewDb()).Get(One, recording, "convert", default))!.Fingerprint);
     }
 
+    [Fact]
+    public async Task Rename_migration_rewrites_summarizing_rows_and_back()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        var migrator = ((IInfrastructure<IServiceProvider>)db).Instance.GetRequiredService<IMigrator>();
+        await migrator.MigrateAsync("20261204202740_RecordingType");
+        var recording = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO recordings (id, provider, user_id, file_name, content_type, size_bytes, uploaded_at, title, attendees, tags, state, locales)
+            VALUES ({recording}, 'github', '1', 'a.m4a', 'audio/mp4', 1, now(), 't', ARRAY[]::text[], ARRAY[]::text[], 'Summarizing', 'nl-NL')
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO step_records (provider, user_id, recording_id, step, fingerprint, artifact_name, completed_at) VALUES ('github', '1', {recording}, 'summarize', 'f', 'summary.draft.md', now())
+            """);
+
+        await migrator.MigrateAsync();
+
+        var up = await new PostgresRecordingRepository(NewDb()).Get(One, recording, default);
+        Assert.Equal(RecordingState.Writing, up!.State);
+        Assert.Equal("output.draft.md", (await new PostgresStepStore(NewDb()).Get(One, recording, PipelineSteps.Output, default))!.ArtifactName);
+
+        await migrator.MigrateAsync("20261204202740_RecordingType");
+        Assert.Equal("Summarizing", await NewDb().Database.SqlQuery<string>($"SELECT state AS \"Value\" FROM recordings WHERE id = {recording}").SingleAsync());
+        Assert.Equal("summarize", await NewDb().Database.SqlQuery<string>($"SELECT step AS \"Value\" FROM step_records WHERE recording_id = {recording}").SingleAsync());
+    }
+
     private TatlDbContext NewDb()
     {
         var options = new DbContextOptionsBuilder<TatlDbContext>();
@@ -628,7 +655,7 @@ public class PostgresTests : IAsyncLifetime
         Assert.Equal(new DeleteResult(DeleteOutcome.InUse, 1), await types.Delete(tenant, type.Id, default));
         Assert.True(await repo.TryMarkQueuedForRetry(tenant, recording.Id, default));
 
-        await repo.SetState(recording.Id, RecordingState.Summarizing, null, null, null, default);
+        await repo.SetState(recording.Id, RecordingState.Writing, null, null, null, default);
         await repo.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, null, null, null, null, null, true), default);
         Assert.Null((await repo.Get(tenant, recording.Id, default))!.TypeId);
         Assert.Equal(DeleteOutcome.Deleted, (await types.Delete(tenant, type.Id, default)).Outcome);
