@@ -181,6 +181,7 @@ button:disabled { opacity: .6; cursor: default; }
 .g-profile { mask-image: url(/icons/glyph-profile.svg); }
 .g-settings { mask-image: url(/icons/glyph-settings.svg); }
 .g-signout { mask-image: url(/icons/glyph-signout.svg); }
+.g-delete { mask-image: url(/icons/glyph-delete.svg); }
 
 /* --- home: add a recording --- */
 .add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
@@ -195,6 +196,27 @@ button:disabled { opacity: .6; cursor: default; }
 .row-title { display: block; font-weight: 600; line-height: var(--lh-tight); }
 .row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
 .rows li + li { border-top: 1px solid var(--hairline); }
+
+/* --- home: row delete. Touch swipes the track, a mouse hovers or focuses the row. --- */
+.swipe { position: relative; }
+.swipe .track { display: flex; align-items: center; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.swipe .track::-webkit-scrollbar { display: none; }
+.swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
+.del { flex: none; width: 44px; height: 44px; margin: 0 var(--s2); padding: 0; scroll-snap-align: end; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
+.del .glyph, .yes .glyph { width: 20px; height: 20px; }
+@media (hover: hover) and (pointer: fine) {
+  .swipe .track { overflow: hidden; }
+  .swipe .del { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
+  .swipe:is(:hover, :focus-within) .del { opacity: 1; transform: translate(0, -50%); }
+  .swipe .chip { transition: opacity var(--t-fast) var(--ease); }
+  .swipe:is(:hover, :focus-within) .chip { opacity: 0; }
+}
+.row.asking { align-items: center; }
+.asking .row-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.asking .row-meta { color: var(--danger); }
+.asking button { flex: none; min-height: 44px; }
+.asking .quiet { padding: 0 var(--s2); }
+.asking .yes { gap: var(--s1); padding: 0 var(--s3); border: 0; color: var(--surface); background: var(--danger); }
 
 /* --- home: pinned title row, date groups with a fairy trail and sticky labels --- */
 .list-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s2) var(--s4); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }

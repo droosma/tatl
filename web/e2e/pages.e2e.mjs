@@ -760,6 +760,109 @@ test('Delete recording asks in the page, sends DELETE once confirmed and lands o
   await context.close();
 });
 
+const DEL_ROWS = () => [
+  { id: 'x1', title: 'Weekly sync', state: 'Done', uploadedAt: '2026-12-01T10:05:00Z' },
+  { id: 'x2', title: 'Running one', state: 'Transcribing', uploadedAt: '2026-12-02T10:05:00Z' },
+];
+const delPage = async (options, status = 204) => {
+  const { context, page } = await signedIn(options);
+  const rows = DEL_ROWS();
+  const deletes = [];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: rows }));
+  await page.route('**/api/recordings/*', (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    const id = route.request().url().split('/').pop();
+    deletes.push(id);
+    if (status === 204) rows.splice(rows.findIndex((r) => r.id === id), 1);
+    return route.fulfill({ status });
+  });
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
+  return { context, page, deletes };
+};
+
+test('Row delete on touch: swipe shows a 44 px trash, Keep restores, Delete removes the row', async () => {
+  const { context, page, deletes } = await delPage({ hasTouch: true, colorScheme: 'dark', viewport: { width: 390, height: 800 } });
+  const track = page.locator('li[data-id=x1] .track');
+  await track.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
+  const box = await trash.boundingBox();
+  assert.equal(Math.round(box.width), 44);
+  assert.equal(Math.round(box.height), 44);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/row-delete-1-swipe.png` });
+  await trash.click();
+  await page.getByText('Delete for good?').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Keep');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/row-delete-2-confirm.png` });
+  await page.getByRole('button', { name: 'Keep' }).click();
+  assert.equal(await page.getByText('Delete for good?').count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'del');
+  await page.locator('li[data-id=x1] .track').evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  await trash.click();
+  await sleep(450);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Deleted "Weekly sync".').waitFor();
+  assert.deepEqual(deletes, ['x1']);
+  assert.equal(await page.locator('li[data-id=x1]').count(), 0);
+  await page.reload();
+  await page.getByRole('link', { name: 'Running one' }).waitFor();
+  assert.equal(await page.locator('li[data-id=x1]').count(), 0);
+  await context.close();
+});
+
+test('Row delete ignores a Delete tap in the first 400 ms and Escape restores the row', async () => {
+  const { context, page, deletes } = await delPage({ hasTouch: true, viewport: { width: 390, height: 800 } });
+  await page.locator('li[data-id=x1] .track').evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  await page.getByRole('button', { name: 'Delete Weekly sync' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).dispatchEvent('click');
+  assert.deepEqual(deletes, []);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByText('Delete for good?').count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'del');
+  await context.close();
+});
+
+test('Row delete on desktop: hover and Tab focus show the trash button', async () => {
+  const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
+  const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
+  const opacity = () => trash.evaluate((e) => getComputedStyle(e).opacity);
+  await sleep(300);
+  assert.equal(await opacity(), '0');
+  await page.locator('li[data-id=x1] .row').hover();
+  await sleep(300);
+  assert.equal(await opacity(), '1');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/row-delete-3-hover.png` });
+  await page.mouse.move(0, 0);
+  await page.getByRole('link', { name: 'Running one' }).focus();
+  await sleep(300);
+  assert.equal(await page.getByRole('button', { name: 'Delete Running one' }).evaluate((e) => getComputedStyle(e).opacity), '1');
+  await context.close();
+});
+
+test('Row delete removes a recording that is still working', async () => {
+  const { context, page, deletes } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
+  await page.locator('li[data-id=x2] .row').hover();
+  await page.getByRole('button', { name: 'Delete Running one' }).click();
+  await sleep(450);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Deleted "Running one".').waitFor();
+  assert.deepEqual(deletes, ['x2']);
+  assert.equal(await page.locator('li[data-id=x2]').count(), 0);
+  await context.close();
+});
+
+test('Row delete answered with 500 restores the row and says Delete failed.', async () => {
+  const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } }, 500);
+  await page.locator('li[data-id=x1] .row').hover();
+  await page.getByRole('button', { name: 'Delete Weekly sync' }).click();
+  await sleep(450);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Delete failed.').waitFor();
+  assert.equal(await page.getByText('Delete for good?').count(), 0);
+  assert.equal(await page.locator('li[data-id=x1]').count(), 1);
+  await context.close();
+});
+
 test('the profile menu opens, names the user, closes on Escape and outside click, and links Settings', async () => {
   const { context, page } = await signedIn();
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
