@@ -28,7 +28,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
   assert.equal(await page.getByText('Signed in as').count(), 1, 'only inside the menu');
-  assert.equal(await page.locator('p.meta').count(), 0);
+  assert.equal(await page.locator('p.meta').innerText(), '', 'no Signed in as meta line');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.chip').innerText(), 'Queued');
