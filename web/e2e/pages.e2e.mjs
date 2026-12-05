@@ -349,24 +349,24 @@ test('Skip all sends only nulls', async () => {
   await context.close();
 });
 
-test('Done with a summary offers the download and Copy summary; without one it offers Summarize', async () => {
+test('Done with a summary offers the download and Copy output; without one it offers Write output', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
   let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: true, summary: true } };
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
-  await page.route('**/api/recordings/q1/artifacts/summary.md', (route) => route.fulfill({ body: '# Summary', contentType: 'text/markdown' }));
+  await page.route('**/api/recordings/q1/artifacts/output.md', (route) => route.fulfill({ body: '# Summary', contentType: 'text/markdown' }));
   await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
-  assert.match(await page.getByRole('link', { name: 'Download summary' }).getAttribute('href'), /summary\.md$/);
-  assert.equal(await page.getByRole('button', { name: 'Summarize' }).isVisible(), false);
-  await page.getByRole('button', { name: 'Copy summary' }).click();
+  assert.match(await page.getByRole('link', { name: 'Download output' }).getAttribute('href'), /output\.md$/);
+  assert.equal(await page.getByRole('button', { name: 'Write output' }).isVisible(), false);
+  await page.getByRole('button', { name: 'Copy output' }).click();
   await page.getByText('Copied.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-2-summary.png`, fullPage: true });
   current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } };
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.getByRole('button', { name: 'Summarize' }).waitFor();
-  assert.equal(await page.getByRole('link', { name: 'Download summary' }).isVisible(), false);
+  await page.getByRole('button', { name: 'Write output' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Download output' }).isVisible(), false);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-summarize.png`, fullPage: true });
   await context.close();
 });
@@ -407,19 +407,29 @@ test('status card: AwaitingAnswers', async () => {
   await context.close();
 });
 
+test('no visible text says summary in Done, Writing and AwaitingAnswers', async () => {
+  for (const state of ['Done', 'Writing', 'AwaitingAnswers']) {
+    const { context, page } = await view({ state, artifacts: { raw: true, corrected: true, summary: state === 'Done' } });
+    await page.waitForLoadState('networkidle');
+    const text = await page.evaluate(() => document.body.innerText);
+    assert.doesNotMatch(text.replace(/\bProfile\b/g, ''), /summar/i, state);
+    await context.close();
+  }
+});
+
 test('status card: Done with all artifacts, then without a summary', async () => {
   const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, summary: true } });
   assert.ok((await cls(page, 'pipeline')).includes('tone-ok'));
   assert.equal(await page.locator('#steps li.on').count(), 5);
   assert.equal(await page.textContent('#filesHeading'), 'The tattle');
-  for (const n of ['Download summary', 'Download corrected transcript', 'Download raw transcript']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
-  assert.equal(await page.getByRole('button', { name: 'Copy summary' }).isVisible(), true);
+  for (const n of ['Download output', 'Download corrected transcript', 'Download raw transcript']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
+  assert.equal(await page.getByRole('button', { name: 'Copy output' }).isVisible(), true);
   await page.unroute('**/api/recordings/q1');
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, summary: false } } }));
   await page.reload();
-  await page.getByRole('button', { name: 'Summarize' }).waitFor();
+  await page.getByRole('button', { name: 'Write output' }).waitFor();
   assert.equal(await page.textContent('#filesHeading'), 'Files');
-  assert.equal(await page.getByRole('link', { name: 'Download summary' }).isVisible(), false);
+  assert.equal(await page.getByRole('link', { name: 'Download output' }).isVisible(), false);
   await context.close();
 });
 
@@ -583,14 +593,14 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   await context.close();
 });
 
-test('Done with summaryOutdated shows Summarize again and typeDeleted shows its text', async () => {
+test('Done with outputOutdated shows Summarize again and typeDeleted shows its text', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', summaryOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, summary: true } } }));
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, summary: true } } }));
   await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.getByRole('button', { name: 'Summarize again' }).waitFor();
-  await page.getByText('Type deleted, the summary keeps its text.').waitFor();
+  await page.getByRole('button', { name: 'Write output again' }).waitFor();
+  await page.getByText('Type deleted, the output keeps its text.').waitFor();
   await context.close();
 });
 
@@ -649,7 +659,7 @@ test('Delete recording asks in the page, sends DELETE once confirmed and lands o
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Delete recording' }).click();
-  await page.getByText('Delete "Weekly sync"? The audio, the transcript and the summary are removed. This cannot be undone.').waitFor();
+  await page.getByText('Delete "Weekly sync"? The audio, the transcript and the output are removed. This cannot be undone.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-1-confirm.png`, fullPage: true });
   await page.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(deletes.length, 0);

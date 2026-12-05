@@ -70,13 +70,19 @@ public static class TatlRecordings
 
         // Only the names in Served are downloadable. Any other name is 404, so no file name reaches the store from the URL.
         group.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, HttpContext context,
-            [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+            [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts, [FromServices] IOutputTypeRepository? types) =>
         {
             var ct = context.RequestAborted;
             if (!Served.TryGetValue(name, out var contentType) || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
-            if (await artifacts.OpenRead(recording.Tenant, id, name, ct) is not { } stream) return Results.NotFound();
+            var isOutput = name == FinalizeStep.OutputArtifact;
+            // Recordings finished before the rename only have summary.md. The URL stays output.md.
+            var stream = await artifacts.OpenRead(recording.Tenant, id, name, ct)
+                ?? (isOutput ? await artifacts.OpenRead(recording.Tenant, id, FinalizeStep.LegacyOutputArtifact, ct) : null);
+            if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.File(stream, contentType, $"{recording.Title} {name}");
+            if (!isOutput) return Results.File(stream, contentType, $"{recording.Title} {name}");
+            var typeName = recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;
+            return Results.File(stream, contentType, OutputFileName.Of(recording, typeName));
         });
 
         // Only a recording that failed as speech-truncated. The transcript comes from the stored response: no Azure call.
@@ -211,7 +217,7 @@ public static class TatlRecordings
         var type = recording.TypeId is { } typeId && types is not null ? await types.Get(recording.Tenant, typeId, context.RequestAborted) : null;
         node["typeName"] = type?.Name;
         node["typeDeleted"] = recording.TypeId is not null && type is null;
-        node["summaryOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
+        node["outputOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),

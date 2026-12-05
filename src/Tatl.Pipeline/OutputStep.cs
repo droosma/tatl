@@ -31,7 +31,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
     public async Task<string> Fingerprint(StepContext ctx) =>
         ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
 
-    /// <summary>The one hash of type text: the fingerprint and the host's summaryOutdated both use it, on the UTF-8 bytes.</summary>
+    /// <summary>The one hash of type text: the fingerprint and the host's outputOutdated both use it, on the UTF-8 bytes.</summary>
     public static string TypeHash(byte[] typeBytes) => Convert.ToHexString(SHA256.HashData(typeBytes));
 
     // The title is not part of it: the owner edits the title while the pipeline runs.

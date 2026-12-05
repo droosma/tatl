@@ -90,14 +90,14 @@ test('Writing and Finalizing poll', () => {
   assert.equal(viewModel({ state: 'Finalizing' }).poll, true);
 });
 
-test('Done with a summary shows it and no retry; without one it offers Summarize', () => {
+test('Done with a summary shows it and no retry; without one it offers Write output', () => {
   const withSummary = viewModel({ state: 'Done', artifacts: { summary: true } });
   assert.equal(withSummary.showSummary, true);
   assert.equal(withSummary.showRetry, false);
   const without = viewModel({ state: 'Done', artifacts: { summary: false } });
   assert.equal(without.showSummary, false);
   assert.equal(without.showRetry, true);
-  assert.equal(without.retryLabel, 'Summarize');
+  assert.equal(without.retryLabel, 'Write output');
 });
 
 const TABLE = {
@@ -107,7 +107,7 @@ const TABLE = {
   Converting: ['Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1],
   Transcribing: ['Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2],
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
-  Writing: ['Tattling', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
+  Writing: ['Writing', 'Tattling', 'Working out who said what, and who promised what.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
   AwaitingType: ['Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4],
   AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],
@@ -154,10 +154,10 @@ test('AwaitingType has the fairy line and the you tone', () => {
   assert.equal(stateView('AwaitingType').tone, 'you');
 });
 
-test('Done with an outdated summary offers Summarize again', () => {
-  const vm = viewModel({ state: 'Done', summaryOutdated: true, artifacts: { summary: true } });
+test('Done with an outdated summary offers Write output again', () => {
+  const vm = viewModel({ state: 'Done', outputOutdated: true, artifacts: { summary: true } });
   assert.equal(vm.showRetry, true);
-  assert.equal(vm.retryLabel, 'Summarize again');
+  assert.equal(vm.retryLabel, 'Write output again');
 });
 
 test('pose follows the step, and tone you waves', () => {

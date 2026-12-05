@@ -58,6 +58,16 @@ public class ArtifactDownloadTests : IDisposable
         Assert.Equal("hello", await response.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task Output_md_falls_back_to_summary_md_with_the_dated_name()
+    {
+        var r = await Add("summary.md", "# old");
+        var response = await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/artifacts/output.md");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("# old", await response.Content.ReadAsStringAsync());
+        Assert.EndsWith(" - Weekly sync.md", response.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+    }
+
     [Theory]
     [InlineData("transcript.raw.txt", "text/plain; charset=utf-8")]
     [InlineData("transcript.corrected.txt", "text/plain; charset=utf-8")]
