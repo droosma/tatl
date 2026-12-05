@@ -161,7 +161,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
     public async Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct)
     {
         var rows = await db.Database.SqlQuery<SuggestionRow>($"""
-            SELECT 'tag' AS "Kind", v AS "Value", count(DISTINCT r.id)::int AS "Count", max(r.uploaded_at) AS "LastUsedAt"
+            SELECT 'tag' AS kind, v AS value, count(DISTINCT r.id)::int AS count, max(r.uploaded_at) AS last_used_at
             FROM recordings r, unnest(r.tags) AS v WHERE r.provider = {tenant.Provider} AND r.user_id = {tenant.UserId} GROUP BY v
             UNION ALL
             SELECT 'attendee', v, count(DISTINCT r.id)::int, max(r.uploaded_at)
