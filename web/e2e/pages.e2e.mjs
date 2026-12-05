@@ -914,3 +914,45 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   assert.equal(await page.locator('#recordings li').count(), 3);
   await context.close();
 });
+
+const SPEAKING = { ...ASKED, id: 's1', state: 'AwaitingSpeakers', attendees: ['Ann', 'Bob'] };
+const ex = (line) => ({ label: 'Guest-1', line, context: [{ line: line - 1, label: 'Guest-2', text: `before ${line}` }, { line, label: 'Guest-1', text: `said <b>${line}</b>` }, { line: line + 1, label: 'Guest-2', text: `after ${line}` }] });
+const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [
+  { label: 'Guest-1', proposal: { attendee: 'Ann', reason: 'Greets the team' }, saved: null, excerpts: [ex(2), ex(5)], hasMore: true },
+  { label: 'Guest-2', proposal: { attendee: null, reason: 'Unclear' }, saved: 'Bob', excerpts: [{ ...ex(8), label: 'Guest-2' }], hasMore: false },
+] };
+
+test('AwaitingSpeakers shows the carousel and calls the speakers API', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const posts = [];
+  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
+  await page.route('**/api/recordings/s1/speakers', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: SPEAKERS });
+    posts.push(['names', route.request().postDataJSON()]);
+    route.fulfill({ status: 200, body: '' });
+  });
+  await page.route('**/api/recordings/s1/speakers/excerpts?**', (route) => route.fulfill({ json: { excerpts: [ex(9)], hasMore: false } }));
+  await page.route('**/api/recordings/s1/speakers/ask', (route) => { posts.push(['ask', route.request().postDataJSON()]); route.fulfill({ status: 202, body: '' }); });
+  await page.route('**/api/recordings/s1/speakers/skip', (route) => { posts.push(['skip']); route.fulfill({ status: 200, body: '' }); });
+  await page.goto(`${base}/recording.html?id=s1`);
+  await page.getByText('Guest-1 · 1 of 2').waitFor();
+  assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Ann');
+  await page.getByText('Greets the team').waitFor();
+  assert.equal(await page.locator('#labelList b').count(), 0, 'text only');
+  assert.equal(await page.locator('.ctx-line.ref').first().innerText().then((t) => t.includes('said <b>2</b>')), true);
+  await page.getByText('Excerpt 1 of 2').waitFor();
+  await page.getByRole('button', { name: 'Next excerpt' }).click();
+  await page.getByText('Excerpt 2 of 2').waitFor();
+  await page.getByRole('button', { name: 'More excerpts' }).click();
+  await page.getByText('Excerpt 2 of 3').waitFor();
+  await page.getByRole('button', { name: 'Ask Claude again' }).click();
+  await page.getByRole('button', { name: 'Asking Claude…' }).waitFor();
+  await page.getByRole('button', { name: 'Next speaker' }).click();
+  assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
+  await page.getByRole('button', { name: 'Save names' }).click();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await page.waitForFunction(() => document.getElementById('skipNames') && !document.getElementById('skipNames').disabled);
+  assert.deepEqual(posts, [['ask', { label: 'Guest-1', lines: [2, 5, 9] }], ['names', { names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob' } }], ['skip']]);
+  await context.close();
+});

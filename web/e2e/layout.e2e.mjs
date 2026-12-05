@@ -19,6 +19,8 @@ const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: nul
 const TYPES = [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }];
 const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, summary: true } };
 const QUESTIONS = { questions: [{ text: 'Who owns L0002?', context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
+const SPEAKING = { ...ASKING, id: 'p1', state: 'AwaitingSpeakers', attendees: ['Ann', 'Bob'] };
+const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [{ label: 'Guest-1', proposal: { attendee: 'Ann', reason: 'Greets the team' }, saved: null, hasMore: true, excerpts: [{ label: 'Guest-1', line: 2, context: [{ line: 1, label: 'Bob', text: 'hi' }, { line: 2, label: 'Guest-1', text: 'hello all' }, { line: 3, label: 'Bob', text: 'welcome' }] }] }] };
 const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
 
 const STEPS = [
@@ -33,6 +35,7 @@ const pages = [
   ['recording-outdated', '/recording.html?id=f2'],
   ['recording-working', '/recording.html?id=w1'],
   ['recording-questions', '/recording.html?id=a1'],
+  ['recording-speakers', '/recording.html?id=p1'],
   ['recording-awaiting-type', '/recording.html?id=t1'],
   ['recording-done', '/recording.html?id=d1'],
   ['recording-confirm-delete', '/recording.html?id=d1'],
@@ -51,6 +54,8 @@ for (const scheme of ['light', 'dark']) {
       await page.route('**/api/recordings/f2', (route) => route.fulfill({ json: OUTDATED }));
       await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
       await page.route('**/api/recordings/a1', (route) => route.fulfill({ json: ASKING }));
+      await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: SPEAKING }));
+      await page.route('**/api/recordings/p1/speakers', (route) => route.fulfill({ json: SPEAKERS }));
       await page.route('**/api/types', (route) => route.fulfill({ json: TYPES }));
       await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: WAITING }));
       await page.route('**/api/recordings/d1', (route) => route.fulfill({ json: DONE }));

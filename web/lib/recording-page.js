@@ -1,6 +1,7 @@
 import { viewModel, stateView, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from '/lib/questions.js';
+import { labelState, excerptState, namesPayload, startChoice, NOT_ATTENDEE } from '/lib/speakers.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
@@ -72,7 +73,8 @@ const renderStatus = (r) => {
       $('start').disabled = !$('startType').options.length;
     });
   }
-  $('form').hidden = vm.showQuestions;
+  $('form').hidden = vm.showQuestions || r.state === 'AwaitingSpeakers';
+  showSpeakers(r.state === 'AwaitingSpeakers');
   showQuestions(vm.showQuestions);
   clearTimeout(timer);
   if (vm.poll) timer = setTimeout(poll, pollDelay(live.isOpen()));
@@ -213,6 +215,93 @@ $('answersForm').addEventListener('submit', (event) => {
   sendAnswers(answersPayload([...document.querySelectorAll('#questionList textarea')].map((t) => t.value)).answers);
 });
 $('skipAnswers').addEventListener('click', () => sendAnswers(Array(questionCount).fill(null)));
+// Speaker labels, excerpts and Claude's reasons come from the transcript and the model: textContent only.
+let speakerData = null; // { attendees, labels, asking }; null: not loaded
+let labelIndex = 0;
+const excerptAt = {}; // label -> excerpt index
+const choice = {}; // label -> select value
+const sUrl = (p = '') => url() + '/speakers' + p;
+const sendJson = (path, body) => fetch(sUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+const speakerEl = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls ?? '' });
+const button = (text, onclick, cls = '') => Object.assign(speakerEl('button', text, cls), { type: 'button', onclick });
+const drawExcerpt = (l, box) => {
+  const st = excerptState(l.excerpts, excerptAt[l.label]);
+  const ex = l.excerpts[excerptAt[l.label]];
+  box.replaceChildren(
+    speakerEl('strong', st.label),
+    ...ex.context.map((c) => ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line)),
+  );
+  const prev = button('Prev excerpt', () => { excerptAt[l.label]--; drawExcerpt(l, box); });
+  const next = button('Next excerpt', () => { excerptAt[l.label]++; drawExcerpt(l, box); });
+  prev.disabled = !st.canPrev; next.disabled = !st.canNext;
+  const more = button('More excerpts', async () => {
+    const res = await fetch(sUrl(`/excerpts?label=${encodeURIComponent(l.label)}&skip=${l.excerpts.length}`));
+    if (!res.ok) { $('speakersStatus').textContent = 'More excerpts did not load.'; return; }
+    const page = await res.json();
+    l.excerpts.push(...page.excerpts);
+    l.hasMore = page.hasMore;
+    drawExcerpt(l, box);
+  });
+  box.append(speakerEl('div', '', 'actions'));
+  box.lastChild.append(prev, next);
+  if (l.hasMore) box.lastChild.append(more);
+};
+const labelSlide = (l, attendees) => {
+  const div = speakerEl('div', '', 'slide');
+  const box = div.appendChild(speakerEl('div', '', 'ctx-window'));
+  if (l.excerpts.length) { excerptAt[l.label] ??= 0; drawExcerpt(l, box); }
+  const id = 'who-' + l.label.replace(/\W/g, '_');
+  div.appendChild(Object.assign(speakerEl('label', 'Who is ' + l.label + '?'), { htmlFor: id }));
+  const select = Object.assign(document.createElement('select'), { id });
+  select.replaceChildren(...[...attendees, NOT_ATTENDEE].map((n) => new Option(n, n)));
+  select.value = choice[l.label] ??= startChoice(l, attendees);
+  select.addEventListener('change', () => { choice[l.label] = select.value; });
+  div.appendChild(select);
+  if (l.proposal?.reason) div.appendChild(speakerEl('p', l.proposal.reason, 'meta reason-text')).style.fontStyle = 'italic';
+  const asking = speakerData.asking === l.label;
+  const ask = div.appendChild(button(asking ? 'Asking Claude…' : 'Ask Claude again', async () => {
+    ask.disabled = true;
+    const res = await sendJson('/ask', { label: l.label, lines: l.excerpts.map((e) => e.line).slice(0, 20) });
+    if (res.ok) { speakerData.asking = l.label; ask.textContent = 'Asking Claude…'; poll(); } else { ask.disabled = false; $('speakersStatus').textContent = 'Claude was not asked. Try again.'; }
+  }));
+  ask.disabled = speakerData.asking != null;
+  return div;
+};
+const showLabel = (i) => {
+  const labels = speakerData.labels;
+  labelIndex = Math.max(0, Math.min(labels.length - 1, i));
+  const st = labelState(labels, labelIndex);
+  [...$('labelList').children].forEach((el, n) => { el.hidden = n !== labelIndex; });
+  $('labelTitle').textContent = st.title;
+  $('prevLabel').disabled = !st.canPrev;
+  $('nextLabel').disabled = !st.canNext;
+};
+const showSpeakers = async (on) => {
+  $('speakers').hidden = !on;
+  if (!on) { speakerData = null; return; }
+  if (speakerData) return;
+  const res = await fetch(sUrl());
+  if (!res.ok) { $('speakersStatus').textContent = 'The speakers did not load. Reload the page.'; return; }
+  speakerData = await res.json();
+  $('labelList').replaceChildren(...speakerData.labels.map((l) => labelSlide(l, speakerData.attendees)));
+  showLabel(0);
+};
+$('prevLabel').addEventListener('click', () => showLabel(labelIndex - 1));
+$('nextLabel').addEventListener('click', () => showLabel(labelIndex + 1));
+const sendNames = async (path, body) => {
+  $('saveNames').disabled = $('skipNames').disabled = true;
+  try {
+    const res = await sendJson(path, body);
+    $('speakersStatus').textContent = res.ok ? '' : 'The names were not saved. Try again.';
+    if (res.ok) { speakerData = null; await poll(); }
+  } catch {
+    $('speakersStatus').textContent = 'The names were not saved. Try again.';
+  } finally {
+    $('saveNames').disabled = $('skipNames').disabled = false;
+  }
+};
+$('saveNames').addEventListener('click', () => sendNames('', namesPayload(choice)));
+$('skipNames').addEventListener('click', () => sendNames('/skip'));
 $('copyOutput').addEventListener('click', async () => {
   try {
     const res = await fetch(url() + '/artifacts/output.md');

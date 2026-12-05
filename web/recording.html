@@ -30,6 +30,13 @@
   </form>
   <p id="answersStatus" role="alert"></p>
 </section>
+<section id="speakers" class="card" hidden>
+  <h2>Speakers</h2>
+  <div class="carousel-head"><strong id="labelTitle"></strong><span class="actions"><button type="button" id="prevLabel">Prev speaker</button><button type="button" id="nextLabel">Next speaker</button></span></div>
+  <div id="labelList" class="carousel"></div>
+  <div class="actions"><button type="button" id="saveNames" class="primary">Save names</button><button type="button" id="skipNames">Skip</button></div>
+  <p id="speakersStatus" role="status"></p>
+</section>
 <section id="files" class="card" hidden>
   <h2 id="filesHeading">Files</h2>
   <div class="actions"><button id="copyOutput" class="primary" type="button" hidden>Copy output</button></div>
