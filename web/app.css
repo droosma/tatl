@@ -158,6 +158,13 @@ button:disabled { opacity: .6; cursor: default; }
 .chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--tone); background: var(--tone-bg); white-space: nowrap; }
 .orb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone); background: var(--tone-bg); }
 
+/* --- chip editor: removable chips and suggestions, 44 px targets --- */
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chips:empty { display: none; }
+.chip-btn { padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); }
+.chip-btn.suggest { background: transparent; border-style: dashed; }
+.chip-editor .chips, .chip-editor input { margin-bottom: var(--s2); }
+
 /* --- glyphs: <span class="glyph g-done" aria-hidden="true"></span> --- */
 .glyph { flex: none; display: inline-block; width: 24px; height: 24px; background: currentColor; mask: center / contain no-repeat; }
 .g-listening { mask-image: url(/icons/glyph-listening.svg); }

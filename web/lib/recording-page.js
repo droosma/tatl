@@ -1,11 +1,15 @@
 import { viewModel, stateView, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from '/lib/questions.js';
+import { formEditors } from '/lib/chip-editor.js';
+import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 const $ = (id) => document.getElementById(id);
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
+const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions);
+chips.set({});
 const params = new URLSearchParams(location.search);
 const localId = params.get('local');
 let recordingId = params.get('id');
@@ -22,7 +26,7 @@ const payload = () => {
   if (deletedTypeId && p.typeId === deletedTypeId) { delete p.typeId; delete p.clearTypeId; }
   return p;
 };
-const values = () => Object.fromEntries(fields.map((f) => [f, $(f).value]));
+const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...chips.get() });
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
@@ -289,7 +293,8 @@ const show = (r) => {
   $('when').textContent = formatWhen(r.recordedAt ?? r.uploadedAt);
   renderStatus(r);
   const form = toForm(r);
-  for (const f of fields) if (f !== 'locales' && f !== 'type') $(f).value = form[f];
+  for (const f of ['recordedAt', 'title']) $(f).value = form[f];
+  chips.set(form);
   setLocales(form.locales);
   deletedTypeId = r.typeDeleted ? r.typeId : null;
   if (document.activeElement !== $('type')) fillTypes($('type'), form.type);

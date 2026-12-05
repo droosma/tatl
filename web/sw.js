@@ -19,6 +19,8 @@ export const SHELL_FILES = [
   '/lib/add-boot.js',
   '/lib/add-page.js',
   '/lib/add-run.js',
+  '/lib/chip-editor.js',
+  '/lib/chips.js',
   '/lib/claude-expiry.js',
   '/lib/index-boot.js',
   '/lib/index-page.js',

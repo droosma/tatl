@@ -16,14 +16,14 @@ export function localeChoices(stored) {
   return { options: known ? LOCALE_OPTIONS : [...LOCALE_OPTIONS, { value, text: value }], value };
 }
 
-/** Form values (strings) -> PATCH payload. Attendees and tags are comma-separated. */
+/** Form values -> PATCH payload. Attendees and tags are arrays from the chip editors. */
 export function toPayload(values) {
   return {
     recordedAt: values.recordedAt ? new Date(values.recordedAt).toISOString() : null,
     clearRecordedAt: !values.recordedAt,
     title: values.title.trim(),
-    attendees: list(values.attendees),
-    tags: list(values.tags).map((t) => t.toLowerCase()),
+    attendees: values.attendees,
+    tags: values.tags,
     locales: list(values.locales).join(','),
     typeId: values.type || undefined,
     clearTypeId: !values.type,
@@ -53,8 +53,8 @@ export function toForm(recording) {
   return {
     recordedAt: d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '',
     title: recording.title,
-    attendees: recording.attendees.join(', '),
-    tags: recording.tags.join(', '),
+    attendees: recording.attendees,
+    tags: recording.tags,
     locales: recording.locales,
     type: recording.typeId ?? '',
   };

@@ -99,8 +99,14 @@ for (const scheme of ['light', 'dark']) {
     await page.locator('#add').waitFor();
     await page.setInputFiles('#pick', { name: 'Weekly sync 2026-12-01.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(3 * 1048576, 1) });
     await page.waitForURL(/\/add\.html\?local=/);
-    await page.fill('#attendees', 'Ann, Bob');
-    await page.fill('#tags', 'weekly');
+    await page.fill('#attendees', 'Ann');
+    await page.press('#attendees', 'Enter');
+    await page.fill('#attendees', 'Bob');
+    await page.press('#attendees', 'Enter');
+    await page.fill('#tags', 'Weekly');
+    await page.press('#tags', 'Enter');
+    await page.getByRole('button', { name: 'Remove weekly' }).waitFor();
+    assert.equal(page.url().includes('/add.html'), true, 'Enter does not submit the form');
     await page.selectOption('#locales', 'nl-NL');
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/add-${scheme}.png`, fullPage: true });
     await context.close();
@@ -480,6 +486,33 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
   assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
   await context.close();
 });
+
+for (const scheme of ['light', 'dark']) {
+  test(`Details: pick the suggestion Ann, the PATCH has attendees ["Ann"] (${scheme}, 390 px)`, async () => {
+    const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
+    const rec = { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: ['weekly'], locales: 'nl-NL' };
+    let patched;
+    await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [{ value: 'Ann', count: 3, lastUsedAt: '2026-12-01T10:00:00Z' }, { value: 'Anton', count: 1, lastUsedAt: '2026-12-01T10:00:00Z' }] } }));
+    await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [{ value: 'weekly', count: 2, lastUsedAt: '2026-12-01T10:00:00Z' }, { value: 'planning', count: 1, lastUsedAt: '2026-12-01T10:00:00Z' }] } }));
+    await page.route('**/api/recordings/r1', (route) => {
+      if (route.request().method() === 'PATCH') { patched = route.request().postDataJSON(); return route.fulfill({ json: { ...rec, attendees: patched.attendees } }); }
+      return route.fulfill({ json: rec });
+    });
+    await page.goto(`${base}/recording.html?id=r1`);
+    await page.locator('#attendees').fill('an');
+    await page.getByRole('button', { name: 'Add Ann' }).waitFor();
+    await page.locator('#tags').fill('pl');
+    await page.getByRole('button', { name: 'Add planning' }).waitFor();
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/details-chips-${scheme}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Add Ann' }).click();
+    await page.locator('#tags').fill('');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Saved.').waitFor();
+    assert.deepEqual(patched.attendees, ['Ann']);
+    assert.deepEqual(patched.tags, ['weekly']);
+    await context.close();
+  });
+}
 
 test('Types page: list, add, copy and a refused delete', async () => {
   const { context, page } = await signedIn();
