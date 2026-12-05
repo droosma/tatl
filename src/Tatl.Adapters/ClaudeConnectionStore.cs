@@ -12,7 +12,6 @@ public sealed class ClaudeConnectionRow
     public string UserId { get; set; } = "";
     public string ProtectedToken { get; set; } = "";
     public string TokenLast4 { get; set; } = "";
-    public string Model { get; set; } = "";
     public DateTimeOffset SavedAt { get; set; }
 }
 
@@ -20,7 +19,7 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
 {
     public const string Purpose = "Tatl.ClaudeToken.v1";
 
-    public async Task Save(TenantId tenant, string? plainToken, string model, CancellationToken ct)
+    public async Task Save(TenantId tenant, string? plainToken, CancellationToken ct)
     {
         var row = await db.ClaudeConnections.FindAsync([tenant.Provider, tenant.UserId], ct);
         if (row is null)
@@ -33,7 +32,6 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
             db.ClaudeConnections.Add(row = new ClaudeConnectionRow { Provider = tenant.Provider, UserId = tenant.UserId });
         }
 
-        row.Model = model;
         if (plainToken is not null)
         {
             (row.ProtectedToken, row.TokenLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainToken);
@@ -45,7 +43,7 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
 
     public async Task<ClaudeConnection?> Get(TenantId tenant, CancellationToken ct) =>
         await db.ClaudeConnections.AsNoTracking().Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).FirstOrDefaultAsync(ct) is { } r
-            ? new ClaudeConnection(tenant, r.TokenLast4, r.Model, r.SavedAt)
+            ? new ClaudeConnection(tenant, r.TokenLast4, r.SavedAt)
             : null;
 
     public async Task<string?> UnprotectToken(TenantId tenant, CancellationToken ct)

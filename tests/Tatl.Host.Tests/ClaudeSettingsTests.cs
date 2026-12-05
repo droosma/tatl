@@ -16,17 +16,17 @@ public class ClaudeSettingsTests
 
     private sealed class MemoryStore : IClaudeConnectionStore
     {
-        public ConcurrentDictionary<TenantId, (string Token, string Model, DateTimeOffset At)> Rows { get; } = new();
+        public ConcurrentDictionary<TenantId, (string Token, DateTimeOffset At)> Rows { get; } = new();
 
-        public Task Save(TenantId tenant, string? plainToken, string model, CancellationToken ct)
+        public Task Save(TenantId tenant, string? plainToken, CancellationToken ct)
         {
             var old = Rows.TryGetValue(tenant, out var r) ? r : default;
-            Rows[tenant] = plainToken is null ? (old.Token, model, old.At) : (plainToken, model, DateTimeOffset.UtcNow);
+            Rows[tenant] = plainToken is null ? (old.Token, old.At) : (plainToken, DateTimeOffset.UtcNow);
             return Task.CompletedTask;
         }
 
         public Task<ClaudeConnection?> Get(TenantId tenant, CancellationToken ct) =>
-            Task.FromResult(Rows.TryGetValue(tenant, out var r) ? new ClaudeConnection(tenant, r.Token[^4..], r.Model, r.At) : null);
+            Task.FromResult(Rows.TryGetValue(tenant, out var r) ? new ClaudeConnection(tenant, r.Token[^4..], r.At) : null);
 
         public Task<string?> UnprotectToken(TenantId tenant, CancellationToken ct) =>
             Task.FromResult(Rows.TryGetValue(tenant, out var r) ? r.Token : null);
@@ -72,7 +72,7 @@ public class ClaudeSettingsTests
     }
 
     [Fact]
-    public async Task Put_token_without_model_uses_haiku_and_requeues_once_for_the_caller()
+    public async Task Put_token_requeues_once_for_the_caller()
     {
         var (host, store, recordings) = Host();
         using var _h = host;
@@ -82,7 +82,6 @@ public class ClaudeSettingsTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(2, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requeued").GetInt32());
-        Assert.Equal("haiku", store.Rows[One].Model);
         Assert.Equal([One], recordings.Requeued);
     }
 
@@ -107,7 +106,7 @@ public class ClaudeSettingsTests
         Assert.Empty(store.Rows);
 
         await client.PutAsJsonAsync("/api/settings/claude", new { token = Token, model = "sonnet" });
-        Assert.Equal("haiku", store.Rows[One].Model);
+        Assert.True(store.Rows.ContainsKey(One));
     }
 
     [Fact]

@@ -14,12 +14,11 @@ public class CorrectStepTests
     private const string Token = "oauth-token-0123456789abcdef";
     private static readonly TenantId Tenant = new("github", "1");
 
-    private sealed class Connections(bool configured = true, string model = "haiku") : IClaudeConnectionStore
+    private sealed class Connections(bool configured = true) : IClaudeConnectionStore
     {
-        public string Model = model;
-        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task Save(TenantId t, string? p, CancellationToken ct) => Task.CompletedTask;
         public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) =>
-            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", Model, DateTimeOffset.UtcNow) : null);
+            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", DateTimeOffset.UtcNow) : null);
         public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>(configured ? Token : null);
         public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
     }
