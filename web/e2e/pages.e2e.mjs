@@ -728,6 +728,46 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   await context.close();
 });
 
+const FACET_ROWS = [
+  { id: 'a1', title: 'One', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z', tags: ['vertimart', 'weekly'], attendees: ['Ann'] },
+  { id: 'a2', title: 'Two', state: 'Done', uploadedAt: '2026-12-02T10:00:00Z', tags: ['vertimart'], attendees: ['ann', 'Bob'] },
+  { id: 'a3', title: 'Three', state: 'Done', uploadedAt: '2026-12-03T10:00:00Z', tags: ['sales', '<b>x</b>'], attendees: [] },
+];
+
+test('the filter panel lists tags and attendees with counts and filters with AND', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FACET_ROWS);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.deepEqual(await page.locator('#tagFacet label').allInnerTexts(), ['vertimart (2)', '<b>x</b> (1)', 'sales (1)', 'weekly (1)']);
+  assert.equal(await page.locator('#tagFacet b').count(), 0);
+  assert.deepEqual(await page.locator('#attendeeFacet label').allInnerTexts(), ['ann (2)', 'Bob (1)']);
+  await page.getByLabel('vertimart (2)').check();
+  await page.getByLabel('weekly (1)').check();
+  assert.deepEqual(await titles(page), ['One']);
+  assert.equal(new URL(page.url()).search, '?tag=vertimart&tag=weekly');
+  await page.getByLabel('weekly (1)').uncheck();
+  await page.getByLabel('ann (2)').check();
+  assert.deepEqual(await titles(page), ['Two', 'One']);
+  await shot(page, 'filters-facets');
+  await page.goto(`${base}/?tag=gone`);
+  await page.locator('#noMatch').waitFor({ state: 'visible' });
+  assert.equal(await page.getByLabel('gone (0)').isChecked(), true);
+  await context.close();
+});
+
+test('a facet with more than 8 entries shows 8 and Show all', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, [{ id: 't1', title: 'Many', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z', tags: Array.from({ length: 10 }, (_, i) => `tag${i}`) }]);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.locator('#tagFacet label').count(), 8);
+  await page.getByRole('button', { name: 'Show all' }).click();
+  assert.equal(await page.locator('#tagFacet label').count(), 10);
+  assert.equal(await page.getByRole('button', { name: 'Show all' }).count(), 0);
+  await context.close();
+});
+
 test('the filter panel collapses and remembers it', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
   await list(page, FILTER_ROWS);
