@@ -85,6 +85,21 @@ public class CorrectStepTests
     }
 
     [Fact]
+    public async Task Corrections_file_uses_camelCase_keys_for_the_web_page()
+    {
+        var cli = new Cli((_, _) => Ok("L0001: [Guest-1]: fixed"));
+        var (step, ctx, store) = Setup(cli, "[Guest-1]: hello\n");
+        await step.Run(ctx);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(store.Files["transcript.corrections.json"]);
+        var change = doc.RootElement.GetProperty("changes")[0];
+        Assert.Equal(1, change.GetProperty("line").GetInt32());
+        Assert.Contains("hello", change.GetProperty("before").GetString());
+        Assert.Contains("fixed", change.GetProperty("after").GetString());
+        Assert.True(doc.RootElement.TryGetProperty("skipped", out _));
+    }
+
+    [Fact]
     public async Task Call_passes_token_in_the_environment_and_model_in_the_arguments()
     {
         var cli = new Cli((_, stdin) => Ok("L0001: [Guest-1]: fixed"));
