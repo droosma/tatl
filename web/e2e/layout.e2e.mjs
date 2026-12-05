@@ -7,7 +7,7 @@ import { base, browser } from './harness.mjs';
 
 const FAILED = {
   id: 'f1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, failureDetail: null, state: 'Failed', failureReason: 'speech-auth', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z',
-  uploadedAt: '2026-12-01T10:05:00Z', attendees: ['Ann', 'Bob'], tags: ['weekly'], locales: 'nl-NL,en-US',
+  uploadedAt: '2026-12-01T10:05:00Z', attendees: ['Ann', 'Bob', 'Carol'], tags: ['weekly', 'planning'], locales: 'nl-NL,en-US',
 };
 
 // Done, then the locales changed: the page offers "Transcribe again".

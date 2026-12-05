@@ -5,7 +5,7 @@ import { File } from 'node:buffer';
 import * as outbox from './outbox.js';
 import { save, defaultTitle } from './add-page.js';
 
-const values = { title: ' Weekly ', attendees: 'Ann, Bob', tags: 'Plan', locales: 'nl-NL' };
+const values = { title: ' Weekly ', attendees: ['Ann', 'Bob'], tags: ['plan'], locales: 'nl-NL' };
 const fakes = () => {
   const calls = [];
   const api = { patch: async (...a) => calls.push(['patch', ...a]), confirm: async (...a) => calls.push(['confirm', ...a]) };

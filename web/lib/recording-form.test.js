@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { toPayload, toForm, fieldErrors, localeChoices, LOCALE_OPTIONS, typeChoices } from './recording-form.js';
 
 test('toPayload trims and splits attendees and tags', () => {
-  const p = toPayload({ recordedAt: '2026-10-22T14:08', title: '  Oplevering Kozijnen ', attendees: ' Jan ,Piet,, ', tags: ' Vertimart, Kozijnen ,', locales: ' nl-NL ' });
+  const p = toPayload({ recordedAt: '2026-10-22T14:08', title: '  Oplevering Kozijnen ', attendees: ['Jan', 'Piet'], tags: ['vertimart', 'kozijnen'], locales: ' nl-NL ' });
   assert.equal(p.title, 'Oplevering Kozijnen');
   assert.deepEqual(p.attendees, ['Jan', 'Piet']);
   assert.deepEqual(p.tags, ['vertimart', 'kozijnen']);
@@ -12,7 +12,7 @@ test('toPayload trims and splits attendees and tags', () => {
 });
 
 test('toPayload sends an empty list for empty inputs', () => {
-  const p = toPayload({ recordedAt: '', title: 'x', attendees: '', tags: '  ', locales: 'nl-NL' });
+  const p = toPayload({ recordedAt: '', title: 'x', attendees: [], tags: [], locales: 'nl-NL' });
   assert.deepEqual(p.attendees, []);
   assert.deepEqual(p.tags, []);
   assert.equal(p.recordedAt, null);
@@ -22,7 +22,7 @@ test('toPayload sends an empty list for empty inputs', () => {
 test('toForm and toPayload round-trip', () => {
   const rec = { recordedAt: '2026-10-22T14:08:22+02:00', title: 'T', attendees: ['A', 'B'], tags: ['x'], locales: 'nl-NL,en-US' };
   const form = toForm(rec);
-  assert.equal(form.attendees, 'A, B');
+  assert.deepEqual(form.attendees, ['A', 'B']);
   assert.deepEqual(toPayload(form).attendees, ['A', 'B']);
   assert.equal(new Date(toPayload(form).recordedAt).getTime(), new Date('2026-10-22T14:08:22+02:00').getTime());
 });
@@ -51,11 +51,11 @@ test('localeChoices adds an unknown value as an extra option and toPayload keeps
   const c = localeChoices('en-US,de-DE');
   assert.deepEqual(c.options.at(-1), { value: 'en-US,de-DE', text: 'en-US,de-DE' });
   assert.equal(c.options.length, LOCALE_OPTIONS.length + 1);
-  assert.equal(toPayload({ recordedAt: '', title: 'x', attendees: '', tags: '', locales: c.value }).locales, 'en-US,de-DE');
+  assert.equal(toPayload({ recordedAt: '', title: 'x', attendees: [], tags: [], locales: c.value }).locales, 'en-US,de-DE');
 });
 
 test('an empty type clears the type and a chosen type sends typeId', () => {
-  const base = { recordedAt: '', title: 'x', attendees: '', tags: '', locales: 'nl-NL' };
+  const base = { recordedAt: '', title: 'x', attendees: [], tags: [], locales: 'nl-NL' };
   assert.equal(toPayload({ ...base, type: '' }).clearTypeId, true);
   assert.equal(toPayload({ ...base, type: '' }).typeId, undefined);
   const p = toPayload({ ...base, type: 'T1' });
