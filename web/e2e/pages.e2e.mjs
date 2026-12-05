@@ -236,13 +236,93 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
   assert.equal(await page.getByLabel('What is the budget?').count(), 1);
   assert.equal(await page.locator('#form').isVisible(), false);
   assert.equal(await page.locator('#questionList img').count(), 0);
-  await page.getByText('L0002: world').waitFor();
+  await page.locator('.ctx-line', { hasText: 'L0002' }).getByText('world').waitFor();
   await page.getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-1-questions.png`, fullPage: true });
   await page.locator('textarea').first().fill('Ann');
+  await page.getByRole('button', { name: 'Next' }).click();
   await page.getByRole('button', { name: 'Save answers and finish' }).click();
   await page.getByText('Writing it up').first().waitFor();
   assert.deepEqual(posts, [{ answers: ['Ann', null] }]);
+  await context.close();
+});
+
+const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
+const THREE = { questions: ['L0005', 'L0008 and L0009', 'L0012'].map((r, i) => ({ text: `Question about ${r}?`, context: [{ line: 1, text: 'fallback: from questions' }] })) };
+
+const carousel = async (transcriptStatus) => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const posts = [];
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: THREE }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrected.txt', (route) => (transcriptStatus === 200
+    ? route.fulfill({ body: TRANSCRIPT, contentType: 'text/plain' }) : route.fulfill({ status: transcriptStatus, body: '' })));
+  await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 200, body: '' }); });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.locator('#slideLabel', { hasText: 'Question 1 of 3' }).waitFor();
+  return { context, page, posts };
+};
+const labels = (page) => page.locator('.slide:not([hidden]) .ctx-line > span').allTextContents();
+
+test('carousel: Next and Back keep typed text, the last slide saves 3 answers in order', async () => {
+  const { context, page, posts } = await carousel(200);
+  assert.equal(await page.getByRole('button', { name: 'Back' }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: 'Save answers and finish' }).isVisible(), false);
+  assert.equal(await page.locator('.dots .dot').count(), 3);
+  await page.locator('#answer0').fill('one');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  assert.equal(await page.locator('#slideLive').textContent(), 'Question 2 of 3');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'LABEL');
+  assert.equal(await page.locator('.dot.done').count(), 1);
+  await page.locator('#answer1').fill('two');
+  await page.getByRole('button', { name: 'Back' }).click();
+  assert.equal(await page.inputValue('#answer0'), 'one');
+  await page.keyboard.press('ArrowRight'); // focus is on the label, not the textarea
+  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  await page.getByRole('button', { name: 'Next' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Next' }).isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Skip all' }).isVisible(), true);
+  await page.locator('#answer2').fill('three');
+  await page.getByRole('button', { name: 'Save answers and finish' }).click();
+  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
+  await page.waitForTimeout(200);
+  assert.deepEqual(posts, [{ answers: ['one', 'two', 'three'] }]);
+  await context.close();
+});
+
+test('carousel: swipe moves, arrow keys in the textarea do not', async () => {
+  const { context, page } = await carousel(200);
+  const box = await page.locator('.slide:not([hidden]) label').boundingBox();
+  await page.mouse.move(box.x + 200, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 100, box.y + 5, { steps: 4 });
+  await page.mouse.up();
+  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  await page.locator('#answer1').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.textContent('#slideLabel'), 'Question 2 of 3');
+  await context.close();
+});
+
+test('carousel: Earlier and Later move the context window, text stays text', async () => {
+  const { context, page } = await carousel(200);
+  assert.deepEqual(await labels(page), ['L0004', 'L0005', 'L0006']);
+  assert.equal(await page.locator('.slide:not([hidden]) .ctx-line.ref').count(), 1);
+  assert.equal(await page.locator('.slide:not([hidden]) .speaker').first().textContent(), 'Ruben');
+  await page.getByRole('button', { name: 'Earlier' }).click();
+  assert.deepEqual(await labels(page), ['L0001', 'L0002', 'L0003']);
+  await page.getByRole('button', { name: 'Later' }).click();
+  await page.getByRole('button', { name: 'Later' }).click();
+  assert.deepEqual(await labels(page), ['L0007', 'L0008', 'L0009']);
+  await context.close();
+});
+
+test('carousel: a failed transcript fetch still shows the context, without Earlier and Later', async () => {
+  const { context, page } = await carousel(500);
+  await page.locator('.slide:not([hidden]) .ctx-line').getByText('from questions').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Earlier' }).count(), 0);
   await context.close();
 });
 
@@ -310,9 +390,9 @@ test('status card: AwaitingAnswers', async () => {
   await page.getByRole('heading', { name: 'Questions' }).waitFor();
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-attn') && !c.includes('is-busy'));
-  await page.locator('.question').nth(1).waitFor();
+  await page.locator('.slide').nth(1).waitFor({ state: 'attached' });
   assert.equal(await page.textContent('#questionCount'), '2');
-  assert.equal(await page.locator('.question').count(), 2);
+  assert.equal(await page.locator('.slide').count(), 2);
   assert.equal(await page.locator('#form').isVisible(), false);
   await context.close();
 });

@@ -22,9 +22,11 @@
 <section id="questions" class="card" hidden>
   <h2>Questions <span class="count" id="questionCount"></span></h2>
   <form id="answersForm">
-    <div id="questionList"></div>
+    <div class="carousel-head"><strong id="slideLabel"></strong><span id="dots" class="dots" aria-hidden="true"></span></div>
+    <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
+    <div id="questionList" class="carousel"></div>
     <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
-    <div class="actions"><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
+    <div class="actions"><button type="button" id="backSlide">Back</button><button type="button" id="nextSlide" class="primary">Next</button><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
   </form>
   <p id="answersStatus" role="alert"></p>
 </section>
