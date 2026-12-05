@@ -982,3 +982,30 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   assert.deepEqual(posts, [['ask', { label: 'Guest-1', lines: [2, 5, 9] }], ['names', { names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob' } }], ['skip']]);
   await context.close();
 });
+
+test('home list groups by date, reverses, goes flat for title, and redraws after midnight', async () => {
+  const { context, page } = await signedIn();
+  const now = new Date(2026, 11, 9, 12, 0); // Wednesday
+  const at = (days) => new Date(2026, 11, 9 + days, 9, 0).toISOString();
+  const rec = (id, days) => ({ id, title: `R ${id}`, state: 'Done', recordedAt: at(days), uploadedAt: at(days) });
+  await list(page, [rec('a', 0), rec('b', -1), rec('c', -7), rec('d', -40)]);
+  await page.clock.install({ time: now });
+  await page.goto(`${base}/`);
+  await page.locator('.row').first().waitFor();
+  const labels = () => page.locator('.day-head > span:first-child').evaluateAll((e) => e.map((h) => h.firstChild.textContent));
+  assert.deepEqual((await labels()).slice(0, 3), ['Today', 'This week', 'Last week']);
+  assert.equal(await page.locator('.row').count(), 4);
+  await page.goto(`${base}/?sort=recorded-asc`);
+  await page.locator('.row').first().waitFor();
+  assert.equal((await labels()).at(-1), 'Today');
+  await page.goto(`${base}/?sort=title`);
+  await page.locator('.row').first().waitFor();
+  assert.equal(await page.locator('.day-head').count(), 0);
+  assert.equal(await page.locator('.row').count(), 4);
+  await page.goto(`${base}/`);
+  await page.locator('.row').first().waitFor();
+  await page.clock.fastForward(24 * 3600 * 1000);
+  await page.waitForFunction(() => document.querySelector('.day-head').firstChild.firstChild.textContent !== 'Today');
+  assert.equal((await labels())[0], 'This week');
+  await context.close();
+});

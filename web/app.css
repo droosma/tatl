@@ -196,6 +196,22 @@ button:disabled { opacity: .6; cursor: default; }
 .row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
 .rows li + li { border-top: 1px solid var(--hairline); }
 
+/* --- home: pinned title row, date groups with a fairy trail and sticky labels --- */
+.list-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s2) var(--s4); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
+.list-head h1 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-head button { flex: none; white-space: nowrap; }
+.group { position: relative; }
+.group::before { content: ''; position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: var(--hairline); }
+.group:last-of-type::before { bottom: 28px; }
+.groups .rows li + li { border-top: 0; }
+.groups .orb { position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
+.day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + 44px); font-size: var(--fs-small); font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.day-head::before { content: ''; position: absolute; left: calc(var(--s4) + 13px); top: calc(var(--s3) + 3px); width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--border); }
+.group.today .day-head::before { background: var(--glow); border-color: var(--glow); box-shadow: var(--shadow-glow); }
+.day-head .span { margin-left: var(--s2); font-weight: 400; color: var(--muted); }
+.day-head > span:first-child { flex: 1; }
+.day-head .count { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+
 /* --- home: filter panel. Side panel from 900 px, a drawer below --- */
 #noMatch { margin: var(--s5) 0; color: var(--muted); }
 #filters { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); font-size: var(--fs-small); }
@@ -218,7 +234,6 @@ button:disabled { opacity: .6; cursor: default; }
   #filterButton, #filtersClose, #filtersBackdrop { display: none; }
 }
 @media (max-width: 899px) {
-  #filterButton { margin: var(--s3) 0; }
   #filtersToggle { display: none; }
   #filters.collapsed #filtersBody { display: block; }
   #filters {
