@@ -181,7 +181,7 @@ Decided (owner, 2026-12-05; code in `web/lib/date-groups.js`): the home list sho
 
 - Groups, in this order: `today`, `this-week`, `last-week`, `this-month`, `last-month`, then one group per month of this year (`month-YYYY-MM`), then one group per year (`year-YYYY`). The first group that fits wins, so a recording is in one group only. There is no Yesterday group. A group with no rows is hidden. A date after now is in `today`.
 - The week is the ISO week (Monday start). Early in a month, This week and Last week can hold days of the month before.
-- Group date: `recordedAt ?? uploadedAt`. With sort "Newest uploaded", the groups use `uploadedAt`.
+- Group date: `recordedAt ?? uploadedAt`. With sort "Newest uploaded", the groups use `uploadedAt`. `listDate` in `date-groups.js` is the one place that picks it. The groups, the sort, the period filter and the needs-you order all call it.
 - Order: newest on top, in the groups and inside each group. Sort "Oldest recorded" reverses the groups and the rows. Sort "Title A to Z" has no groups. A period filter also removes the groups.
 - Labels: `Today`, `This week`, `Last week`, `This month`, `Last month`, the month name (`October`) or the year (`2025`).
 - Span: the dates that the group covers, clipped by the groups before it and never after today. Today: `Thu 17 Dec`. This week: Monday to yesterday (`14 to 16 Dec`, empty on a Monday). Last week: Monday to Sunday, clipped. This month: the 1st to the day before the first day that an earlier group covers. Last month: the month name when the whole month is in it, else the clipped range (`1 to 22 Nov`). Month and year groups have no span.

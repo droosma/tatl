@@ -136,3 +136,12 @@ test('periodLabel, fromInput and toInputValue', () => {
   assert.equal(toInputValue(parsePeriod('2026-w50')), '2026-W50');
   assert.equal(toInputValue(parsePeriod('2026-m12')), '2026-12');
 });
+
+test('sort compares instants, not ISO text, so offsets do not reorder rows', () => {
+  const rs = [
+    { title: 'later', recordedAt: '2026-12-05T10:00:00Z', uploadedAt: '2026-12-05T10:00:00Z' },
+    { title: 'earlier', recordedAt: '2026-12-05T11:00:00+02:00', uploadedAt: '2026-12-05T11:00:00+02:00' },
+  ];
+  assert.deepEqual(titles(applyQuery(rs, q({ sort: 'recorded' }))), ['later', 'earlier']);
+  assert.deepEqual(needsOrder(rs.map((r) => ({ ...r, state: 'BlockedAuth', id: r.title }))), ['later', 'earlier']);
+});

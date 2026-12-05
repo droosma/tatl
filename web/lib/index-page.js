@@ -1,11 +1,11 @@
 import { stateView, formatWhen } from '/lib/status.js';
-import { dateGroups, rowWhen, msToNextDay } from '/lib/date-groups.js';
+import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
 import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
-const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
+const when = (r) => formatWhen(listDate(r));
 const el = (tag, className, text) => {
   const e = document.createElement(tag);
   e.className = className;
