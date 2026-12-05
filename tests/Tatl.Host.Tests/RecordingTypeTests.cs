@@ -168,4 +168,20 @@ public class RecordingTypeTests : IDisposable
         files["transcript.named.txt"] = "[Ann]: hi"u8.ToArray();
         Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
     }
+
+    [Fact]
+    public async Task View_sets_namedTranscript_and_speakersDone()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        var client = await SignedIn();
+        var view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.False(view.GetProperty("namedTranscript").GetBoolean());
+        Assert.False(view.GetProperty("speakersDone").GetBoolean());
+
+        files["transcript.named.txt"] = [1];
+        steps.Records["speakers"] = new StepRecord(r.Id, "speakers", "f", "x", DateTimeOffset.UtcNow);
+        view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.True(view.GetProperty("namedTranscript").GetBoolean());
+        Assert.True(view.GetProperty("speakersDone").GetBoolean());
+    }
 }

@@ -1,4 +1,4 @@
-import { viewModel, stateView, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, transcriptLinks, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from '/lib/questions.js';
 import { labelState, excerptState, namesPayload, startChoice, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -43,7 +43,7 @@ const renderStatus = (r) => {
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
   [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
-  $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showOutput);
+  $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showOutput || (r.state === 'Done' && r.speakersDone));
   $('filesHeading').textContent = vm.showOutput ? 'The tattle' : 'Files';
   $('retry').hidden = !vm.showRetry;
   $('retry').textContent = vm.retryLabel;
@@ -57,8 +57,13 @@ const renderStatus = (r) => {
   }
   $('download').hidden = !vm.showRawDownload;
   $('download').href = url() + '/artifacts/transcript.raw.txt';
-  $('downloadCorrected').hidden = !vm.showCorrectedDownload;
-  $('downloadCorrected').href = url() + '/artifacts/transcript.corrected.txt';
+  const [main, plain] = vm.showCorrectedDownload ? transcriptLinks(r) : [];
+  $('downloadCorrected').hidden = !main;
+  if (main) $('downloadCorrected').href = `${url()}/artifacts/${main.href}`;
+  $('downloadPlain').hidden = !plain;
+  if (plain) $('downloadPlain').href = `${url()}/artifacts/${plain.href}`;
+  $('reopenSpeakers').hidden = !(r.state === 'Done' && r.speakersDone);
+  $('outdated').hidden = !(r.state === 'Done' && r.outputOutdated);
   showCorrections(vm.showCorrectedDownload);
   $('downloadOutput').hidden = !vm.showOutput;
   $('downloadOutput').href = url() + '/artifacts/output.md';
@@ -327,6 +332,16 @@ $('start').addEventListener('click', async () => {
     if (res.ok) show(await res.json());
   } finally {
     $('start').disabled = false;
+  }
+});
+$('reopenSpeakers').addEventListener('click', async () => {
+  $('reopenSpeakers').disabled = true;
+  try {
+    const res = await fetch(url() + '/speakers/reopen', { method: 'POST' });
+    $('status').textContent = res.ok ? '' : 'Match speakers again failed.';
+    if (res.ok) await poll();
+  } finally {
+    $('reopenSpeakers').disabled = false;
   }
 });
 $('accept').addEventListener('click', async () => {
