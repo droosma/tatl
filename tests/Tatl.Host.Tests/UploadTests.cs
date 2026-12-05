@@ -44,6 +44,8 @@ public sealed class MemoryRecordings : IRecordingRepository
         Items[id] = r with { State = state, FailureReason = reason, FailureDetail = detail };
         return Task.FromResult(true);
     }
+    public Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct) =>
+        Task.FromResult(Tatl.Core.Suggestions.Of(Items.Values.Where(r => r.Tenant == tenant)));
     public Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
         Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant && Items.TryRemove(id, out _));
     public Task QueueUploaded(Recording recording, CancellationToken ct) => SetState(recording.Id, RecordingState.Queued, null, null, null, ct);

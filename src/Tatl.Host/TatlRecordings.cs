@@ -43,8 +43,19 @@ public static class TatlRecordings
 
     private const int MaxAnswerLength = 2000;
 
+    private static void MapSuggestions(WebApplication app, string name, Func<Suggestions, IReadOnlyList<Suggestion>> pick) =>
+        app.MapGet($"/api/{name}", async (HttpContext context, [FromServices] IRecordingRepository repository) =>
+        {
+            var suggestions = await repository.Suggestions(Tenant(context), context.RequestAborted);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new Dictionary<string, object> { [name] = pick(suggestions) }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        }).RequireAuthorization(TatlAuth.AllowedPolicy);
+
     public static void MapTatlRecordings(this WebApplication app)
     {
+        MapSuggestions(app, "tags", s => s.Tags);
+        MapSuggestions(app, "attendees", s => s.Attendees);
+
         var group = app.MapGroup("/api/recordings").RequireAuthorization(TatlAuth.AllowedPolicy);
 
         group.MapGet("", async (HttpContext context, [FromServices] IRecordingRepository repository) =>

@@ -10,6 +10,7 @@ public class PipelineTests
     {
         public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public readonly ConcurrentDictionary<Guid, Recording> Items = new();
+        public Task<Suggestions> Suggestions(TenantId t, CancellationToken ct) => throw new NotSupportedException();
         public readonly List<RecordingState> States = [];
         public Task Add(Recording r, CancellationToken ct) { Items[r.Id] = r; return Task.CompletedTask; }
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == t ? r : null);

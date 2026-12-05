@@ -633,4 +633,30 @@ public class PostgresTests : IAsyncLifetime
         Assert.Null((await repo.Get(tenant, recording.Id, default))!.TypeId);
         Assert.Equal(DeleteOutcome.Deleted, (await types.Delete(tenant, type.Id, default)).Outcome);
     }
+
+    [Fact]
+    public async Task Suggestions_query_matches_the_fake_on_a_seeded_set()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repo = new PostgresRecordingRepository(db);
+        var t0 = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
+        var mine = TenantId.Parse("github:1");
+        var seeded = new[]
+        {
+            Rec(mine, t0, ["Ann"], ["weekly"]), Rec(mine, t0.AddDays(1), ["ann", "Bob"], ["weekly", "sales"]),
+            Rec(mine, t0.AddDays(2), ["Ann"], []), Rec(TenantId.Parse("github:2"), t0, ["Zed"], ["secret"]),
+        };
+        foreach (var r in seeded) await repo.Add(r, default);
+        var actual = await repo.Suggestions(mine, default);
+        var expected = Suggestions.Of(seeded.Where(r => r.Tenant == mine));
+        Assert.Equal(expected.Tags, actual.Tags);
+        Assert.Equal(expected.Attendees, actual.Attendees);
+        Assert.Equal(["weekly", "sales"], actual.Tags.Select(t => t.Value));
+        Assert.Equal(new Suggestion("Ann", 3, t0.AddDays(2)), actual.Attendees[0]);
+
+        static Recording Rec(TenantId tenant, DateTimeOffset at, string[] attendees, string[] tags) =>
+            new(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 1, at, null, "t", attendees, tags, "nl-NL", RecordingState.Uploaded, null);
+    }
 }
