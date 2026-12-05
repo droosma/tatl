@@ -193,11 +193,26 @@ nav a { padding: 0 var(--s2); }
 .steps li { height: 6px; border-radius: var(--r-pill); background: var(--surface-2); }
 .steps li.on { background: var(--tone, var(--info)); }
 .is-busy .fairy { animation: bob var(--bob) ease-in-out infinite; }
+.is-busy.pose-listen .fairy { animation: listen 3s ease-in-out infinite; transform-origin: 50% 80%; }
+.is-busy.pose-scribble .fairy { animation: scribble .6s ease-in-out infinite; }
+.is-busy.pose-scribble .steps li.now { animation: shimmer 1.2s linear infinite; background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / .6), transparent); background-size: 60% 100%; background-repeat: no-repeat; }
+.is-busy.pose-scroll .fairy { animation: lean 2.6s ease-in-out infinite; }
+.is-busy.pose-scroll .steps li.now { animation: sparkle 1.6s ease-in-out infinite; background-image: radial-gradient(circle, var(--glow) 0 3px, transparent 4px); background-size: 12px 100%; background-repeat: no-repeat; }
+.pose-wave .fairy { animation: wave 1s ease-in-out infinite, pulse 2s ease-in-out infinite; }
+.pose-loop .fairy { animation: loop 1.2s ease-in-out 1 both; }
+@keyframes listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-8deg); } }
+@keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes shimmer { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@keyframes lean { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(2px) scale(1.12); } }
+@keyframes sparkle { from { background-position: 0 0; } to { background-position: 100% 0; } }
+@keyframes wave { 0%, 100% { rotate: -6deg; } 50% { rotate: 6deg; } }
+@keyframes pulse { 50% { filter: drop-shadow(0 0 18px rgb(255 214 107 / 1)); } }
+@keyframes loop { to { transform: rotate(360deg); } }
 .is-busy .steps li.now { animation: blink var(--bob) ease-in-out infinite; }
 @keyframes bob { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px) rotate(-3deg); } }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
-  .is-busy .fairy, .is-busy .steps li.now { animation: none; }
+  .is-busy .fairy, .is-busy .steps li.now, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
   button:active, .btn:active { transform: none; }
 }
 
