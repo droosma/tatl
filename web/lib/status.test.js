@@ -6,16 +6,16 @@ const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'sp
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-auth' });
-  assert.deepEqual(vm, { ...stateView('Failed'), busy: false, reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showSummary: false, poll: false });
+  assert.deepEqual(vm, { ...stateView('Failed'), busy: false, reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: false });
 });
 
 test('Done with both artifacts shows both downloads and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showSummary: false, poll: false });
+  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showOutput: false, poll: false });
 });
 
 test('reasonView covers every code with text', () => {
@@ -90,12 +90,12 @@ test('Writing and Finalizing poll', () => {
   assert.equal(viewModel({ state: 'Finalizing' }).poll, true);
 });
 
-test('Done with a summary shows it and no retry; without one it offers Write output', () => {
-  const withSummary = viewModel({ state: 'Done', artifacts: { summary: true } });
-  assert.equal(withSummary.showSummary, true);
-  assert.equal(withSummary.showRetry, false);
-  const without = viewModel({ state: 'Done', artifacts: { summary: false } });
-  assert.equal(without.showSummary, false);
+test('Done with an output shows it and no retry; without one it offers Write output', () => {
+  const withOutput = viewModel({ state: 'Done', artifacts: { output: true } });
+  assert.equal(withOutput.showOutput, true);
+  assert.equal(withOutput.showRetry, false);
+  const without = viewModel({ state: 'Done', artifacts: { output: false } });
+  assert.equal(without.showOutput, false);
   assert.equal(without.showRetry, true);
   assert.equal(without.retryLabel, 'Write output');
 });
@@ -155,8 +155,8 @@ test('AwaitingType has the fairy line and the you tone', () => {
   assert.equal(stateView('AwaitingType').tone, 'you');
 });
 
-test('Done with an outdated summary offers Write output again', () => {
-  const vm = viewModel({ state: 'Done', outputOutdated: true, artifacts: { summary: true } });
+test('Done with an outdated output offers Write output again', () => {
+  const vm = viewModel({ state: 'Done', outputOutdated: true, artifacts: { output: true } });
   assert.equal(vm.showRetry, true);
   assert.equal(vm.retryLabel, 'Write output again');
 });

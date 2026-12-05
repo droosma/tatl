@@ -2,7 +2,7 @@ using Tatl.Pipeline;
 
 namespace Tatl.Pipeline.Tests;
 
-public sealed class SummaryTextTests
+public sealed class OutputTextTests
 {
     [Fact]
     public void Split_keeps_overlap_and_line_labels()
@@ -35,7 +35,7 @@ public sealed class SummaryTextTests
             2. [MATERIAL] Was the migration approved or proposed? **Why this matters**: it changes the decision status.
             """;
         Assert.Equal(["Was the migration approved or proposed? **Why this matters**: it changes the decision status."],
-            SummaryText.ExtractQuestions(summary));
+            OutputText.ExtractQuestions(summary));
     }
 
     [Fact]
@@ -49,14 +49,14 @@ public sealed class SummaryTextTests
             [IDENTITY] 3. Are Kees and Koos the same person?
             """;
         Assert.Equal(["What were Bas's other concerns?", "Is the company name FettyMart or Vertimart?", "Are Kees and Koos the same person?"],
-            SummaryText.ExtractQuestions(summary));
+            OutputText.ExtractQuestions(summary));
     }
 
     [Fact]
     public void Missing_or_empty_section_gives_no_questions()
     {
-        Assert.Empty(SummaryText.ExtractQuestions("# Summary\n\nText."));
-        Assert.Empty(SummaryText.ExtractQuestions("## Clarification Questions\n\nNo clarification needed.\n"));
+        Assert.Empty(OutputText.ExtractQuestions("# Summary\n\nText."));
+        Assert.Empty(OutputText.ExtractQuestions("## Clarification Questions\n\nNo clarification needed.\n"));
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class SummaryTextTests
 
             1. Garbled phrase.
             """;
-        var cleaned = SummaryText.RemoveQuestionsSection(summary);
+        var cleaned = OutputText.RemoveQuestionsSection(summary);
         Assert.DoesNotContain("Clarification Questions", cleaned);
         Assert.DoesNotContain("Unmarked question", cleaned);
         Assert.Contains("Transcript Quality Review", cleaned);
@@ -82,7 +82,7 @@ public sealed class SummaryTextTests
     [Fact]
     public void Question_context_expands_line_reference()
     {
-        var lines = SummaryText.QuestionContext("What does \"Friese Decolleren\" refer to (L0002)?",
+        var lines = OutputText.QuestionContext("What does \"Friese Decolleren\" refer to (L0002)?",
             "first line\nambiguous phrase\nthird line\nfourth line");
         Assert.Equal([1, 2, 3], lines.Select(l => l.Line));
         Assert.Equal("ambiguous phrase", lines[1].Text);
@@ -91,9 +91,9 @@ public sealed class SummaryTextTests
     [Fact]
     public void Question_context_is_empty_without_reference_and_skips_bad_or_repeated_ranges()
     {
-        Assert.Empty(SummaryText.QuestionContext("Who owns this action?", "one line"));
-        Assert.Empty(SummaryText.QuestionContext("Where (L0009)?", "one line"));
-        Assert.Equal(3, SummaryText.QuestionContext("(L0002) and (L0002)", "a\nb\nc\nd").Count);
+        Assert.Empty(OutputText.QuestionContext("Who owns this action?", "one line"));
+        Assert.Empty(OutputText.QuestionContext("Where (L0009)?", "one line"));
+        Assert.Equal(3, OutputText.QuestionContext("(L0002) and (L0002)", "a\nb\nc\nd").Count);
     }
 
     [Theory]
@@ -102,10 +102,10 @@ public sealed class SummaryTextTests
     [InlineData("I don't know")]
     [InlineData("weet ik niet")]
     [InlineData("geen idee")]
-    public void Unknown_answers_are_detected(string answer) => Assert.True(SummaryText.IsUnknownAnswer(answer));
+    public void Unknown_answers_are_detected(string answer) => Assert.True(OutputText.IsUnknownAnswer(answer));
 
     [Fact]
-    public void Real_answer_is_not_unknown() => Assert.False(SummaryText.IsUnknownAnswer("It needs approval"));
+    public void Real_answer_is_not_unknown() => Assert.False(OutputText.IsUnknownAnswer("It needs approval"));
 
     [Fact]
     public void Coordinates_are_removed_from_durable_summary()
@@ -120,7 +120,7 @@ public sealed class SummaryTextTests
 
             [IDENTITY] 1. Are Kees and Koos distinct?
             """;
-        var cleaned = SummaryText.RemoveCoordinates(summary);
+        var cleaned = OutputText.RemoveCoordinates(summary);
         Assert.DoesNotContain("Evidence", cleaned);
         Assert.DoesNotMatch(@"L\d{4}", cleaned);
         Assert.Contains("| 1 | Move repository |", cleaned);

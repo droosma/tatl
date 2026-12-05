@@ -1,4 +1,4 @@
-# Handoff: Tatl — self-hosted meeting transcription and summary
+# Handoff: Tatl — self-hosted meeting transcription and output
 
 > **Last updated:** 2026-12-04
 > **Iteration:** 1
@@ -20,10 +20,10 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
 **Success criteria for v1 (proposed, not confirmed by the owner):**
 - [ ] Share an audio file from Android to the installed PWA. The upload survives a lost connection.
 - [ ] Edit recorded-at (parsed from the file name), title, attendees and tags.
-- [ ] The worker runs Convert → Transcribe → Correct → Summarize without a manual step.
+- [ ] The worker runs Convert → Transcribe → Correct → Output without a manual step.
 - [ ] A failed or rerun job skips steps whose artifacts are still valid.
-- [ ] The task page shows the clarification questions. Answers go into the final summary.
-- [ ] Download or copy `transcript.md` and `summary.md`.
+- [ ] The task page shows the clarification questions. Answers go into the final output.
+- [ ] Download or copy `transcript.md` and `output.md`.
 - [ ] GitHub login. Data, prompts, tags and the Azure connection are per GitHub user.
 
 **Out of scope now:** live recording in the PWA, voice-based speaker ID, team tenants, agentic actions on the vault.
@@ -33,13 +33,13 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
 ## Current state
 
 - **Repo:** https://github.com/droosma/tatl (private), branch `main`.
-- **Output types:** done in code (2026-12-04). Prompt layers: base layer plus the owner's type text, joined by `SummaryPrompts.Compose`. `AwaitingType` is the wait for a type (none chosen, or the type was deleted). A type in use before Summarize cannot be deleted. Finished recordings keep their summary and show `typeDeleted`. `summaryOutdated` compares the hash of the stored `type.md` with the current type text. Details: `DESIGN.md`, "Pipeline as a state machine". The live Claude test (`Backend=Claude`) did not run in the audit: no token in that environment.
-- **Slice 3 (Summarize):** done in code. The pipeline is Convert, Transcribe, Correct, Summarize, Finalize, then `Done` (owner, 2026-12-04). `AwaitingAnswers` is a pause between Summarize and Finalize. The task page shows the questions and then the summary (download and copy). The summary model is the `output` step setting, default `sonnet` (#230 audit; the worker setting `Pipeline:SummaryModel` no longer exists). This replaces for now the 2026-12-03 decision that the summary moves to groups. The Correct step (slice 2) uses the per-user token and model. Missing or rejected token gives `BlockedAuth`. A usage limit gives `BlockedQuota` and the job is deferred one hour. The deploy scripts for a Proxmox LXC are in `deploy/proxmox/`. Live tests: see `README.md`, "Live Claude tests".
+- **Output types:** done in code (2026-12-04). Prompt layers: base layer plus the owner's type text, joined by `OutputPrompts.Compose`. `AwaitingType` is the wait for a type (none chosen, or the type was deleted). A type in use before Writing cannot be deleted. Finished recordings keep their output and show `typeDeleted`. `outputOutdated` compares the hash of the stored `type.md` with the current type text. Details: `DESIGN.md`, "Pipeline as a state machine". The live Claude test (`Backend=Claude`) did not run in the audit: no token in that environment.
+- **Slice 3 (Output):** done in code. The pipeline is Convert, Transcribe, Correct, Output, Finalize, then `Done` (owner, 2026-12-04). `AwaitingAnswers` is a pause between Output and Finalize. The running state of Output is `Writing`. The task page shows the questions and then the output (download and copy). The output model is the `output` step setting, default `sonnet` (#230 audit; the worker setting `Pipeline:SummaryModel` no longer exists). This replaces for now the 2026-12-03 decision that the output moves to groups. The Correct step (slice 2) uses the per-user token and model. Missing or rejected token gives `BlockedAuth`. A usage limit gives `BlockedQuota` and the job is deferred one hour. The deploy scripts for a Proxmox LXC are in `deploy/proxmox/`. Live tests: see `README.md`, "Live Claude tests".
 - **Web (night fairy design, #138 audit):** the pages use the night fairy look. Tokens and components live only in `web/app.css`. `docs/design/tokens.css` and `components.css` copy its two blocks (`python3 docs/design/build.py`). Icons live in `web/icons` (SVG as in `docs/design/icons`, plus PNG). State texts live only in `stateView` and `reasonView` (`web/lib/status.js`). `formatWhen` is the one date format. All art is original. Do not add game quotes or Nintendo art.
 - **Add, install and offline (#158 audit):** the add screen is `web/add.html`. `AwaitingDetails` holds a recording until the owner presses Save (PATCH, then confirm). After 10 minutes the sweeper confirms it without details (`UploadSweeper.StaleAfter`). The page (`web/lib/upload.js`) and the service worker (`web/sw.js`) send details through one function, `sendMetadata` in `web/lib/sync.js`. `SHELL_FILES` in `web/sw.js` must list every page; `web/lib/sw-shell.test.js` checks it.
 - **Live updates (#171 audit):** `GET /api/live` is a WebSocket (`src/Tatl.Host/TatlLive.cs`, `LiveHub`). It needs a signed-in, allow-listed user and a same-origin `Origin`. One loop reads recording states each second and sends `{type:"state",id,state,step}` to the sockets of the same tenant only for changes after the first read. It closes a socket whose user lost access. The browser side is `web/lib/live.js` (`connectLive`: backoff, sleeps while the page is hidden). The home list and recording page poll as a fallback: `pollDelay` gives 30 s with an open socket and 5 s without. The step table is `RecordingSteps.Of` and the `step` column of `stateView` in `web/lib/status.js`; `LiveTests` keeps them equal. Sign-out posts a form, the page unloads and the browser closes the socket. The proxy (Nginx Proxy Manager) must have "Websockets Support" on for the live host. The audit could not reach the proxy; the CoS must confirm it.
 - **Code (slice 1):** slice 1 and its hardening (#38, audit #50) are complete. The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
-- **Step names:** `convert`, `transcribe`, `correct`, `speakers`, `output` and `finalize`. Steps with settings (model, enabled): `correct`, `speakers`, `output`, from `PipelineStepCatalog`. `TranscriptChain` picks the newest transcript: named, corrected, raw (#230 audit). **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`, `correct.state.json`, `transcript.corrections.json`, `transcript.corrected.txt`, `transcript.named.txt`, `summarize.state.json`, `summary.draft.md`, `answers.json`, `summary.md`.
+- **Step names:** `convert`, `transcribe`, `correct`, `speakers`, `output` and `finalize`. Steps with settings (model, enabled): `correct`, `speakers`, `output`, from `PipelineStepCatalog`. `TranscriptChain` picks the newest transcript: named, corrected, raw (#230 audit). **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`, `correct.state.json`, `transcript.corrections.json`, `transcript.corrected.txt`, `transcript.named.txt`, `output.state.json`, `output.draft.md`, `answers.json`, `output.md`. Legacy names `summary.draft.md` and `summary.md` are still read. The download name is `<date> - <title> - <type>.md`. An output type has an optional status line, shown as `writingLine` in state `Writing` (#222). The rename audit is #223: `git grep -i summar` lists only the allowed leftovers.
 - **Smoke runbook** (owner):
   1. Follow `README.md`: `.env`, `docker compose up -d`, a Data Protection PFX, `Storage__DataRoot`, GitHub OAuth app with the tunnel callback URL. Set `Auth__AllowedUsers=github:<your numeric id>`.
   2. Start the host once (it migrates in Development), then the worker. Both need the same PFX and data root.
@@ -102,7 +102,7 @@ Not confirmed. A thin path through every layer, with the stack still to choose:
 4. Worker with the state machine and artifact store. Steps Convert and Transcribe only, with key auth (option B) to start.
 5. Task page with status and the raw transcript download.
 
-Correction, summary, questions, tags and the vault follow in later slices.
+Correction, output, questions, tags and the vault follow in later slices.
 
 ---
 
@@ -117,5 +117,5 @@ Correction, summary, questions, tags and the vault follow in later slices.
 ## User preferences observed
 
 - Wants less manual work between the phone and the vault.
-- Wants steps that can be tweaked (correction and summary prompts) and reruns that do not repeat expensive work.
+- Wants steps that can be tweaked (correction and output prompts) and reruns that do not repeat expensive work.
 - Wants clarification questions on a web page, not in a terminal.

@@ -133,7 +133,7 @@ public static class TatlRecordings
             var (questions, transcript) = await ReadQuestions(recording, artifacts, ct);
             return Results.Ok(new
             {
-                questions = questions.Select(q => new { text = q, context = SummaryText.QuestionContext(q, transcript).Select(c => new { line = c.Line, text = c.Text }) }),
+                questions = questions.Select(q => new { text = q, context = OutputText.QuestionContext(q, transcript).Select(c => new { line = c.Line, text = c.Text }) }),
             });
         });
 
@@ -148,10 +148,10 @@ public static class TatlRecordings
             if (answers.Any(a => a?.Length > MaxAnswerLength)) return Results.BadRequest();
             var draft = await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact);
             var transcript = Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct));
-            var questions = SummaryText.ExtractQuestions(Encoding.UTF8.GetString(draft));
+            var questions = OutputText.ExtractQuestions(Encoding.UTF8.GetString(draft));
             if (answers.Count != questions.Count) return Results.BadRequest();
             var items = questions.Zip(answers)
-                .Where(p => !string.IsNullOrWhiteSpace(p.Second) && !SummaryText.IsUnknownAnswer(p.Second))
+                .Where(p => !string.IsNullOrWhiteSpace(p.Second) && !OutputText.IsUnknownAnswer(p.Second))
                 .Select(p => new AnswerItem(WithContext(p.First, transcript), p.Second!.Trim())).ToList();
             await artifacts.Write(tenant, id, FinalizeStep.AnswersArtifact,
                 new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items))), ct);
@@ -185,10 +185,10 @@ public static class TatlRecordings
         {
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
-            // A Done recording runs again only when its transcript or its type text changed since the snapshot, or it has no summary yet.
+            // A Done recording runs again only when its transcript or its type text changed since the snapshot, or it has no output yet.
             if (recording.State == RecordingState.Done && await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact)
                 && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted)
-                && !await SummaryOutdated(recording, artifacts, types, context.RequestAborted)
+                && !await OutputOutdated(recording, artifacts, types, context.RequestAborted)
                 && !await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted))
                 return Results.Conflict();
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
@@ -345,7 +345,7 @@ public static class TatlRecordings
     }
 
     /// <summary>True when the recording is Done and the SHA-256 of its stored type.md differs from that of the current type text. No Claude call.</summary>
-    internal static async Task<bool> SummaryOutdated(Recording recording, IArtifactStore artifacts, IOutputTypeRepository? types, CancellationToken ct)
+    internal static async Task<bool> OutputOutdated(Recording recording, IArtifactStore artifacts, IOutputTypeRepository? types, CancellationToken ct)
     {
         if (recording.State != RecordingState.Done || recording.TypeId is not { } typeId || types is null
             || await types.Get(recording.Tenant, typeId, ct) is not { } type
@@ -366,13 +366,13 @@ public static class TatlRecordings
         node["typeName"] = type?.Name;
         node["writingLine"] = type?.StatusLine is { Length: > 0 } s ? s : $"Writing {type?.Name ?? "output"}";
         node["typeDeleted"] = recording.TypeId is not null && type is null;
-        node["outputOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted)
+        node["outputOutdated"] = await OutputOutdated(recording, artifacts, types, context.RequestAborted)
             || await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),
             ["corrected"] = await Exists(recording, artifacts, context.RequestAborted, CorrectStep.CorrectedArtifact),
-            ["summary"] = await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact),
+            ["output"] = await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact),
         };
         return Results.Json(node, statusCode: 200);
     }
@@ -387,14 +387,14 @@ public static class TatlRecordings
     }
 
     private static async Task<(IReadOnlyList<string> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
-        (SummaryText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
+        (OutputText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
             Encoding.UTF8.GetString(await ReadAll(recording, CorrectStep.CorrectedArtifact, artifacts, ct)));
 
     /// <summary>The CLI's add_transcript_context format: the question, then one "Transcript context:" block per run of lines.</summary>
     private static string WithContext(string question, string transcript)
     {
         var blocks = new List<List<ContextLine>>();
-        foreach (var line in SummaryText.QuestionContext(question, transcript))
+        foreach (var line in OutputText.QuestionContext(question, transcript))
             if (blocks.Count > 0 && blocks[^1][^1].Line + 1 == line.Line) blocks[^1].Add(line);
             else blocks.Add([line]);
         return question + string.Concat(blocks.Select(b =>

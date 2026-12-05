@@ -80,22 +80,22 @@ export function viewModel(recording) {
   if (truncated && typeof recording.failureDetail === 'number') {
     reason.text = `Speech covers ${Math.round(recording.failureDetail * 100)}% of the recording. ${reason.text}`;
   }
-  const noSummary = recording.state === 'Done' && recording.artifacts?.summary === false;
+  const noOutput = recording.state === 'Done' && recording.artifacts?.output === false;
   const outdated = recording.state === 'Done' && recording.outputOutdated === true;
   const poll = !FINAL.includes(recording.state);
   return {
     ...stateView(recording.state),
     busy: poll,
     reason,
-    showRetry: failed || blocked || recording.transcriptOutdated === true || noSummary || outdated,
-    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write output again' : noSummary ? 'Write output' : 'Retry',
+    showRetry: failed || blocked || recording.transcriptOutdated === true || noOutput || outdated,
+    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write output again' : noOutput ? 'Write output' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
     showAccept: truncated,
     showRawDownload: recording.artifacts?.raw === true,
     showCorrectedDownload: recording.artifacts?.corrected === true,
     showQuestions: recording.state === 'AwaitingAnswers',
-    showSummary: recording.artifacts?.summary === true,
+    showOutput: recording.artifacts?.output === true,
     poll,
   };
 }

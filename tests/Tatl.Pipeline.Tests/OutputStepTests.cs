@@ -52,11 +52,11 @@ public class OutputStepTests
 
     private static string Prompt(IReadOnlyList<string> args) => args[args.ToList().IndexOf("--system-prompt") + 1];
 
-    private static ClaudeCliResult Normal(int n, IReadOnlyList<string> args, string stdin) => Ok(Prompt(args) == SummaryPrompts.Audit ? "AUDITED" : "reply");
+    private static ClaudeCliResult Normal(int n, IReadOnlyList<string> args, string stdin) => Ok(Prompt(args) == OutputPrompts.Audit ? "AUDITED" : "reply");
 
     private const string DefaultTypeText = "Write minutes.";
-    private static readonly string MeetingDraft = SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType);
-    private static readonly string DefaultDraft = SummaryPrompts.Compose(SummaryPrompts.Base, DefaultTypeText);
+    private static readonly string MeetingDraft = OutputPrompts.Compose(OutputPrompts.Base, OutputPrompts.MeetingType);
+    private static readonly string DefaultDraft = OutputPrompts.Compose(OutputPrompts.Base, DefaultTypeText);
 
     private sealed class Types(params OutputType[] items) : IOutputTypeReader
     {
@@ -107,7 +107,7 @@ public class OutputStepTests
         await step.Run(ctx);
         Assert.Equal("Write a haiku.", Encoding.UTF8.GetString(atFirstCall!));
         var draft = Prompt(cli.Calls[1].Args);
-        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, "Write a haiku."), draft);
+        Assert.Equal(OutputPrompts.Compose(OutputPrompts.Base, "Write a haiku."), draft);
         Assert.EndsWith("Write a haiku.\n", draft);
         Assert.Contains("Write a haiku.", cli.Calls[2].Stdin);
     }
@@ -140,11 +140,11 @@ public class OutputStepTests
         Assert.Equal("output.draft.md", result.ArtifactName);
         Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["output.draft.md"]));
         Assert.Equal(4, cli.Calls.Count);
-        Assert.Equal([SummaryPrompts.FactExtraction, SummaryPrompts.FactExtraction, DefaultDraft, SummaryPrompts.Audit], cli.Calls.Select(c => Prompt(c.Args)));
+        Assert.Equal([OutputPrompts.FactExtraction, OutputPrompts.FactExtraction, DefaultDraft, OutputPrompts.Audit], cli.Calls.Select(c => Prompt(c.Args)));
         Assert.Contains("## Fact Ledger 2", cli.Calls[2].Stdin);
         Assert.Contains("## Draft summary\n\nreply", cli.Calls[3].Stdin);
-        Assert.StartsWith("You are performing the coverage pass for a meeting summary.\n", SummaryPrompts.FactExtraction);
-        Assert.EndsWith("Do not describe the audit.", SummaryPrompts.Audit);
+        Assert.StartsWith("You are performing the coverage pass for a meeting summary.\n", OutputPrompts.FactExtraction);
+        Assert.EndsWith("Do not describe the audit.", OutputPrompts.Audit);
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public class OutputStepTests
         cli.Calls.Clear();
         await step.Run(ctx);
         Assert.Single(cli.Calls);
-        Assert.Equal(SummaryPrompts.Audit, Prompt(cli.Calls[0].Args));
+        Assert.Equal(OutputPrompts.Audit, Prompt(cli.Calls[0].Args));
         Assert.Equal("AUDITED", Encoding.UTF8.GetString(store.Files["output.draft.md"]));
     }
 
@@ -273,9 +273,9 @@ public class OutputStepTests
     [Fact]
     public void Composed_draft_prompt_keeps_every_old_heading_and_has_no_question_cap()
     {
-        Assert.Equal(SummaryPrompts.Compose(SummaryPrompts.Base, SummaryPrompts.MeetingType), MeetingDraft);
+        Assert.Equal(OutputPrompts.Compose(OutputPrompts.Base, OutputPrompts.MeetingType), MeetingDraft);
         foreach (var h in OldHeadings) Assert.Contains(h, MeetingDraft);
-        foreach (var p in new[] { MeetingDraft, SummaryPrompts.Audit })
+        foreach (var p in new[] { MeetingDraft, OutputPrompts.Audit })
         {
             Assert.DoesNotContain("at most three", p, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("no more than three", p, StringComparison.OrdinalIgnoreCase);
@@ -285,7 +285,7 @@ public class OutputStepTests
     [Fact]
     public void Question_template_numbers_are_unique_and_in_order()
     {
-        var template = SummaryPrompts.Base[SummaryPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
+        var template = OutputPrompts.Base[OutputPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
         var numbers = System.Text.RegularExpressions.Regex.Matches(template, @"^(\d+)\. ", System.Text.RegularExpressions.RegexOptions.Multiline).Select(m => m.Groups[1].Value);
         Assert.Equal(["1", "2", "3"], numbers);
     }
@@ -295,7 +295,7 @@ public class OutputStepTests
     {
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
         Assert.Equal(2, OutputStep.PromptVersion);
         Assert.NotEqual(old, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
     }
@@ -327,6 +327,6 @@ public class OutputStepTests
     public void Five_questions_in_a_draft_are_all_extracted()
     {
         var draft = "# S\n\n## Clarification Questions\n\n" + string.Join("\n", Enumerable.Range(1, 5).Select(i => $"{i}. [MATERIAL] Q{i} (L000{i}) **Why this matters**: x"));
-        Assert.Equal(5, SummaryText.ExtractQuestions(draft).Count);
+        Assert.Equal(5, OutputText.ExtractQuestions(draft).Count);
     }
 }

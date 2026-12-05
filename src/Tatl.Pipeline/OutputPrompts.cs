@@ -1,9 +1,9 @@
 namespace Tatl.Pipeline;
 
-/// <summary>The CLI's summary prompts, word for word (summarizer.py).</summary>
-public static class SummaryPrompts
+/// <summary>The CLI summary prompts, word for word (summarizer.py).</summary>
+public static class OutputPrompts
 {
-    public static string Base { get; } = Read("summary-base.md");
+    public static string Base { get; } = Read("output-base.md");
 
     public static string MeetingType { get; } = Read("type-meeting.md");
 
@@ -11,7 +11,7 @@ public static class SummaryPrompts
 
     private static string Read(string name)
     {
-        using var s = typeof(SummaryPrompts).Assembly.GetManifestResourceStream($"Tatl.Pipeline.Prompts.{name}")!;
+        using var s = typeof(OutputPrompts).Assembly.GetManifestResourceStream($"Tatl.Pipeline.Prompts.{name}")!;
         return new System.IO.StreamReader(s, System.Text.Encoding.UTF8).ReadToEnd().Replace("\r\n", "\n");
     }
 

@@ -119,7 +119,7 @@ pct exec <ctid> -- env TATL_ALLOWED_USERS=github:12345678 bash /usr/local/lib/ta
 ## Backups
 
 - Inside the LXC: `tatl-backup` runs every night (cron, keeps 14 of each) in `/var/backups/tatl` (0700). It writes a `pg_dump` of the database and a tar of `/etc/tatl` (the env files and `dp.pfx`). Without `dp.pfx` the stored Speech keys, Claude tokens and sessions cannot be read.
-- The data root `/var/lib/tatl/data` (audio, transcripts, summaries) is **not** in these files. It is only in the vzdump archive of the host.
+- The data root `/var/lib/tatl/data` (audio, transcripts, outputs) is **not** in these files. It is only in the vzdump archive of the host.
 - On the host: the vzdump job that `ct/tatl.sh` offers (`pvesh`, daily, keep 7 daily and 4 weekly). Or create one in Datacenter > Backup.
 - Dumps and vzdump archives hold the cookie keys, the OAuth secret and the database passwords. Store them like secrets.
 - Do one restore test before real use: `pct restore <new ctid> <archive> --storage local-lvm`, start it, run `tatl-status`, then destroy it.

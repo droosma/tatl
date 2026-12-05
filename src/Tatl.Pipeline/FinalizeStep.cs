@@ -52,9 +52,9 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         var rec = ctx.Recording;
         var draftBytes = await StepArtifacts.TryReadFirst(ctx, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{OutputStep.DraftArtifact} is missing.");
         var draft = Encoding.UTF8.GetString(draftBytes);
-        var questions = SummaryText.ExtractQuestions(draft);
+        var questions = OutputText.ExtractQuestions(draft);
         string final;
-        if (questions.Count == 0) final = SummaryText.RemoveQuestionsSection(draft);
+        if (questions.Count == 0) final = OutputText.RemoveQuestionsSection(draft);
         else
         {
             // shortcut: answers belong to one draft; a new draft (new transcript, model or prompt) asks again.
@@ -63,7 +63,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
             final = answers.Items.Count == 0 ? draft : await Integrate(ctx, draft, answers.Items);
         }
 
-        final = SummaryText.RemoveCoordinates(final);
+        final = OutputText.RemoveCoordinates(final);
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, OutputArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(final)), ctx.Ct);
         return new StepResult(OutputArtifact);
     }
@@ -76,7 +76,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         var model = (await settings.Get(tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var answersText = string.Join("\n", items.Select((a, i) => $"{i + 1}. Q: {a.Question}\n   A: {a.Answer}"));
         var reply = await claude.Ask(IntegratePrompt, IntegrateRequest, model,
-            $"## Current Summary\n\n{draft}\n\n## Answers to Clarification Questions\n\n{answersText}", token, options.Value.SummaryTimeout, ctx.Ct);
+            $"## Current Summary\n\n{draft}\n\n## Answers to Clarification Questions\n\n{answersText}", token, options.Value.OutputTimeout, ctx.Ct);
         // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
         if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The integrated summary reply was cut off.");
         return reply.Text;

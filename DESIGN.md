@@ -5,9 +5,9 @@ Status: draft, 2026-12-02. Nothing in this file is decided unless a row says "De
 
 ## What Tatl is
 
-Tatl is self-hosted software that turns a meeting recording into a clean transcript and a summary.
+Tatl is self-hosted software that turns a meeting recording into a clean transcript and an output.
 You share a recording from your Android phone to the Tatl PWA. Tatl uploads it, queues the work,
-and runs a pipeline: convert, transcribe, correct, summarize, ask questions, finalize.
+and runs a pipeline: convert, transcribe, correct, write the output, ask questions, finalize.
 You answer the clarification questions on the task page. You then download the results or copy them into your Obsidian vault.
 
 Tatl follows the model of Squirrel (`~/vibecode/squirrel`, https://github.com/droosma/squirrel):
@@ -46,19 +46,19 @@ Read its `README.md` and `HANDOFF.md` before you port any step. Facts below come
 
 Lessons from its `HANDOFF.md` that Tatl must keep:
 
-- The summary is the durable record. The transcript and audio may be deleted later.
+- The output is the durable record. The transcript and audio may be deleted later.
 - Do not hardcode a glossary from one meeting. The owner removed one. Uncertain names must be asked. (See "Tags and context" for how this relates to per-tag context.)
 - Ask only questions that change a decision, action, owner, deadline, dependency or major risk. Low-value garble goes to the transcript quality section.
 - A single summary pass loses detail. Keep the multi-stage pipeline.
 
 ## Pipeline as a state machine
 
-Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Summarize, Finalize. The code steps are `convert`, `transcribe`, `correct`, `summarize` and `finalize`.
+Decided (owner, 2026-12-04): the recording pipeline is Convert, Transcribe, Correct, Output, Finalize. The code steps are `convert`, `transcribe`, `correct`, `output` and `finalize`. The running state of the Output step is `Writing`.
 
 Decided (#230 audit, matches the code): `PipelineStepCatalog` (`src/Tatl.Core/StepSettings.cs`) is the one list of steps with settings: `correct` (default `haiku`), `speakers` (default `haiku`) and `output` (default `sonnet`). The API (`GET /api/settings/steps`, `PUT /api/settings/steps/{step}`) and the settings page both read that list. Each tenant has an enabled flag and a model per step. A stored row overrides the default. `output` cannot be switched off (`CanSwitchOff`), and every store runs `PipelineStepCatalog.Validate`. The Claude connection (`/api/settings/claude`) holds only the token. No code reads `ClaudeConnection.Model` any more.
 The transcript chain (`TranscriptChain.Order`, newest first) is `transcript.named.txt` (Speakers), `transcript.corrected.txt` (Correct), `transcript.raw.txt` (Transcribe). A later step reads the newest artifact that exists. So a disabled Correct or Speakers step is skipped and the chain falls back to the next older transcript.
-`AwaitingAnswers` is a pause between Summarize and Finalize. This replaces, for now, the 2026-12-03 decision that the summary moves to groups.
-The later group and profile flow can replace Summarize and Finalize.
+`AwaitingAnswers` is a pause between Output and Finalize. This replaces, for now, the 2026-12-03 decision that the output moves to groups.
+The later group and profile flow can replace Output and Finalize.
 
 Decided (#158 audit, matches the code): the add screen (`web/add.html`) takes a file from the file picker or the share sheet, and stores it in the outbox. The service worker or the page then uploads it in the background. The owner may type the title, type, attendees, tags and languages while the upload runs, and press Save.
 `AwaitingDetails` is a state after Convert and before Transcribe. The job waits there until `POST /api/recordings/{id}/confirm` sets `DetailsConfirmed`. Save in the add screen sends PATCH, then confirm.
@@ -74,22 +74,22 @@ stateDiagram-v2
     Queued --> Converting
     Converting --> Transcribing: WAV stored
     Transcribing --> Correcting: raw transcript stored
-    Correcting --> Summarizing: transcript.corrected.txt stored
-    Summarizing --> AwaitingType: no type, or the type was deleted
+    Correcting --> Writing: transcript.corrected.txt stored
+    Writing --> AwaitingType: no type, or the type was deleted
     AwaitingType --> Queued: owner picks a type
-    Summarizing --> AwaitingAnswers: summary.draft.md has questions
-    Summarizing --> Finalizing: summary.draft.md has no questions
+    Writing --> AwaitingAnswers: output.draft.md has questions
+    Writing --> Finalizing: output.draft.md has no questions
     AwaitingAnswers --> Finalizing: answers.json stored
-    Finalizing --> Done: summary.md stored
+    Finalizing --> Done: output.md stored
     Converting --> Failed
     Transcribing --> Failed
     Correcting --> Failed
-    Summarizing --> Failed
+    Writing --> Failed
     Finalizing --> Failed
     Correcting --> BlockedAuth: no token, or Claude rejects it
     Correcting --> BlockedQuota: Claude usage limit
-    Summarizing --> BlockedAuth
-    Summarizing --> BlockedQuota
+    Writing --> BlockedAuth
+    Writing --> BlockedQuota
     Finalizing --> BlockedAuth
     Finalizing --> BlockedQuota
     BlockedAuth --> Queued: owner saves a token, or retry
@@ -97,10 +97,10 @@ stateDiagram-v2
     Failed --> Queued: retry from last good artifact
 ```
 
-Output types (decided, owner, 2026-12-04): the summary prompt has two layers. The base layer (`summary-base.md`) holds the structure and rules. The type layer is the owner's instructions of one output type (`Meeting` is seeded). `SummaryPrompts.Compose` joins them as `base + "## Output type" + type text`. The draft call uses the composed prompt. The audit call uses the fixed audit prompt and gets the same type text in its input under "Output type instructions".
-`AwaitingType` is a pause after Correcting. A recording with no type, or with a deleted type, waits there before Summarize spends any Claude time. Choosing a type queues it again.
-Summarize stores the type text as `type.md` before the first Claude call. The recording view sets `summaryOutdated` when the SHA-256 of `type.md` differs from that of the current type text (`SummarizeStep.TypeHash`, the hash that the step fingerprint also uses). Retry then runs Summarize again.
-A type that a recording before Summarize or in `AwaitingType` uses cannot be deleted (409). A type that only finished recordings use can be deleted. Those recordings keep their summary and show `typeDeleted`.
+Output types (decided, owner, 2026-12-04): the output prompt has two layers. The base layer (`output-base.md`) holds the structure and rules. The type layer is the owner's instructions of one output type (`Meeting` is seeded). `OutputPrompts.Compose` joins them as `base + "## Output type" + type text`. The draft call uses the composed prompt. The audit call uses the fixed audit prompt and gets the same type text in its input under "Output type instructions".
+`AwaitingType` is a pause after Correcting. A recording with no type, or with a deleted type, waits there before Output spends any Claude time. Choosing a type queues it again.
+The Output step stores the type text as `type.md` before the first Claude call. The recording view sets `outputOutdated` when the SHA-256 of `type.md` differs from that of the current type text (`OutputStep.TypeHash`, the hash that the step fingerprint also uses). Retry then runs Output again.
+A type that a recording before Writing or in `AwaitingType` uses cannot be deleted (409). A type that only finished recordings use can be deleted. Those recordings keep their output and show `typeDeleted`.
 
 `BlockedAuth` and `BlockedQuota` are not failures. A usage limit does not count as an attempt: the worker defers the job by one hour (`Worker.QuotaDelay`).
 When the owner saves a Claude token, Tatl queues the blocked recordings again (`RequeueForCorrection`).
@@ -122,14 +122,14 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | `correct.state.json` | Correcting | Holds the finished chunks. Valid for the same fingerprint: raw transcript hash, model, prompt version and chunk settings. A rerun after a stop or a usage limit skips the finished chunks. A damaged or outdated file is discarded. |
 | `transcript.corrections.json` | Correcting | The sparse fixes (`changes`) and the skipped line numbers. Written before `transcript.corrected.txt`. Same fingerprint rule. |
 | `transcript.corrected.txt` | Correcting | The raw transcript with the fixes applied. The last artifact of the recording pipeline. Written last, so its presence means the step is done. Same fingerprint rule. |
-| `summarize.state.json` | Summarizing | Holds the finished stages (ledgers, draft, audit). Valid for the same fingerprint: corrected transcript hash and summary model. A rerun after a stop or a usage limit skips the finished stages. |
-| `summary.draft.md` | Summarizing | The audited draft, with its Clarification Questions section and line coordinates. Same fingerprint rule. Written last, so its presence means the step is done. |
+| `output.state.json` | Writing | Holds the finished stages (ledgers, draft, audit). Valid for the same fingerprint: corrected transcript hash and output model. A rerun after a stop or a usage limit skips the finished stages. |
+| `output.draft.md` | Writing | The audited draft, with its Clarification Questions section and line coordinates. Same fingerprint rule. Written last, so its presence means the step is done. |
 | `answers.json` | The host, on the answers post | Owner input. It holds the SHA-256 of the one draft that it answers. A new draft makes the file invalid, so Tatl asks again. A rerun of the same draft never discards it. |
-| `summary.md` | Finalizing | The final output, in the CLI format, without line coordinates. Valid for the same draft, answers and summary model. The last artifact of the recording pipeline. |
+| `output.md` | Finalizing | The final output, in the CLI format, without line coordinates. Valid for the same draft, answers and output model. The last artifact of the recording pipeline. |
 
 Notes:
 
-- "Improve transcription" and "Summarize" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
+- "Improve transcription" and "Output" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
 - A rerun of one step from the task page is useful when you tweak a prompt. Proposed: a "rerun from here" action per state.
 - Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.3 hours fits in 500 MB.
 - Decided (owner, 2026-12-02): keep the WAV conversion. The owner's experience is that the transcription needs WAV.
@@ -149,7 +149,7 @@ Proposed, based on Squirrel's PWA.
 | Recorded at | Parsed from the file name, editable | Seen patterns: `Name yyMMdd_HHmmss.m4a` (`Oplevering Kozijnen 261022_140822.m4a`), `20 Oct at 13-39.m4a`. Fallback: file `lastModified`, then upload time. |
 | Title / subject | File name without the time stamp, editable | Passed to the summary as `--subject` is today. |
 | Attendees | Manual entry | Helps the model map `[Guest-N]` to names. Proposed: suggest names that you used before for the same tag. |
-| Tags | Manual entry | For example `vertimart`. Selects context for correction and summary. |
+| Tags | Manual entry | For example `vertimart`. Selects context for correction and output. |
 | Language | Default `nl-NL,en-US` | Same default as the CLI. |
 
 ## Home list filters
@@ -167,7 +167,7 @@ Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home lis
 
 The owner keeps notes in an Obsidian vault. A tag such as a customer name (`vertimart`) can select context
 from that vault: names of people, systems and terms. The correction step uses it to fix misheard words.
-Later, the summary step can use it too, and agentic actions can follow instructions stored per tag.
+Later, the Output step can use it too, and agentic actions can follow instructions stored per tag.
 
 Decided (owner, 2026-12-03): context correction is a later, separate stage. It is not part of the base Correcting step.
 Its input is the base-corrected transcript (`transcript.corrected.txt`). Fixes that it records are owner-approved per tag.
@@ -195,7 +195,9 @@ How Tatl reads the vault is open:
 
 ## Output
 
-- `summary.md`: the summary in the CLI format, without line coordinates. Built.
+- `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.md` and `summary.draft.md`. These legacy names are still read and the URL stays `output.md`.
+- Download name: `<date> - <title> - <type>.md` (`OutputFileName.Of`), for example `2026-12-05 - Weekly sync - Meeting.md`.
+- Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while the state is `Writing`. Without one it reads `Writing <type name>`. The seeded `Meeting` type has "Summarizing".
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
 - `transcript.md` (the corrected transcript with speaker labels mapped to names) is not built. The task page offers `transcript.raw.txt` and `transcript.corrected.txt`.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
@@ -243,7 +245,7 @@ Copy these Squirrel decisions (Squirrel DESIGN.md):
 Tatl-specific points:
 
 - **Token per tenant.** Squirrel's reading of the terms (Squirrel DESIGN.md, "Claude subscription terms") depends on "your own token, at ordinary individual volume". With more than one user, each tenant must connect their own token. Tatl must never run one user's job with another user's token. This is a reading of the docs, not a ruling from Anthropic.
-- **The CLI's "talking to the AI" feature.** The current prompt detects instructions that participants say to the AI. Keep it as text in the summary. It must not give the model tools or actions.
+- **The CLI's "talking to the AI" feature.** The current prompt detects instructions that participants say to the AI. Keep it as text in the output. It must not give the model tools or actions.
 - **Model per tenant.** Decided (owner, 2026-12-03): the token and the model are per tenant, saved on the settings page. The default is `haiku`. The Correcting step uses that model. The prompt is fixed for now (`CorrectStep.SystemPrompt`, the CLI prompt word for word). A per-owner prompt is later.
 - **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Decided (owner, 2026-12-04): the models are per tenant and per step, in the step settings (`correct` default `haiku`, `output` default `sonnet`). Output and Finalize use the `output` model. A disabled Correct step is skipped, and Output reads the newest transcript (`TranscriptChain`). The worker setting `Pipeline:SummaryModel` no longer exists.
 - **Two differences from the CLI.** Tatl does not continue a truncated reply: a cut-off reply fails the step with `claude-failed`. A failed integration of the answers also fails the step. The CLI keeps going in both cases.
@@ -258,7 +260,7 @@ The rest of this section is proposed.
 
 ```mermaid
 flowchart LR
-    s[Summary + tag instructions] --> p[Propose: claude -p, no tools, JSON schema]
+    s[Output + tag instructions] --> p[Propose: claude -p, no tools, JSON schema]
     p --> r[Rules: action type allowed? target in scope?]
     r -->|no| x[Rejected, shown on task page]
     r -->|yes| d[Danger check: second claude -p, no tools]

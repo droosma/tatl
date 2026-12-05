@@ -24,8 +24,8 @@ public sealed class PipelineOptions
 
     public TimeSpan ClaudeTimeout { get; set; } = TimeSpan.FromMinutes(3);
 
-    /// <summary>The timeout of one Summarize call.</summary>
-    public TimeSpan SummaryTimeout { get; set; } = TimeSpan.FromMinutes(15);
+    /// <summary>The timeout of one Output call.</summary>
+    public TimeSpan OutputTimeout { get; set; } = TimeSpan.FromMinutes(15);
 }
 
 public sealed record ProcessResult(int ExitCode, string StdErrTail);

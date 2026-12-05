@@ -43,8 +43,8 @@ const renderStatus = (r) => {
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
   [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
-  $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showSummary);
-  $('filesHeading').textContent = vm.showSummary ? 'The tattle' : 'Files';
+  $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showOutput);
+  $('filesHeading').textContent = vm.showOutput ? 'The tattle' : 'Files';
   $('retry').hidden = !vm.showRetry;
   $('retry').textContent = vm.retryLabel;
   retryConfirm = vm.retryConfirm;
@@ -60,9 +60,9 @@ const renderStatus = (r) => {
   $('downloadCorrected').hidden = !vm.showCorrectedDownload;
   $('downloadCorrected').href = url() + '/artifacts/transcript.corrected.txt';
   showCorrections(vm.showCorrectedDownload);
-  $('downloadOutput').hidden = !vm.showSummary;
+  $('downloadOutput').hidden = !vm.showOutput;
   $('downloadOutput').href = url() + '/artifacts/output.md';
-  $('copyOutput').hidden = !vm.showSummary;
+  $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
   $('startRow').hidden = r.state !== 'AwaitingType';

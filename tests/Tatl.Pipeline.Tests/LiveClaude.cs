@@ -103,7 +103,7 @@ public sealed class LiveClaudeTests
         var raw = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "correct-sample.txt"))).Replace("\r\n", "\n");
         var store = new Store(raw);
         store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
-        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", SummaryPrompts.MeetingType, DateTimeOffset.UtcNow);
+        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", OutputPrompts.MeetingType, DateTimeOffset.UtcNow);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
         var options = Options.Create(new PipelineOptions());
         var settings = new FakeStepSettings().Set(PipelineSteps.Output, true, "haiku");
@@ -134,7 +134,7 @@ public sealed class LiveClaudeTests
         var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
         Directory.CreateDirectory(dir);
         await File.WriteAllTextAsync(Path.Combine(dir, "output.md"), summary);
-        await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), SummaryText.ExtractQuestions(draftText).Count.ToString());
+        await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), OutputText.ExtractQuestions(draftText).Count.ToString());
     }
 
     [LiveClaudeFact]

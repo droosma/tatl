@@ -38,7 +38,7 @@ public static class TatlTypes
             var tenant = Tenant(context);
             var types = await repository.List(tenant, context.RequestAborted);
             if (types.Count == 0)
-                types = [await repository.EnsureSeeded(tenant, "Meeting", SummaryPrompts.MeetingType, context.RequestAborted, MeetingStatusLine)];
+                types = [await repository.EnsureSeeded(tenant, "Meeting", OutputPrompts.MeetingType, context.RequestAborted, MeetingStatusLine)];
             return Results.Ok(types.Select(View));
         });
 
