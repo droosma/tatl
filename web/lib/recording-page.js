@@ -1,4 +1,4 @@
-import { viewModel, stateView, loadError, correctionRows, formatWhen } from '/lib/status.js';
+import { viewModel, stateView, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel } from '/lib/questions.js';
 import * as outbox from '/lib/outbox.js';
@@ -31,8 +31,10 @@ const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id 
 const renderStatus = (r) => {
   const vm = viewModel(r);
   $('state').textContent = vm.label;
-  $('pipeline').className = `card status tone-${vm.tone}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
+  const p = pose(vm);
+  $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
   $('tattle').textContent = vm.tattle;
+  $('pipeline').querySelector('.fairy').src = `/icons/fairy-${p}.svg`;
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
   [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });

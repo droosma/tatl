@@ -94,6 +94,27 @@ test('no element animates under reduced motion', async () => {
   await context.close();
 });
 
+const POSE_STATES = ['Transcribing', 'Correcting', 'Summarizing', 'AwaitingAnswers', 'Done'];
+for (const reduced of [true, false]) {
+  test(`fairy animation ${reduced ? 'stops under reduced motion' : 'runs in the busy states'}`, async () => {
+    const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+    const page = await context.newPage();
+    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    for (const state of POSE_STATES) {
+      await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: { ...FAILED, id: 'p1', state, failureReason: null, artifacts: { summary: false } } }));
+      await page.goto(`${base}/recording.html?id=p1`);
+      await page.waitForFunction(() => document.getElementById('pipeline')?.className.includes('pose-'));
+      const pose = await page.evaluate(() => document.querySelector('#pipeline .fairy').src);
+      assert.match(pose, /fairy-(listen|scribble|scroll|wave|loop)\.svg$/, state);
+      await page.waitForTimeout(100);
+      const running = await page.evaluate(() => document.querySelector('#pipeline .fairy').getAnimations().filter((a) => a.playState === 'running').length);
+      if (reduced) assert.equal(running, 0, state);
+      else if (['Transcribing', 'Correcting', 'Summarizing'].includes(state)) assert.ok(running > 0, state);
+    }
+    await context.close();
+  });
+}
+
 test('install: the manifest loads and every icon answers 200 image/png', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();

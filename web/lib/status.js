@@ -44,6 +44,16 @@ export function stateView(state) {
   return STATES[state] ?? row(state, state, '', 'listening', 'work', null);
 }
 
+/** The fairy pose of a view model. AwaitingAnswers (step 4, not busy, needs you) waves like tone 'you'. */
+export function pose(vm) {
+  if (vm.tone === 'you' || (vm.tone === 'attn' && vm.step === 4)) return 'wave';
+  if (vm.step === 2) return 'listen';
+  if (vm.step === 3) return 'scribble';
+  if (vm.step === 4 && vm.busy) return 'scroll';
+  if (vm.step === 5) return 'loop';
+  return 'idle';
+}
+
 /** The one date format of the pages. withTime false gives the date only. */
 export function formatWhen(value, withTime = true) {
   const time = withTime ? { hour: '2-digit', minute: '2-digit' } : {};

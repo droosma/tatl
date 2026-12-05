@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateView, viewModel, reasonView, loadError, correctionRows, formatWhen } from './status.js';
+import { stateView, viewModel, reasonView, loadError, correctionRows, formatWhen, pose } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
@@ -158,4 +158,10 @@ test('Done with an outdated summary offers Summarize again', () => {
   const vm = viewModel({ state: 'Done', summaryOutdated: true, artifacts: { summary: true } });
   assert.equal(vm.showRetry, true);
   assert.equal(vm.retryLabel, 'Summarize again');
+});
+
+test('pose follows the step, and tone you waves', () => {
+  const table = { Transcribing: 'listen', Correcting: 'scribble', Summarizing: 'scroll', AwaitingAnswers: 'wave', AwaitingType: 'wave', Done: 'loop', Failed: 'idle', Queued: 'idle' };
+  for (const [state, expected] of Object.entries(table)) assert.equal(pose(viewModel({ state })), expected, state);
+  assert.equal(pose({ tone: 'you', step: 1, busy: true }), 'wave');
 });
