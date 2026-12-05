@@ -5,8 +5,8 @@ namespace Tatl.Pipeline;
 /// <summary>The transcript versions, newest first. A later step reads the newest one that exists.</summary>
 public static class TranscriptChain
 {
-    /// <summary>Newest first. Feature 4 adds "transcript.named.txt" in front.</summary>
-    public static readonly string[] Order = [CorrectStep.CorrectedArtifact, TranscribeStep.TranscriptArtifact];
+    /// <summary>Newest first.</summary>
+    public static readonly string[] Order = [SpeakersStep.NamedArtifact, CorrectStep.CorrectedArtifact, TranscribeStep.TranscriptArtifact];
 
     public static async Task<(string Name, byte[] Bytes)> Latest(StepContext ctx)
     {

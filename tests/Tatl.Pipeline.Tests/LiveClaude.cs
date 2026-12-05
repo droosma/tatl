@@ -138,6 +138,19 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeFact]
+    public async Task Speakers_step_reply_parses()
+    {
+        var store = new Store("[Guest-1]: Hi, I am Ann and I lead the project.\n[Guest-2]: Thanks Ann, Bob here.\n");
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
+        var step = new SpeakersStep(new FakeStepSettings(), new Connection(Token(), Model), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+
+        var result = await step.Run(new StepContext(rec, store, default));
+
+        Assert.Equal(RecordingState.AwaitingSpeakers, result.WaitIn);
+        Assert.NotEmpty(JsonSerializer.Deserialize<List<SpeakerProposal>>(store.Files[SpeakersStep.ProposalArtifact])!);
+    }
+
+    [LiveClaudeFact]
     public async Task Invalid_token_of_the_right_format_is_an_auth_failure()
     {
         Token(); // Fails with the missing-token message first, as the other live tests do.

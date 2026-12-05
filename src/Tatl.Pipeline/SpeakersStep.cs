@@ -1,0 +1,135 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+
+namespace Tatl.Pipeline;
+
+public sealed record SpeakerProposal(string Label, string? Attendee, string Reason);
+
+/// <summary>The owner's request for a new proposal of one label, written by the host.</summary>
+public sealed record SpeakerAsk(string Label, List<int> Lines);
+
+/// <summary>Proposes an attendee name for each Guest label with one Claude call, waits for the owner's speakers.json, then writes the named transcript.</summary>
+public sealed class SpeakersStep(IStepSettingsStore settings, IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
+{
+    public const string ProposalArtifact = "speakers.proposal.json";
+    public const string AskArtifact = "speakers.ask.json";
+    public const string MapArtifact = "speakers.json";
+    public const string NamedArtifact = "transcript.named.txt";
+    public const int PromptVersion = 1;
+    public const string Request = "Match each Guest label to an attendee. Follow the system prompt.";
+
+    public const string SystemPrompt = """
+You identify the speakers of a meeting transcript. The transcript labels unknown speakers
+Guest-1, Guest-2 and so on. You get the list of attendees and, for each label, excerpts of that speaker.
+
+Rules:
+- Match a label to an attendee only when the excerpts support it, for example when someone
+  addresses the speaker by name or the speaker introduces themselves.
+- Use an attendee name exactly as it is in the attendee list. Never invent a name.
+- When the evidence is weak, use null as the attendee.
+- Reply with only a JSON array, one object per label: [{"label":"Guest-1","attendee":"Ann","reason":"short reason"}].
+- No code fence and no other text.
+""";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public string Name => PipelineSteps.Speakers;
+
+    public RecordingState RunningState => RecordingState.Correcting;
+
+    public async Task<bool> Applies(StepContext ctx) =>
+        (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Enabled
+        && ctx.Recording.Attendees.Count > 0
+        && Speakers.GuestLabels(Encoding.UTF8.GetString(await ReadInput(ctx))).Count > 0;
+
+    public async Task<string> Fingerprint(StepContext ctx) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{Hash(await ReadInput(ctx))}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}" +
+        $"|{(await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model}|{PromptVersion}|{SystemPrompt}")));
+
+    public async Task<StepResult> Run(StepContext ctx)
+    {
+        var rec = ctx.Recording;
+        var input = Encoding.UTF8.GetString(await ReadInput(ctx));
+
+        if (await StepArtifacts.TryRead(ctx, AskArtifact) is { Length: > 0 } askBytes)
+        {
+            var ask = Deserialize<SpeakerAsk>(askBytes);
+            var wanted = ask.Lines.ToHashSet();
+            var lines = Speakers.Parse(input).Where(l => l.Label == ask.Label && wanted.Contains(l.Line)).ToList();
+            var summary = await StepArtifacts.TryRead(ctx, FinalizeStep.OutputArtifact);
+            var stdin = $"## Attendees\n{Attendees(rec)}\n\n## {ask.Label}\n{string.Join("\n", lines.Select(l => $"[{l.Label}]: {l.Text}"))}" +
+                (summary is null ? "" : $"\n\n## Meeting summary\n{Encoding.UTF8.GetString(summary)}");
+            var fresh = await Propose(ctx, stdin);
+            var current = await LoadProposals(ctx) ?? [];
+            foreach (var p in fresh.Where(p => p.Label == ask.Label))
+                current = [.. current.Where(c => c.Label != ask.Label), p];
+            await StepArtifacts.WriteJson(ctx, ProposalArtifact, current);
+            // shortcut: IArtifactStore cannot delete, so an empty file stands for "no ask"; add Delete when a store needs it.
+            await ctx.Artifacts.Write(rec.Tenant, rec.Id, AskArtifact, new MemoryStream(), ctx.Ct);
+            return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
+        }
+
+        if (await LoadProposals(ctx) is null)
+        {
+            var excerpts = Speakers.GuestLabels(input).Select(label =>
+                $"## {label}\n" + string.Join("\n---\n", Speakers.Pick(input, label, 0, 5).Select(e => string.Join("\n", e.Context.Select(l => $"[{l.Label}]: {l.Text}")))));
+            await StepArtifacts.WriteJson(ctx, ProposalArtifact, await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}"));
+            return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
+        }
+
+        if (await StepArtifacts.TryRead(ctx, MapArtifact) is not { } mapBytes) return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
+        var named = Speakers.ApplyNames(input, new SpeakerMap(Deserialize<Dictionary<string, string?>>(mapBytes)));
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, NamedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(named)), ctx.Ct);
+        return new StepResult(NamedArtifact);
+    }
+
+    private async Task<List<SpeakerProposal>> Propose(StepContext ctx, string stdin)
+    {
+        var rec = ctx.Recording;
+        var token = await connections.Get(rec.Tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(rec.Tenant, ctx.Ct);
+        if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
+        var model = (await settings.Get(rec.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model;
+        var reply = await claude.Ask(SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ctx.Ct);
+        return Parse(reply.Text, rec.Attendees);
+    }
+
+    /// <summary>A JSON array of {label, attendee, reason}. An attendee that is not in the list becomes null.</summary>
+    public static List<SpeakerProposal> Parse(string text, IReadOnlyList<string> attendees)
+    {
+        var start = text.IndexOf('[');
+        var end = text.LastIndexOf(']');
+        try
+        {
+            if (start < 0 || end < start) throw new JsonException("No JSON array.");
+            var items = JsonSerializer.Deserialize<List<SpeakerProposal>>(text[start..(end + 1)], Json) ?? throw new JsonException("Null reply.");
+            return items.Where(p => p?.Label is not null).Select(p => p with
+            {
+                Attendee = attendees.FirstOrDefault(a => string.Equals(a, p.Attendee?.Trim(), StringComparison.OrdinalIgnoreCase)),
+                Reason = p.Reason ?? "",
+            }).ToList();
+        }
+        catch (JsonException e) { throw new PipelineFailure(FailureCode.ClaudeFailed, "The speaker reply is not valid JSON.", e); }
+    }
+
+    private static T Deserialize<T>(byte[] bytes)
+    {
+        try { return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw new JsonException("null"); }
+        catch (JsonException e) { throw new PipelineFailure(FailureCode.Internal, $"A speakers artifact is damaged ({typeof(T).Name}).", e); }
+    }
+
+    private static Task<List<SpeakerProposal>?> LoadProposals(StepContext ctx) =>
+        StepArtifacts.LoadState<List<SpeakerProposal>>(ctx, ProposalArtifact, _ => true);
+
+    private static string Attendees(Recording rec) => string.Join("\n", rec.Attendees.Select(a => $"- {a}"));
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    /// <summary>The newest transcript without the named one.</summary>
+    private static async Task<byte[]> ReadInput(StepContext ctx) =>
+        await StepArtifacts.TryReadFirst(ctx, CorrectStep.CorrectedArtifact, TranscribeStep.TranscriptArtifact)
+        ?? throw new PipelineFailure(FailureCode.Internal, "No transcript artifact exists.");
+}
