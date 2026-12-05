@@ -78,6 +78,12 @@ test('correctionRows lists changes and names skipped lines', () => {
   assert.equal(correctionRows({ changes: [], skipped: [] }).gapsText, null);
 });
 
+test('correctionRows reads PascalCase files written before the camelCase fix', () => {
+  const { rows, gapsText } = correctionRows({ Changes: [{ Line: 2, Before: 'a', After: 'b' }], Skipped: [3] });
+  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b' }]);
+  assert.match(gapsText, /lines 3 were not corrected/);
+});
+
 test('AwaitingAnswers stops polling and shows the questions', () => {
   const vm = viewModel({ state: 'AwaitingAnswers' });
   assert.equal(vm.poll, false);
