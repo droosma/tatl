@@ -721,6 +721,8 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   assert.deepEqual(await titles(page), ['Alpha']);
   assert.equal(await page.getByLabel('Failed').isChecked(), true);
   await shot(page, 'filters-open');
+  const [first, second] = await Promise.all(['#st-needs', '#st-working'].map((id) => page.locator(id).evaluate((e) => e.getBoundingClientRect().top)));
+  assert.ok(second - first <= 48, `status rows are ${second - first} px apart`);
   await page.getByRole('link', { name: 'Clear filters' }).click();
   assert.equal(await page.locator('#recordings li').count(), 3);
   assert.equal(new URL(page.url()).search, '');
