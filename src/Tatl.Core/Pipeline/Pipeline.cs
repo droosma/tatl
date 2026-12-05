@@ -85,7 +85,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
             foreach (var step in steps)
             {
                 // Read fresh: a metadata edit (the locales) made since the lease must reach this step.
-                recording = await recordings.Get(recording.Tenant, recording.Id, ct) ?? recording;
+                if (await recordings.Get(recording.Tenant, recording.Id, ct) is not { } fresh) return;
+                recording = fresh;
                 var ctx = new StepContext(recording, artifacts, ct);
                 if (!await step.Applies(ctx)) continue;
                 var fingerprint = await step.Fingerprint(ctx);
@@ -100,6 +101,14 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
                 recording = await SetState(recording, step.RunningState, null, null, ct);
                 var result = await step.Run(ctx with { Recording = recording });
+                if (await recordings.Get(recording.Tenant, recording.Id, ct) is null)
+                {
+                    // Deleted during the step: the step may have written the folder again, so remove it.
+                    logger?.LogInformation("Recording {Recording}: deleted while step {Step} ran, stopping", recording.Id, step.Name);
+                    await artifacts.DeleteAll(recording.Tenant, recording.Id, CancellationToken.None);
+                    return;
+                }
+
                 if (result.WaitIn is { } wait)
                 {
                     await SetState(recording, wait, null, null, ct);
