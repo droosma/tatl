@@ -1,0 +1,131 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tatl.Core;
+using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
+
+namespace Tatl.Pipeline.Tests;
+
+public class SpeakersStepTests
+{
+    private static readonly TenantId Tenant = new("github", "1");
+    private const string Transcript = "[Guest-1]: Hi, Ann here, I lead the project.\n[Guest-2]: Thanks Ann.\n[Guest-1]: Next topic.\n";
+
+    private sealed class Connections : IClaudeConnectionStore
+    {
+        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) => Task.FromResult<ClaudeConnection?>(new ClaudeConnection(t, "cdef", "haiku", DateTimeOffset.UtcNow));
+        public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>("oauth-token-0123456789abcdef");
+        public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Cli(string reply) : IClaudeCli
+    {
+        public readonly List<string> Stdin = [];
+        public Task<ClaudeCliResult> RunAsync(IReadOnlyList<string> arguments, string stdin, IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct)
+        {
+            Stdin.Add(stdin);
+            return Task.FromResult(new ClaudeCliResult(0, JsonSerializer.Serialize(new { result = reply }), ""));
+        }
+    }
+
+    private sealed class Artifacts : IArtifactStore
+    {
+        public readonly Dictionary<string, byte[]> Files = [];
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+    }
+
+    private static (SpeakersStep step, StepContext ctx, Artifacts store, Cli cli) Setup(string reply, string[]? attendees = null, string transcript = Transcript)
+    {
+        var store = new Artifacts();
+        store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(transcript);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", attendees ?? ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
+        var cli = new Cli(reply);
+        var step = new SpeakersStep(new FakeStepSettings(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        return (step, new StepContext(rec, store, default), store, cli);
+    }
+
+    private const string Reply = """[{"label":"Guest-1","attendee":"Ann","reason":"says so"},{"label":"Guest-2","attendee":"Bob","reason":"guess"}]""";
+
+    [Fact]
+    public async Task Without_attendees_or_guest_labels_the_step_does_not_apply()
+    {
+        var (none, noneCtx, _, _) = Setup(Reply, attendees: []);
+        Assert.False(await none.Applies(noneCtx));
+        var (step, ctx, _, _) = Setup(Reply, transcript: "[Ann]: hi\n");
+        Assert.False(await step.Applies(ctx));
+    }
+
+    [Fact]
+    public async Task One_call_stores_the_proposal_and_waits_and_a_rerun_does_not_call_again()
+    {
+        var (step, ctx, store, cli) = Setup(Reply);
+        Assert.True(await step.Applies(ctx));
+        var result = await step.Run(ctx);
+        Assert.Equal(RecordingState.AwaitingSpeakers, result.WaitIn);
+        Assert.Single(cli.Stdin);
+        Assert.Contains("- Ann", cli.Stdin[0]);
+        Assert.Contains("Guest-2", cli.Stdin[0]);
+        Assert.True(store.Files.ContainsKey(SpeakersStep.ProposalArtifact));
+
+        Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
+        Assert.Single(cli.Stdin);
+    }
+
+    [Fact]
+    public async Task Saved_map_writes_the_named_transcript_and_the_chain_reads_it()
+    {
+        var (step, ctx, store, cli) = Setup(Reply);
+        await step.Run(ctx);
+        store.Files[SpeakersStep.MapArtifact] = Encoding.UTF8.GetBytes("""{"Guest-1":"Ann"}""");
+        var result = await step.Run(ctx);
+        Assert.Null(result.WaitIn);
+        Assert.Equal(SpeakersStep.NamedArtifact, result.ArtifactName);
+        Assert.StartsWith("[Ann]: Hi, Ann here", Encoding.UTF8.GetString(store.Files[SpeakersStep.NamedArtifact]));
+        Assert.Single(cli.Stdin);
+        Assert.Equal(SpeakersStep.NamedArtifact, (await TranscriptChain.Latest(ctx)).Name);
+    }
+
+    [Fact]
+    public async Task Ask_gives_a_new_proposal_for_one_label_from_its_lines_only()
+    {
+        var (step, ctx, store, cli) = Setup(Reply);
+        await step.Run(ctx);
+        store.Files[SpeakersStep.AskArtifact] = Encoding.UTF8.GetBytes("""{"label":"Guest-2","lines":[2]}""");
+        var second = new Cli("""[{"label":"Guest-2","attendee":"Ann","reason":"r"}]""");
+        var again = new SpeakersStep(new FakeStepSettings(), new Connections(), new ClaudeCall(second, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+
+        var result = await again.Run(ctx);
+
+        Assert.Equal(RecordingState.AwaitingSpeakers, result.WaitIn);
+        Assert.Single(second.Stdin);
+        Assert.Contains("Thanks Ann.", second.Stdin[0]);
+        Assert.DoesNotContain("Next topic", second.Stdin[0]);
+        var proposal = JsonSerializer.Deserialize<List<SpeakerProposal>>(store.Files[SpeakersStep.ProposalArtifact])!;
+        Assert.Equal("Ann", proposal.Single(p => p.Label == "Guest-2").Attendee);
+        Assert.Equal("Ann", proposal.Single(p => p.Label == "Guest-1").Attendee);
+        Assert.Empty(store.Files[SpeakersStep.AskArtifact]);
+
+        await again.Run(ctx);
+        Assert.Single(second.Stdin);
+    }
+
+    [Fact]
+    public async Task Unknown_attendee_becomes_null_and_non_json_fails()
+    {
+        var (step, ctx, store, _) = Setup("""[{"label":"Guest-1","attendee":"Zed","reason":"x"}]""");
+        await step.Run(ctx);
+        var proposal = JsonSerializer.Deserialize<List<SpeakerProposal>>(store.Files[SpeakersStep.ProposalArtifact])!;
+        Assert.Null(proposal.Single().Attendee);
+
+        var (bad, badCtx, _, _) = Setup("not json");
+        var e = await Assert.ThrowsAsync<PipelineFailure>(() => bad.Run(badCtx));
+        Assert.Equal(FailureCode.ClaudeFailed, e.Code);
+    }
+}
