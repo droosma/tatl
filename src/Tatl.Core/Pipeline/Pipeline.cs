@@ -9,6 +9,8 @@ public static class PipelineSteps
     public const string Correct = "correct";
     public const string Summarize = "summarize";
     public const string Finalize = "finalize";
+    public const string Speakers = "speakers";
+    public const string Output = "output";
 }
 
 /// <summary>A step sets <paramref name="WaitIn"/> to pause the recording for owner input. The runner stores no step record and stops.</summary>
