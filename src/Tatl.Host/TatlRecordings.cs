@@ -35,6 +35,7 @@ public static class TatlRecordings
     {
         [TranscribeStep.TranscriptArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectedArtifact] = "text/plain; charset=utf-8",
+        [SpeakersStep.NamedArtifact] = "text/plain; charset=utf-8",
         [CorrectStep.CorrectionsArtifact] = "application/json",
         [FinalizeStep.OutputArtifact] = "text/markdown; charset=utf-8",
         [FinalizeStep.LegacyOutputArtifact] = "text/markdown; charset=utf-8",
@@ -42,7 +43,14 @@ public static class TatlRecordings
 
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
 
+    public sealed record SpeakersPost(Dictionary<string, string?>? Names);
+
+    public sealed record AskPost(string? Label, List<int>? Lines);
+
     private const int MaxAnswerLength = 2000;
+    private const int ExcerptPage = 5;
+    private const int MaxAskLines = 20;
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static void MapSuggestions(WebApplication app, string name, Func<Suggestions, IReadOnlyList<Suggestion>> pick) =>
         app.MapGet($"/api/{name}", async (HttpContext context, [FromServices] IRecordingRepository repository) =>
@@ -66,7 +74,7 @@ public static class TatlRecordings
         group.MapGet("/{id:guid}", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
             [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
-                ? await View(context, recording, artifacts, steps, types) : Results.NotFound());
+                ? await View(context, recording, artifacts, steps, types, context.RequestServices.GetService<IStepSettingsStore>()) : Results.NotFound());
 
         // Only the names in Served are downloadable. Any other name is 404, so no file name reaches the store from the URL.
         group.MapGet("/{id:guid}/artifacts/{name}", async (Guid id, string name, HttpContext context,
@@ -113,7 +121,7 @@ public static class TatlRecordings
             // Choosing a type is the Start button: it queues a recording that waits in AwaitingType.
             if (patch.TypeId is not null && updated?.State == RecordingState.AwaitingType && await repository.TryMarkQueuedForRetry(tenant, id, ct))
                 updated = await repository.Get(tenant, id, ct);
-            return updated is not null ? await View(context, updated, artifacts, steps, types) : Results.NotFound();
+            return updated is not null ? await View(context, updated, artifacts, steps, types, context.RequestServices.GetService<IStepSettingsStore>()) : Results.NotFound();
         });
 
         group.MapGet("/{id:guid}/questions", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
@@ -173,17 +181,157 @@ public static class TatlRecordings
         // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
         group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
-            [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
+            [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types, [FromServices] IStepSettingsStore? settings) =>
         {
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, context.RequestAborted) is not { } recording) return Results.NotFound();
             // A Done recording runs again only when its transcript or its type text changed since the snapshot, or it has no summary yet.
             if (recording.State == RecordingState.Done && await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact)
                 && !await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted)
-                && !await SummaryOutdated(recording, artifacts, types, context.RequestAborted))
+                && !await SummaryOutdated(recording, artifacts, types, context.RequestAborted)
+                && !await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted))
                 return Results.Conflict();
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         });
+
+        MapSpeakers(group);
+    }
+
+    private static async Task<(string Transcript, IReadOnlyList<string> Labels)?> ReadTranscript(Recording recording, IArtifactStore artifacts, CancellationToken ct)
+    {
+        foreach (var name in new[] { CorrectStep.CorrectedArtifact, TranscribeStep.TranscriptArtifact })
+            if (await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) is { } stream)
+            {
+                await using (stream)
+                {
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    var text = await reader.ReadToEndAsync(ct);
+                    return (text, Speakers.GuestLabels(text));
+                }
+            }
+        return null;
+    }
+
+    private static async Task<T?> ReadJson<T>(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct) where T : class
+    {
+        await using var stream = await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct);
+        if (stream is null) return null;
+        try { return await JsonSerializer.DeserializeAsync<T>(stream, WebJson, ct); }
+        catch (JsonException) { return null; }
+    }
+
+    private static object Page(string transcript, string label, int skip)
+    {
+        var picked = Speakers.Pick(transcript, label, skip, ExcerptPage + 1);
+        return new { excerpts = picked.Take(ExcerptPage), hasMore = picked.Count > ExcerptPage };
+    }
+
+    /// <summary>The carousel API. Reads and writes artifacts only: the Claude call happens in the worker.</summary>
+    private static void MapSpeakers(RouteGroupBuilder group)
+    {
+        group.MapGet("/{id:guid}/speakers", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (await ReadTranscript(recording, artifacts, ct) is not var (transcript, labels)) return Results.Conflict();
+            var proposals = await ReadJson<List<SpeakerProposal>>(recording, SpeakersStep.ProposalArtifact, artifacts, ct) ?? [];
+            var saved = await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) ?? [];
+            var ask = await ReadJson<SpeakerAsk>(recording, SpeakersStep.AskArtifact, artifacts, ct);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new
+            {
+                attendees = recording.Attendees,
+                labels = labels.Select(label =>
+                {
+                    var page = Speakers.Pick(transcript, label, 0, ExcerptPage + 1);
+                    var p = proposals.FirstOrDefault(x => x.Label == label);
+                    return new
+                    {
+                        label,
+                        proposal = p is null ? null : new { attendee = p.Attendee, reason = p.Reason },
+                        saved = saved.GetValueOrDefault(label),
+                        excerpts = page.Take(ExcerptPage),
+                        hasMore = page.Count > ExcerptPage,
+                    };
+                }),
+                asking = ask?.Label,
+            }, WebJson);
+        });
+
+        group.MapGet("/{id:guid}/speakers/excerpts", async (Guid id, string? label, int? skip, HttpContext context,
+            [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (await ReadTranscript(recording, artifacts, ct) is not var (transcript, labels)) return Results.Conflict();
+            if (label is null || !labels.Contains(label) || skip is < 0) return Results.BadRequest();
+            return Results.Json(Page(transcript, label, skip ?? 0), WebJson);
+        });
+
+        group.MapPost("/{id:guid}/speakers/ask", async (Guid id, AskPost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            if (await repository.Get(tenant, id, ct) is not { } recording) return Results.NotFound();
+            if (await ReadTranscript(recording, artifacts, ct) is not var (_, labels)) return Results.Conflict();
+            if (post?.Label is null || !labels.Contains(post.Label) || post.Lines is not { Count: > 0 and <= MaxAskLines }) return Results.BadRequest();
+            if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
+            await WriteJson(recording, SpeakersStep.AskArtifact, new SpeakerAsk(post.Label, post.Lines), artifacts, ct);
+            return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
+        });
+
+        group.MapPost("/{id:guid}/speakers", async (Guid id, SpeakersPost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (await ReadTranscript(recording, artifacts, ct) is not var (_, labels)) return Results.Conflict();
+            if (post?.Names is not { } names || names.Any(n => !labels.Contains(n.Key) || (n.Value is not null && !recording.Attendees.Contains(n.Value)))) return Results.BadRequest();
+            return await SaveMap(recording, names, repository, artifacts, ct);
+        });
+
+        group.MapPost("/{id:guid}/speakers/skip", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+            await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
+                ? await SaveMap(recording, [], repository, artifacts, context.RequestAborted) : Results.NotFound());
+
+        // The step ran before (a record exists). Its saved map and proposals stay, so the owner edits them.
+        group.MapPost("/{id:guid}/speakers/reopen", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IStepStore? steps) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            if (await repository.Get(tenant, id, ct) is not { } recording) return Results.NotFound();
+            if (recording.State != RecordingState.Done || steps is null || await steps.Get(tenant, id, PipelineSteps.Speakers, ct) is null) return Results.Conflict();
+            return await repository.SetState(id, RecordingState.AwaitingSpeakers, null, null, RecordingState.Done, ct) ? Results.Accepted() : Results.Conflict();
+        });
+    }
+
+    private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
+    {
+        if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
+        await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
+        return await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct) ? Results.Accepted() : Results.Conflict();
+    }
+
+    private static Task WriteJson<T>(Recording recording, string name, T value, IArtifactStore artifacts, CancellationToken ct) =>
+        artifacts.Write(recording.Tenant, recording.Id, name, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value, WebJson)), ct);
+
+    /// <summary>True when the recording is Done and the transcript chain now gives another summary fingerprint than the one the output step stored (a new named transcript).</summary>
+    internal static async Task<bool> ChainOutdated(Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types, IStepSettingsStore? settings, CancellationToken ct)
+    {
+        if (recording.State != RecordingState.Done || steps is null || settings is null || recording.TypeId is not { } typeId || types is null
+            || await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Output, ct) is not { } stored
+            || await types.Get(recording.Tenant, typeId, ct) is not { } type) return false;
+        foreach (var name in TranscriptChain.Order)
+        {
+            if (await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) is not { } stream) continue;
+            await using (stream)
+            {
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer, ct);
+                var model = (await settings.Get(recording.Tenant, PipelineSteps.Output, ct)).Model;
+                return OutputStep.ComputeFingerprint(name, buffer.ToArray(), model, type.Instructions) != stored.Fingerprint;
+            }
+        }
+        return false;
     }
 
     /// <summary>True when the recording is Done and its stored Transcribe fingerprint differs from the current one (for example after a locale change).</summary>
@@ -210,14 +358,15 @@ public static class TatlRecordings
         }
     }
 
-    private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types)
+    private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types, IStepSettingsStore? settings)
     {
         var node = JsonSerializer.SerializeToNode(recording, context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)!.AsObject();
         node["transcriptOutdated"] = await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted);
         var type = recording.TypeId is { } typeId && types is not null ? await types.Get(recording.Tenant, typeId, context.RequestAborted) : null;
         node["typeName"] = type?.Name;
         node["typeDeleted"] = recording.TypeId is not null && type is null;
-        node["outputOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted);
+        node["outputOutdated"] = await SummaryOutdated(recording, artifacts, types, context.RequestAborted)
+            || await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),

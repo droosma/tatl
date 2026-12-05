@@ -50,7 +50,7 @@ public interface IRecordingRepository
     Task QueueUploaded(Recording recording, CancellationToken ct);
 
     /// <summary>
-    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, AwaitingDetails, AwaitingType, Converting, Transcribing, Correcting, Writing, AwaitingAnswers, Finalizing or Done
+    /// Conditional update plus enqueue in one transaction. Allowed from Failed, or from Uploaded, Queued, AwaitingDetails, AwaitingType, Converting, Transcribing, Correcting, Writing, AwaitingAnswers, AwaitingSpeakers, Finalizing or Done
     /// when no live job exists. BlockedAuth counts as Failed. BlockedQuota clears the not-before time of its waiting job. False when not allowed; concurrent calls give one true.
     /// </summary>
     Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct);
