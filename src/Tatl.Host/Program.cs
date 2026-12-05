@@ -67,6 +67,7 @@ app.MapTatlUploads();
 app.MapTatlRecordings();
 app.MapTatlTypes();
 app.MapTatlLive();
+app.MapTatlSettings();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
@@ -106,14 +107,12 @@ claude.MapPut("", async (ClaudePut body, HttpContext context, [FromServices] ICl
 {
     var tenant = TenantId.Of(context.Caller());
     var stored = await store.Get(tenant, ct);
-    var model = body.Model ?? stored?.Model ?? ClaudeSettings.DefaultModel;
-    if (!ClaudeSettings.IsValidModel(model)
-        || (body.Token is null ? stored is null : !ClaudeSettings.IsValidToken(body.Token)))
+    if (body.Token is null ? stored is null : !ClaudeSettings.IsValidToken(body.Token))
     {
         return Results.BadRequest();
     }
 
-    await store.Save(tenant, body.Token, model, ct);
+    await store.Save(tenant, body.Token, stored?.Model ?? ClaudeSettings.DefaultModel, ct);
     return Results.Json(new { requeued = await recordings.RequeueForCorrection(tenant, ct) });
 });
 claude.MapDelete("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, CancellationToken ct) =>
@@ -127,4 +126,4 @@ app.Run();
 public partial class Program;
 
 public sealed record SpeechPut(string? Endpoint, string? Key);
-public sealed record ClaudePut(string? Token, string? Model);
+public sealed record ClaudePut(string? Token);

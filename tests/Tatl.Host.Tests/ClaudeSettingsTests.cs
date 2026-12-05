@@ -87,21 +87,6 @@ public class ClaudeSettingsTests
     }
 
     [Theory]
-    [InlineData("--tools=x")]
-    [InlineData("Haiku")]
-    [InlineData("")]
-    public async Task Put_invalid_model_is_400_and_stores_nothing(string model)
-    {
-        var (host, store, recordings) = Host();
-        using var _h = host;
-        var client = await SignedIn(host, "1");
-
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/settings/claude", new { token = Token, model })).StatusCode);
-        Assert.Empty(store.Rows);
-        Assert.Empty(recordings.Requeued);
-    }
-
-    [Theory]
     [InlineData("short")]
     [InlineData("has a space in it 0123456789")]
     public async Task Put_invalid_token_is_400(string token)
@@ -113,25 +98,16 @@ public class ClaudeSettingsTests
     }
 
     [Fact]
-    public async Task Put_only_model_without_stored_token_is_400()
-    {
-        var (host, store, _) = Host();
-        using var _h = host;
-        Assert.Equal(HttpStatusCode.BadRequest, (await (await SignedIn(host, "1")).PutAsJsonAsync("/api/settings/claude", new { model = "sonnet" })).StatusCode);
-        Assert.Empty(store.Rows);
-    }
-
-    [Fact]
-    public async Task Put_only_model_with_stored_token_keeps_the_token()
+    public async Task Put_without_token_and_nothing_stored_is_400_and_a_model_is_ignored()
     {
         var (host, store, _) = Host();
         using var _h = host;
         var client = await SignedIn(host, "1");
-        await client.PutAsJsonAsync("/api/settings/claude", new { token = Token });
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/settings/claude", new { model = "sonnet" })).StatusCode);
+        Assert.Empty(store.Rows);
 
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/settings/claude", new { model = "sonnet" })).StatusCode);
-        Assert.Equal(Token, store.Rows[One].Token);
-        Assert.Equal("sonnet", store.Rows[One].Model);
+        await client.PutAsJsonAsync("/api/settings/claude", new { token = Token, model = "sonnet" });
+        Assert.Equal("haiku", store.Rows[One].Model);
     }
 
     [Fact]
