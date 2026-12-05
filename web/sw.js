@@ -130,7 +130,10 @@ const upload = ({ localId }) => withLock(localId, async () => {
   const { file, uploadUrl } = (await outbox.get(localId)) ?? {};
   if (!file) return null; // the page uploaded it meanwhile
   const metadata = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) };
-  return tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url) });
+  const sent = await tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url) });
+  // Inside the lock: once it is free the page checks the file, and a file that is still there is uploaded twice.
+  await outbox.markUploaded(localId, sent.recordingId);
+  return sent;
 });
 
 let running = null;
