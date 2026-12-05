@@ -6,13 +6,14 @@ DESIGN.md:43:| Questions | `summarizer.py` `extract_clarification_questions` | O
 DESIGN.md:44:| LLM | `summarizer.py` `_get_client` | OpenAI client on `https://api.githubcopilot.com` with the `gh auth token`. |
 DESIGN.md:45:| Output | `cli.py` | `<audio>.txt` transcript with `[Guest-N]` labels, `<name>_summary.md`. Line coordinates are removed from the saved 
 DESIGN.md:52:- A single summary pass loses detail. Keep the multi-stage pipeline.
-DESIGN.md:147:| Title / subject | File name without the time stamp, editable | Passed to the summary as `--subject` is today. |
-DESIGN.md:195:- `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.m
-DESIGN.md:197:- Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while 
-DESIGN.md:247:- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Decided (owner, 2026-12-04): the model
+DESIGN.md:150:| Title / subject | File name without the time stamp, editable | Passed to the summary as `--subject` is today. |
+DESIGN.md:198:- `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.m
+DESIGN.md:200:- Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while 
+DESIGN.md:250:- **Model per step.** The CLI uses a cheap model for correction and a strong one for the summary. Decided (owner, 2026-12-04): the model
 HANDOFF.md:17:**Original ask (summary of the owner's words, 2026-12-02):**
 HANDOFF.md:18:> Build self-hosted software in the spirit of Squirrel. A PWA on Android to share a recording to. It uploads the recording and saves it 
-HANDOFF.md:42:- **Step names:** `convert`, `transcribe`, `correct`, `output` and `finalize`. **Artifact names:** `original.<ext>`, `audio.wav`, `trans
+HANDOFF.md:37:- **Slice 3 (Output):** done in code. The pipeline is Convert, Transcribe, Correct, Output, Finalize, then `Done` (owner, 2026-12-04). `
+HANDOFF.md:42:- **Step names:** `convert`, `transcribe`, `correct`, `speakers`, `output` and `finalize`. Steps with settings (model, enabled): `correc
 src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:10:    [Migration("20261205130000_RenameSummarizeToOutput")]
 src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:11:    public partial class RenameSummarizeToOutput : Migration
 src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:15:            migrationBuilder.Sql("UPDATE recordings SET state = 'Wr
@@ -22,7 +23,7 @@ src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:
 src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:23:            migrationBuilder.Sql("UPDATE step_records SET step = 's
 src/Tatl.Adapters/Postgres/Migrations/20261205130000_RenameSummarizeToOutput.cs:24:            migrationBuilder.Sql("UPDATE recordings SET state = 'Su
 src/Tatl.Adapters/Postgres/Migrations/20261205140000_OutputTypeStatusLine.cs:16:            migrationBuilder.Sql("UPDATE output_types SET status_line 
-src/Tatl.Host/TatlRecordings.cs:78:            // Recordings finished before the rename only have summary.md. The URL stays output.md.
+src/Tatl.Host/TatlRecordings.cs:86:            // Recordings finished before the rename only have summary.md. The URL stays output.md.
 src/Tatl.Host/TatlTypes.cs:19:    private const string MeetingStatusLine = "Summarizing";
 src/Tatl.Pipeline/CorrectStep.cs:26:before it is summarized. Correct only high-confidence transcription mistakes using local
 src/Tatl.Pipeline/CorrectStep.cs:35:- Do not summarize, combine, split, sanitize, or add facts.
@@ -76,8 +77,9 @@ tests/Tatl.Host.Tests/QuestionsApiTests.cs:160:        var r = await Add(Recordi
 tests/Tatl.Host.Tests/QuestionsApiTests.cs:162:        var ok = await client.GetAsync($"/api/recordings/{r.Id}/artifacts/summary.md");
 tests/Tatl.Host.Tests/QuestionsApiTests.cs:166:        foreach (var name in new[] { "summary.draft.md", "answers.json", "summarize.state.json" })
 tests/Tatl.Host.Tests/QuestionsApiTests.cs:179:        var with = await Add(RecordingState.Done, ("summary.md", "# S"));
-tests/Tatl.Host.Tests/RecordingTypeTests.cs:115:        files["summary.md"] = [1];
-tests/Tatl.Host.Tests/RecordingTypeTests.cs:132:    public async Task A_deleted_type_has_no_name_and_does_not_outdate_the_summary()
+tests/Tatl.Host.Tests/RecordingTypeTests.cs:130:        files["summary.md"] = [1];
+tests/Tatl.Host.Tests/RecordingTypeTests.cs:147:    public async Task A_deleted_type_has_no_name_and_does_not_outdate_the_summary()
+tests/Tatl.Host.Tests/RecordingTypeTests.cs:161:        files["summary.md"] = [1];
 tests/Tatl.Host.Tests/TypesApiTests.cs:90:    public async Task Status_line_round_trips_and_Meeting_is_seeded_with_Summarizing()
 tests/Tatl.Host.Tests/TypesApiTests.cs:94:        Assert.Equal("Summarizing", list[0].GetProperty("statusLine").GetString());
 tests/Tatl.Pipeline.Tests/CorrectStepTests.cs:222:        Assert.StartsWith("You are correcting a machine-generated meeting transcript\nbefore it is s
