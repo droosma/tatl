@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { viewModel, save, remove } from './types-page.js';
 
 const reply = (status, json) => async () => ({ status, ok: status < 300, json: async () => json });
@@ -25,4 +26,12 @@ test('save posts a new type and puts an existing one', async () => {
 test('remove maps 409 to { inUse: n }', async () => {
   assert.deepEqual(await remove('x', { api: reply(409, { error: 'in-use', recordings: 3 }) }), { inUse: 3 });
   assert.deepEqual(await remove('x', { api: reply(204) }), { ok: true });
+});
+
+test('the form limits match OutputTypeValidator (name 60, instructions 20000)', () => {
+  const ui = readFileSync(new URL('./types-ui.js', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../src/Tatl.Core/OutputTypes.cs', import.meta.url), 'utf8');
+  const limit = (re, src) => Number(src.match(re)[1].replace(/_/g, ''));
+  assert.equal(limit(/id: 'f-name'[^}]*maxLength: (\d+)/, ui), limit(/MaxName = ([\d_]+)/, core));
+  assert.equal(limit(/id: 'f-instr'[^}]*maxLength: (\d+)/, ui), limit(/MaxInstructions = ([\d_]+)/, core));
 });

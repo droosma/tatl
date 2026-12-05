@@ -30,9 +30,12 @@ public sealed class SummarizeStep(IClaudeConnectionStore connections, ClaudeCall
     public async Task<string> Fingerprint(StepContext ctx) =>
         ComputeFingerprint(await ReadCorrected(ctx), options.Value.SummaryModel, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
 
+    /// <summary>The one hash of type text: the fingerprint and the host's summaryOutdated both use it, on the UTF-8 bytes.</summary>
+    public static string TypeHash(byte[] typeBytes) => Convert.ToHexString(SHA256.HashData(typeBytes));
+
     // The title is not part of it: the owner edits the title while the pipeline runs.
     public static string ComputeFingerprint(byte[] corrected, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Convert.ToHexString(SHA256.HashData(corrected))}|{model}|{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(typeText)))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
+        $"{Convert.ToHexString(SHA256.HashData(corrected))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{SummaryText.ExtractionChunkChars}|{SummaryText.ChunkOverlapLines}")));
 
     public async Task<StepResult> Run(StepContext ctx)
     {

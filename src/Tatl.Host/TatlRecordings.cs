@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -178,7 +177,7 @@ public static class TatlRecordings
         {
             using var buffer = new MemoryStream();
             await stored.CopyToAsync(buffer, ct);
-            return !SHA256.HashData(buffer.ToArray()).AsSpan().SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(type.Instructions)));
+            return SummarizeStep.TypeHash(buffer.ToArray()) != SummarizeStep.TypeHash(Encoding.UTF8.GetBytes(type.Instructions));
         }
     }
 
