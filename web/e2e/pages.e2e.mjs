@@ -178,6 +178,8 @@ test('Delete on the settings page asks to confirm and keeps the connection on Ca
   let message = '';
   page.on('dialog', (d) => { message = d.message(); d.dismiss(); });
   await page.goto(`${base}/settings.html`);
+  // The click handler exists only after the page script has run and loaded the connection.
+  await page.waitForFunction(() => document.querySelector('#speechRow .glyph')?.className.includes('g-'));
   await page.locator('#delete').click();
   assert.match(message, /Delete the Speech connection/);
   assert.equal(deleted, 0);
