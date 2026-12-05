@@ -2,7 +2,7 @@ import { stateView, formatWhen } from '/lib/status.js';
 import { addToOutbox } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
-import { applyQuery, parseQuery, toSearch } from '/lib/list-filter.js';
+import { applyQuery, facets, parseQuery, toSearch } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(r.recordedAt ?? r.uploadedAt);
 const el = (tag, className, text) => {
@@ -46,7 +46,42 @@ let records = [];
 let reloading = false;
 let query = parseQuery(location.search);
 
+const FACET_LIMIT = 8;
+const expanded = new Set();
+// A checkbox per entry, label "value (count)". A picked value no record has stays listed with count 0.
+function fillFacet(listEl, entries, picked, onChange) {
+  const lower = (v) => v.toLowerCase();
+  const all = [...entries, ...picked.filter((p) => !entries.some((e) => lower(e.value) === lower(p))).map((value) => ({ value, count: 0 }))];
+  const open = expanded.has(listEl.id);
+  const isPicked = (e) => picked.some((p) => lower(p) === lower(e.value));
+  // The 8 most used, plus every picked entry so the owner sees what filters the list.
+  const shown = open ? all : all.filter((e, i) => i < FACET_LIMIT || isPicked(e));
+  const nodes = shown.flatMap((e, i) => {
+    const id = `${listEl.id}-${i}`;
+    const box = document.createElement('input');
+    box.type = 'checkbox'; box.id = id; box.value = e.value; box.checked = isPicked(e);
+    const label = el('label', '', `${e.value} (${e.count})`);
+    label.htmlFor = id;
+    return [box, label];
+  });
+  if (all.length > shown.length) {
+    const more = el('button', 'btn', 'Show all');
+    more.type = 'button';
+    more.addEventListener('click', () => { expanded.add(listEl.id); renderFacets(); });
+    nodes.push(more);
+  }
+  const focused = listEl.contains(document.activeElement) ? document.activeElement.id : null;
+  listEl.replaceChildren(...nodes);
+  if (focused) $(focused)?.focus(); // a redraw must not drop the keyboard position
+  listEl.onchange = () => onChange([...listEl.querySelectorAll('input:checked')].map((b) => b.value));
+}
+function renderFacets() {
+  const { tags, attendees } = facets(records);
+  fillFacet($('tagFacet'), tags, query.tags, (tags) => setQuery({ ...query, tags }));
+  fillFacet($('attendeeFacet'), attendees, query.attendees, (attendees) => setQuery({ ...query, attendees }));
+}
 function render() {
+  renderFacets();
   const shown = applyQuery(records, query);
   $('recordings').replaceChildren(...shown.map(rowFor));
   $('empty').hidden = records.length > 0;
