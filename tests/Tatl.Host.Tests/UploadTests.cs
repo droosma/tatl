@@ -162,6 +162,20 @@ public class UploadTests : IDisposable
         Assert.Equal(id, json.GetProperty("id").GetGuid());
     }
 
+    [Fact]
+    public async Task A_finished_upload_is_found_by_its_url_and_only_by_its_owner()
+    {
+        var owner = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var url = await Create(owner, data.Length, "a 261202_090000.m4a");
+        var id = Guid.Parse((await Patch(owner, url, data, 0, 10)).Headers.GetValues("X-Tatl-Recording").Single());
+        var path = "/api/upload-result/" + url.Split('/').Last();
+
+        Assert.Equal(id, (await (await owner.GetAsync(path)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn(this, "2")).GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/upload-result/unknown")).StatusCode);
+    }
+
     // The requests web/lib/tus-fetch.js sends: only these headers, resume by HEAD, the recording id on the last PATCH.
     [Fact]
     public async Task Upload_with_exactly_the_headers_of_tus_fetch_completes_and_returns_the_recording_id()
