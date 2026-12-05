@@ -320,18 +320,9 @@ public static class TatlRecordings
         if (recording.State != RecordingState.Done || steps is null || settings is null || recording.TypeId is not { } typeId || types is null
             || await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Output, ct) is not { } stored
             || await types.Get(recording.Tenant, typeId, ct) is not { } type) return false;
-        foreach (var name in TranscriptChain.Order)
-        {
-            if (await artifacts.OpenRead(recording.Tenant, recording.Id, name, ct) is not { } stream) continue;
-            await using (stream)
-            {
-                using var buffer = new MemoryStream();
-                await stream.CopyToAsync(buffer, ct);
-                var model = (await settings.Get(recording.Tenant, PipelineSteps.Output, ct)).Model;
-                return OutputStep.ComputeFingerprint(name, buffer.ToArray(), model, type.Instructions) != stored.Fingerprint;
-            }
-        }
-        return false;
+        var (name, bytes) = await TranscriptChain.Latest(new StepContext(recording, artifacts, ct), settings);
+        var model = (await settings.Get(recording.Tenant, PipelineSteps.Output, ct)).Model;
+        return OutputStep.ComputeFingerprint(name, bytes, model, type.Instructions) != stored.Fingerprint;
     }
 
     /// <summary>True when the recording is Done and its stored Transcribe fingerprint differs from the current one (for example after a locale change).</summary>

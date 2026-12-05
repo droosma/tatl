@@ -129,7 +129,5 @@ Rules:
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     /// <summary>The newest transcript without the named one.</summary>
-    private static async Task<byte[]> ReadInput(StepContext ctx) =>
-        await StepArtifacts.TryReadFirst(ctx, CorrectStep.CorrectedArtifact, TranscribeStep.TranscriptArtifact)
-        ?? throw new PipelineFailure(FailureCode.Internal, "No transcript artifact exists.");
+    private async Task<byte[]> ReadInput(StepContext ctx) => (await TranscriptChain.Input(ctx, settings)).Bytes;
 }
