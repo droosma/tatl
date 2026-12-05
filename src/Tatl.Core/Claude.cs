@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Tatl.Core;
 
-public sealed record ClaudeConnection(TenantId Tenant, string TokenLast4, string Model, DateTimeOffset SavedAt)
+public sealed record ClaudeConnection(TenantId Tenant, string TokenLast4, DateTimeOffset SavedAt)
 {
     /// <summary>The token expires about one year after it is saved.</summary>
     public DateTimeOffset ExpiresAbout => SavedAt.AddYears(1);
@@ -11,7 +11,7 @@ public sealed record ClaudeConnection(TenantId Tenant, string TokenLast4, string
 public interface IClaudeConnectionStore
 {
     /// <summary>A null token keeps the stored token. Throws when no token is stored and none is given.</summary>
-    Task Save(TenantId tenant, string? plainToken, string model, CancellationToken ct);
+    Task Save(TenantId tenant, string? plainToken, CancellationToken ct);
 
     Task<ClaudeConnection?> Get(TenantId tenant, CancellationToken ct);
 
@@ -23,8 +23,6 @@ public interface IClaudeConnectionStore
 
 public static partial class ClaudeSettings
 {
-    public const string DefaultModel = "haiku";
-
     /// <summary>The token has 20 to 512 printable ASCII characters and no white space.</summary>
     public static bool IsValidToken(string? token) =>
         token is { Length: >= 20 and <= 512 } && token.All(c => c is > ' ' and <= '~');

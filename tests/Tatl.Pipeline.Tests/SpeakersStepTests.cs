@@ -15,8 +15,8 @@ public class SpeakersStepTests
 
     private sealed class Connections : IClaudeConnectionStore
     {
-        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
-        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) => Task.FromResult<ClaudeConnection?>(new ClaudeConnection(t, "cdef", "haiku", DateTimeOffset.UtcNow));
+        public Task Save(TenantId t, string? p, CancellationToken ct) => Task.CompletedTask;
+        public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) => Task.FromResult<ClaudeConnection?>(new ClaudeConnection(t, "cdef", DateTimeOffset.UtcNow));
         public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>("oauth-token-0123456789abcdef");
         public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
     }

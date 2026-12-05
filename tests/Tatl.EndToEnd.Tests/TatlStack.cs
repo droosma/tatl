@@ -104,7 +104,7 @@ public sealed class TatlStack : IAsyncLifetime
         worker = builder.Build();
         using (var scope = worker.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<IClaudeConnectionStore>()
-                .Save(new TenantId("github", "1"), "claude-oauth-token-0001-test", ClaudeSettings.DefaultModel, default);
+                .Save(new TenantId("github", "1"), "claude-oauth-token-0001-test", default);
         await worker.StartAsync();
     }
 

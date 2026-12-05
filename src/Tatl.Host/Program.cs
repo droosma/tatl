@@ -112,7 +112,7 @@ claude.MapPut("", async (ClaudePut body, HttpContext context, [FromServices] ICl
         return Results.BadRequest();
     }
 
-    await store.Save(tenant, body.Token, stored?.Model ?? ClaudeSettings.DefaultModel, ct);
+    await store.Save(tenant, body.Token, ct);
     return Results.Json(new { requeued = await recordings.RequeueForCorrection(tenant, ct) });
 });
 claude.MapDelete("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, CancellationToken ct) =>

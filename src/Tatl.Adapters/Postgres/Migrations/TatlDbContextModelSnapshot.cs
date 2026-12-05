@@ -56,11 +56,6 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("user_id");
 
-                    b.Property<string>("Model")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("model");
-
                     b.Property<string>("ProtectedToken")
                         .IsRequired()
                         .HasColumnType("text")

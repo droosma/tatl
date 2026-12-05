@@ -16,9 +16,9 @@ public class FinalizeStepTests
 
     private sealed class Connections(bool configured = true) : IClaudeConnectionStore
     {
-        public Task Save(TenantId t, string? p, string m, CancellationToken ct) => Task.CompletedTask;
+        public Task Save(TenantId t, string? p, CancellationToken ct) => Task.CompletedTask;
         public Task<ClaudeConnection?> Get(TenantId t, CancellationToken ct) =>
-            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", "haiku", DateTimeOffset.UtcNow) : null);
+            Task.FromResult<ClaudeConnection?>(configured ? new ClaudeConnection(t, "cdef", DateTimeOffset.UtcNow) : null);
         public Task<string?> UnprotectToken(TenantId t, CancellationToken ct) => Task.FromResult<string?>(configured ? Token : null);
         public Task Delete(TenantId t, CancellationToken ct) => Task.CompletedTask;
     }

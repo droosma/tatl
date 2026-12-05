@@ -84,21 +84,20 @@ public class PostgresTests : IAsyncLifetime
         await db.Database.MigrateAsync();
         var store = services.GetRequiredService<IClaudeConnectionStore>();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(a, null, "haiku", default));
-        await store.Save(a, token, "haiku", default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(a, null, default));
+        await store.Save(a, token, default);
         Assert.Equal(token, await store.UnprotectToken(a, default));
         Assert.DoesNotContain(token, (await db.ClaudeConnections.AsNoTracking().SingleAsync()).ProtectedToken);
         var first = (await store.Get(a, default))!;
         Assert.Equal("WXYZ", first.TokenLast4);
 
-        await store.Save(a, null, "sonnet", default);
+        await store.Save(a, null, default);
         var second = (await store.Get(a, default))!;
-        Assert.Equal("sonnet", second.Model);
         Assert.Equal(first.SavedAt, second.SavedAt);
         Assert.Equal(token, await store.UnprotectToken(a, default));
 
         // A token copied to another tenant's row does not decrypt there.
-        await store.Save(b, token, "haiku", default);
+        await store.Save(b, token, default);
         var copied = (await db.ClaudeConnections.AsNoTracking().SingleAsync(r => r.UserId == "1")).ProtectedToken;
         await db.ClaudeConnections.Where(r => r.UserId == "2").ExecuteUpdateAsync(u => u.SetProperty(r => r.ProtectedToken, copied));
         Assert.Null(await store.UnprotectToken(b, default));
