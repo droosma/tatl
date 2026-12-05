@@ -776,6 +776,23 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   await context.close();
 });
 
+test('a live state message moves a row in and out of the active status filter', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await list(page, FILTER_ROWS.map((r) => ({ ...r })));
+  const send = await liveSocket(page);
+  await page.goto(`${base}/?status=done`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.deepEqual(await titles(page), ['Charlie']);
+  await send({ type: 'state', id: 'f-failed', state: 'Done', step: 5 });
+  await page.getByRole('link', { name: 'Alpha' }).waitFor();
+  assert.deepEqual(await titles(page), ['Alpha', 'Charlie']);
+  await send({ type: 'state', id: 'f-done', state: 'Failed', step: 3 });
+  await page.getByRole('link', { name: 'Charlie' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await titles(page), ['Alpha']);
+  assert.equal(new URL(page.url()).search, '?status=done');
+  await context.close();
+});
+
 const FACET_ROWS = [
   { id: 'a1', title: 'One', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z', tags: ['vertimart', 'weekly'], attendees: ['Ann'] },
   { id: 'a2', title: 'Two', state: 'Done', uploadedAt: '2026-12-02T10:00:00Z', tags: ['vertimart'], attendees: ['ann', 'Bob'] },
