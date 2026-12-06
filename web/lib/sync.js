@@ -6,11 +6,39 @@ const kindOf = (e) => (e instanceof UploadError ? e.kind : 'retry'); // a bare e
 /** The PATCH and confirm calls of one recording. send(method, path, body) rejects when the response is not ok. */
 export const recordingApi = (send) => ({
   patch: (id, payload) => send('PATCH', `/api/recordings/${encodeURIComponent(id)}`, payload),
+  parts: (id, order) => send('PUT', `/api/recordings/${encodeURIComponent(id)}/parts`, { parts: order }),
   confirm: (id) => send('POST', `/api/recordings/${encodeURIComponent(id)}/confirm`),
 });
 
+/**
+ * The tus metadata of one outbox record. A joined file is part 1 (the lead: a normal upload that waits for Save) or part N (needs the lead's recording id).
+ * Returns null while the lead is not uploaded yet.
+ */
+export async function uploadMetadata({ file, join }, outbox) {
+  const base = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) };
+  if (!join) return base;
+  if (join.part === 1) return { ...base, join: '1' };
+  const lead = await outbox.get(join.lead);
+  return lead?.recordingId ? { ...base, recordingId: lead.recordingId, part: String(join.part) } : null;
+}
+
+/** Sends order, details and confirm of a joined recording once every file is uploaded. Returns the recording id, or null when it must wait. */
+export async function sendJoin(lead, outbox, api) {
+  const group = (await outbox.all()).filter((r) => r.join?.lead === lead);
+  const head = group.find((r) => r.localId === lead);
+  if (!head?.metadata?.order || !group.every((r) => r.recordingId)) return null;
+  const { confirmed, order, ...payload } = head.metadata;
+  await api.parts(head.recordingId, order);
+  if (Object.keys(payload).length) await api.patch(head.recordingId, payload);
+  if (confirmed) await api.confirm(head.recordingId);
+  await outbox.setMetadata(lead, null);
+  return head.recordingId;
+}
+
 export async function sendMetadata(localId, id, outbox, api) {
-  const { confirmed, ...payload } = (await outbox.get(localId))?.metadata ?? {};
+  const record = await outbox.get(localId);
+  if (record?.join) return void await sendJoin(record.join.lead, outbox, api);
+  const { confirmed, ...payload } = record?.metadata ?? {};
   if (!Object.keys(payload).length) return;
   await api.patch(id, payload);
   if (confirmed) await api.confirm(id);

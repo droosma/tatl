@@ -1,5 +1,5 @@
 import * as outbox from '/lib/outbox.js';
-import { syncPending, recordingApi } from '/lib/sync.js';
+import { syncPending, recordingApi, uploadMetadata } from '/lib/sync.js';
 import { tusUpload, check } from '/lib/tus-fetch.js';
 import { withLock } from '/lib/lock.js';
 import { fromShareSheet } from '/lib/share-origin.js';
@@ -144,9 +144,11 @@ async function share(request) {
 const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
 const api = recordingApi(json);
 const upload = ({ localId }) => withLock(localId, async () => {
-  const { file, uploadUrl } = (await outbox.get(localId)) ?? {};
+  const record = (await outbox.get(localId)) ?? {};
+  const { file, uploadUrl } = record;
   if (!file) return null; // the page uploaded it meanwhile
-  const metadata = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) };
+  const metadata = await uploadMetadata(record, outbox);
+  if (!metadata) return null; // a part waits for its lead
   const sent = await tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url) });
   // Inside the lock: once it is free the page checks the file, and a file that is still there is uploaded twice.
   await outbox.markUploaded(localId, sent.recordingId);

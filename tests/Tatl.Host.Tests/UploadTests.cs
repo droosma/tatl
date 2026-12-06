@@ -236,6 +236,20 @@ public class UploadTests : IDisposable
     private static byte[] Bytes(int length) => RandomNumberGenerator.GetBytes(length);
 
     [Fact]
+    public async Task The_first_file_of_a_join_waits_in_AwaitingDetails_and_is_not_queued()
+    {
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", "10");
+        string B(string v) => Convert.ToBase64String(Encoding.UTF8.GetBytes(v));
+        request.Headers.Add("Upload-Metadata", $"filename {B("a.m4a")},filetype {B("audio/mp4")},join {B("1")}");
+        var created = await client.SendAsync(request);
+        await Patch(client, created.Headers.Location!.ToString(), data, 0, 10);
+        Assert.Equal(RecordingState.AwaitingDetails, Assert.Single(recordings.Items.Values).State);
+    }
+
+    [Fact]
     public async Task Chunked_upload_creates_an_uploaded_recording_with_the_same_bytes()
     {
         var client = await SignedIn(this, "1");

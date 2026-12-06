@@ -170,3 +170,54 @@ test('the home list shows a recording that the home page itself uploads', async 
   await page.waitForSelector('#recordings li a', { timeout: 60000 });
   await context.close();
 });
+
+// A multipart share carries no recorded time: give A, B and C the times 1, 2 and 3 seconds in the outbox.
+const dateFiles = (page) => page.evaluate(() => new Promise((resolve) => {
+  const open = indexedDB.open('tatl');
+  open.onsuccess = () => {
+    const tx = open.result.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    store.getAll().onsuccess = (e) => {
+      for (const r of e.target.result) store.put({ ...r, file: new File([r.file], r.file.name, { type: r.file.type, lastModified: ('ABC'.indexOf(r.file.name[0]) + 1) * 1000 }) });
+    };
+    tx.oncomplete = () => { open.result.close(); resolve(); };
+  };
+}));
+
+const names = async (page) => { await page.locator('#parts li').nth(2).waitFor(); return page.locator('#parts li strong').allInnerTexts(); };
+
+test('Join into one recording: ordered list, Move up, Save sends PUT /parts, PATCH and confirm; switching off restores the cards', async () => {
+  const { context, page } = await newPage();
+  const sent = [];
+  context.on('request', (r) => { if (/\/api\/recordings\/[^/]+(\/parts|\/confirm)?$/.test(new URL(r.url()).pathname) && r.method() !== 'GET') sent.push(`${r.method()} ${new URL(r.url()).pathname.replace(/[0-9a-f-]{36}/, ':id')} ${r.postData() ?? ''}`); });
+  await context.setOffline(true); // no upload finishes while the switch is used
+  await shareMany(page, ['A.m4a', 'B.m4a', 'C.m4a']);
+  await page.locator('#c3-form').waitFor();
+  await dateFiles(page);
+  await page.locator('#join').check();
+  await page.locator('#j-form').waitFor();
+  assert.equal(await page.locator('#cards').isHidden(), true);
+  assert.deepEqual(await names(page), ['A.m4a', 'B.m4a', 'C.m4a']);
+  await shot(page, 'join-on');
+
+  await page.locator('#join').uncheck();
+  await page.locator('#c3-form').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#j-form').count(), 0);
+  await page.locator('#join').check();
+  await page.locator('#j-form').waitFor();
+  await context.setOffline(false);
+
+  await page.getByRole('button', { name: 'Move up: C.m4a' }).click();
+  await page.locator('#parts li strong').first().waitFor();
+  for (const deadline = Date.now() + 5000; (await names(page)).join() !== 'A.m4a,C.m4a,B.m4a' && Date.now() < deadline; await sleep(100));
+  assert.deepEqual(await names(page), ['A.m4a', 'C.m4a', 'B.m4a']);
+  await page.fill('#j-title', 'Parts meeting');
+  await page.click('#j-form button[type=submit]');
+  await page.waitForURL(/\/recording\.html\?(id|local)=/);
+  for (const deadline = Date.now() + 60000; !sent.some((r) => r.includes('/confirm')) && Date.now() < deadline; await sleep(500));
+  sent.splice(0, sent.length, ...new Set(sent)); // the page and the service worker can both send: the calls repeat safely
+  assert.match(sent[0], /^PUT \/api\/recordings\/:id\/parts \{"parts":\[1,3,2\]\}$/);
+  assert.match(sent[1], /^PATCH /);
+  assert.match(sent[2], /^POST \/api\/recordings\/:id\/confirm/);
+  await context.close();
+});

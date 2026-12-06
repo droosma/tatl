@@ -1,4 +1,5 @@
 import { toPayload, localeChoices } from './recording-form.js';
+import { sendJoin } from './sync.js';
 
 /** The file name without its extension. */
 export const defaultTitle = (name) => name.replace(/\.[^./]*$/, '');
@@ -23,7 +24,7 @@ export function parseLocalIds(search) {
  */
 export function cardModel(record, index, count, live = {}) {
   const file = record?.file;
-  const state = live.failed ? 'failed' : record?.recordingId || live.percent >= 100 ? 'uploaded' : live.percent > 0 ? 'uploading' : 'waiting';
+  const state = record?.recordingId ? 'uploaded' : live.failed ? 'failed' : live.percent >= 100 ? 'uploaded' : live.percent > 0 ? 'uploading' : 'waiting';
   return {
     title: file?.name ?? 'Recording',
     size: file ? sizeText(file.size) : '',
@@ -56,4 +57,29 @@ export async function save(values, { localId, outbox, api, nav }) {
     return nav(`/recording.html?id=${rec.recordingId}`);
   }
   return nav(`/recording.html?local=${localId}`);
+}
+
+/** Files in join order: by recorded time (lastModified), then name. Returns a new array. */
+export const joinOrder = (files) => [...files].sort((a, b) => (a.lastModified ?? 0) - (b.lastModified ?? 0) || a.name.localeCompare(b.name));
+
+/** A new list with the item at index moved by delta (-1 up, +1 down). A move past either end changes nothing. */
+export function move(list, index, delta) {
+  const to = index + delta;
+  if (to < 0 || to >= list.length) return [...list];
+  const next = [...list];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+/** Why the Join switch is off-limits, or '' when it can be used. records are the outbox records of the files. */
+export function joinBlock(records, on) {
+  if (on) return records.some((r) => r.join?.part > 1 && r.recordingId) ? 'The parts are already uploaded as one recording.' : '';
+  return records.some((r) => r.recordingId) ? 'A file already uploaded as its own recording.' : '';
+}
+
+/** Stores the details and the order (part numbers) on the lead, then sends them when every file is uploaded. */
+export async function saveJoin(values, { lead, order, outbox, api, nav }) {
+  await outbox.setMetadata(lead, { ...payloadOf(values), order, confirmed: true });
+  const id = await sendJoin(lead, outbox, api);
+  return nav(id ? `/recording.html?id=${id}` : `/recording.html?local=${lead}`);
 }
