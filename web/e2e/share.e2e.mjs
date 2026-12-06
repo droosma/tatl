@@ -113,7 +113,7 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   // Slow each chunk so the upload is still running when the connection drops.
   await context.route('**/api/uploads/*', async (route) => { await sleep(1000); await route.continue(); });
   await share(page, 'Offsite 2026-12-02 09-30.m4a', 12 * MB);
-  await page.waitForFunction(() => Number(document.getElementById('progress').value) > 0, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.getElementById('progress')?.value) > 0, null, { timeout: 30000 });
   await shot(page, '1-share-progress');
   await page.fill('#title', 'Typed during upload');
   await page.click('#form button[type=submit]');
