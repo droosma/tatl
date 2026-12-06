@@ -80,19 +80,6 @@ timeout_seconds = 600
 blocking_severities = ["high", "critical"]
 max_diff_bytes = 262144
 
-# Legacy structured-review preview limits.
-[verify.review.policy]
-rules_file = ".factory/review-rules.toml"
-max_file_bytes = 1048576
-max_context_bytes = 65536
-max_unit_bytes = 262144
-max_total_bytes = 33554432
-max_files = 1000
-max_output_bytes = 4194304
-timeout_seconds = 600
-blocking_severities = ["high", "critical"]
-exclude = []
-
 [submit]
 template = ".factory/templates/pull_request.md"
 title_template = "{issue.title} (#{issue.number})"
