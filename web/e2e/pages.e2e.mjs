@@ -319,6 +319,7 @@ test('the Language and Questions help sits in an info popover that opens on clic
     await page.getByRole('button', { name }).click();
     assert.equal(await tip.isVisible(), true, `${name} help shown`);
     if (process.env.E2E_SHOTS && name === 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-open.png`, fullPage: true });
+    if (process.env.E2E_SHOTS && name !== 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-questions-open.png`, fullPage: true });
     await page.keyboard.press('Escape');
     assert.equal(await tip.isVisible(), false, `${name} help closed by Escape`);
   };

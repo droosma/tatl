@@ -340,6 +340,14 @@ button:disabled { opacity: .6; cursor: default; }
 .info { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); }
 .info span { display: grid; place-items: center; width: 22px; height: 22px; margin: auto; border: 1.5px solid currentColor; border-radius: 50%; font: italic 700 13px/1 var(--font-voice); }
 .tip { max-width: 18rem; margin: auto; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-control); background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: var(--fs-small); }
+/* Next to its button where anchor positioning exists; else the centred popover default stays. */
+@supports (position-area: bottom) {
+  .info[popovertarget="tip-locales"] { anchor-name: --tip-locales; }
+  #tip-locales { position-anchor: --tip-locales; }
+  .info[popovertarget="tip-questions"] { anchor-name: --tip-questions; }
+  #tip-questions { position-anchor: --tip-questions; }
+  .tip { inset: auto; position-area: bottom span-right; margin: var(--s1) 0 0; position-try-fallbacks: flip-block, flip-inline; }
+}
 label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
 input, textarea, select {
   display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
