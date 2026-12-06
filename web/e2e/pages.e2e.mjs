@@ -805,6 +805,7 @@ test('Delete recording asks in the page, sends DELETE once confirmed and lands o
   assert.equal(deletes.length, 1);
   assert.equal(new URL(page.url()).pathname, '/');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-2-home.png`, fullPage: true });
+  await toastGone(page);
   await page.reload();
   assert.equal(await page.locator('#status').textContent(), '');
   await context.close();
@@ -916,6 +917,42 @@ test('Row delete answered with 500 restores the row and says Delete failed.', as
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByText('Delete failed.').waitFor();
   assert.equal(await page.getByText('Delete for good?').count(), 0);
+  assert.equal(await page.locator('li[data-id=x1]').count(), 1);
+  await context.close();
+});
+
+const toastText = (page) => page.locator('#status').textContent();
+const toastGone = (page) => page.waitForFunction(() => document.getElementById('status').textContent === '', null, { timeout: 7000 });
+
+test('Home delete message is a bottom toast that hides after 4 seconds and a new one replaces it', async () => {
+  const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
+  const del = async (title) => {
+    await page.locator('li .row', { hasText: title }).hover();
+    await page.getByRole('button', { name: `Delete ${title}` }).click();
+    await sleep(450);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  };
+  await del('Weekly sync');
+  await page.getByText('Deleted "Weekly sync".').waitFor();
+  const box = await page.locator('#status').boundingBox();
+  assert.ok(box.y > 400, `toast top ${box.y} is in the bottom half`);
+  await del('Running one');
+  await page.getByText('Deleted "Running one".').waitFor();
+  assert.equal(await toastText(page), 'Deleted "Running one".');
+  await toastGone(page);
+  assert.equal(await page.locator('#status').isVisible(), false);
+  await context.close();
+});
+
+test('Failed row delete shows Delete failed. in the toast, hides it and keeps the row', async () => {
+  const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } }, 500);
+  await page.locator('li[data-id=x1] .row').hover();
+  await page.getByRole('button', { name: 'Delete Weekly sync' }).click();
+  await sleep(450);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Delete failed.').waitFor();
+  assert.ok((await page.locator('#status').boundingBox()).y > 400);
+  await toastGone(page);
   assert.equal(await page.locator('li[data-id=x1]').count(), 1);
   await context.close();
 });

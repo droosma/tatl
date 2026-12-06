@@ -410,6 +410,10 @@ td:nth-child(3) { font-weight: 600; }
 
 /* --- update bar --- */
 .update-bar { position: fixed; inset: auto var(--s3) var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--shadow); }
+.toast:empty { display: none; }
+.toast:not(:empty) { position: fixed; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 10; max-width: 420px; margin: 0 auto; padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-body, inherit); box-shadow: var(--shadow); text-align: center; animation: toast-in .2s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(var(--s2)); } }
+@media (prefers-reduced-motion: reduce) { .toast:not(:empty) { animation: none; } }
 
 /* --- settings: pipeline steps --- */
 .step + .step { border-top: 1px solid var(--hairline); margin-top: var(--s3); padding-top: var(--s3); }
