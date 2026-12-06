@@ -73,6 +73,29 @@ public class QuestionsApiTests : IDisposable
         Assert.Equal(0, questions[1].GetProperty("context").GetArrayLength());
     }
 
+    [Fact]
+    public async Task Get_questions_returns_the_parts_of_a_structured_draft()
+    {
+        const string draft = "# S\n\n## Clarification Questions\n[MATERIAL]\nChanges: owner\nQuestion: Who sends it?\nWhy: Two people claim it.\nLines: L0003\n";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", draft), ("transcript.corrected.txt", Transcript));
+        var q = (await (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions")[0];
+        Assert.Equal("Who sends it?", q.GetProperty("text").GetString());
+        Assert.Equal("Two people claim it.", q.GetProperty("why").GetString());
+        Assert.Equal("material", q.GetProperty("kind").GetString());
+        Assert.Equal("owner", q.GetProperty("changes").GetString());
+        Assert.Equal([3], q.GetProperty("lines").EnumerateArray().Select(l => l.GetInt32()));
+        Assert.Equal([2, 3, 4], q.GetProperty("context").EnumerateArray().Select(c => c.GetProperty("line").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Get_questions_of_an_old_draft_has_the_item_as_text_and_no_why()
+    {
+        var r = await Awaiting();
+        var q = (await (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions")[0];
+        Assert.Equal("Who owns X (L0002)?", q.GetProperty("text").GetString());
+        Assert.Equal(JsonValueKind.Null, q.GetProperty("why").ValueKind);
+    }
+
     [Theory]
     [InlineData("transcript.raw.txt")]
     [InlineData("transcript.named.txt")]

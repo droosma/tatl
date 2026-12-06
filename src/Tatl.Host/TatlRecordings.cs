@@ -133,7 +133,11 @@ public static class TatlRecordings
             var (questions, transcript) = await ReadQuestions(recording, artifacts, ct);
             return Results.Ok(new
             {
-                questions = questions.Select(q => new { text = q, context = OutputText.QuestionContext(q, transcript).Select(c => new { line = c.Line, text = c.Text }) }),
+                questions = questions.Select(q => new
+                {
+                    text = q.Question, why = q.Why, kind = q.Kind, changes = q.Changes, lines = q.Lines,
+                    context = OutputText.QuestionContext(string.Join(' ', q.Lines.Select(n => $"L{n}")), transcript).Select(c => new { line = c.Line, text = c.Text }),
+                }),
             });
         });
 
@@ -387,8 +391,8 @@ public static class TatlRecordings
         throw new FileNotFoundException(TranscribeStep.TranscriptArtifact);
     }
 
-    private static async Task<(IReadOnlyList<string> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
-        (OutputText.ExtractQuestions(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
+    private static async Task<(IReadOnlyList<QuestionItem> Questions, string Transcript)> ReadQuestions(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        (OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact))),
             Encoding.UTF8.GetString(await ReadLatestTranscript(recording, artifacts, ct)));
 
     /// <summary>The CLI's add_transcript_context format: the question, then one "Transcript context:" block per run of lines.</summary>

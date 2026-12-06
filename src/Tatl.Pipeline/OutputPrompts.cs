@@ -83,6 +83,18 @@ distinct people, add an [IDENTITY] clarification question.
 The saved summary is the durable record and the transcript may be deleted. Remove transcript line
 labels and evidence coordinates from every final section except temporary Clarification Questions,
 which need them only so the CLI can display source context.
+Write each retained clarification question as its own block under "## Clarification Questions",
+with the marker alone on the first line and these fixed lines after it:
+[MATERIAL]
+Changes: owner
+Question: Who sends the offer to Hendriks, Sanne or Piet, and when?
+Why: Sanne said she sends it tomorrow, but later Piet said he sends it on Friday.
+Lines: L0042, L0108
+Changes: only for [MATERIAL]. Use one of decision, action, owner, deadline, dependency, risk.
+Question: one short question, at most about 20 words, with no line labels.
+Why: one sentence with the conflict or the gap. Do not write a summary.
+Lines: the 1 to 3 transcript lines that show the problem.
+Keep the field names in English. Write the field values in the transcript language.
 Do not describe the audit.
 """;
 }

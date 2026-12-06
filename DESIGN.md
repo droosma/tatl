@@ -216,6 +216,7 @@ How Tatl reads the vault is open:
 ## Clarification questions
 
 - When the pipeline reaches AwaitingAnswers, the task page shows only the questions, each with the nearby transcript lines (as the CLI does).
+- Each question has fixed lines in the draft: `Changes:` (material only), `Question:`, `Why:`, `Lines:`. `GET /questions` returns `text`, `why`, `kind`, `changes`, `lines` and `context` (one line around each cited line). An old free-text item returns the whole item as `text`, `why` null and the L-numbers as `lines`. Answers and Finalize still use the raw item text.
 - You can answer some, all or none. An empty answer or "unknown" keeps the question open, as in the CLI.
 - "Skip all" sends no answers. Finalize then keeps the draft as it is.
 - Answers belong to one draft (see `answers.json` in the artifact table).
