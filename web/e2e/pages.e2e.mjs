@@ -120,6 +120,10 @@ test('the file picker has no audio wildcard and no capture attribute', async () 
   const pick = page.locator('#pick');
   assert.doesNotMatch(await pick.getAttribute('accept'), /audio\/\*/);
   assert.equal(await pick.getAttribute('capture'), null);
+  // Android Chrome adds the camera for any accepted entry that maps to image/* or video/* (.webm maps to video/webm).
+  const audioExt = ['.m4a', '.mp3', '.wav', '.aac'];
+  for (const e of (await pick.getAttribute('accept')).split(',')) assert.ok(e.startsWith('audio/') || audioExt.includes(e), e);
+  assert.ok((await pick.getAttribute('accept')).split(',').includes('audio/webm'));
   await context.close();
 });
 
