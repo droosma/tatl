@@ -74,9 +74,17 @@ Hard requirements:
         var corrections = new CorrectionsFile(state.Chunks.SelectMany(c => c.Changes).ToList(), state.Chunks.SelectMany(c => c.Skipped).ToList());
         // The web page reads camelCase keys.
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, CorrectionsArtifact, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(corrections, WebJson)), ctx.Ct);
-        var text = TranscriptCorrection.Unnumber(state.Chunks.SelectMany(c => c.Lines), raw.EndsWith('\n'));
+        var edits = await StepArtifacts.TryRead(ctx, CorrectedText.EditsArtifact) is { } editBytes ? ReadEdits(editBytes) : null;
+        var text = CorrectedText.Build(raw, corrections.Changes, edits);
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, CorrectedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(text)), ctx.Ct);
         return new StepResult(CorrectedArtifact);
+    }
+
+    /// <summary>Null for a damaged file: the owner edits are then ignored.</summary>
+    public static EditsFile? ReadEdits(byte[] bytes)
+    {
+        try { return JsonSerializer.Deserialize<EditsFile>(bytes, new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
+        catch (JsonException) { return null; }
     }
 
     private static Task<byte[]> ReadRaw(StepContext ctx) => StepArtifacts.Read(ctx, TranscribeStep.TranscriptArtifact);
