@@ -35,8 +35,11 @@ public static partial class OutputText
     [GeneratedRegex(@"^(\s*)(?:\[(?:MATERIAL|TERM|IDENTITY)\]\s*(\d+)\.|(\d+)\.\s*\[(?:MATERIAL|TERM|IDENTITY)\])\s*")]
     private static partial Regex MarkerRx();
 
-    [GeneratedRegex(@"\s*\(L\d{4}(?:-L?\d{4})?(?:,\s*L\d{4}(?:-L?\d{4})?)*\)")] private static partial Regex ParenLabelRx();
-    [GeneratedRegex(@"\s*[—-]\s*L\d{4}(?:-L?\d{4})?(?:,\s*L\d{4}(?:-L?\d{4})?)*\s*$")] private static partial Regex DashLabelRx();
+    [GeneratedRegex(@"\s*\(L\d{4}(?:[-–]L?\d{4})?(?:,\s*L\d{4}(?:[-–]L?\d{4})?)*\)")] private static partial Regex ParenLabelRx();
+    [GeneratedRegex(@"\s*[—-]\s*L\d{4}(?:[-–]L?\d{4})?(?:,\s*L\d{4}(?:[-–]L?\d{4})?)*\s*$")] private static partial Regex DashLabelRx();
+
+    [GeneratedRegex(@"\*{0,2}Why this matters\*{0,2}\s*:\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex LegacyWhyRx();
 
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
@@ -56,7 +59,17 @@ public static partial class OutputText
     {
         var fields = FieldRx().Matches(raw).GroupBy(f => f.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value.Trim());
         if (!fields.TryGetValue("Question", out var question) || question.Length == 0)
+        {
+            var legacy = LegacyWhyRx().Match(raw);
+            if (legacy.Success)
+            {
+                var legacyQuestion = DashLabelRx().Replace(ParenLabelRx().Replace(raw[..legacy.Index], ""), "").Trim();
+                var legacyWhy = raw[(legacy.Index + legacy.Length)..].Trim();
+                if (legacyQuestion.Length > 0)
+                    return new QuestionItem(kind, null, legacyQuestion, legacyWhy.Length == 0 ? null : legacyWhy, LineNumbers(raw), raw);
+            }
             return new QuestionItem(kind, null, raw, null, LineNumbers(raw), raw);
+        }
         var changes = fields.GetValueOrDefault("Changes")?.ToLowerInvariant();
         var why = fields.GetValueOrDefault("Why");
         var lines = LineNumbers(fields.GetValueOrDefault("Lines") ?? question);

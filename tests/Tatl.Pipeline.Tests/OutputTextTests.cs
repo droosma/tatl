@@ -84,6 +84,29 @@ public sealed class OutputTextTests
         Assert.Equal(items.Select(i => i.Raw), OutputText.ExtractQuestions(output));
     }
 
+    [Theory]
+    [InlineData("[MATERIAL] Wie schrijft de brief, Anna of Bram (L0273–L0276)? **Why this matters**: eigenaar van actie 3 is onbekend.", "Wie schrijft de brief, Anna of Bram?", "eigenaar van actie 3 is onbekend.", new[] { 273, 276 })]
+    [InlineData("[TERM] Is it Contoso or Kontoso (L0012)? Why this matters: the client name is in the summary.", "Is it Contoso or Kontoso?", "the client name is in the summary.", new[] { 12 })]
+    [InlineData("[MATERIAL] Who approved the budget (L0007)?", "Who approved the budget (L0007)?", null, new[] { 7 })]
+    public void Legacy_item_is_split_into_question_and_why(string item, string question, string? why, int[] lines)
+    {
+        var parsed = Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n\n" + item + "\n"));
+        Assert.Equal(question, parsed.Question);
+        Assert.Equal(why, parsed.Why);
+        Assert.Equal(lines, parsed.Lines);
+        Assert.Null(parsed.Changes);
+        Assert.Equal(item[(item.IndexOf(']') + 2)..], parsed.Raw);
+    }
+
+    [Fact]
+    public void Base_prompt_uses_the_block_format()
+    {
+        Assert.DoesNotContain("Why this matters", OutputPrompts.Base);
+        Assert.Contains("Question:", OutputPrompts.Base);
+        Assert.Contains("Why:", OutputPrompts.Base);
+        Assert.Contains("Lines:", OutputPrompts.Base);
+    }
+
     [Fact]
     public void Old_free_text_item_keeps_the_whole_text()
     {
