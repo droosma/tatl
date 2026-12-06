@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from './questions.js';
+import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from './questions.js';
 
 test('answersPayload turns blank answers into null', () => {
   assert.deepEqual(answersPayload(['a', '  ', '']), { answers: ['a', null, null] });
@@ -16,21 +16,29 @@ test('splitSpeaker splits at the first ": " only', () => {
   assert.deepEqual(splitSpeaker('Ruben: note: it is 5: ok'), { speaker: 'Ruben', text: 'note: it is 5: ok' });
 });
 
-test('questionRefs reads each line label once', () => {
-  assert.deepEqual(questionRefs('Who said L0212 and L0214, then L0212?'), [212, 214]);
+test('kindLabel names the kind and what a material question changes', () => {
+  assert.equal(kindLabel('material', 'owner'), 'Changes the owner');
+  assert.equal(kindLabel('material', 'decision'), 'Changes a decision');
+  assert.equal(kindLabel('material', 'action'), 'Changes an action');
+  assert.equal(kindLabel('material', 'deadline'), 'Changes a deadline');
+  assert.equal(kindLabel('material', 'dependency'), 'Changes a dependency');
+  assert.equal(kindLabel('material', 'risk'), 'Changes a risk');
+  assert.equal(kindLabel('material', null), 'Changes the outcome');
+  assert.equal(kindLabel('term', null), 'Name spelling');
+  assert.equal(kindLabel('identity', null), 'Who is who');
 });
 
-test('windowAround takes 3 lines around the reference, clamped', () => {
-  assert.deepEqual(windowAround([1], 10), { from: 1, to: 3 });
-  assert.deepEqual(windowAround([5], 10), { from: 4, to: 6 });
-  assert.deepEqual(windowAround([10], 10), { from: 8, to: 10 });
-  assert.deepEqual(windowAround([4, 7], 10), { from: 3, to: 8 });
+test('snippets: one per cited line, merged on overlap, clamped', () => {
+  assert.deepEqual(snippets([42, 108], 200), [{ from: 41, to: 43, refs: [42] }, { from: 107, to: 109, refs: [108] }]);
+  assert.deepEqual(snippets([42, 43], 200), [{ from: 41, to: 44, refs: [42, 43] }]);
+  assert.deepEqual(snippets([1], 200), [{ from: 1, to: 2, refs: [1] }]);
+  assert.deepEqual(snippets([200], 200), [{ from: 199, to: 200, refs: [200] }]);
+  assert.deepEqual(snippets([500], 200), []);
 });
 
-test('moveWindow keeps its size and clamps at 1 and total', () => {
-  assert.deepEqual(moveWindow({ from: 4, to: 6 }, 3, 10), { from: 7, to: 9 });
-  assert.deepEqual(moveWindow({ from: 4, to: 6 }, -3, 10), { from: 1, to: 3 });
-  assert.deepEqual(moveWindow({ from: 7, to: 9 }, 3, 10), { from: 8, to: 10 });
+test('widen adds 3 lines on both sides and clamps', () => {
+  assert.deepEqual(widen({ from: 41, to: 43, refs: [42] }, 200), { from: 38, to: 46, refs: [42] });
+  assert.deepEqual(widen({ from: 2, to: 4, refs: [3] }, 5), { from: 1, to: 5, refs: [3] });
 });
 
 test('slideState labels the slide and flags the ends', () => {

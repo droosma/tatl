@@ -329,7 +329,7 @@ test('the Language and Questions help sits in an info popover that opens on clic
 });
 
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
-const THREE = { questions: ['L0005', 'L0008 and L0009', 'L0012'].map((r, i) => ({ text: `Question about ${r}?`, context: [{ line: 1, text: 'fallback: from questions' }] })) };
+const THREE = { questions: [[5], [8, 9], [12]].map((lines, i) => ({ text: `Question about L${lines[0]}?`, kind: 'material', changes: 'owner', why: 'It matters.', lines, context: [{ line: 1, text: 'fallback: from questions' }] })) };
 
 const carousel = async (transcriptStatus) => {
   const { context, page } = await signedIn();
@@ -387,23 +387,50 @@ test('carousel: swipe moves, arrow keys in the textarea do not', async () => {
   await context.close();
 });
 
-test('carousel: Earlier and Later move the context window, text stays text', async () => {
+test('carousel: one snippet per cited line, More around widens it, text stays text', async () => {
   const { context, page } = await carousel(200);
   assert.deepEqual(await labels(page), ['L0004', 'L0005', 'L0006']);
   assert.equal(await page.locator('.slide:not([hidden]) .ctx-line.ref').count(), 1);
   assert.equal(await page.locator('.slide:not([hidden]) .speaker').first().textContent(), 'Ruben');
-  await page.getByRole('button', { name: 'Earlier' }).click();
-  assert.deepEqual(await labels(page), ['L0001', 'L0002', 'L0003']);
-  await page.getByRole('button', { name: 'Later' }).click();
-  await page.getByRole('button', { name: 'Later' }).click();
-  assert.deepEqual(await labels(page), ['L0007', 'L0008', 'L0009']);
+  assert.equal(await page.locator('.slide:not([hidden]) .q-kind').textContent(), 'Changes the owner');
+  assert.equal(await page.locator('.slide:not([hidden]) .q-why').textContent(), 'Psst. It matters.');
+  assert.equal(await page.locator('.slide:not([hidden]) .ctx-box').getAttribute('aria-label'), 'Transcript lines');
+  assert.ok(await page.locator('.slide:not([hidden]) .ctx-box').evaluate((el) => parseFloat(getComputedStyle(el).maxHeight) > 0));
+  await page.getByRole('button', { name: 'More around L0005' }).click();
+  assert.equal((await labels(page)).length, 9);
   await context.close();
 });
 
-test('carousel: a failed transcript fetch still shows the context, without Earlier and Later', async () => {
+test('carousel: Ctrl+Enter goes to the next question and saves on the last', async () => {
+  const { context, page, posts } = await carousel(200);
+  await page.locator('#answer0').fill('one');
+  await page.keyboard.press('Control+Enter');
+  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  await page.keyboard.press('Control+Enter');
+  await page.locator('#slideLabel', { hasText: 'Question 3 of 3' }).waitFor();
+  await page.locator('#answer2').focus();
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
+  while (!posts.length) await page.waitForTimeout(50);
+  assert.deepEqual(posts, [{ answers: ['one', null, null] }]);
+  await context.close();
+});
+
+test('carousel: ArrowRight moves only after the textarea loses focus', async () => {
+  const { context, page } = await carousel(200);
+  await page.locator('#answer0').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.textContent('#slideLabel'), 'Question 1 of 3');
+  await page.locator('#answer0').blur();
+  await page.keyboard.press('ArrowRight');
+  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  await context.close();
+});
+
+test('carousel: a failed transcript fetch still shows the context, without More around', async () => {
   const { context, page } = await carousel(500);
   await page.locator('.slide:not([hidden]) .ctx-line').getByText('from questions').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Earlier' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /More around/ }).count(), 0);
   await context.close();
 });
 

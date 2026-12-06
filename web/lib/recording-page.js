@@ -1,6 +1,6 @@
 import { viewModel, stateView, transcriptLinks, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
-import { answersPayload, contextLabel, splitSpeaker, questionRefs, windowAround, moveWindow, slideState } from '/lib/questions.js';
+import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { labelState, excerptState, namesPayload, startChoice, NOT_ATTENDEE } from '/lib/speakers.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -120,27 +120,29 @@ const ctxLine = (n, text, isRef) => {
   return p;
 };
 const ctxWindow = (q) => {
-  const refs = questionRefs(q.text);
   const box = document.createElement('div');
-  box.className = 'ctx-window';
-  const lines = document.createElement('div');
-  const draw = (win) => lines.replaceChildren(...Array.from({ length: win.to - win.from + 1 }, (_, i) => ctxLine(win.from + i, transcriptLines[win.from + i - 1], refs.includes(win.from + i))));
+  box.className = 'ctx-box';
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', 'Transcript lines');
+  box.tabIndex = 0;
   const total = transcriptLines?.length ?? 0;
-  const inside = refs.filter((n) => n >= 1 && n <= total);
-  if (!inside.length) { // no transcript, or no line it names: the lines from /questions, fixed
-    lines.replaceChildren(...q.context.map((c) => ctxLine(c.line, c.text, refs.includes(c.line))));
-    box.appendChild(lines);
+  const snips = snippets(q.lines ?? [], total);
+  if (!snips.length) { // old-format draft or no transcript: the lines from /questions, fixed
+    box.append(...q.context.map((c) => ctxLine(c.line, c.text, (q.lines ?? []).includes(c.line))));
     return box;
   }
-  let win = windowAround(inside, total);
-  const mover = (name, delta) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'quiet'; b.textContent = name;
-    b.addEventListener('click', () => { win = moveWindow(win, delta, total); draw(win); });
-    return b;
-  };
-  draw(win);
-  box.append(mover('Earlier', -3), lines, mover('Later', 3));
+  for (const first of snips) {
+    const el = box.appendChild(document.createElement('div'));
+    el.className = 'snip';
+    const lines = el.appendChild(document.createElement('div'));
+    const more = el.appendChild(document.createElement('button'));
+    more.type = 'button'; more.className = 'quiet';
+    more.textContent = 'More around ' + contextLabel(first.refs[0]);
+    let s = first;
+    const draw = () => lines.replaceChildren(...Array.from({ length: s.to - s.from + 1 }, (_, i) => ctxLine(s.from + i, transcriptLines[s.from + i - 1], s.refs.includes(s.from + i))));
+    more.addEventListener('click', () => { s = widen(s, total); draw(); });
+    draw();
+  }
   return box;
 };
 const showSlide = (i, focus) => {
@@ -176,10 +178,19 @@ const showQuestions = async (on) => {
   $('questionList').replaceChildren(...questions.map((q, i) => {
     const div = document.createElement('div');
     div.className = 'slide';
+    const kind = div.appendChild(document.createElement('span'));
+    kind.className = 'chip tone-attn q-kind';
+    kind.textContent = kindLabel(q.kind, q.changes);
     const label = div.appendChild(document.createElement('label'));
+    label.className = 'q-text';
     label.htmlFor = 'answer' + i;
     label.tabIndex = -1;
     label.textContent = q.text;
+    if (q.why) {
+      const why = div.appendChild(document.createElement('p'));
+      why.className = 'tattle q-why';
+      why.textContent = 'Psst. ' + q.why;
+    }
     div.appendChild(ctxWindow(q));
     const area = div.appendChild(document.createElement('textarea'));
     area.id = 'answer' + i;
@@ -192,6 +203,11 @@ const showQuestions = async (on) => {
 $('backSlide').addEventListener('click', () => showSlide(slide - 1, true));
 $('nextSlide').addEventListener('click', () => showSlide(slide + 1, true));
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && questionCount && e.target.closest('#questions')) {
+    e.preventDefault();
+    if (slide < questionCount - 1) showSlide(slide + 1, true); else $('answersForm').requestSubmit();
+    return;
+  }
   if ($('questions').hidden || !questionCount || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
   showSlide(slide + (e.key === 'ArrowRight' ? 1 : -1), true);
 });
