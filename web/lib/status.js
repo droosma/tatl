@@ -100,12 +100,22 @@ export function viewModel(recording) {
   };
 }
 
-/** Rows for the Corrections table and the gaps text (null when no line was skipped). */
+/** Rows for the Corrections table and the gaps text (null when no line was skipped). `edit` is "edited", "reverted" or null. */
 export function correctionRows(file) {
-  const rows = (file?.changes ?? file?.Changes ?? []).map((c) => ({ line: c.line ?? c.Line, before: c.before ?? c.Before, after: c.after ?? c.After }));
+  const rows = (file?.changes ?? file?.Changes ?? []).map((c) => ({
+    line: c.line ?? c.Line, before: c.before ?? c.Before, after: c.after ?? c.After, claudeAfter: c.claudeAfter ?? c.after ?? c.After, edit: c.edit ?? null,
+    mark: c.edit === 'edited' ? 'Edited' : c.edit === 'reverted' ? 'Reverted' : null,
+  }));
   const skipped = file?.skipped ?? file?.Skipped ?? []; // PascalCase: files written before #263 were not camelCase.
   return { rows, gapsText: skipped.length ? `Corrected with gaps: lines ${skipped.join(', ')} were not corrected.` : null };
 }
+
+/** The edit input shows the text after the speaker label; the label goes back unchanged in front of the new text. */
+export function splitLine(line) {
+  const i = line.indexOf(': ');
+  return i < 0 ? { label: '', text: line } : { label: line.slice(0, i + 2), text: line.slice(i + 2) };
+}
+export const joinLine = (line, text) => splitLine(line).label + text;
 
 /** Transcript download links, the best file first: named (with the unnamed fallback), else corrected, else raw. */
 export function transcriptLinks(view) {

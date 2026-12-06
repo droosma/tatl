@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { transcriptLinks, stateView, viewModel, reasonView, loadError, correctionRows, formatWhen, pose } from './status.js';
+import { transcriptLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
@@ -73,14 +73,14 @@ test('Failed with a raw artifact shows the raw download', () => {
 
 test('correctionRows lists changes and names skipped lines', () => {
   const { rows, gapsText } = correctionRows({ changes: [{ line: 2, before: 'a', after: 'b' }], skipped: [3, 4] });
-  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b' }]);
+  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b', claudeAfter: 'b', edit: null, mark: null }]);
   assert.match(gapsText, /^Corrected with gaps: lines 3, 4 were not corrected\.$/);
   assert.equal(correctionRows({ changes: [], skipped: [] }).gapsText, null);
 });
 
 test('correctionRows reads PascalCase files written before the camelCase fix', () => {
   const { rows, gapsText } = correctionRows({ Changes: [{ Line: 2, Before: 'a', After: 'b' }], Skipped: [3] });
-  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b' }]);
+  assert.deepEqual(rows, [{ line: 2, before: 'a', after: 'b', claudeAfter: 'b', edit: null, mark: null }]);
   assert.match(gapsText, /lines 3 were not corrected/);
 });
 
@@ -178,4 +178,20 @@ test('transcriptLinks prefers the named file and keeps the unnamed one as a fall
     [['Download corrected transcript', 'transcript.named.txt'], ['Download without names', 'transcript.corrected.txt']]);
   assert.deepEqual(transcriptLinks({ artifacts: { corrected: true, raw: true } }).map((l) => l.href), ['transcript.corrected.txt']);
   assert.deepEqual(transcriptLinks({ artifacts: { raw: true } }).map((l) => l.href), ['transcript.raw.txt']);
+});
+
+test('correctionRows maps edit values to marks and keeps claudeAfter', () => {
+  const { rows } = correctionRows({ changes: [
+    { line: 1, before: 'a', after: 'x', claudeAfter: 'b', edit: 'edited' },
+    { line: 2, before: 'a', after: 'a', claudeAfter: 'b', edit: 'reverted' },
+    { line: 3, before: 'a', after: 'b', claudeAfter: 'b', edit: null },
+  ], skipped: [] });
+  assert.deepEqual(rows.map((r) => [r.mark, r.claudeAfter]), [['Edited', 'b'], ['Reverted', 'b'], [null, 'b']]);
+});
+
+test('splitLine and joinLine keep the speaker label out of the edit input', () => {
+  assert.deepEqual(splitLine('Guest-1: it is 5: ok'), { label: 'Guest-1: ', text: 'it is 5: ok' });
+  assert.deepEqual(splitLine('no label'), { label: '', text: 'no label' });
+  assert.equal(joinLine('Guest-1: old', 'new text'), 'Guest-1: new text');
+  assert.equal(joinLine('plain', 'new'), 'new');
 });

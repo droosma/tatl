@@ -182,6 +182,7 @@ button:disabled { opacity: .6; cursor: default; }
 .g-settings { mask-image: url(/icons/glyph-settings.svg); }
 .g-signout { mask-image: url(/icons/glyph-signout.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
+.g-edit { mask-image: url(/icons/glyph-edit.svg); }
 
 /* --- home: add a recording --- */
 .add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
@@ -401,8 +402,18 @@ table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
 th { padding: var(--s1) var(--s2); text-align: left; white-space: nowrap; color: var(--muted); font-weight: 600; background: var(--surface-2); }
 td { padding: var(--s2); vertical-align: top; border-top: 1px solid var(--hairline); }
 td:first-child { font: var(--fs-xs)/1.7 var(--font-mono); color: var(--muted); white-space: nowrap; }
-td:nth-child(2) { color: var(--muted); text-decoration: line-through; }
-td:nth-child(3) { font-weight: 600; }
+td:nth-child(2) { color: var(--muted); }
+td:nth-child(3) { color: var(--text); }
+#corrections summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); font-size: var(--fs-lead); font-weight: 600; cursor: pointer; }
+.mark { margin-left: var(--s2); padding: 0 var(--s2); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-xs); white-space: nowrap; }
+.edit-btn { width: var(--touch); height: var(--touch); padding: 0; border: 0; background: transparent; color: var(--muted); }
+.edit-cell { width: var(--touch); padding: 0; }
+.edit-form { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.edit-form input { flex: 1 1 100%; min-width: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .edit-btn { opacity: 0; }
+  tr:is(:hover, :focus-within) .edit-btn { opacity: 1; }
+}
 
 /* --- settings --- */
 .current { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-small); }

@@ -458,7 +458,7 @@ test('Done with an output offers the download and Copy output; without one it of
   let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: true, output: true } };
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
   await page.route('**/api/recordings/q1/artifacts/output.md', (route) => route.fulfill({ body: '# Summary', contentType: 'text/markdown' }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   assert.match(await page.getByRole('link', { name: 'Download output' }).getAttribute('href'), /output\.md$/);
   assert.equal(await page.getByRole('button', { name: 'Write output' }).isVisible(), false);
@@ -478,7 +478,7 @@ const view = async (rec, extra = {}) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, ...rec } }));
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   await page.waitForFunction(() => document.getElementById('state').textContent !== '');
   return { context, page };
@@ -710,7 +710,7 @@ test('Done with outputOutdated shows Write output again and typeDeleted shows it
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, output: true } } }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Write output again' }).waitFor();
   await page.getByText('Type deleted, the output keeps its text.').waitFor();
@@ -725,7 +725,7 @@ test('Done with names: two transcript links, Match speakers again reopens, the o
   const DONE = { ...ASKED, state: 'Done', namedTranscript: true, speakersDone: true, outputOutdated: true, artifacts: { raw: true, corrected: true, summary: true } };
   let current = DONE, reopened = 0;
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.route('**/api/recordings/q1/speakers/reopen', (route) => { reopened++; current = { ...DONE, state: 'AwaitingSpeakers', speakersDone: false }; route.fulfill({ status: 202 }); });
   await page.goto(`${base}/recording.html?id=q1`);
   assert.match(await page.getByRole('link', { name: 'Download corrected transcript' }).getAttribute('href'), /\/artifacts\/transcript\.named\.txt$/);

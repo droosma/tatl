@@ -21,7 +21,7 @@ const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifact
 const QUESTIONS = { questions: [{ text: 'Who owns the task?', kind: 'material', changes: 'owner', why: 'Nobody said who.', lines: [2], context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
 const SPEAKING = { ...ASKING, id: 'p1', state: 'AwaitingSpeakers', attendees: ['Ann', 'Bob'] };
 const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [{ label: 'Guest-1', proposal: { attendee: 'Ann', reason: 'Greets the team' }, saved: null, hasMore: true, excerpts: [{ label: 'Guest-1', line: 2, context: [{ line: 1, label: 'Bob', text: 'hi' }, { line: 2, label: 'Guest-1', text: 'hello all' }, { line: 3, label: 'Bob', text: 'welcome' }] }] }] };
-const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl' }], skipped: [] };
+const CORRECTIONS = { changes: [{ line: 3, before: 'Tatle', after: 'Tatl', claudeAfter: 'Tatl', edit: null }], skipped: [] };
 
 const STEPS = [
   { step: 'correct', label: 'Fix obvious mistakes', enabled: true, model: 'haiku', canSwitchOff: true },
@@ -60,7 +60,7 @@ for (const scheme of ['light', 'dark']) {
       await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: WAITING }));
       await page.route('**/api/recordings/d1', (route) => route.fulfill({ json: DONE }));
       await page.route('**/api/recordings/a1/questions', (route) => route.fulfill({ json: QUESTIONS }));
-      await page.route('**/api/recordings/d1/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: CORRECTIONS }));
+      await page.route('**/api/recordings/d1/corrections', (route) => route.fulfill({ json: CORRECTIONS }));
       const seeded = [FAILED, ...['AwaitingAnswers', 'Writing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
       if (name.startsWith('index')) await page.route('**/api/recordings', (route) => route.fulfill({ json: name === 'index' ? seeded : [] }));
       if (name === 'settings') {
