@@ -306,7 +306,7 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
 });
 
 test('the Language and Questions help sits in an info popover that opens on click and closes on Escape', async () => {
-  const { context, page } = await signedIn();
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
@@ -315,8 +315,10 @@ test('the Language and Questions help sits in an info popover that opens on clic
     const tip = page.getByText(text);
     await page.getByRole('button', { name }).waitFor();
     assert.equal(await tip.isVisible(), false, `${name} help hidden`);
+    if (process.env.E2E_SHOTS && name === 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-closed.png`, fullPage: true });
     await page.getByRole('button', { name }).click();
     assert.equal(await tip.isVisible(), true, `${name} help shown`);
+    if (process.env.E2E_SHOTS && name === 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-open.png`, fullPage: true });
     await page.keyboard.press('Escape');
     assert.equal(await tip.isVisible(), false, `${name} help closed by Escape`);
   };
