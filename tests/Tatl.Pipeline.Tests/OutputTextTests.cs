@@ -53,6 +53,68 @@ public sealed class OutputTextTests
     }
 
     [Fact]
+    public void Structured_items_are_parsed_into_parts()
+    {
+        const string output = """
+            ## Clarification Questions
+
+            [MATERIAL]
+            Changes: owner
+            Question: Who sends the offer to Hendriks, Sanne or Piet, and when?
+            Why: Sanne said tomorrow, but Piet said Friday.
+            Lines: L0042, L0108
+            [TERM]
+            Question: Is it FettyMart or Vertimart?
+            Why: The name is spelled both ways.
+            Lines: L0007
+            [IDENTITY]
+            Question: Are Kees and Koos the same person?
+            """;
+        var items = OutputText.ExtractQuestionItems(output);
+        Assert.Equal(["material", "term", "identity"], items.Select(i => i.Kind));
+        Assert.Equal(["owner", null, null], items.Select(i => i.Changes));
+        Assert.Equal("Who sends the offer to Hendriks, Sanne or Piet, and when?", items[0].Question);
+        Assert.Equal("Sanne said tomorrow, but Piet said Friday.", items[0].Why);
+        Assert.Equal([42, 108], items[0].Lines);
+        Assert.Equal([7], items[1].Lines);
+        Assert.Null(items[2].Why);
+        Assert.Empty(items[2].Lines);
+        Assert.StartsWith("Changes: owner", items[0].Raw);
+        Assert.EndsWith("Lines: L0042, L0108", items[0].Raw);
+        Assert.Equal(items.Select(i => i.Raw), OutputText.ExtractQuestions(output));
+    }
+
+    [Fact]
+    public void Old_free_text_item_keeps_the_whole_text()
+    {
+        var item = Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n\n1. [MATERIAL] Who owns X (L0002, L0005)?\n"));
+        Assert.Equal("Who owns X (L0002, L0005)?", item.Question);
+        Assert.Equal(item.Question, item.Raw);
+        Assert.Null(item.Why);
+        Assert.Null(item.Changes);
+        Assert.Equal([2, 5], item.Lines);
+    }
+
+    [Fact]
+    public void Unknown_changes_is_null_and_missing_lines_come_from_the_question()
+    {
+        var item = Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n[MATERIAL]\nChanges: banana\nQuestion: Who owns X (L0003)?\nWhy: Unclear."));
+        Assert.Null(item.Changes);
+        Assert.Equal([3], item.Lines);
+    }
+
+    [Fact]
+    public void No_clarification_gives_no_items() =>
+        Assert.Empty(OutputText.ExtractQuestionItems("## Clarification Questions\n\nNo clarification needed.\n"));
+
+    [Fact]
+    public void Audit_prompt_asks_for_the_structured_fields()
+    {
+        foreach (var part in new[] { "Question:", "Why:", "Lines:", "Changes:", "[MATERIAL]", "[TERM]", "[IDENTITY]", "materially change" })
+            Assert.Contains(part, OutputPrompts.Audit);
+    }
+
+    [Fact]
     public void Missing_or_empty_section_gives_no_questions()
     {
         Assert.Empty(OutputText.ExtractQuestions("# Summary\n\nText."));

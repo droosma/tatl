@@ -4,6 +4,9 @@ namespace Tatl.Pipeline;
 
 public sealed record ContextLine(int Line, string Text);
 
+/// <summary>One clarification question. Raw is the whole item text, as the answers and finalize steps use it.</summary>
+public sealed record QuestionItem(string Kind, string? Changes, string Question, string? Why, IReadOnlyList<int> Lines, string Raw);
+
 /// <summary>Pure output text rules ported from the CLI. No I/O and no model call.</summary>
 public static partial class OutputText
 {
@@ -16,11 +19,16 @@ public static partial class OutputText
         RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex SectionRx();
 
-    [GeneratedRegex(@"^" + Marker + @"(.+?)(?=^" + Marker + @"|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?:\d+\.\s*)?\[(?<kind>MATERIAL|TERM|IDENTITY)\]\s*(?:\d+\.\s*)?(?<text>.+?)(?=^" + Marker + @"|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex ItemRx();
 
     [GeneratedRegex(@"(?:^|\n)##\s*Clarification Questions\s*\n.*?(?=\n##\s|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex RemoveSectionRx();
+
+    [GeneratedRegex(@"^(Changes|Question|Why|Lines):[ \t]*(.*?)(?=^(?:Changes|Question|Why|Lines):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex FieldRx();
+
+    private static readonly HashSet<string> ChangeValues = ["decision", "action", "owner", "deadline", "dependency", "risk"];
 
     [GeneratedRegex(@"\bL(\d+)\b")] private static partial Regex LineRefRx();
 
@@ -32,14 +40,32 @@ public static partial class OutputText
 
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
-    public static IReadOnlyList<string> ExtractQuestions(string output)
+    public static IReadOnlyList<string> ExtractQuestions(string output) =>
+        ExtractQuestionItems(output).Select(q => q.Raw).ToList();
+
+    public static IReadOnlyList<QuestionItem> ExtractQuestionItems(string output)
     {
         var match = SectionRx().Match(Lf(output));
         if (!match.Success) return [];
         var section = match.Groups[1].Value.Trim();
         if (section.Length == 0 || section.Contains("no clarification", StringComparison.OrdinalIgnoreCase)) return [];
-        return ItemRx().Matches(section).Select(m => m.Groups[1].Value.Trim()).ToList();
+        return ItemRx().Matches(section).Select(m => ParseItem(m.Groups["kind"].Value.ToLowerInvariant(), m.Groups["text"].Value.Trim())).ToList();
     }
+
+    private static QuestionItem ParseItem(string kind, string raw)
+    {
+        var fields = FieldRx().Matches(raw).GroupBy(f => f.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value.Trim());
+        if (!fields.TryGetValue("Question", out var question) || question.Length == 0)
+            return new QuestionItem(kind, null, raw, null, LineNumbers(raw), raw);
+        var changes = fields.GetValueOrDefault("Changes")?.ToLowerInvariant();
+        var why = fields.GetValueOrDefault("Why");
+        var lines = LineNumbers(fields.GetValueOrDefault("Lines") ?? question);
+        return new QuestionItem(kind, changes is not null && ChangeValues.Contains(changes) ? changes : null, question,
+            string.IsNullOrEmpty(why) ? null : why, lines, raw);
+    }
+
+    private static IReadOnlyList<int> LineNumbers(string text) =>
+        LineRefRx().Matches(text).Select(m => int.Parse(m.Groups[1].Value)).Distinct().ToList();
 
     public static string RemoveQuestionsSection(string output) =>
         RemoveSectionRx().Replace(Lf(output), "").TrimEnd();
