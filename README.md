@@ -108,6 +108,7 @@ A failed recording shows one of these reasons on the recording page, with a Retr
 | `ffmpeg-missing` | The server has no ffmpeg. Install it. |
 | `ffmpeg-failed` | ffmpeg could not convert the file. The file may be damaged. |
 | `original-missing` | The uploaded file is gone. Upload again. |
+| `audio-too-long` | The joined parts are over 5 hours or 500 MB. Upload fewer or shorter parts. |
 | `claude-not-configured` | No Claude token. Open Settings. |
 | `claude-auth` | Claude rejected the token, or it expired. Save a new token in Settings. |
 | `claude-quota` | The Claude usage limit is reached. Tatl tries again in about an hour. |

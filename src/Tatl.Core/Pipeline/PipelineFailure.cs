@@ -3,7 +3,7 @@ namespace Tatl.Core.Pipeline;
 public enum FailureCode
 {
     SpeechNotConfigured, SpeechAuth, SpeechUnavailable, SpeechTruncated, SpeechEmpty,
-    FfmpegMissing, FfmpegFailed, OriginalMissing, Internal,
+    FfmpegMissing, FfmpegFailed, OriginalMissing, AudioTooLong, Internal,
     ClaudeNotConfigured, ClaudeAuth, ClaudeQuota, ClaudeMissing, ClaudeUnavailable, ClaudeFailed,
 }
 
@@ -46,6 +46,7 @@ public static class FailureCodes
         FailureCode.FfmpegMissing => "ffmpeg-missing",
         FailureCode.FfmpegFailed => "ffmpeg-failed",
         FailureCode.OriginalMissing => "original-missing",
+        FailureCode.AudioTooLong => "audio-too-long",
         FailureCode.ClaudeNotConfigured => "claude-not-configured",
         FailureCode.ClaudeAuth => "claude-auth",
         FailureCode.ClaudeQuota => "claude-quota",

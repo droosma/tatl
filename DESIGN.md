@@ -117,6 +117,13 @@ A type that a recording before Writing or in `AwaitingType` uses cannot be delet
 `BlockedAuth` and `BlockedQuota` are not failures. A usage limit does not count as an attempt: the worker defers the job by one hour (`Worker.QuotaDelay`).
 When the owner saves a Claude token, Tatl queues the blocked recordings again (`RequeueForCorrection`).
 
+Parts (Decided, #336): one recording can hold several uploaded files.
+
+- A tus upload names an existing recording in its metadata (`recordingId`, `part` from 2). The host registers the part in `recording_parts` when the upload is created, and marks it stored when the upload ends. Only the owner's recording in `Uploaded` or `AwaitingDetails` accepts a part: 404 for another tenant, 409 in any other state or for a repeated part number.
+- `PUT /api/recordings/{id}/parts` with `{"parts":[<numbers>]}` sets the join order. The list must name every part once (else 400). Without a call the order is the upload order.
+- A recording with an unfinished part is never queued: `QueueUploaded`, `TryMarkQueuedForRetry`, `ConfirmDetails` and the 10-minute sweeper all wait. The last part to finish queues the recording.
+- Convert, with parts, runs one ffmpeg call: each part to 16 kHz mono, then the concat filter in order (audio only, PATH-only environment, same demuxer whitelist as a single file). The step fingerprint holds the ordered part hashes, so a new order converts again. The joined WAV must stay within the Fast limits (500 MB, 5 hours), else the recording fails with `audio-too-long`. A single-file recording has no part rows and converts as before.
+
 Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 
 - One live job (Pending or Leased) per recording. A second enqueue is a no-op.
@@ -129,7 +136,8 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | Artifact | Made by | Reuse rule |
 |----------|---------|------------|
 | Original audio | Upload | Kept until the owner deletes it (retention: open). |
-| `audio.wav` | Converting | Valid while the original's hash is the same. Can be deleted after Transcribing to save disk. |
+| `original.<n>.<ext>` | Upload of part N (N from 2) | An extra part of one recording. The first upload is part 1 and keeps `original.<ext>`. Delete removes every part. |
+| `audio.wav` | Converting | Valid while the hash of the original (or the ordered hashes of all parts) is the same. Can be deleted after Transcribing to save disk. |
 | `transcript.raw.txt` | Transcribing | Valid for the same audio hash and locales. This is the expensive Azure call. Never redo it without need. |
 | `correct.state.json` | Correcting | Holds the finished chunks. Valid for the same fingerprint: raw transcript hash, model, prompt version and chunk settings. A rerun after a stop or a usage limit skips the finished chunks. A damaged or outdated file is discarded. |
 | `transcript.corrections.json` | Correcting | The sparse fixes (`changes`) and the skipped line numbers. Written before `transcript.corrected.txt`. Same fingerprint rule. |

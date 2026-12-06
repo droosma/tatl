@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, step_records.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, step_records, recording_parts.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -12,6 +12,7 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     public DbSet<PipelineJobRow> PipelineJobs => Set<PipelineJobRow>();
     public DbSet<StepRecordRow> StepRecords => Set<StepRecordRow>();
+    public DbSet<RecordingPartRow> RecordingParts => Set<RecordingPartRow>();
 
     public DbSet<SpeechConnectionRow> SpeechConnections => Set<SpeechConnectionRow>();
 
@@ -34,6 +35,7 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
             e.HasIndex(r => new { r.Status, r.EnqueuedAt });
             e.HasIndex(r => r.RecordingId).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
         });
+        modelBuilder.Entity<RecordingPartRow>().ToTable("recording_parts").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Number });
         modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Step });
         modelBuilder.Entity<RecordingRow>(e =>
         {

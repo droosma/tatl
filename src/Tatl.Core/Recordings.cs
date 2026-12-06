@@ -7,6 +7,11 @@ public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string
     IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
     double? FailureDetail = null, bool DetailsConfirmed = true, Guid? TypeId = null);
 
+/// <summary>One uploaded file of a recording. <paramref name="Number"/> names the artifact (<see cref="ArtifactNames.Part"/>), <paramref name="Order"/> is the join order, <paramref name="Uploaded"/> is false until the file is stored.</summary>
+public sealed record RecordingPart(int Order, string FileName, string ContentType, long SizeBytes, int Number = 1, bool Uploaded = true);
+
+public enum PartOutcome { Ok, NotFound, WrongState, Duplicate, Mismatch }
+
 public sealed record Suggestion(string Value, int Count, DateTimeOffset LastUsedAt);
 
 public sealed record Suggestions(IReadOnlyList<Suggestion> Tags, IReadOnlyList<Suggestion> Attendees)
@@ -66,6 +71,18 @@ public interface IRecordingRepository
 
     /// <summary>The tenant's distinct tags and attendees with a count and the newest UploadedAt of a recording that has the value.</summary>
     Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct);
+
+    /// <summary>Registers an unfinished part. Allowed only in Uploaded and AwaitingDetails. The first part also registers the original upload as part 1. Duplicate when the number exists.</summary>
+    Task<PartOutcome> AddPart(TenantId tenant, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct);
+
+    /// <summary>Marks a registered part as stored.</summary>
+    Task CompletePart(TenantId tenant, Guid id, int number, CancellationToken ct);
+
+    /// <summary>Sets the join order. <paramref name="numbers"/> must list every part once, else Mismatch. Allowed only in Uploaded and AwaitingDetails.</summary>
+    Task<PartOutcome> SetPartOrder(TenantId tenant, Guid id, IReadOnlyList<int> numbers, CancellationToken ct);
+
+    /// <summary>The parts in join order. Empty for a single-file recording.</summary>
+    Task<IReadOnlyList<RecordingPart>> Parts(TenantId tenant, Guid id, CancellationToken ct);
 
     /// <summary>Deletes the recording, its job and its step rows. False when not found for this tenant.</summary>
     Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct);

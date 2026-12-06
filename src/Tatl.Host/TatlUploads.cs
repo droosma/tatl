@@ -9,6 +9,7 @@ using tusdotnet;
 using tusdotnet.Models;
 using tusdotnet.Models.Configuration;
 using tusdotnet.Models.Expiration;
+using tusdotnet.Interfaces;
 using tusdotnet.Stores;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
@@ -44,13 +45,27 @@ public static class TatlUploads
             AllowedExtensions = TusExtensions.All.Except(TusExtensions.Concatenation),
             Events = new Events
             {
-                OnBeforeCreateAsync = ctx =>
+                OnBeforeCreateAsync = async ctx =>
                 {
-                    if (ctx.UploadLength == 0) ctx.FailRequest("An empty upload is not allowed.");
-                    return Task.CompletedTask;
+                    if (ctx.UploadLength == 0) { ctx.FailRequest("An empty upload is not allowed."); return; }
+                    string? Meta(string key) => ctx.Metadata.TryGetValue(key, out var value) ? value.GetString(Encoding.UTF8) : null;
+                    if (Meta(RecordingMeta) is null) return;
+                    if (!TryPart(Meta, out var recordingId, out var number)) { ctx.FailRequest("recordingId must be a guid and part a number from 2."); return; }
+                    var repository = ctx.HttpContext.RequestServices.GetRequiredService<IRecordingRepository>();
+                    if (await repository.Get(Tenant(ctx.HttpContext), recordingId, ctx.HttpContext.RequestAborted) is not { } recording) ctx.FailRequest(HttpStatusCode.NotFound, "");
+                    else if (recording.State is not (RecordingState.Uploaded or RecordingState.AwaitingDetails)) ctx.FailRequest(HttpStatusCode.Conflict, "Parts can only be added before conversion starts.");
+                    else if ((await repository.Parts(recording.Tenant, recordingId, ctx.HttpContext.RequestAborted)).Any(p => p.Number == number)) ctx.FailRequest(HttpStatusCode.Conflict, "This part exists.");
                 },
                 // The creator owns the upload. Anyone else gets 404, as if it did not exist.
-                OnCreateCompleteAsync = ctx => File.WriteAllTextAsync(OwnerPath(dir, ctx.FileId), Tenant(ctx.HttpContext).ToString(), ctx.CancellationToken),
+                OnCreateCompleteAsync = async ctx =>
+                {
+                    await File.WriteAllTextAsync(OwnerPath(dir, ctx.FileId), Tenant(ctx.HttpContext).ToString(), ctx.CancellationToken);
+                    string? Meta(string key) => ctx.Metadata.TryGetValue(key, out var value) ? value.GetString(Encoding.UTF8) : null;
+                    // The part is registered unfinished now, so no queueing call can pass while it uploads.
+                    if (TryPart(Meta, out var recordingId, out var number))
+                        await ctx.HttpContext.RequestServices.GetRequiredService<IRecordingRepository>().AddPart(Tenant(ctx.HttpContext), recordingId, number,
+                            PartFileName(Meta("filename")), Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream", ctx.UploadLength, ctx.CancellationToken);
+                },
                 OnAuthorizeAsync = async ctx =>
                 {
                     if (ctx.FileId is null) return;
@@ -66,6 +81,18 @@ public static class TatlUploads
             await repository.Get(Tenant(context), RecordingId(fileId), context.RequestAborted) is { } recording ? Results.Ok(new { id = recording.Id }) : Results.NotFound())
             .RequireAuthorization(TatlAuth.AllowedPolicy);
     }
+
+    private const string RecordingMeta = "recordingId";
+
+    /// <summary>The upload metadata <c>recordingId</c> and <c>part</c> (from 2: part 1 is the recording's own upload) name an extra part.</summary>
+    internal static bool TryPart(Func<string, string?> meta, out Guid recordingId, out int number)
+    {
+        recordingId = default;
+        number = 0;
+        return Guid.TryParse(meta(RecordingMeta), out recordingId) && int.TryParse(meta("part"), NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= 2;
+    }
+
+    private static string PartFileName(string? name) => Path.GetFileName(name ?? "") is { Length: > 0 } n ? n : "recording";
 
     private static Guid RecordingId(string fileId) => new(MD5.HashData(Encoding.UTF8.GetBytes(fileId)));
 
@@ -84,12 +111,39 @@ public static class TatlUploads
         if (id is { } recordingId) ctx.HttpContext.Response.Headers[RecordingHeader] = recordingId.ToString();
     }
 
+    /// <summary>Stores the file as its registered part. Queues the recording once every part is stored. Returns the recording id, or null when the part was never registered.</summary>
+    private static async Task<Guid?> FinalizePart(string fileId, TenantId tenant, ITusFile file, Func<string, string?> meta, IServiceProvider services, TusDiskStore store, string dir, CancellationToken ct)
+    {
+        var repository = services.GetRequiredService<IRecordingRepository>();
+        Guid? result = null;
+        if (TryPart(meta, out var id, out var number) && await repository.Get(tenant, id, ct) is { } recording
+            && (await repository.Parts(tenant, id, ct)).FirstOrDefault(p => p.Number == number) is { } part)
+        {
+            if (!part.Uploaded)
+            {
+                await using (var content = await file.GetContentAsync(ct))
+                    await services.GetRequiredService<IArtifactStore>().Write(tenant, id, ArtifactNames.Part(number, part.FileName), content, ct);
+                await repository.CompletePart(tenant, id, number, ct);
+            }
+
+            // Both calls do nothing while another part is unfinished.
+            if (recording.State == RecordingState.Uploaded) await services.GetRequiredService<IRecordingEvents>().UploadCompleted(recording, ct);
+            else if (recording.State == RecordingState.AwaitingDetails && recording.DetailsConfirmed) await repository.TryMarkQueuedForRetry(tenant, id, ct);
+            result = id;
+        }
+
+        await store.DeleteFileAsync(fileId, ct);
+        File.Delete(OwnerPath(dir, fileId));
+        return result;
+    }
+
     /// <summary>The recording id is derived from the upload id, so a repeat run finds the first result. Returns null when the upload is gone.</summary>
     internal static async Task<Guid?> Finalize(string fileId, IServiceProvider services, TusDiskStore store, string dir, CancellationToken ct)
     {
         if (await ReadOwner(dir, fileId, ct) is not { } tenant || await store.GetFileAsync(fileId, ct) is not { } file) return null;
         var metadata = await file.GetMetadataAsync(ct);
         string? Meta(string key) => metadata.TryGetValue(key, out var value) ? value.GetString(Encoding.UTF8) : null;
+        if (Meta(RecordingMeta) is not null) return await FinalizePart(fileId, tenant, file, Meta, services, store, dir, ct);
 
         var fileName = Path.GetFileName(Meta("filename") ?? "") is { Length: > 0 } n ? n : "recording";
         var now = DateTimeOffset.UtcNow;

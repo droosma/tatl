@@ -119,6 +119,88 @@ public sealed class ConvertStepTests : IDisposable
         Assert.Equal(16, BitConverter.ToUInt16(h, 34));
     }
 
+    private static readonly RecordingPart[] TwoParts = [new(1, "a.m4a", "audio/mp4", 3, 1), new(2, "b.m4a", "audio/mp4", 3, 2)];
+
+    private async Task<(DiskArtifactStore store, StepContext ctx)> SetupParts(params RecordingPart[] parts)
+    {
+        var (store, ctx) = await Setup("a.m4a");
+        await store.Write(tenant, id, "original.2.m4a", new MemoryStream([4, 5, 6]), default);
+        return (store, ctx with { Parts = parts });
+    }
+
+    [Fact]
+    public async Task Parts_fingerprint_covers_the_ordered_part_hashes()
+    {
+        var (_, ctx) = await SetupParts(TwoParts);
+        var step = Step(new Fake((_, _) => throw new InvalidOperationException()));
+        var h = (byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant();
+        Assert.Equal($"{h([1, 2, 3])},{h([4, 5, 6])}|ffmpeg:16000:1:pcm_s16le|join", await step.Fingerprint(ctx));
+        var swapped = await step.Fingerprint(ctx with { Parts = [TwoParts[1] with { Order = 1 }, TwoParts[0] with { Order = 2 }] });
+        Assert.Equal($"{h([4, 5, 6])},{h([1, 2, 3])}|ffmpeg:16000:1:pcm_s16le|join", swapped);
+    }
+
+    [Fact]
+    public async Task Parts_are_joined_by_one_ffmpeg_call_in_order()
+    {
+        var (store, ctx) = await SetupParts(TwoParts);
+        var fake = new Fake((args, _) => { File.WriteAllText(args[^1], "RIFF"); return Task.FromResult(new ProcessResult(0, "")); });
+        await Step(fake).Run(ctx);
+
+        var inputs = fake.Args!.Where((a, i) => i > 0 && fake.Args![i - 1] == "-i").ToList();
+        Assert.Equal([store.LocalPath(tenant, id, "original.m4a"), store.LocalPath(tenant, id, "original.2.m4a")], inputs);
+        Assert.Contains("[a0][a1]concat=n=2:v=0:a=1[out]", fake.Args!.Single(a => a.Contains("concat")));
+        Assert.NotNull(await store.OpenRead(tenant, id, "audio.wav", default));
+    }
+
+    [Fact]
+    public async Task A_joined_wav_over_the_limit_fails_with_audio_too_long_and_stores_nothing()
+    {
+        var (store, ctx) = await SetupParts(TwoParts);
+        var fake = new Fake((args, _) =>
+        {
+            using var f = File.Create(args[^1]);
+            f.SetLength(ConvertStep.MaxJoinedBytes + 1);
+            return Task.FromResult(new ProcessResult(0, ""));
+        });
+        var ex = await Assert.ThrowsAsync<PipelineFailure>(() => Step(fake).Run(ctx));
+        Assert.Equal(FailureCode.AudioTooLong, ex.Code);
+        Assert.Null(await store.OpenRead(tenant, id, "audio.wav", default));
+    }
+
+    [Fact, Trait("Backend", "Ffmpeg")]
+    public async Task Real_ffmpeg_joins_two_tones_in_order_and_the_duration_is_the_sum()
+    {
+        Directory.CreateDirectory(root);
+        var store = new DiskArtifactStore(root);
+        // Different lengths, rates and channel counts: the join must still work.
+        string[][] gens = [["-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=44100", "-ac", "2"], ["-f", "lavfi", "-i", "sine=frequency=880:duration=3:sample_rate=22050", "-ac", "1"]];
+        for (var i = 0; i < 2; i++)
+        {
+            var src = Path.Combine(root, $"t{i}.m4a");
+            var gen = await new ProcessRunner().Run("ffmpeg", ["-y", .. gens[i], "-c:a", "aac", src], TimeSpan.FromSeconds(60), default);
+            Assert.Equal(0, gen.ExitCode);
+            await using var f = File.OpenRead(src);
+            await store.Write(tenant, id, i == 0 ? "original.m4a" : "original.2.m4a", f, default);
+        }
+
+        var rec = new Recording(id, tenant, "t0.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Converting, null);
+        var step = Step(new ProcessRunner(), ffmpeg: "ffmpeg");
+        var ctx = new StepContext(rec, store, default, [new(1, "t0.m4a", "audio/mp4", 1, 1), new(2, "t1.m4a", "audio/mp4", 1, 2)]);
+        var before = await step.Fingerprint(ctx);
+        await step.Run(ctx);
+        var h = await File.ReadAllBytesAsync(store.LocalPath(tenant, id, "audio.wav"));
+        Assert.Equal(1, BitConverter.ToUInt16(h, 22));
+        Assert.Equal(16000u, BitConverter.ToUInt32(h, 24));
+        Assert.InRange((h.Length - 44) / 32000.0, 4.9, 5.2); // 2 s + 3 s (aac padding adds a little)
+
+        // The second tone (880 Hz) comes last: more zero crossings in the second half than in the first.
+        int Crossings(int from, int to) { var c = 0; for (var i = from + 1; i < to; i++) if ((BitConverter.ToInt16(h, 44 + 2 * i) >= 0) != (BitConverter.ToInt16(h, 44 + 2 * (i - 1)) >= 0)) c++; return c; }
+        var samples = (h.Length - 44) / 2;
+        Assert.True(Crossings(samples * 3 / 4, samples * 3 / 4 + 8000) > Crossings(1000, 9000) * 1.5);
+
+        Assert.NotEqual(before, await step.Fingerprint(ctx with { Parts = [ctx.Parts![1] with { Order = 1 }, ctx.Parts[0] with { Order = 2 }] }));
+    }
+
     [Fact]
     public async Task Process_runner_passes_only_PATH_to_the_child()
     {

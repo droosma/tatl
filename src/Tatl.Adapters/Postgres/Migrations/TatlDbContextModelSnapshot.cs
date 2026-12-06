@@ -178,6 +178,52 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("pipeline_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingPartRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("RecordingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recording_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_type");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<bool>("Uploaded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("uploaded");
+
+                    b.HasKey("Provider", "UserId", "RecordingId", "Number")
+                        .HasName("pk_recording_parts");
+
+                    b.ToTable("recording_parts", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingRow", b =>
                 {
                     b.Property<Guid>("Id")

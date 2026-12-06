@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
-  'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
+  'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
   assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
