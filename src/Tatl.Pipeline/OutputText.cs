@@ -38,6 +38,9 @@ public static partial class OutputText
     [GeneratedRegex(@"\s*\(L\d{4}(?:[-–]L?\d{4})?(?:,\s*L\d{4}(?:[-–]L?\d{4})?)*\)")] private static partial Regex ParenLabelRx();
     [GeneratedRegex(@"\s*[—-]\s*L\d{4}(?:[-–]L?\d{4})?(?:,\s*L\d{4}(?:[-–]L?\d{4})?)*\s*$")] private static partial Regex DashLabelRx();
 
+    [GeneratedRegex(@"^\[(?<kind>TERM|IDENTITY|MATERIAL)\]\s*")] private static partial Regex SecondMarkerRx();
+    [GeneratedRegex(@"\s*\(L\d{4}[^()]*\)")] private static partial Regex QuotedLabelRx();
+
     [GeneratedRegex(@"\*{0,2}Why this matters\*{0,2}\s*:\s*", RegexOptions.IgnoreCase)]
     private static partial Regex LegacyWhyRx();
 
@@ -63,7 +66,14 @@ public static partial class OutputText
             var legacy = LegacyWhyRx().Match(raw);
             if (legacy.Success)
             {
-                var legacyQuestion = DashLabelRx().Replace(ParenLabelRx().Replace(raw[..legacy.Index], ""), "").Trim();
+                var head = raw[..legacy.Index].TrimStart();
+                var second = SecondMarkerRx().Match(head);
+                if (second.Success)
+                {
+                    if (!second.Groups["kind"].Value.Equals("MATERIAL", StringComparison.Ordinal)) kind = second.Groups["kind"].Value.ToLowerInvariant();
+                    head = head[second.Length..];
+                }
+                var legacyQuestion = DashLabelRx().Replace(QuotedLabelRx().Replace(ParenLabelRx().Replace(head, ""), ""), "").Trim();
                 var legacyWhy = raw[(legacy.Index + legacy.Length)..].Trim();
                 if (legacyQuestion.Length > 0)
                     return new QuestionItem(kind, null, legacyQuestion, legacyWhy.Length == 0 ? null : legacyWhy, LineNumbers(raw), raw);

@@ -214,4 +214,17 @@ public sealed class OutputTextTests
         Assert.Contains("1. Are Kees and Koos distinct?", cleaned);
         Assert.DoesNotContain("[IDENTITY]", cleaned);
     }
+
+    [Theory]
+    [InlineData("5. [MATERIAL] [TERM] \"ABC\" (L0183: \"door ABC\"; L0242: \"via ABC\"). Is dit een systeem? **Why this matters**: naam in de samenvatting.", "term", "\"ABC\". Is dit een systeem?", new[] { 183, 242 })]
+    [InlineData("7. [MATERIAL] [IDENTITY] Zijn Anna en Ana dezelfde persoon (L0020, L0031)? **Why this matters**: x", "identity", "Zijn Anna en Ana dezelfde persoon?", new[] { 20, 31 })]
+    public void Legacy_double_marker_and_quoted_lines_are_cleaned(string item, string kind, string question, int[] lines)
+    {
+        var parsed = Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n\n" + item + "\n"));
+        Assert.Equal(kind, parsed.Kind);
+        Assert.Equal(question, parsed.Question);
+        Assert.Equal(lines, parsed.Lines);
+        Assert.Null(parsed.Changes);
+        Assert.Equal(item[(item.IndexOf(']') + 2)..], parsed.Raw);
+    }
 }
