@@ -17,19 +17,30 @@ export async function sendMetadata(localId, id, outbox, api) {
   await outbox.setMetadata(localId, null);
 }
 
+/** Runs fn over items with at most n at the same time. fn must not throw. */
+export const pool = (items, n, fn) => {
+  const queue = [...items];
+  return Promise.all(Array.from({ length: Math.min(n, queue.length) }, async () => {
+    while (queue.length) await fn(queue.shift());
+  }));
+};
+
 /**
- * Sends every pending outbox record, oldest first. upload(record) -> { recordingId } or null when another uploader has the file.
- * Stops at the first network error or 5xx (retry) or 401/403 (auth); a refused file counts as failed.
+ * Sends every pending outbox record, oldest first, up to `concurrency` at the same time.
+ * upload(record) -> { recordingId } or null when another uploader has the file.
+ * A network error or 5xx asks for a retry, a refused file counts as failed; neither stops the other files.
+ * 401/403 (auth) stops starting new files.
  */
-export async function syncPending({ outbox, upload, api }) {
+export async function syncPending({ outbox, upload, api, concurrency = 3 }) {
   const result = { uploaded: 0, failed: 0, retry: false, auth: false };
   const records = (await outbox.pending()).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-  for (const record of records) {
+  await pool(records, concurrency, async (record) => {
+    if (result.auth) return;
     try {
       let { recordingId } = record;
       if (record.file) {
         const sent = await upload(record);
-        if (!sent) continue;
+        if (!sent) return;
         recordingId = sent.recordingId;
         await outbox.markUploaded(record.localId, recordingId);
         result.uploaded++;
@@ -37,10 +48,10 @@ export async function syncPending({ outbox, upload, api }) {
       await sendMetadata(record.localId, recordingId, outbox, api);
     } catch (e) {
       const kind = kindOf(e);
-      if (kind === 'auth') { result.auth = true; break; }
-      if (kind === 'retry') { result.retry = true; break; }
-      result.failed++;
+      if (kind === 'auth') result.auth = true;
+      else if (kind === 'retry') result.retry = true;
+      else result.failed++;
     }
-  }
+  });
   return result;
 }

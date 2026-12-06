@@ -13,13 +13,13 @@ function setup(records, { upload, metadata = {} } = {}) {
   };
   const api = { patch: async (id) => log.push(`patch ${id}`), confirm: async (id) => log.push(`confirm ${id}`) };
   upload ??= async ({ localId }) => { log.push(`upload ${localId}`); return { recordingId: `R-${localId}` }; };
-  return { log, run: () => syncPending({ outbox, upload, api }) };
+  return { log, run: (concurrency) => syncPending({ outbox, upload, api, concurrency }) };
 }
 const rec = (localId, createdAt) => ({ localId, createdAt, file: {} });
 
 test('records are sent oldest first, and success marks them uploaded', async () => {
   const { log, run } = setup([rec('B', 2), rec('A', 1)]);
-  assert.deepEqual(await run(), { uploaded: 2, failed: 0, retry: false, auth: false });
+  assert.deepEqual(await run(1), { uploaded: 2, failed: 0, retry: false, auth: false });
   assert.deepEqual(log, ['upload A', 'mark A R-A', 'upload B', 'mark B R-B']);
 });
 
@@ -57,4 +57,29 @@ test('a file another uploader holds is skipped', async () => {
   const { log, run } = setup([rec('A', 1)], { upload: async () => null });
   assert.deepEqual(await run(), { uploaded: 0, failed: 0, retry: false, auth: false });
   assert.deepEqual(log, []);
+});
+
+test('at most 3 uploads run at once, all finish, and metadata sends once per record', async () => {
+  let live = 0, max = 0;
+  const upload = async ({ localId }) => {
+    max = Math.max(max, ++live);
+    await new Promise((r) => setTimeout(r, 20));
+    live--;
+    return { recordingId: `R-${localId}` };
+  };
+  const ids = ['A', 'B', 'C', 'D', 'E'];
+  const { log, run } = setup(ids.map((id, i) => rec(id, i)), { upload, metadata: Object.fromEntries(ids.map((id) => [id, { title: 'T' }])) });
+  assert.deepEqual(await run(), { uploaded: 5, failed: 0, retry: false, auth: false });
+  assert.equal(max, 3);
+  assert.equal(log.filter((l) => l.startsWith('patch')).length, 5);
+});
+
+test('one failing upload does not stop the other four', async () => {
+  const upload = async ({ localId }) => {
+    await new Promise((r) => setTimeout(r, 5));
+    if (localId === 'C') throw new TypeError('offline');
+    return { recordingId: localId };
+  };
+  const { run } = setup(['A', 'B', 'C', 'D', 'E'].map((id, i) => rec(id, i)), { upload });
+  assert.deepEqual(await run(), { uploaded: 4, failed: 0, retry: true, auth: false });
 });
