@@ -1163,7 +1163,7 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   await page.route('**/api/recordings/s1/speakers/ask', (route) => { posts.push(['ask', route.request().postDataJSON()]); route.fulfill({ status: 202, body: '' }); });
   await page.route('**/api/recordings/s1/speakers/skip', (route) => { posts.push(['skip']); route.fulfill({ status: 200, body: '' }); });
   await page.goto(`${base}/recording.html?id=s1`);
-  await page.getByText('Speaker 1 of 2').waitFor();
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 2' }).waitFor();
   assert.equal(await page.locator('#labelDots .dot').count(), 2);
   assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Ann');
   assert.equal(await page.getByText('Greets the team').isVisible(), false, 'reason hidden until the info button opens it');
@@ -1182,7 +1182,7 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   await page.getByRole('button', { name: 'Ask Claude again' }).click();
   await page.getByRole('button', { name: 'Asking Claude…' }).waitFor();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.getByText('Speaker 2 of 2').waitFor();
+  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
   assert.equal(await page.locator('#labelDots .dot.done').count(), 2, 'Next confirms speaker 1; speaker 2 is saved');
   assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
   assert.equal(posts.filter((p) => p[0] === 'names').length, 0, 'nothing sent before the last slide');
@@ -1204,17 +1204,18 @@ test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+En
     route.fulfill({ status: 200, body: '' });
   });
   await page.goto(`${base}/recording.html?id=s1`);
-  await page.getByText('Speaker 1 of 3').waitFor();
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
+  await page.getByLabel('Who is Guest-1?').focus();
+  await page.keyboard.press('ArrowRight'); // the select takes the key: it picks Bob, the slide stays
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
+  assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Bob');
   await page.getByLabel('Who is Guest-1?').selectOption('Ann');
-  await page.keyboard.press('ArrowRight');
-  await page.getByText('Speaker 1 of 3').waitFor();
-  await page.getByLabel('Who is Guest-1?').evaluate((e) => e.blur());
   await page.keyboard.press('Control+Enter');
-  await page.getByText('Speaker 2 of 3').waitFor();
+  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
   assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
   assert.equal(await page.getByLabel('Who is Guest-3?', { includeHidden: true }).inputValue(), 'Ann');
   await page.keyboard.press('Control+Enter');
-  await page.getByText('Speaker 3 of 3').waitFor();
+  await page.locator('#labelTitle', { hasText: 'Speaker 3 of 3' }).waitFor();
   await page.getByRole('button', { name: 'Save names and finish' }).waitFor();
   await page.keyboard.press('Control+Enter');
   await page.waitForFunction(() => document.getElementById('saveNames'));
