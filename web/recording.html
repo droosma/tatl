@@ -20,12 +20,12 @@
   <div class="wide actions"><button id="retry" class="primary" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept anyway</button></div>
 </section>
 <section id="questions" class="card" hidden>
-  <h2>Questions <span class="count" id="questionCount"></span></h2>
+  <div class="label-row"><h2>Questions <span class="count" id="questionCount"></span></h2><button type="button" class="info" aria-label="About Questions" popovertarget="tip-questions"><span aria-hidden="true">i</span></button></div>
   <form id="answersForm">
     <div class="carousel-head"><strong id="slideLabel"></strong><span id="dots" class="dots" aria-hidden="true"></span></div>
     <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
     <div id="questionList" class="carousel"></div>
-    <p class="meta">Leave a field empty, or type unknown, to keep a question open.</p>
+    <p class="tip" id="tip-questions" popover>Leave a field empty, or type unknown, to keep a question open.</p>
     <div class="actions"><button type="button" id="backSlide">Back</button><button type="button" id="nextSlide" class="primary">Next</button><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
   </form>
   <p id="answersStatus" role="alert"></p>
@@ -64,8 +64,9 @@
   <p id="typeRow"><label for="type">Output type</label><select id="type"></select> <span id="e-typeid" role="alert"></span></p>
   <div id="attendees-slot"></div><p><span id="e-attendees" role="alert"></span></p>
   <div id="tags-slot"></div><p><span id="e-tags" role="alert"></span></p>
-  <p><label for="locales">Language</label><select id="locales"></select> <span id="e-locales" role="alert"></span></p>
-  <p class="meta">Auto-detect lets Azure pick the language from the list. Pick one language when you know it.</p>
+  <div class="label-row"><label for="locales">Language</label><button type="button" class="info" aria-label="About Language" popovertarget="tip-locales"><span aria-hidden="true">i</span></button></div>
+  <p><select id="locales"></select> <span id="e-locales" role="alert"></span></p>
+  <p class="tip" id="tip-locales" popover>Auto-detect lets Azure pick the language from the list. Pick one language when you know it.</p>
   <div class="actions"><button class="primary" type="submit">Save</button></div>
 </form>
 <p id="status" role="status"></p>

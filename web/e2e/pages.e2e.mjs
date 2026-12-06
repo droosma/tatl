@@ -305,6 +305,26 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
   await context.close();
 });
 
+test('the Language and Questions help sits in an info popover that opens on click and closes on Escape', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  const check = async (url, name, text) => {
+    await page.goto(`${base}${url}`);
+    const tip = page.getByText(text);
+    await page.getByRole('button', { name }).waitFor();
+    assert.equal(await tip.isVisible(), false, `${name} help hidden`);
+    await page.getByRole('button', { name }).click();
+    assert.equal(await tip.isVisible(), true, `${name} help shown`);
+    await page.keyboard.press('Escape');
+    assert.equal(await tip.isVisible(), false, `${name} help closed by Escape`);
+  };
+  await check('/recording.html?id=r1', 'About Language', /Auto-detect lets Azure pick/);
+  await check('/recording.html?id=q1', 'About Questions', /Leave a field empty/);
+  await context.close();
+});
+
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
 const THREE = { questions: ['L0005', 'L0008 and L0009', 'L0012'].map((r, i) => ({ text: `Question about ${r}?`, context: [{ line: 1, text: 'fallback: from questions' }] })) };
 

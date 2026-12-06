@@ -334,6 +334,12 @@ button:disabled { opacity: .6; cursor: default; }
 .files li:has(> [hidden]) { display: none; }
 
 /* --- forms --- */
+/* The label row and info button replace always-visible help lines; the popover is native, no script. */
+.label-row { display: flex; align-items: center; gap: var(--s1); margin: var(--s3) 0 var(--s1); }
+.label-row label, .label-row h2 { margin: 0; }
+.info { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); }
+.info span { display: grid; place-items: center; width: 22px; height: 22px; margin: auto; border: 1.5px solid currentColor; border-radius: 50%; font: italic 700 13px/1 var(--font-voice); }
+.tip { max-width: 18rem; margin: auto; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-control); background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: var(--fs-small); }
 label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
 input, textarea, select {
   display: block; width: 100%; min-width: 0; min-height: var(--touch); padding: var(--s2) var(--s3);
