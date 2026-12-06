@@ -283,11 +283,11 @@ public class OutputStepTests
     }
 
     [Fact]
-    public void Question_template_numbers_are_unique_and_in_order()
+    public void Question_template_has_one_block_per_marker()
     {
         var template = OutputPrompts.Base[OutputPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
-        var numbers = System.Text.RegularExpressions.Regex.Matches(template, @"^(\d+)\. ", System.Text.RegularExpressions.RegexOptions.Multiline).Select(m => m.Groups[1].Value);
-        Assert.Equal(["1", "2", "3"], numbers);
+        var markers = System.Text.RegularExpressions.Regex.Matches(template, @"^\[(MATERIAL|TERM|IDENTITY)\]$", System.Text.RegularExpressions.RegexOptions.Multiline).Select(m => m.Groups[1].Value);
+        Assert.Equal(["MATERIAL", "TERM", "IDENTITY"], markers);
     }
 
     [Fact]
