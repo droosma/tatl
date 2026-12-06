@@ -1,5 +1,5 @@
 // IndexedDB outbox: files waiting for upload and metadata typed before the recording exists.
-// Record: { localId, file, metadata, recordingId, createdAt, uploadUrl }. file is null once uploaded.
+// Record: { localId, file, metadata, recordingId, createdAt, uploadUrl, join }. file is null once uploaded.
 const open = () => new Promise((resolve, reject) => {
   const request = indexedDB.open('tatl', 1);
   request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'localId' });
@@ -41,6 +41,9 @@ export async function pending() {
 export const get = (localId) => run('readonly', (store) => store.get(localId));
 export const setMetadata = (localId, metadata) => update(localId, { metadata });
 export const setUploadUrl = (localId, uploadUrl) => update(localId, { uploadUrl });
+/** Marks the file as part of one joined recording: join is { lead, part } (the lead is part 1), or null. Forgets a stored upload url, which has the old metadata. */
+export const setJoin = (localId, join) => update(localId, { join, uploadUrl: null });
+export const all = () => run('readonly', (store) => store.getAll());
 export const remove = (localId) => run('readwrite', (store) => store.delete(localId));
 
 /** Maps the local id to the recording id and drops the file. */

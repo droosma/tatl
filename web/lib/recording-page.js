@@ -7,6 +7,7 @@ import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
+import { sendJoin, recordingApi } from '/lib/sync.js';
 const $ = (id) => document.getElementById(id);
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
 const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions);
@@ -497,7 +498,10 @@ async function load() {
 async function uploaded(id) {
   recordingId = id;
   $('upload').hidden = true;
-  const typed = (await outbox.get(localId))?.metadata;
+  const record = await outbox.get(localId);
+  // A joined file: the details go out with the order once every part is uploaded.
+  if (record?.join) await sendJoin(record.join.lead, outbox, recordingApi((method, path, body) => fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); }))).catch(() => {});
+  const typed = record?.join ? null : record?.metadata;
   if (typed && Object.keys(typed).length) {
     const res = await patch(typed);
     if (res.ok) { await outbox.remove(localId); $('status').textContent = 'Saved.'; show(await res.json()); return; }

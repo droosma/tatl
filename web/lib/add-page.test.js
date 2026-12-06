@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import * as outbox from './outbox.js';
-import { save, defaultTitle, parseLocalIds, cardModel } from './add-page.js';
+import { save, saveJoin, joinOrder, move, joinBlock, defaultTitle, parseLocalIds, cardModel } from './add-page.js';
 
 const values = { title: ' Weekly ', attendees: ['Ann', 'Bob'], tags: ['plan'], locales: 'nl-NL' };
 const fakes = () => {
@@ -63,4 +63,43 @@ test('cardModel maps the upload state', () => {
   assert.equal(cardModel({ file: null, recordingId: 'R1' }, 0, 2).state, 'uploaded');
   assert.equal(cardModel({ file: null, recordingId: 'R1' }, 0, 2).percent, 100);
   assert.equal(cardModel(record, 0, 2, { failed: true }).state, 'failed');
+});
+
+test('joinOrder sorts by time, then name, and keeps the input', () => {
+  const files = [{ name: 'c', lastModified: 5 }, { name: 'b', lastModified: 1 }, { name: 'a', lastModified: 5 }];
+  assert.deepEqual(joinOrder(files).map((f) => f.name), ['b', 'a', 'c']);
+  assert.deepEqual(files.map((f) => f.name), ['c', 'b', 'a']);
+});
+
+test('move up and down change the order; the ends stay', () => {
+  assert.deepEqual(move(['a', 'b', 'c'], 1, -1), ['b', 'a', 'c']);
+  assert.deepEqual(move(['a', 'b', 'c'], 1, 1), ['a', 'c', 'b']);
+  assert.deepEqual(move(['a', 'b', 'c'], 0, -1), ['a', 'b', 'c']);
+  assert.deepEqual(move(['a', 'b', 'c'], 2, 1), ['a', 'b', 'c']);
+});
+
+test('joinBlock gives a reason after a separate upload, or after a part uploaded', () => {
+  assert.equal(joinBlock([{}, {}], false), '');
+  assert.notEqual(joinBlock([{ recordingId: 'R' }, {}], false), '');
+  assert.equal(joinBlock([{ recordingId: 'R', join: { part: 1 } }, { join: { part: 2 } }], true), '');
+  assert.notEqual(joinBlock([{ recordingId: 'R', join: { part: 2 } }], true), '');
+});
+
+test('Save of a joined recording sends PUT parts, PATCH, then confirm, once every file is uploaded', async () => {
+  const a = await outbox.addToOutbox(new File(['a'], 'a.m4a'));
+  const b = await outbox.addToOutbox(new File(['b'], 'b.m4a'));
+  await outbox.setJoin(a, { lead: a, part: 1 });
+  await outbox.setJoin(b, { lead: a, part: 2 });
+  const calls = [];
+  const api = { parts: async (...x) => calls.push(['parts', ...x]), patch: async (...x) => calls.push(['patch', ...x]), confirm: async (...x) => calls.push(['confirm', ...x]) };
+  const nav = (url) => calls.push(['nav', url]);
+  await outbox.markUploaded(a, 'R1');
+  await saveJoin(values, { lead: a, order: [2, 1], outbox, api, nav });
+  assert.deepEqual(calls, [['nav', `/recording.html?local=${a}`]]); // part 2 is not uploaded yet
+  const { sendMetadata } = await import('./sync.js');
+  await outbox.markUploaded(b, 'R1');
+  await sendMetadata(b, 'R1', outbox, api);
+  assert.deepEqual(calls.slice(1).map((c) => c[0]), ['parts', 'patch', 'confirm']);
+  assert.deepEqual(calls[1], ['parts', 'R1', [2, 1]]);
+  assert.equal((await outbox.get(a)).metadata, null);
 });

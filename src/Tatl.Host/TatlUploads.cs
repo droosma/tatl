@@ -166,7 +166,9 @@ public static class TatlUploads
             }
 
             recording = new Recording(id, tenant, fileName, Meta("filetype") is { Length: > 0 } type ? type : "application/octet-stream",
-                await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales, RecordingState.Uploaded, null, DetailsConfirmed: false);
+                await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales,
+                // A join lead waits for its parts: only Save (confirm) queues it, after the client has uploaded every part.
+                Meta("join") is null ? RecordingState.Uploaded : RecordingState.AwaitingDetails, null, DetailsConfirmed: false);
             await repository.Add(recording, ct);
         }
 

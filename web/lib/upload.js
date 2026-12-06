@@ -1,13 +1,24 @@
 import { withLock } from './lock.js';
-import { sendMetadata, recordingApi, pool } from './sync.js';
+import { sendMetadata, recordingApi, pool, uploadMetadata } from './sync.js';
 import { finishedRecording } from './tus-fetch.js';
 const MB = 1024 * 1024;
 let running = null;
+let generation = 0;
+const active = new Map(); // localId -> { upload, resolve } of the tus uploads in flight
+
+/** Stops every running upload and removes it from the server, so the files can start again with new metadata. */
+export async function abortUploads() {
+  generation++;
+  for (const { upload, resolve } of active.values()) { await upload.abort(true).catch(() => {}); resolve(); }
+  active.clear();
+  await running;
+}
 
 /** Uploads every outbox file with tus. A failed upload stays in the outbox for the next call. */
 export function uploadPending({ tus, outbox, onProgress = () => {}, onError = () => {} }) {
   running ??= (async () => {
-    await pool((await outbox.pending()).filter((r) => r.file), 3, (item) => uploadOne(item, { tus, outbox, onProgress, onError }));
+    // Joined parts wait for their lead: start the other files first so they never fill every slot.
+    await pool((await outbox.pending()).filter((r) => r.file).sort((a, b) => !!a.join?.lead - !!b.join?.lead || (a.join?.part ?? 0) - (b.join?.part ?? 0)), 3, (item) => uploadOne(item, { tus, outbox, onProgress, onError }));
   })().finally(() => { running = null; });
   return running;
 }
@@ -21,6 +32,12 @@ function uploadOne({ localId, file }, { tus, outbox, onProgress, onError }) {
 }
 
 async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
+  const started = generation;
+  let metadata;
+  while (!(metadata = await uploadMetadata((await outbox.get(localId)) ?? { file }, outbox))) {
+    if (generation !== started) return; // the owner changed the join: the next run starts this file again
+    await new Promise((r) => setTimeout(r, 500));
+  }
   // The page can leave at 100% before the last answer: the server may have the recording already.
   const { uploadUrl } = (await outbox.get(localId)) ?? {};
   const done = uploadUrl && await finishedRecording(uploadUrl).catch(() => null);
@@ -31,12 +48,13 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
       chunkSize: 5 * MB,
       retryDelays: [0, 3000, 10000, 30000, 60000],
       storeFingerprintForResuming: true,
-      metadata: { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) },
+      metadata,
       onProgress: (sent, total) => onProgress(localId, sent, total),
       onUploadUrlAvailable: () => outbox.setUploadUrl?.(localId, upload.url),
-      onSuccess: ({ lastResponse }) => finish(localId, lastResponse.getHeader('X-Tatl-Recording'), outbox).finally(resolve),
-      onError: () => { onError(localId); resolve(); },
+      onSuccess: ({ lastResponse }) => { active.delete(localId); finish(localId, lastResponse.getHeader('X-Tatl-Recording'), outbox).finally(resolve); },
+      onError: () => { active.delete(localId); onError(localId); resolve(); },
     });
+    active.set(localId, { upload, resolve });
     upload.findPreviousUploads().then((previous) => {
       if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
       upload.start();
