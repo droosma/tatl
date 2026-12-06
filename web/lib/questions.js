@@ -8,7 +8,6 @@ export function contextLabel(line) {
   return 'L' + String(line).padStart(4, '0');
 }
 
-const WINDOW = 3;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 /** 'Sanne: we can' -> { speaker: 'Sanne', text: 'we can' }; no ': ' -> { speaker: null, text } */
@@ -17,23 +16,28 @@ export function splitSpeaker(text) {
   return i < 0 ? { speaker: null, text } : { speaker: text.slice(0, i), text: text.slice(i + 2) };
 }
 
-/** Line numbers a question names ('L0212'). */
-export const questionRefs = (text) => [...new Set([...text.matchAll(/\bL(\d+)\b/g)].map((m) => Number(m[1])))];
+const CHANGES = { decision: 'a decision', action: 'an action', owner: 'the owner', deadline: 'a deadline', dependency: 'a dependency', risk: 'a risk' };
 
-/** First window: one line around the referenced lines (at least 3 lines), clamped to [1, total]. */
-export function windowAround(refs, total) {
-  const lo = Math.min(...refs) - 1, hi = Math.max(...refs) + 1;
-  const size = Math.min(total, Math.max(WINDOW, hi - lo + 1));
-  const from = clamp(lo, 1, total - size + 1);
-  return { from, to: from + size - 1 };
+/** Chip text for a question kind; material questions name what they change. */
+export function kindLabel(kind, changes) {
+  if (kind === 'term') return 'Name spelling';
+  if (kind === 'identity') return 'Who is who';
+  return 'Changes ' + (CHANGES[changes] ?? 'the outcome');
 }
 
-/** Move the window by delta lines; the size stays. */
-export function moveWindow(win, delta, total) {
-  const size = win.to - win.from + 1;
-  const from = clamp(win.from + delta, 1, total - size + 1);
-  return { from, to: from + size - 1 };
+/** One snippet per cited line (radius lines each side), merged when they overlap, clamped to [1, total]. */
+export function snippets(lines, total, radius = 1) {
+  const out = [];
+  for (const n of [...new Set(lines)].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b)) {
+    const from = clamp(n - radius, 1, total), to = clamp(n + radius, 1, total);
+    const last = out[out.length - 1];
+    if (last && from <= last.to) { last.to = to; last.refs.push(n); } else out.push({ from, to, refs: [n] });
+  }
+  return out;
 }
+
+/** A snippet with `by` more lines on both sides. */
+export const widen = (s, total, by = 3) => ({ ...s, from: clamp(s.from - by, 1, total), to: clamp(s.to + by, 1, total) });
 
 /** index is 0-based. */
 export const slideState = (index, count) => ({ label: `Question ${index + 1} of ${count}`, canBack: index > 0, isLast: index === count - 1 });
