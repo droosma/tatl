@@ -89,11 +89,11 @@ const SPECS = {
 };
 
 /** The Attendees and Tags editors of a form. Suggestions load once; the editors work without them. */
-export function formEditors(slots, load) {
+export function formEditors(slots, load, prefix = '') {
   const cache = {};
   const editors = {};
   const mount = (name, values) => {
-    editors[name] = createChipEditor({ id: name, ...SPECS[name], values, suggestions: cache[name] ?? [] });
+    editors[name] = createChipEditor({ id: prefix + name, ...SPECS[name], values, suggestions: cache[name] ?? [] });
     slots[name].replaceChildren(editors[name].element);
   };
   for (const name of Object.keys(SPECS)) {

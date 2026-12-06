@@ -89,6 +89,46 @@ test('Choose file puts the file in the outbox and opens the add screen', async (
   await context.close();
 });
 
+const three = [1, 2, 3].map((n) => ({ name: `Meeting ${n}.m4a`, mimeType: 'audio/mp4', buffer: Buffer.alloc(2048 * n, 1) }));
+
+test('Choose file with three files shows three cards; Save on card 2 sends its PATCH only and collapses it', async () => {
+  const { context, page } = await signedIn();
+  await list(page, []);
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  assert.equal(await page.locator('#pick').getAttribute('multiple'), '');
+  await page.setInputFiles('#pick', three);
+  await page.waitForURL(/\/add\.html\?local=[^,]+,[^,]+,[^,]+$/);
+  await page.locator('#c3-form').waitFor();
+  assert.deepEqual(await page.locator('.file strong[id$="fileName"]').allInnerTexts(), ['Meeting 1.m4a', 'Meeting 2.m4a', 'Meeting 3.m4a']);
+  assert.deepEqual(await page.locator('[id$="badge"]').allInnerTexts(), ['1 of 3', '2 of 3', '3 of 3']);
+  assert.equal(await page.locator('#c2-title').inputValue(), 'Meeting 2');
+  await page.fill('#c2-title', 'Second');
+  await page.click('#c2-form button[type=submit]');
+  await page.locator('#c2-saved').waitFor();
+  assert.match(await page.locator('#c2-saved').innerText(), /Meeting 2\.m4a · Second · Saved/);
+  assert.equal(await page.locator('#c2-form').isVisible(), false);
+  assert.equal(await page.locator('#c1-form').isVisible(), true);
+  assert.equal(await page.locator('#c3-form').isVisible(), true);
+  await page.click('#c2-reopen');
+  assert.equal(await page.locator('#c2-form').isVisible(), true);
+  assert.equal(await page.getByRole('link', { name: 'Done' }).isVisible(), true);
+  await context.close();
+});
+
+test('one file keeps the single card with no badge', async () => {
+  const { context, page } = await signedIn();
+  await list(page, []);
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', three[0]);
+  await page.waitForURL(/\/add\.html\?local=[^,]+$/);
+  await page.locator('#title').waitFor();
+  assert.equal(await page.locator('#badge').isVisible(), false);
+  assert.equal(await page.getByRole('link', { name: 'Done' }).isVisible(), false);
+  await context.close();
+});
+
 for (const scheme of ['light', 'dark']) {
   test(`the add screen with a file and filled fields (${scheme}, 390 px)`, async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
