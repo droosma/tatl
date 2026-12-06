@@ -1163,9 +1163,15 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   await page.route('**/api/recordings/s1/speakers/ask', (route) => { posts.push(['ask', route.request().postDataJSON()]); route.fulfill({ status: 202, body: '' }); });
   await page.route('**/api/recordings/s1/speakers/skip', (route) => { posts.push(['skip']); route.fulfill({ status: 200, body: '' }); });
   await page.goto(`${base}/recording.html?id=s1`);
-  await page.getByText('Guest-1 · 1 of 2').waitFor();
+  await page.getByText('Speaker 1 of 2').waitFor();
+  assert.equal(await page.locator('#labelDots .dot').count(), 2);
   assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Ann');
+  assert.equal(await page.getByText('Greets the team').isVisible(), false, 'reason hidden until the info button opens it');
+  await page.getByRole('button', { name: 'Why Claude chose this name for Guest-1' }).click();
   await page.getByText('Greets the team').waitFor();
+  const [ib, tb] = await Promise.all([page.locator('.slide:not([hidden]) .info').boundingBox(), page.locator('#tip-who-0').boundingBox()]);
+  assert.ok(Math.abs(tb.y - (ib.y + ib.height)) < 40 && tb.x < ib.x + 300, 'popover next to its button');
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#labelList b').count(), 0, 'text only');
   assert.equal(await page.locator('.ctx-line.ref').first().innerText().then((t) => t.includes('said <b>2</b>')), true);
   await page.getByText('Excerpt 1 of 2').waitFor();
@@ -1175,12 +1181,45 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   await page.getByText('Excerpt 2 of 3').waitFor();
   await page.getByRole('button', { name: 'Ask Claude again' }).click();
   await page.getByRole('button', { name: 'Asking Claude…' }).waitFor();
-  await page.getByRole('button', { name: 'Next speaker' }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByText('Speaker 2 of 2').waitFor();
+  assert.equal(await page.locator('#labelDots .dot.done').count(), 2, 'Next confirms speaker 1; speaker 2 is saved');
   assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
-  await page.getByRole('button', { name: 'Save names' }).click();
+  assert.equal(posts.filter((p) => p[0] === 'names').length, 0, 'nothing sent before the last slide');
+  await page.getByRole('button', { name: 'Save names and finish' }).click();
   await page.getByRole('button', { name: 'Skip' }).click();
   await page.waitForFunction(() => document.getElementById('skipNames') && !document.getElementById('skipNames').disabled);
   assert.deepEqual(posts, [['ask', { label: 'Guest-1', lines: [2, 5, 9] }], ['names', { names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob' } }], ['skip']]);
+  await context.close();
+});
+
+test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+Enter', async () => {
+  const { context, page } = await signedIn();
+  const posts = [];
+  const labels = ['Guest-1', 'Guest-2', 'Guest-3'].map((label) => ({ label, proposal: { attendee: 'Ann', reason: 'r ' + label }, saved: null, excerpts: [], hasMore: false }));
+  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
+  await page.route('**/api/recordings/s1/speakers', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { attendees: ['Ann', 'Bob'], asking: null, labels } });
+    posts.push(route.request().postDataJSON());
+    route.fulfill({ status: 200, body: '' });
+  });
+  await page.goto(`${base}/recording.html?id=s1`);
+  await page.getByText('Speaker 1 of 3').waitFor();
+  await page.getByLabel('Who is Guest-1?').selectOption('Ann');
+  await page.keyboard.press('ArrowRight');
+  await page.getByText('Speaker 1 of 3').waitFor();
+  await page.getByLabel('Who is Guest-1?').evaluate((e) => e.blur());
+  await page.keyboard.press('Control+Enter');
+  await page.getByText('Speaker 2 of 3').waitFor();
+  assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
+  assert.equal(await page.getByLabel('Who is Guest-3?', { includeHidden: true }).inputValue(), 'Ann');
+  await page.keyboard.press('Control+Enter');
+  await page.getByText('Speaker 3 of 3').waitFor();
+  await page.getByRole('button', { name: 'Save names and finish' }).waitFor();
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => document.getElementById('saveNames'));
+  await page.waitForTimeout(300);
+  assert.deepEqual(posts, [{ names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob', 'Guest-3': 'Ann' } }]);
   await context.close();
 });
 

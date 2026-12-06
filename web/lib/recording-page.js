@@ -1,7 +1,7 @@
 import { viewModel, stateView, transcriptLinks, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
-import { labelState, excerptState, namesPayload, startChoice, NOT_ATTENDEE } from '/lib/speakers.js';
+import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
@@ -203,22 +203,29 @@ const showQuestions = async (on) => {
 $('backSlide').addEventListener('click', () => showSlide(slide - 1, true));
 $('nextSlide').addEventListener('click', () => showSlide(slide + 1, true));
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && questionCount && e.target.closest('#questions')) {
+  const on = speakerData && !$('speakers').hidden;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && ((questionCount && e.target.closest('#questions')) || (on && e.target.closest('#speakers')))) {
     e.preventDefault();
+    if (on) { if (labelIndex < speakerData.labels.length - 1) nextLabel(); else $('saveNames').click(); return; }
     if (slide < questionCount - 1) showSlide(slide + 1, true); else $('answersForm').requestSubmit();
     return;
   }
-  if ($('questions').hidden || !questionCount || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
-  showSlide(slide + (e.key === 'ArrowRight' ? 1 : -1), true);
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
+  const dir = e.key === 'ArrowRight' ? 1 : -1;
+  if (on) showLabel(labelIndex + dir, true);
+  else if (!$('questions').hidden && questionCount) showSlide(slide + dir, true);
 });
 let swipeFrom;
-$('questionList').addEventListener('pointerdown', (e) => { swipeFrom = e.target.closest('textarea, button') ? null : e; });
-$('questionList').addEventListener('pointerup', (e) => {
-  if (!swipeFrom) return;
-  const dx = e.clientX - swipeFrom.clientX, dy = e.clientY - swipeFrom.clientY;
-  swipeFrom = null;
-  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) showSlide(slide + (dx < 0 ? 1 : -1), true);
-});
+const swipeable = (list, go) => {
+  list.addEventListener('pointerdown', (e) => { swipeFrom = e.target.closest('textarea, button, select') ? null : e; });
+  list.addEventListener('pointerup', (e) => {
+    if (!swipeFrom) return;
+    const dx = e.clientX - swipeFrom.clientX, dy = e.clientY - swipeFrom.clientY;
+    swipeFrom = null;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  });
+};
+swipeable($('questionList'), (d) => showSlide(slide + d, true));
 const sendAnswers = async (answers) => {
   $('saveAnswers').disabled = $('skipAnswers').disabled = true;
   try {
@@ -241,6 +248,12 @@ let speakerData = null; // { attendees, labels, asking }; null: not loaded
 let labelIndex = 0;
 const excerptAt = {}; // label -> excerpt index
 const choice = {}; // label -> select value
+const setByYou = {}; // label -> value you chose, or confirmed with Next
+const selects = {}; // label -> select element
+const redraw = () => {
+  Object.assign(choice, suggestChoices(speakerData.labels, speakerData.attendees, setByYou));
+  for (const [k, sel] of Object.entries(selects)) sel.value = choice[k];
+};
 const sUrl = (p = '') => url() + '/speakers' + p;
 const sendJson = (path, body) => fetch(sUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
 const speakerEl = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls ?? '' });
@@ -267,18 +280,26 @@ const drawExcerpt = (l, box) => {
   box.lastChild.append(prev, next);
   if (l.hasMore) box.lastChild.append(more);
 };
-const labelSlide = (l, attendees) => {
+const labelSlide = (l, attendees, n) => {
   const div = speakerEl('div', '', 'slide');
   const box = div.appendChild(speakerEl('div', '', 'ctx-window'));
   if (l.excerpts.length) { excerptAt[l.label] ??= 0; drawExcerpt(l, box); }
   const id = 'who-' + l.label.replace(/\W/g, '_');
-  div.appendChild(Object.assign(speakerEl('label', 'Who is ' + l.label + '?'), { htmlFor: id }));
+  const row = div.appendChild(speakerEl('div', '', 'label-row'));
+  row.appendChild(Object.assign(speakerEl('label', 'Who is ' + l.label + '?'), { htmlFor: id }));
+  if (l.proposal?.reason) {
+    const tip = div.appendChild(Object.assign(speakerEl('p', l.proposal.reason, 'tip'), { id: 'tip-who-' + n, popover: '' }));
+    const info = row.appendChild(Object.assign(speakerEl('button', '', 'info'), { type: 'button', popoverTargetElement: tip }));
+    info.setAttribute('aria-label', 'Why Claude chose this name for ' + l.label);
+    info.appendChild(Object.assign(speakerEl('span', 'i'), { ariaHidden: 'true' }));
+    info.style.anchorName = '--tip-who-' + n; // CSSOM, so CSP allows it
+    tip.style.positionAnchor = '--tip-who-' + n;
+  }
   const select = Object.assign(document.createElement('select'), { id });
   select.replaceChildren(...[...attendees, NOT_ATTENDEE].map((n) => new Option(n, n)));
-  select.value = choice[l.label] ??= startChoice(l, attendees);
-  select.addEventListener('change', () => { choice[l.label] = select.value; });
+  selects[l.label] = select;
+  select.addEventListener('change', () => { setByYou[l.label] = select.value; redraw(); markSet(); });
   div.appendChild(select);
-  if (l.proposal?.reason) div.appendChild(speakerEl('p', l.proposal.reason, 'meta reason-text')).style.fontStyle = 'italic';
   const asking = speakerData.asking === l.label;
   const ask = div.appendChild(button(asking ? 'Asking Claude…' : 'Ask Claude again', async () => {
     ask.disabled = true;
@@ -288,14 +309,21 @@ const labelSlide = (l, attendees) => {
   ask.disabled = speakerData.asking != null;
   return div;
 };
-const showLabel = (i) => {
+const markSet = () => [...$('labelDots').children].forEach((d, n) => d.classList.toggle('done', speakerData.labels[n].label in setByYou || !!speakerData.labels[n].saved));
+const showLabel = (i, focus) => {
   const labels = speakerData.labels;
   labelIndex = Math.max(0, Math.min(labels.length - 1, i));
-  const st = labelState(labels, labelIndex);
+  const st = slideState(labelIndex, labels.length, 'Speaker');
   [...$('labelList').children].forEach((el, n) => { el.hidden = n !== labelIndex; });
-  $('labelTitle').textContent = st.title;
-  $('prevLabel').disabled = !st.canPrev;
-  $('nextLabel').disabled = !st.canNext;
+  $('labelTitle').textContent = st.label;
+  $('backLabel').disabled = !st.canBack;
+  $('nextLabel').hidden = st.isLast;
+  $('saveNames').hidden = !st.isLast;
+  [...$('labelDots').children].forEach((d, n) => d.classList.toggle('now', n === labelIndex));
+  if (focus) {
+    $('labelLive').textContent = st.label;
+    $('labelList').children[labelIndex].querySelector('label').focus();
+  }
 };
 const showSpeakers = async (on) => {
   $('speakers').hidden = !on;
@@ -304,11 +332,17 @@ const showSpeakers = async (on) => {
   const res = await fetch(sUrl());
   if (!res.ok) { $('speakersStatus').textContent = 'The speakers did not load. Reload the page.'; return; }
   speakerData = await res.json();
-  $('labelList').replaceChildren(...speakerData.labels.map((l) => labelSlide(l, speakerData.attendees)));
-  showLabel(0);
+  for (const k of Object.keys(setByYou)) delete setByYou[k];
+  $('labelList').replaceChildren(...speakerData.labels.map((l, n) => labelSlide(l, speakerData.attendees, n)));
+  $('labelDots').replaceChildren(...speakerData.labels.map(() => Object.assign(document.createElement('span'), { className: 'dot' })));
+  redraw();
+  markSet();
+  showLabel(0, false);
 };
-$('prevLabel').addEventListener('click', () => showLabel(labelIndex - 1));
-$('nextLabel').addEventListener('click', () => showLabel(labelIndex + 1));
+const nextLabel = () => { setByYou[speakerData.labels[labelIndex].label] = choice[speakerData.labels[labelIndex].label]; redraw(); markSet(); showLabel(labelIndex + 1, true); };
+$('backLabel').addEventListener('click', () => showLabel(labelIndex - 1, true));
+$('nextLabel').addEventListener('click', nextLabel);
+swipeable($('labelList'), (d) => (d > 0 ? nextLabel() : showLabel(labelIndex - 1, true)));
 const sendNames = async (path, body) => {
   $('saveNames').disabled = $('skipNames').disabled = true;
   try {

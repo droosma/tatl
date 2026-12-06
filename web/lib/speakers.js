@@ -3,13 +3,24 @@ export const NOT_ATTENDEE = 'Not an attendee';
 const nav = (index, count) => ({ canPrev: index > 0, canNext: index < count - 1 });
 
 /** index is 0-based. */
-export const labelState = (labels, index) => ({ title: `${labels[index].label} · ${index + 1} of ${labels.length}`, ...nav(index, labels.length) });
-
-/** index is 0-based. */
 export const excerptState = (excerpts, index) => ({ label: `Excerpt ${index + 1} of ${excerpts.length}`, ...nav(index, excerpts.length) });
 
 /** choices: { label: select value }. "Not an attendee" becomes null. */
 export const namesPayload = (choices) => ({ names: Object.fromEntries(Object.entries(choices).map(([k, v]) => [k, v === NOT_ATTENDEE ? null : v])) });
 
-/** The select value for a label: the saved name, else Claude's proposal, else "Not an attendee". The API sends no saved value for an unsaved label. */
-export const startChoice = (l, attendees) => [l.saved, l.proposal?.attendee].find((n) => n && attendees.includes(n)) ?? NOT_ATTENDEE;
+/** labels: [{ label, saved, proposal }]; setByYou: { label: value }. A saved name counts as set by you.
+ *  Returns { label: value } for every label: set values unchanged, the others suggested. */
+export function suggestChoices(labels, attendees, setByYou) {
+  const out = {};
+  for (const l of labels) { const v = setByYou[l.label] ?? l.saved; if (v) out[l.label] = v; }
+  const mine = new Set(Object.values(out));
+  const taken = new Set(mine);
+  for (const l of labels) {
+    if (out[l.label]) continue;
+    const p = attendees.includes(l.proposal?.attendee) ? l.proposal.attendee : null;
+    const free = !(p && mine.has(p)) && p ? p : attendees.find((a) => !taken.has(a));
+    out[l.label] = free ?? p ?? NOT_ATTENDEE;
+    taken.add(out[l.label]);
+  }
+  return out;
+}

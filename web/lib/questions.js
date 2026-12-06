@@ -40,4 +40,4 @@ export function snippets(lines, total, radius = 1) {
 export const widen = (s, total, by = 3) => ({ ...s, from: clamp(s.from - by, 1, total), to: clamp(s.to + by, 1, total) });
 
 /** index is 0-based. */
-export const slideState = (index, count) => ({ label: `Question ${index + 1} of ${count}`, canBack: index > 0, isLast: index === count - 1 });
+export const slideState = (index, count, noun = 'Question') => ({ label: `${noun} ${index + 1} of ${count}`, canBack: index > 0, isLast: index === count - 1 });

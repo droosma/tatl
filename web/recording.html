@@ -33,9 +33,11 @@
 </section>
 <section id="speakers" class="card" hidden>
   <h2>Speakers</h2>
-  <div class="carousel-head"><strong id="labelTitle"></strong><span class="actions"><button type="button" id="prevLabel">Prev speaker</button><button type="button" id="nextLabel">Next speaker</button></span></div>
+  <div class="carousel-head"><strong id="labelTitle"></strong><span id="labelDots" class="dots" aria-hidden="true"></span></div>
+  <p id="labelLive" class="vh" role="status" aria-live="polite"></p>
   <div id="labelList" class="carousel"></div>
-  <div class="actions"><button type="button" id="saveNames" class="primary">Save names</button><button type="button" id="skipNames">Skip</button></div>
+  <p class="keys"><kbd>Ctrl+Enter</kbd> next speaker, saves on the last one</p>
+  <div class="actions"><button type="button" id="backLabel">Back</button><button type="button" id="nextLabel" class="primary">Next</button><button type="button" id="saveNames" class="primary">Save names and finish</button><button type="button" id="skipNames">Skip</button></div>
   <p id="speakersStatus" role="status"></p>
 </section>
 <section id="files" class="card" hidden>
