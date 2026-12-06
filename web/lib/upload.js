@@ -5,22 +5,22 @@ const MB = 1024 * 1024;
 let running = null;
 
 /** Uploads every outbox file with tus. A failed upload stays in the outbox for the next call. */
-export function uploadPending({ tus, outbox, onProgress = () => {} }) {
+export function uploadPending({ tus, outbox, onProgress = () => {}, onError = () => {} }) {
   running ??= (async () => {
-    await pool((await outbox.pending()).filter((r) => r.file), 3, (item) => uploadOne(item, { tus, outbox, onProgress }));
+    await pool((await outbox.pending()).filter((r) => r.file), 3, (item) => uploadOne(item, { tus, outbox, onProgress, onError }));
   })().finally(() => { running = null; });
   return running;
 }
 
 // One uploader per file: the service worker takes the same lock. When it had the file, wait for it and show 100%.
-function uploadOne({ localId, file }, { tus, outbox, onProgress }) {
+function uploadOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   return withLock(localId, async () => {
     if (!(await outbox.get(localId))?.file) return onProgress(localId, 1, 1);
-    await tusOne({ localId, file }, { tus, outbox, onProgress });
+    await tusOne({ localId, file }, { tus, outbox, onProgress, onError });
   }, { wait: true });
 }
 
-async function tusOne({ localId, file }, { tus, outbox, onProgress }) {
+async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   // The page can leave at 100% before the last answer: the server may have the recording already.
   const { uploadUrl } = (await outbox.get(localId)) ?? {};
   const done = uploadUrl && await finishedRecording(uploadUrl).catch(() => null);
@@ -35,7 +35,7 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress }) {
       onProgress: (sent, total) => onProgress(localId, sent, total),
       onUploadUrlAvailable: () => outbox.setUploadUrl?.(localId, upload.url),
       onSuccess: ({ lastResponse }) => finish(localId, lastResponse.getHeader('X-Tatl-Recording'), outbox).finally(resolve),
-      onError: () => resolve(),
+      onError: () => { onError(localId); resolve(); },
     });
     upload.findPreviousUploads().then((previous) => {
       if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
@@ -57,8 +57,8 @@ const send = (method, path, body) => fetch(path, { method, headers: { 'Content-T
 let listening = false;
 
 /** Retry the outbox now and whenever the connection returns. Registers one "online" listener, however often it is called. */
-export function startSync({ tus, outbox, onProgress }) {
-  const run = () => uploadPending({ tus, outbox, onProgress });
+export function startSync({ tus, outbox, onProgress, onError }) {
+  const run = () => uploadPending({ tus, outbox, onProgress, onError });
   if (!listening) { listening = true; addEventListener('online', run); }
   return run();
 }

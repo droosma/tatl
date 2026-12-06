@@ -12,7 +12,7 @@
 <p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
 <section class="add" id="add" hidden>
   <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
-  <input class="vh" type="file" id="pick" accept=".m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
+  <input class="vh" type="file" id="pick" multiple accept=".m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
 </section>
 <div class="list-head"><h1>Recordings</h1><button id="needs" class="needs" type="button" title="Next that needs you" hidden><img src="/icons/fairy.svg" alt=""><span id="needsText"></span></button><button id="filterButton" type="button" aria-controls="filters">Filter</button></div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>

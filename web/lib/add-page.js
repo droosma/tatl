@@ -11,17 +11,38 @@ export function payloadOf(values) {
 
 const sizeText = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-/** Shows the file and the defaults, then starts the upload. The record has the file until the upload is done. */
-export async function start({ localId, outbox, upload, doc }) {
-  const record = await outbox.get(localId);
-  const name = record?.file?.name ?? 'Recording';
-  doc.fileName.textContent = name;
-  doc.fileSize.textContent = record?.file ? sizeText(record.file.size) : '';
-  doc.title.value = defaultTitle(name);
+/** '?local=a,b,c' -> ['a','b','c']. The old single id works too. Empty parts and repeats drop out. */
+export function parseLocalIds(search) {
+  const raw = new URLSearchParams(search).get('local') ?? '';
+  return [...new Set(raw.split(',').map((id) => id.trim()).filter((id) => /^[\w-]+$/.test(id)))];
+}
+
+/**
+ * What one card shows. live is { percent, failed } from the running upload.
+ * state: failed, uploaded (the record has a recording id), uploading (progress seen), else waiting.
+ */
+export function cardModel(record, index, count, live = {}) {
+  const file = record?.file;
+  const state = live.failed ? 'failed' : record?.recordingId || live.percent >= 100 ? 'uploaded' : live.percent > 0 ? 'uploading' : 'waiting';
+  return {
+    title: file?.name ?? 'Recording',
+    size: file ? sizeText(file.size) : '',
+    recorded: file?.lastModified ? new Date(file.lastModified).toLocaleString() : '',
+    badge: count > 1 ? `${index + 1} of ${count}` : '',
+    state,
+    percent: state === 'uploaded' ? 100 : live.percent ?? 0,
+  };
+}
+
+/** Shows the file and the defaults. The record has the file until the upload is done. */
+export async function start({ localId, outbox, doc }) {
+  const model = cardModel(await outbox.get(localId), 0, 1);
+  doc.fileName.textContent = model.title;
+  doc.fileSize.textContent = model.size;
+  doc.title.value = defaultTitle(model.title);
   const { options, value } = localeChoices();
   doc.locales.replaceChildren(...options.map((o) => new Option(o.text, o.value)));
   doc.locales.value = value;
-  upload();
 }
 
 /** Stores the fields as confirmed. When the recording exists, sends them now; otherwise upload.js sends them later. */

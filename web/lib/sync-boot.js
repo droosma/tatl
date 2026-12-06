@@ -37,4 +37,4 @@ if ('serviceWorker' in navigator) {
 }
 
 /** Starts the outbox upload (on load and on "online"). Needs vendor/tus.min.js loaded first. */
-export const sync = (onProgress) => startSync({ tus: window.tus, outbox, onProgress });
+export const sync = (onProgress, onError) => startSync({ tus: window.tus, outbox, onProgress, onError });

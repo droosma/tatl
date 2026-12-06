@@ -31,6 +31,21 @@ async function share(page, name, bytes) {
   await page.waitForURL(/\/add\.html\?local=/);
 }
 
+// Three files in one multipart POST, as the share sheet sends several.
+async function shareMany(page, names) {
+  await page.evaluate((names) => {
+    const form = Object.assign(document.createElement('form'), { method: 'POST', action: '/share', enctype: 'multipart/form-data' });
+    const input = Object.assign(document.createElement('input'), { type: 'file', name: 'audio', multiple: true });
+    const transfer = new DataTransfer();
+    for (const name of names) transfer.items.add(new File([new Uint8Array(4096)], name, { type: 'audio/mp4' }));
+    input.files = transfer.files;
+    form.append(input);
+    document.body.append(form);
+    form.submit();
+  }, names);
+  await page.waitForURL(/\/add\.html\?local=[^,]+,[^,]+,[^,]+$/);
+}
+
 // Not page.waitForFunction: it takes a returned Promise as true, so it passed before the upload ended.
 // The outbox file is cleared only when the server has answered the last request.
 async function uploaded(page) {
@@ -81,6 +96,15 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
     throw new Error(`${e.message}\n${page.url()}\n${JSON.stringify(state)}\n${seen.join('\n')}`);
   }
   assert.ok((await page.locator('#recordings li').count()) >= 1);
+  await context.close();
+});
+
+test('sharing three files opens one card per file', async () => {
+  const { context, page } = await newPage();
+  await shareMany(page, ['One.m4a', 'Two.m4a', 'Three.m4a']);
+  await page.locator('#c3-form').waitFor();
+  assert.deepEqual(await page.locator('[id$="fileName"]').allInnerTexts(), ['One.m4a', 'Two.m4a', 'Three.m4a']);
+  assert.deepEqual(await page.locator('[id$="badge"]').allInnerTexts(), ['1 of 3', '2 of 3', '3 of 3']);
   await context.close();
 });
 

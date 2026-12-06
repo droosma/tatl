@@ -138,7 +138,7 @@ async function share(request) {
   if (!files.length) return Response.redirect('/', 303);
   const ids = [];
   for (const file of files) ids.push(await addToOutbox(file));
-  return Response.redirect(`/add.html?local=${ids[0]}`, 303);
+  return Response.redirect(`/add.html?local=${ids.join(',')}`, 303);
 }
 
 const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
