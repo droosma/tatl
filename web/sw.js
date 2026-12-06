@@ -67,6 +67,7 @@ export const SHELL_FILES = [
   '/icons/glyph-correcting.svg',
   '/icons/glyph-done.svg',
   '/icons/glyph-download.svg',
+  '/icons/glyph-edit.svg',
   '/icons/glyph-failed.svg',
   '/icons/glyph-listening.svg',
   '/icons/glyph-profile.svg',

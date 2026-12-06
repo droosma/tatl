@@ -26,14 +26,15 @@ const open = async (recording, corrections) => {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: recording }));
-  await page.route('**/artifacts/transcript.corrections.json', (route) => route.fulfill({ json: corrections }));
+  await page.route('**/corrections', (route) => route.fulfill({ json: corrections }));
   await page.goto(`${base}/recording.html?id=t1`);
   return { context, page };
 };
 
 test('Done shows both downloads and the change list as text', async () => {
-  const changes = [{ line: 1, before: 'Vertimarkt', after: 'Vertimart' }, { line: 2, before: 'a', after: 'b' }, { line: 5, before: 'x', after: '<img src=x onerror=alert(1)>' }];
+  const changes = [{ line: 1, before: 'Vertimarkt', after: 'Vertimart' }, { line: 2, before: 'a', after: 'b' }, { line: 5, before: 'x', after: '<img src=x onerror=alert(1)>' }].map((c) => ({ ...c, claudeAfter: c.after, edit: null }));
   const { context, page } = await open(DONE, { changes, skipped: [] });
+  await page.locator('#corrections summary').click();
   await page.getByRole('cell', { name: '<img src=x onerror=alert(1)>' }).waitFor({ timeout: 5000 });
   assert.equal(await page.locator('#correctionTable img').count(), 0);
   assert.equal(await page.locator('#correctionTable tbody tr').count(), 3);
@@ -45,6 +46,7 @@ test('Done shows both downloads and the change list as text', async () => {
 
 test('skipped lines show Corrected with gaps', async () => {
   const { context, page } = await open(DONE, { changes: [], skipped: [3, 4] });
+  await page.locator('#corrections summary').click();
   await page.getByText('Corrected with gaps: lines 3, 4 were not corrected.').waitFor({ timeout: 5000 });
   assert.equal(await page.getByText('No corrections').isVisible(), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/gaps.png` });
@@ -56,5 +58,108 @@ test('BlockedAuth shows Retry', async () => {
   await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 5000 });
   assert.equal(await page.locator('#state').textContent(), 'Waiting for a Claude token');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/blocked-retry.png` });
+  await context.close();
+});
+
+const LINES = [
+  { line: 1, before: 'Guest-1: Tatle is nice', after: 'Guest-1: Tatl is nice', claudeAfter: 'Guest-1: Tatl is nice', edit: null },
+  { line: 2, before: 'old', after: 'mine', claudeAfter: 'new', edit: 'edited' },
+];
+// Serves the made-up corrections; a PUT or DELETE is recorded and applied to the rows, and the recording turns outdated.
+const editable = async (viewport, options = {}) => {
+  const context = await browser.newContext({ viewport, ...options });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const rows = structuredClone(LINES);
+  const calls = [];
+  let outdated = false;
+  await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, outputOutdated: outdated } }));
+  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: rows, skipped: [] } }));
+  await page.route('**/api/recordings/t1/corrections/*', async (route) => {
+    const req = route.request();
+    const line = Number(new URL(req.url()).pathname.split('/')[5]);
+    const body = req.postDataJSON();
+    calls.push({ method: req.method(), url: new URL(req.url()).pathname, body });
+    const row = rows.find((r) => r.line === line);
+    if (req.method() === 'DELETE') Object.assign(row, { after: row.claudeAfter, edit: null });
+    else if (body.revert) Object.assign(row, { after: row.before, edit: 'reverted' });
+    else Object.assign(row, { after: body.after, edit: 'edited' });
+    outdated = true;
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`${base}/recording.html?id=t1`);
+  await page.locator('#corrections').waitFor();
+  return { context, page, calls };
+};
+
+test('Corrections are closed by default, open on the summary and have no strike-through', async () => {
+  const { context, page } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' });
+  assert.equal(await page.locator('#correctionsBox').evaluate((d) => d.open), false);
+  assert.equal(await page.locator('#correctionTable').isVisible(), false);
+  const summary = page.locator('#corrections summary');
+  assert.equal(await summary.textContent(), 'Corrections (2)');
+  assert.ok((await summary.boundingBox()).height >= 44);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-closed-390-dark.png` });
+  await summary.click();
+  assert.equal(await page.locator('#correctionTable').isVisible(), true);
+  assert.equal(await page.locator('td:nth-child(2)').first().evaluate((e) => getComputedStyle(e).textDecorationLine), 'none');
+  await context.close();
+});
+
+test('The pencil shows on hover with a mouse', async () => {
+  const { context, page } = await editable({ width: 1280, height: 800 }, { colorScheme: 'light' });
+  await page.locator('#corrections summary').click();
+  const pencil = page.getByRole('button', { name: 'Edit line 1' });
+  assert.equal(await pencil.evaluate((e) => getComputedStyle(e).opacity), '0');
+  await page.locator('#correctionTable tbody tr').first().hover();
+  assert.equal(await pencil.evaluate((e) => getComputedStyle(e).opacity), '1');
+  assert.ok((await pencil.boundingBox()).width >= 44);
+  await page.locator('#correctionTable tbody tr').nth(1).hover();
+  assert.equal(await page.locator('#correctionTable .mark').textContent(), 'Edited');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-open-1280-light.png` });
+  await context.close();
+});
+
+test('The pencil is always visible under touch', async () => {
+  const { context, page } = await editable({ width: 390, height: 844 }, { hasTouch: true, isMobile: true });
+  await page.locator('#corrections summary').click();
+  assert.equal(await page.getByRole('button', { name: 'Edit line 1' }).evaluate((e) => getComputedStyle(e).opacity), '1');
+  await context.close();
+});
+
+test('Save sends the text after the label, shows Edited and the outdated notice', async () => {
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' });
+  await page.locator('#corrections summary').click();
+  await page.getByRole('button', { name: 'Edit line 1' }).click();
+  const input = page.getByRole('textbox', { name: 'Line 1 after text' });
+  assert.equal(await input.inputValue(), 'Tatl is nice');
+  assert.equal(await page.getByRole('button', { name: 'Undo my edit' }).count(), 0);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-edit-390-dark.png` });
+  await input.fill('Tatl is great');
+  await input.press('Enter');
+  await page.getByText('Guest-1: Tatl is great').waitFor();
+  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { after: 'Guest-1: Tatl is great' } }]);
+  assert.equal(await page.locator('#correctionTable tbody tr').first().locator('.mark').textContent(), 'Edited');
+  await page.locator('#correctionsBox').waitFor();
+  await page.waitForFunction(() => !document.getElementById('outdated').hidden);
+  await context.close();
+});
+
+test('Use original sends revert, Undo my edit sends DELETE, Escape sends nothing', async () => {
+  const { context, page, calls } = await editable({ width: 390, height: 844 });
+  await page.locator('#corrections summary').click();
+  await page.getByRole('button', { name: 'Edit line 1' }).click();
+  await page.getByRole('textbox', { name: 'Line 1 after text' }).press('Escape');
+  assert.equal(await page.locator('#correctionTable input').count(), 0);
+  assert.deepEqual(calls, []);
+  await page.getByRole('button', { name: 'Edit line 1' }).click();
+  await page.getByRole('button', { name: 'Use original' }).click();
+  await page.getByText('Reverted').waitFor();
+  assert.deepEqual(calls[0].body, { revert: true });
+  await page.getByRole('button', { name: 'Edit line 2' }).click();
+  await page.getByRole('button', { name: 'Undo my edit' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 1);
+  assert.equal(calls[1].method, 'DELETE');
+  assert.equal(calls[1].url, '/api/recordings/t1/corrections/2/edit');
   await context.close();
 });

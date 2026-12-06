@@ -53,10 +53,13 @@
   </ul>
 </section>
 <section id="corrections" class="card" hidden>
-  <h2>Corrections <span class="count" id="correctionCount"></span></h2>
-  <p id="gaps" class="meta" role="status" hidden></p>
-  <p id="noCorrections" hidden>No corrections. The machine heard it right.</p>
-  <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
+  <details id="correctionsBox">
+    <summary>Corrections <span class="count" id="correctionCount"></span></summary>
+    <p id="gaps" class="meta" role="status" hidden></p>
+    <p id="noCorrections" hidden>No corrections. The machine heard it right.</p>
+    <p id="correctionError" class="meta" role="alert"></p>
+    <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th></tr></thead><tbody></tbody></table>
+  </details>
 </section>
 <form id="form" class="card">
   <h2>Details</h2>

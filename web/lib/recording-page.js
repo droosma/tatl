@@ -1,4 +1,4 @@
-import { viewModel, stateView, transcriptLinks, loadError, correctionRows, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, transcriptLinks, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { labelState, excerptState, namesPayload, startChoice, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -85,20 +85,53 @@ const renderStatus = (r) => {
   if (vm.poll) timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
 // Cells use textContent only: the text comes from the model.
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+const actionBtn = (text, onClick, cls) => Object.assign(el('button', text, cls), { type: 'button', onclick: onClick });
+const saveEdit = async (r, method, body) => {
+  $('correctionError').textContent = '';
+  const path = `${url()}/corrections/${r.line}${method === 'DELETE' ? '/edit' : ''}`;
+  const res = await fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  if (!res.ok) { $('correctionError').textContent = 'The edit was not saved.'; return; }
+  $('correctionTable').querySelector('.edit-form')?.remove();
+  await poll(); // refreshes the table and the outdated-output notice; no Claude call
+};
+const editCell = (td, r) => {
+  const { text } = splitLine(r.after);
+  const input = Object.assign(document.createElement('input'), { value: text, ariaLabel: `Line ${r.line} after text` });
+  const save = () => { const v = input.value.trim(); if (v) saveEdit(r, 'PUT', { after: joinLine(r.after, v) }); };
+  const cancel = () => renderCells(td, r);
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') cancel(); };
+  const form = el('div', '', 'edit-form');
+  form.append(input, actionBtn('Save', save, 'primary'), actionBtn('Cancel', cancel), actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true })));
+  if (r.edit) form.append(actionBtn('Undo my edit', () => saveEdit(r, 'DELETE')));
+  td.replaceChildren(form);
+  input.focus();
+};
+const renderCells = (td, r) => {
+  td.replaceChildren(r.after);
+  if (r.mark) td.append(el('span', r.mark, 'mark'));
+};
 const showCorrections = async (available) => {
   $('corrections').hidden = !available;
-  if (!available) return;
-  const res = await fetch(url() + '/artifacts/transcript.corrections.json');
+  if (!available || $('correctionTable').querySelector('.edit-form')) return; // a refresh must not wipe an open edit
+  const res = await fetch(url() + '/corrections');
   if (!res.ok) return;
   const { rows, gapsText } = correctionRows(await res.json());
   $('gaps').hidden = !gapsText;
   $('gaps').textContent = gapsText ?? '';
-  $('correctionCount').textContent = rows.length;
+  $('correctionCount').textContent = `(${rows.length})`;
   $('noCorrections').hidden = rows.length > 0;
   $('correctionTable').hidden = rows.length === 0;
   $('correctionTable').tBodies[0].replaceChildren(...rows.map((r) => {
     const tr = document.createElement('tr');
-    for (const v of [r.line, r.before, r.after]) tr.appendChild(document.createElement('td')).textContent = v;
+    tr.append(el('td', r.line), el('td', r.before));
+    const after = tr.appendChild(document.createElement('td'));
+    renderCells(after, r);
+    const pencil = actionBtn('', () => editCell(after, r), 'edit-btn');
+    pencil.ariaLabel = `Edit line ${r.line}`;
+    pencil.append(el('span', '', 'glyph g-edit'));
+    pencil.firstChild.setAttribute('aria-hidden', 'true');
+    tr.appendChild(el('td', '', 'edit-cell')).append(pencil);
     return tr;
   }));
 };
