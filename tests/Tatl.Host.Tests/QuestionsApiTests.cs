@@ -96,6 +96,16 @@ public class QuestionsApiTests : IDisposable
         Assert.Equal(JsonValueKind.Null, q.GetProperty("why").ValueKind);
     }
 
+    [Fact]
+    public async Task Get_questions_splits_a_legacy_why_this_matters_item()
+    {
+        const string draft = "# S\n\n## Clarification Questions\n\n1. [MATERIAL] Who sends it (L0003)? **Why this matters**: owner is unknown.\n";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", draft), ("transcript.corrected.txt", Transcript));
+        var q = (await (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions")[0];
+        Assert.Equal("Who sends it?", q.GetProperty("text").GetString());
+        Assert.Equal("owner is unknown.", q.GetProperty("why").GetString());
+    }
+
     [Theory]
     [InlineData("transcript.raw.txt")]
     [InlineData("transcript.named.txt")]

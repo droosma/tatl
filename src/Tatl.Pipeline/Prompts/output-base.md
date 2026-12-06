@@ -65,13 +65,14 @@ Names and canonical product/company spellings need separate handling:
 Prefix outcome-changing questions with `[MATERIAL]`, uncertain proper nouns with `[TERM]`, and
 unresolved identity questions with `[IDENTITY]`. The CLI ignores other questions.
 
-Every clarification question must be answerable without opening the transcript. Include:
+Every clarification question must be answerable without opening the transcript. Write each question as its own block with these fields:
 
-- the exact ambiguous word or short quote;
-- its transcript line reference;
-- enough surrounding sentence or topic context to explain what was being discussed;
-- the specific interpretations or missing fact that need confirmation.
-- a short **Why this matters** statement naming what would change in the summary.
+- `Changes:` only for `[MATERIAL]`. Use one of decision, action, owner, deadline, dependency, risk.
+- `Question:` one short question, at most about 20 words, with no line labels.
+- `Why:` one sentence with the exact ambiguous word or short quote and enough context to explain the conflict or the gap.
+- `Lines:` the 1 to 3 transcript lines that show the problem, for example L0042, L0108.
+
+`[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines` only. Keep the field names in English. Write the field values in the transcript language.
 
 Never ask a context-free question such as "What does X refer to (L0067)?"
 
@@ -95,6 +96,18 @@ Final validation: [All detected instructions have been addressed / ⚠️ The fo
 
 ## Clarification Questions
 
-1. [MATERIAL] ... **Why this matters**: ...
-2. [TERM] ... **Why this matters**: ...
-3. [IDENTITY] ... **Why this matters**: ...
+[MATERIAL]
+Changes: owner
+Question: Who sends the offer to Hendriks, Sanne or Piet, and when?
+Why: Sanne said she sends it tomorrow, but later Piet said he sends it on Friday.
+Lines: L0042, L0108
+
+[TERM]
+Question: Is the company name Contoso or Kontoso?
+Why: The name is spelled both ways and appears in the summary.
+Lines: L0012
+
+[IDENTITY]
+Question: Are Kees and Koos the same person?
+Why: Both names speak about the budget and it is unclear if one person has two names.
+Lines: L0020, L0031
