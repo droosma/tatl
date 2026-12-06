@@ -236,4 +236,35 @@ public class CorrectStepTests
         Assert.StartsWith("You are correcting a machine-generated meeting transcript\nbefore it is summarized.", CorrectStep.SystemPrompt);
         Assert.EndsWith("Return no heading, explanation, bullet marker, or code fence.", CorrectStep.SystemPrompt);
     }
+
+    private static readonly CorrectionChange[] Changes = [new(2, "L0002: b", "L0002: B")];
+
+    [Fact]
+    public void CorrectedText_without_edits_applies_only_the_changes()
+    {
+        Assert.Equal("a\nB\nc\n", CorrectedText.Build("a\nb\nc\n", Changes, null));
+    }
+
+    [Fact]
+    public void CorrectedText_applies_after_and_revert_and_ignores_a_different_raw_hash()
+    {
+        const string raw = "a\nb\nc\n";
+        Assert.Equal("a\nmine\nc\n", CorrectedText.Build(raw, Changes, new EditsFile(CorrectedText.RawHash(raw), new Dictionary<int, CorrectionEdit> { [2] = new("mine", false) })));
+        Assert.Equal("a\nb\nc\n", CorrectedText.Build(raw, Changes, new EditsFile(CorrectedText.RawHash(raw), new Dictionary<int, CorrectionEdit> { [2] = new(null, true) })));
+        Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, new EditsFile("other", new Dictionary<int, CorrectionEdit> { [2] = new("mine", false) })));
+    }
+
+    [Fact]
+    public async Task A_rerun_of_Correct_keeps_the_owner_edits_and_the_fingerprint()
+    {
+        var raw = "a\nb\nc\n";
+        var cli = new Cli((_, _) => Ok("L0002: B"));
+        var (step, ctx, store) = Setup(cli, raw);
+        var before = await step.Fingerprint(ctx);
+        store.Files[CorrectedText.EditsArtifact] = JsonSerializer.SerializeToUtf8Bytes(
+            new EditsFile(CorrectedText.RawHash(raw), new Dictionary<int, CorrectionEdit> { [2] = new("mine", false) }), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await step.Run(ctx);
+        Assert.Equal("a\nmine\nc\n", Encoding.UTF8.GetString(store.Files["transcript.corrected.txt"]));
+        Assert.Equal(before, await step.Fingerprint(ctx));
+    }
 }

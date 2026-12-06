@@ -189,4 +189,72 @@ public class RecordingTypeTests : IDisposable
         Assert.True(view.GetProperty("namedTranscript").GetBoolean());
         Assert.True(view.GetProperty("speakersDone").GetBoolean());
     }
+
+    private const string Raw = "[Guest-1]: helo\n[Guest-2]: ok\n[Guest-1]: bye\n";
+
+    private Recording AddCorrected(RecordingState state)
+    {
+        var r = Add(state, type.Id);
+        recordings.Items[r.Id] = r with { Attendees = ["Ann"] };
+        files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(Raw);
+        files["transcript.corrections.json"] = Encoding.UTF8.GetBytes(
+            """{"changes":[{"line":1,"before":"L0001: [Guest-1]: helo","after":"L0001: [Guest-1]: hello"}],"skipped":[]}""");
+        files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes("[Guest-1]: hello\n[Guest-2]: ok\n[Guest-1]: bye\n");
+        files["speakers.json"] = Encoding.UTF8.GetBytes("""{"Guest-1":"Ann"}""");
+        files["summary.md"] = [1];
+        files["type.md"] = Encoding.UTF8.GetBytes(type.Instructions);
+        var corrected = files["transcript.corrected.txt"];
+        steps.Records["output"] = new StepRecord(r.Id, "output",
+            Tatl.Pipeline.OutputStep.ComputeFingerprint("transcript.corrected.txt", corrected, "sonnet", type.Instructions), "x", DateTimeOffset.UtcNow);
+        return r;
+    }
+
+    [Fact]
+    public async Task Put_edit_rebuilds_corrected_and_named_and_outdates_the_output()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        var client = await SignedIn();
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/recordings/{r.Id}/corrections/1", Json(new { after = "[Guest-1]: hallo" }))).StatusCode);
+        Assert.Equal("[Guest-1]: hallo\n[Guest-2]: ok\n[Guest-1]: bye\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        Assert.Equal("[Ann]: hallo\n[Guest-2]: ok\n[Ann]: bye\n", Encoding.UTF8.GetString(files["transcript.named.txt"]));
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
+        var row = (await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}/corrections")).GetProperty("changes")[0];
+        Assert.Equal("edited", row.GetProperty("edit").GetString());
+        Assert.Equal("[Guest-1]: hallo", row.GetProperty("after").GetString());
+        Assert.Equal("[Guest-1]: hello", row.GetProperty("claudeAfter").GetString());
+
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Put_revert_restores_the_raw_line_and_delete_brings_back_the_Claude_change()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        var client = await SignedIn();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/recordings/{r.Id}/corrections/1", Json(new { revert = true }))).StatusCode);
+        Assert.StartsWith("[Guest-1]: helo\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        var row = (await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}/corrections")).GetProperty("changes")[0];
+        Assert.Equal("reverted", row.GetProperty("edit").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/recordings/{r.Id}/corrections/1/edit")).StatusCode);
+        Assert.StartsWith("[Guest-1]: hello\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+    }
+
+    [Fact]
+    public async Task Put_edit_is_rejected_while_a_job_runs_for_an_unknown_line_and_for_bad_text()
+    {
+        var running = AddCorrected(RecordingState.Writing);
+        var client = await SignedIn();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsync($"/api/recordings/{running.Id}/corrections/1", Json(new { revert = true }))).StatusCode);
+        Assert.False(files.ContainsKey("transcript.edits.json"));
+
+        var r = AddCorrected(RecordingState.Done);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync($"/api/recordings/{r.Id}/corrections/2", Json(new { revert = true }))).StatusCode);
+        foreach (var body in new object[] { new { after = "a\nb" }, new { after = "" }, new { after = new string('x', 2001) }, new { }, new { after = "x", revert = true } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync($"/api/recordings/{r.Id}/corrections/1", Json(body))).StatusCode);
+        Assert.False(files.ContainsKey("transcript.edits.json"));
+    }
 }

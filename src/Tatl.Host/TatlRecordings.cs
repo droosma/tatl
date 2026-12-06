@@ -198,7 +198,72 @@ public static class TatlRecordings
             return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
         });
 
+        MapCorrections(group);
         MapSpeakers(group);
+    }
+
+    public sealed record EditPut(string? After, bool Revert);
+
+    private const int MaxEditChars = 2000;
+
+    // No job runs in these states, so the host may rewrite the transcripts.
+    private static readonly RecordingState[] EditableStates =
+        [RecordingState.Done, RecordingState.Failed, RecordingState.AwaitingSpeakers, RecordingState.AwaitingType,
+         RecordingState.AwaitingAnswers, RecordingState.BlockedAuth, RecordingState.BlockedQuota];
+
+    private static async Task<EditsFile?> ReadEdits(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await ReadJson<EditsFile>(recording, CorrectedText.EditsArtifact, artifacts, ct);
+
+    private static Task WriteText(Recording recording, string name, string text, IArtifactStore artifacts, CancellationToken ct) =>
+        artifacts.Write(recording.Tenant, recording.Id, name, new MemoryStream(new UTF8Encoding(false).GetBytes(text)), ct);
+
+    /// <summary>Owner edits of correction lines. Artifacts only, no Claude call. Edits file first, then corrected, then named.</summary>
+    private static void MapCorrections(RouteGroupBuilder group)
+    {
+        group.MapGet("/{id:guid}/corrections", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording
+                || await ReadJson<CorrectionsFile>(recording, CorrectStep.CorrectionsArtifact, artifacts, ct) is not { } corrections
+                || await Exists(recording, artifacts, ct, TranscribeStep.TranscriptArtifact) is false) return Results.NotFound();
+            var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new { changes = CorrectedText.Rows(raw, corrections.Changes, await ReadEdits(recording, artifacts, ct)), skipped = corrections.Skipped }, WebJson);
+        });
+
+        group.MapPut("/{id:guid}/corrections/{line:int}", (Guid id, int line, EditPut? body, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+            ChangeEdit(id, line, body, context, repository, artifacts));
+
+        group.MapDelete("/{id:guid}/corrections/{line:int}/edit", (Guid id, int line, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+            ChangeEdit(id, line, null, context, repository, artifacts));
+    }
+
+    /// <summary>A null body removes the edit of the line.</summary>
+    private static async Task<IResult> ChangeEdit(Guid id, int line, EditPut? body, HttpContext context, IRecordingRepository repository, IArtifactStore artifacts)
+    {
+        var ct = context.RequestAborted;
+        if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+        if (await ReadJson<CorrectionsFile>(recording, CorrectStep.CorrectionsArtifact, artifacts, ct) is not { } corrections
+            || !EditableStates.Contains(recording.State)) return Results.Conflict();
+        if (!corrections.Changes.Any(c => c.Line == line)) return Results.NotFound();
+        var isPut = context.Request.Method == HttpMethods.Put;
+        if (isPut && (body is null || body.Revert == (body.After is not null)
+            || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r'))))) return Results.BadRequest();
+
+        var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));
+        var hash = CorrectedText.RawHash(raw);
+        var current = await ReadEdits(recording, artifacts, ct);
+        var edits = current?.RawSha256 == hash && current.Edits is not null ? new Dictionary<int, CorrectionEdit>(current.Edits) : [];
+        if (isPut) edits[line] = new CorrectionEdit(body!.After, body.Revert);
+        else edits.Remove(line);
+        var file = new EditsFile(hash, edits);
+
+        await WriteJson(recording, CorrectedText.EditsArtifact, file, artifacts, ct);
+        var corrected = CorrectedText.Build(raw, corrections.Changes, file);
+        await WriteText(recording, CorrectStep.CorrectedArtifact, corrected, artifacts, ct);
+        if (await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) is { } map)
+            await WriteText(recording, SpeakersStep.NamedArtifact, Speakers.ApplyNames(corrected, new SpeakerMap(map)), artifacts, ct);
+        return Results.NoContent();
     }
 
     private static async Task<(string Transcript, IReadOnlyList<string> Labels)?> ReadTranscript(Recording recording, IArtifactStore artifacts, CancellationToken ct)
