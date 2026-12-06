@@ -11,13 +11,12 @@
 <h1>Add a recording</h1>
 <div id="cards"></div>
 <template id="card">
-<div class="file">
-<section class="card head">
+<section class="card file">
+<div class="head">
   <p><span id="badge" class="meta" hidden></span> <strong id="fileName"></strong> <span id="fileSize" class="meta"></span> <span id="recorded" class="meta"></span></p>
   <p id="upload" class="wide"><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Waiting</span> <button id="retry" type="button" hidden>Retry</button></p>
-</section>
-<form id="form" class="card">
-  <h2>Details</h2>
+</div>
+<form id="form">
   <p><label for="title">Title</label><input id="title"></p>
   <p><label for="type">Output type</label><select id="type"></select></p>
   <p><label for="locales">Language</label><select id="locales"></select></p>
@@ -25,9 +24,9 @@
   <div id="tags-slot"></div>
   <div class="actions"><button class="primary" type="submit">Save</button></div>
 </form>
-<p id="saved" class="card" hidden><span id="savedName"></span> · <span id="savedTitle"></span> · Saved <button id="reopen" type="button">Edit</button></p>
+<p id="saved" hidden><span id="savedName"></span> · <span id="savedTitle"></span> · Saved <button id="reopen" type="button">Edit</button></p>
 <p id="status" role="status"></p>
-</div>
+</section>
 </template>
 <div id="end" hidden><div class="actions"><a class="btn primary" href="/">Done</a></div><p class="meta">Cards you did not save keep uploading. Tatl confirms them after 10 minutes.</p></div>
 <p id="openHint" class="meta" hidden>Keep Tatl open until the upload is done.</p>
