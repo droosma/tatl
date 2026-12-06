@@ -1,5 +1,5 @@
 import { withLock } from './lock.js';
-import { sendMetadata, recordingApi } from './sync.js';
+import { sendMetadata, recordingApi, pool } from './sync.js';
 import { finishedRecording } from './tus-fetch.js';
 const MB = 1024 * 1024;
 let running = null;
@@ -7,7 +7,7 @@ let running = null;
 /** Uploads every outbox file with tus. A failed upload stays in the outbox for the next call. */
 export function uploadPending({ tus, outbox, onProgress = () => {} }) {
   running ??= (async () => {
-    for (const item of (await outbox.pending()).filter((r) => r.file)) await uploadOne(item, { tus, outbox, onProgress });
+    await pool((await outbox.pending()).filter((r) => r.file), 3, (item) => uploadOne(item, { tus, outbox, onProgress }));
   })().finally(() => { running = null; });
   return running;
 }
