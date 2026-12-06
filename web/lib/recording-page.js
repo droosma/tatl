@@ -1,4 +1,4 @@
-import { viewModel, stateView, transcriptLinks, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -55,18 +55,15 @@ const renderStatus = (r) => {
     $('reasonAction').hidden = !vm.reason.action;
     if (vm.reason.action) { $('reasonAction').textContent = vm.reason.action.label; $('reasonAction').href = vm.reason.action.href; }
   }
-  $('download').hidden = !vm.showRawDownload;
-  $('download').href = url() + '/artifacts/transcript.raw.txt';
-  const [main, plain] = vm.showCorrectedDownload ? transcriptLinks(r) : [];
-  $('downloadCorrected').hidden = !main;
-  if (main) $('downloadCorrected').href = `${url()}/artifacts/${main.href}`;
-  $('downloadPlain').hidden = !plain;
-  if (plain) $('downloadPlain').href = `${url()}/artifacts/${plain.href}`;
+  const links = fileLinks(r);
+  for (const id of ['downloadOutput', 'downloadNamed', 'downloadCorrected', 'download']) {
+    const l = links.find((x) => x.id === id);
+    $(id).hidden = !l;
+    if (l) { $(id).href = `${url()}/artifacts/${l.href}`; $(id).querySelector('.n').textContent = l.n; }
+  }
   $('reopenSpeakers').hidden = !(r.state === 'Done' && r.speakersDone);
   $('outdated').hidden = !(r.state === 'Done' && r.outputOutdated);
   showCorrections(vm.showCorrectedDownload);
-  $('downloadOutput').hidden = !vm.showOutput;
-  $('downloadOutput').href = url() + '/artifacts/output.md';
   $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
@@ -178,7 +175,7 @@ const ctxWindow = (q) => {
   }
   return box;
 };
-const showSlide = (i, focus) => {
+const showSlide = (i, focus) => { // focus: 'input' (answer field), 'label' (arrows, swipe) or falsy
   const count = questionCount;
   slide = Math.max(0, Math.min(count - 1, i));
   const st = slideState(slide, count);
@@ -190,7 +187,8 @@ const showSlide = (i, focus) => {
   [...$('dots').children].forEach((d, n) => { d.classList.toggle('now', n === slide); });
   if (focus) {
     $('slideLive').textContent = st.label;
-    $('questionList').children[slide].querySelector('label').focus();
+    if (focus === 'input') { const a = $('answer' + slide); a.focus(); a.setSelectionRange(a.value.length, a.value.length); }
+    else $('questionList').children[slide].querySelector('label').focus();
   }
 };
 const markAnswered = () => [...$('dots').children].forEach((d, n) => d.classList.toggle('done', $('answer' + n).value.trim() !== ''));
@@ -233,20 +231,20 @@ const showQuestions = async (on) => {
   $('dots').replaceChildren(...questions.map(() => Object.assign(document.createElement('span'), { className: 'dot' })));
   showSlide(0, false);
 };
-$('backSlide').addEventListener('click', () => showSlide(slide - 1, true));
-$('nextSlide').addEventListener('click', () => showSlide(slide + 1, true));
+$('backSlide').addEventListener('click', () => showSlide(slide - 1, 'input'));
+$('nextSlide').addEventListener('click', () => showSlide(slide + 1, 'input'));
 document.addEventListener('keydown', (e) => {
   const on = speakerData && !$('speakers').hidden;
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && ((questionCount && e.target.closest('#questions')) || (on && e.target.closest('#speakers')))) {
     e.preventDefault();
     if (on) { if (labelIndex < speakerData.labels.length - 1) nextLabel(); else $('saveNames').click(); return; }
-    if (slide < questionCount - 1) showSlide(slide + 1, true); else $('answersForm').requestSubmit();
+    if (slide < questionCount - 1) showSlide(slide + 1, 'input'); else $('answersForm').requestSubmit();
     return;
   }
   if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
   const dir = e.key === 'ArrowRight' ? 1 : -1;
-  if (on) showLabel(labelIndex + dir, true);
-  else if (!$('questions').hidden && questionCount) showSlide(slide + dir, true);
+  if (on) showLabel(labelIndex + dir, 'label');
+  else if (!$('questions').hidden && questionCount) showSlide(slide + dir, 'label');
 });
 let swipeFrom;
 const swipeable = (list, go) => {
@@ -258,7 +256,7 @@ const swipeable = (list, go) => {
     if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
   });
 };
-swipeable($('questionList'), (d) => showSlide(slide + d, true));
+swipeable($('questionList'), (d) => showSlide(slide + d, 'label'));
 const sendAnswers = async (answers) => {
   $('saveAnswers').disabled = $('skipAnswers').disabled = true;
   try {
@@ -355,7 +353,8 @@ const showLabel = (i, focus) => {
   [...$('labelDots').children].forEach((d, n) => d.classList.toggle('now', n === labelIndex));
   if (focus) {
     $('labelLive').textContent = st.label;
-    $('labelList').children[labelIndex].querySelector('label').focus();
+    if (focus === 'input') selects[labels[labelIndex].label].focus();
+    else $('labelList').children[labelIndex].querySelector('label').focus();
   }
 };
 const showSpeakers = async (on) => {
@@ -372,10 +371,10 @@ const showSpeakers = async (on) => {
   markSet();
   showLabel(0, false);
 };
-const nextLabel = () => { setByYou[speakerData.labels[labelIndex].label] = choice[speakerData.labels[labelIndex].label]; redraw(); markSet(); showLabel(labelIndex + 1, true); };
-$('backLabel').addEventListener('click', () => showLabel(labelIndex - 1, true));
-$('nextLabel').addEventListener('click', nextLabel);
-swipeable($('labelList'), (d) => (d > 0 ? nextLabel() : showLabel(labelIndex - 1, true)));
+const nextLabel = (focus = 'input') => { setByYou[speakerData.labels[labelIndex].label] = choice[speakerData.labels[labelIndex].label]; redraw(); markSet(); showLabel(labelIndex + 1, focus); };
+$('backLabel').addEventListener('click', () => showLabel(labelIndex - 1, 'input'));
+$('nextLabel').addEventListener('click', () => nextLabel());
+swipeable($('labelList'), (d) => (d > 0 ? nextLabel('label') : showLabel(labelIndex - 1, 'label')));
 const sendNames = async (path, body) => {
   $('saveNames').disabled = $('skipNames').disabled = true;
   try {

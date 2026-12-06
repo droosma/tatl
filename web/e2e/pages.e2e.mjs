@@ -359,11 +359,15 @@ test('carousel: Next and Back keep typed text, the last slide saves 3 answers in
   await page.getByRole('button', { name: 'Next' }).click();
   await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
   assert.equal(await page.locator('#slideLive').textContent(), 'Question 2 of 3');
-  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'LABEL');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1'); // Next focuses the answer
+  await page.keyboard.type('x');
+  assert.equal(await page.inputValue('#answer1'), 'x');
   assert.equal(await page.locator('.dot.done').count(), 1);
   await page.locator('#answer1').fill('two');
   await page.getByRole('button', { name: 'Back' }).click();
   assert.equal(await page.inputValue('#answer0'), 'one');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer0');
+  await page.locator('#answer0').blur();
   await page.keyboard.press('ArrowRight'); // focus is on the label, not the textarea
   await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
   await page.getByRole('button', { name: 'Next' }).click();
@@ -410,13 +414,16 @@ test('carousel: Ctrl+Enter goes to the next question and saves on the last', asy
   await page.locator('#answer0').fill('one');
   await page.keyboard.press('Control+Enter');
   await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1');
+  await page.keyboard.type('hi');
+  assert.equal(await page.inputValue('#answer1'), 'hi');
   await page.keyboard.press('Control+Enter');
   await page.locator('#slideLabel', { hasText: 'Question 3 of 3' }).waitFor();
   await page.locator('#answer2').focus();
   await page.keyboard.press('Control+Enter');
   await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
   while (!posts.length) await page.waitForTimeout(50);
-  assert.deepEqual(posts, [{ answers: ['one', null, null] }]);
+  assert.deepEqual(posts, [{ answers: ['one', 'hi', null] }]);
   await context.close();
 });
 
@@ -534,6 +541,7 @@ test('status card: Done with all artifacts, then without an output', async () =>
   assert.equal(await page.locator('#steps li.on').count(), 5);
   assert.equal(await page.textContent('#filesHeading'), 'The tattle');
   for (const n of ['Download output', 'Download corrected transcript', 'Download raw transcript']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
+  assert.deepEqual(await page.locator('.files .n:visible').allTextContents(), ['3', '2', '1']);
   assert.equal(await page.getByRole('button', { name: 'Copy output' }).isVisible(), true);
   await page.unroute('**/api/recordings/q1');
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: false } } }));
@@ -728,8 +736,9 @@ test('Done with names: two transcript links, Match speakers again reopens, the o
   await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.route('**/api/recordings/q1/speakers/reopen', (route) => { reopened++; current = { ...DONE, state: 'AwaitingSpeakers', speakersDone: false }; route.fulfill({ status: 202 }); });
   await page.goto(`${base}/recording.html?id=q1`);
-  assert.match(await page.getByRole('link', { name: 'Download corrected transcript' }).getAttribute('href'), /\/artifacts\/transcript\.named\.txt$/);
-  assert.match(await page.getByRole('link', { name: 'Download without names' }).getAttribute('href'), /\/artifacts\/transcript\.corrected\.txt$/);
+  assert.match(await page.getByRole('link', { name: 'Download corrected transcript with names' }).getAttribute('href'), /\/artifacts\/transcript\.named\.txt$/);
+  assert.match(await page.getByRole('link', { name: 'Download corrected transcript', exact: true }).getAttribute('href'), /\/artifacts\/transcript\.corrected\.txt$/);
+  assert.deepEqual(await page.locator('.files li:not(:has(> [hidden])) .n').allTextContents(), ['3', '2', '1']); // no output yet
   await page.getByText('The output is outdated').waitFor();
   await page.getByRole('button', { name: 'Write output again' }).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-named-transcript.png`, fullPage: true });
@@ -739,8 +748,8 @@ test('Done with names: two transcript links, Match speakers again reopens, the o
   assert.equal(await page.getByRole('button', { name: 'Match speakers again' }).isVisible(), false);
   current = { ...DONE, namedTranscript: false, speakersDone: false, outputOutdated: false };
   await page.reload();
-  assert.equal(await page.getByRole('link', { name: 'Download without names' }).isVisible(), false);
-  assert.match(await page.getByRole('link', { name: 'Download corrected transcript' }).getAttribute('href'), /transcript\.corrected\.txt$/);
+  assert.equal(await page.getByRole('link', { name: 'Download corrected transcript with names' }).isVisible(), false);
+  assert.match(await page.getByRole('link', { name: 'Download corrected transcript', exact: true }).getAttribute('href'), /transcript\.corrected\.txt$/);
   await context.close();
 });
 
@@ -1209,9 +1218,16 @@ test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+En
   await page.keyboard.press('ArrowRight'); // the select takes the key: it picks Bob, the slide stays
   await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
   assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Bob');
+  await page.getByLabel('Who is Guest-1?').blur();
+  await page.keyboard.press('ArrowRight'); // arrows keep the label focus
+  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'LABEL');
+  await page.keyboard.press('ArrowLeft');
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
   await page.getByLabel('Who is Guest-1?').selectOption('Ann');
   await page.keyboard.press('Control+Enter');
   await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), await page.getByLabel('Who is Guest-2?').getAttribute('id'));
   assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
   assert.equal(await page.getByLabel('Who is Guest-3?', { includeHidden: true }).inputValue(), 'Ann');
   await page.keyboard.press('Control+Enter');
