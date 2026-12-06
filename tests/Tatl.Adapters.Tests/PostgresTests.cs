@@ -507,6 +507,42 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         Assert.Equal(1, await NewDb().PipelineJobs.CountAsync());
     }
 
+    [Fact]
+    public async Task A_recording_with_an_unfinished_part_is_not_queued_until_the_part_is_stored()
+    {
+        await Migrate();
+        var r = await AddAwaiting(DateTimeOffset.UtcNow.AddMinutes(-11));
+        var repo = new PostgresRecordingRepository(NewDb());
+        Assert.Equal(PartOutcome.Ok, await repo.AddPart(One, r.Id, 2, "b.m4a", "audio/mp4", 5, default));
+        Assert.Equal(PartOutcome.Duplicate, await repo.AddPart(One, r.Id, 2, "b.m4a", "audio/mp4", 5, default));
+        Assert.Equal(PartOutcome.NotFound, await repo.AddPart(new TenantId("github", "2"), r.Id, 3, "c.m4a", "audio/mp4", 5, default));
+
+        Assert.Equal(0, await repo.ConfirmStale(DateTimeOffset.UtcNow.AddMinutes(-10), default)); // the sweeper waits
+        Assert.False(await repo.TryMarkQueuedForRetry(One, r.Id, default));
+        await repo.QueueUploaded(r, default);
+        Assert.Equal("AwaitingDetails", (await NewDb().Recordings.AsNoTracking().SingleAsync()).State);
+        Assert.Equal(0, await NewDb().PipelineJobs.CountAsync());
+
+        await repo.CompletePart(One, r.Id, 2, default);
+        Assert.True(await repo.TryMarkQueuedForRetry(One, r.Id, default));
+        Assert.Equal(1, await NewDb().PipelineJobs.CountAsync());
+        Assert.Equal([1, 2], (await repo.Parts(One, r.Id, default)).Select(p => p.Number));
+    }
+
+    [Fact]
+    public async Task Part_order_needs_every_part_once_and_delete_removes_the_parts()
+    {
+        await Migrate();
+        var r = await AddAwaiting(DateTimeOffset.UtcNow);
+        var repo = new PostgresRecordingRepository(NewDb());
+        await repo.AddPart(One, r.Id, 2, "b.m4a", "audio/mp4", 5, default);
+        Assert.Equal(PartOutcome.Mismatch, await repo.SetPartOrder(One, r.Id, [2], default));
+        Assert.Equal(PartOutcome.Ok, await repo.SetPartOrder(One, r.Id, [2, 1], default));
+        Assert.Equal([2, 1], (await repo.Parts(One, r.Id, default)).Select(p => p.Number));
+        Assert.True(await repo.Delete(One, r.Id, default));
+        Assert.Equal(0, await NewDb().RecordingParts.CountAsync());
+    }
+
     private async Task<Recording> AddAwaiting(DateTimeOffset uploadedAt)
     {
         var r = new Recording(Guid.NewGuid(), One, "a.m4a", "audio/mp4", 1, uploadedAt, null, "t", [], [], "", RecordingState.AwaitingDetails, null, DetailsConfirmed: false);

@@ -47,8 +47,35 @@ public sealed class MemoryRecordings : IRecordingRepository
     public Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct) =>
         Task.FromResult(Tatl.Core.Suggestions.Of(Items.Values.Where(r => r.Tenant == tenant)));
     public Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
-        Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant && Items.TryRemove(id, out _));
-    public Task QueueUploaded(Recording recording, CancellationToken ct) => SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
+        Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant && Items.TryRemove(id, out _) && PartRows.TryRemove(id, out _) | true);
+    public Task QueueUploaded(Recording recording, CancellationToken ct) => Unfinished(recording.Id) ? Task.CompletedTask : SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
+    public readonly ConcurrentDictionary<Guid, List<RecordingPart>> PartRows = new();
+    private bool Unfinished(Guid id) => PartRows.TryGetValue(id, out var p) && p.Any(x => !x.Uploaded);
+    public Task<PartOutcome> AddPart(TenantId tenant, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct)
+    {
+        if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(PartOutcome.NotFound);
+        if (r.State is not (RecordingState.Uploaded or RecordingState.AwaitingDetails)) return Task.FromResult(PartOutcome.WrongState);
+        var parts = PartRows.GetOrAdd(id, _ => [new RecordingPart(1, r.FileName, r.ContentType, r.SizeBytes, 1, true)]);
+        if (parts.Any(p => p.Number == number)) return Task.FromResult(PartOutcome.Duplicate);
+        parts.Add(new RecordingPart(parts.Count + 1, fileName, contentType, sizeBytes, number, false));
+        return Task.FromResult(PartOutcome.Ok);
+    }
+    public Task CompletePart(TenantId tenant, Guid id, int number, CancellationToken ct)
+    {
+        var parts = PartRows[id];
+        parts[parts.FindIndex(p => p.Number == number)] = parts.Find(p => p.Number == number)! with { Uploaded = true };
+        return Task.CompletedTask;
+    }
+    public Task<PartOutcome> SetPartOrder(TenantId tenant, Guid id, IReadOnlyList<int> numbers, CancellationToken ct)
+    {
+        if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(PartOutcome.NotFound);
+        if (r.State is not (RecordingState.Uploaded or RecordingState.AwaitingDetails)) return Task.FromResult(PartOutcome.WrongState);
+        if (!PartRows.TryGetValue(id, out var parts) || !parts.Select(p => p.Number).Order().SequenceEqual(numbers.Order())) return Task.FromResult(PartOutcome.Mismatch);
+        PartRows[id] = [.. parts.Select(p => p with { Order = numbers.ToList().IndexOf(p.Number) + 1 }).OrderBy(p => p.Order)];
+        return Task.FromResult(PartOutcome.Ok);
+    }
+    public Task<IReadOnlyList<RecordingPart>> Parts(TenantId tenant, Guid id, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RecordingPart>>(Items.TryGetValue(id, out var r) && r.Tenant == tenant && PartRows.TryGetValue(id, out var p) ? [.. p.OrderBy(x => x.Order)] : []);
     public readonly List<TenantId> Requeued = [];
     public int RequeueCount;
     public Task<int> RequeueForCorrection(TenantId tenant, CancellationToken ct)
@@ -59,7 +86,7 @@ public sealed class MemoryRecordings : IRecordingRepository
     public Task<bool?> ConfirmDetails(TenantId tenant, Guid id, CancellationToken ct)
     {
         if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult<bool?>(null);
-        var queue = r.State == RecordingState.AwaitingDetails;
+        var queue = r.State == RecordingState.AwaitingDetails && !Unfinished(id);
         Items[id] = r with { DetailsConfirmed = true, State = queue ? RecordingState.Queued : r.State };
         return Task.FromResult<bool?>(queue);
     }
@@ -69,7 +96,7 @@ public sealed class MemoryRecordings : IRecordingRepository
     public Task<bool> TryMarkQueuedForRetry(TenantId tenant, Guid id, CancellationToken ct)
     {
         if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(false);
-        if (r.State != RecordingState.Failed && LiveJob) return Task.FromResult(false);
+        if (r.State != RecordingState.Failed && LiveJob || Unfinished(id)) return Task.FromResult(false);
         Items[id] = r with { State = RecordingState.Queued, FailureReason = null };
         Retried.Add(id);
         return Task.FromResult(true);
@@ -131,6 +158,80 @@ public class UploadTests : IDisposable
 
     private static async Task<long> Offset(HttpClient client, string url) =>
         long.Parse((await client.SendAsync(Tus(HttpMethod.Head, url))).Headers.GetValues("Upload-Offset").Single());
+
+    private static async Task<HttpResponseMessage> CreatePart(HttpClient client, int length, Guid recordingId, int part)
+    {
+        var request = Tus(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Upload-Length", length.ToString());
+        string B(string v) => Convert.ToBase64String(Encoding.UTF8.GetBytes(v));
+        request.Headers.Add("Upload-Metadata", $"filename {B("part.m4a")},filetype {B("audio/mp4")},recordingId {B(recordingId.ToString())},part {B(part.ToString())}");
+        return await client.SendAsync(request);
+    }
+
+    private Recording Seed(RecordingState state, string userId = "1")
+    {
+        var r = new Recording(Guid.NewGuid(), new TenantId("github", userId), "a 261202_090000.m4a", "audio/mp4", 3, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", state, null, DetailsConfirmed: false);
+        recordings.Items[r.Id] = r;
+        return r;
+    }
+
+    [Fact]
+    public async Task A_part_of_a_recording_in_AwaitingDetails_is_stored_and_finishes_the_recording()
+    {
+        var client = await SignedIn(this, "1");
+        var r = Seed(RecordingState.AwaitingDetails);
+        var data = Bytes(20);
+        var created = await CreatePart(client, data.Length, r.Id, 2);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.False(recordings.PartRows[r.Id].Single(p => p.Number == 2).Uploaded);
+        Assert.False((await client.PostAsync($"/api/recordings/{r.Id}/confirm", null)).StatusCode == HttpStatusCode.Accepted); // waits for the part
+        Assert.Equal(RecordingState.AwaitingDetails, recordings.Items[r.Id].State);
+
+        var last = await Patch(client, created.Headers.Location!.ToString(), data, 0, 20);
+        Assert.Equal(r.Id, Guid.Parse(last.Headers.GetValues("X-Tatl-Recording").Single()));
+        Assert.True(recordings.PartRows[r.Id].Single(p => p.Number == 2).Uploaded);
+        Assert.Equal(SHA256.HashData(data), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(root, "github", "1", r.Id.ToString("N"), "original.2.m4a"))));
+        Assert.Equal(RecordingState.Queued, recordings.Items[r.Id].State);
+        Assert.Single(recordings.Items); // no second recording
+    }
+
+    [Theory]
+    [InlineData(RecordingState.Transcribing, "1", HttpStatusCode.Conflict)]
+    [InlineData(RecordingState.Queued, "1", HttpStatusCode.Conflict)]
+    [InlineData(RecordingState.AwaitingDetails, "2", HttpStatusCode.NotFound)]
+    public async Task A_part_is_refused_after_conversion_starts_or_for_another_tenant(RecordingState state, string owner, HttpStatusCode expected)
+    {
+        var r = Seed(state, owner);
+        var response = await CreatePart(await SignedIn(this, "1"), 5, r.Id, 2);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus"), "*.owner"));
+    }
+
+    [Fact]
+    public async Task A_second_upload_of_the_same_part_number_is_409()
+    {
+        var client = await SignedIn(this, "1");
+        var r = Seed(RecordingState.AwaitingDetails);
+        Assert.Equal(HttpStatusCode.Created, (await CreatePart(client, 5, r.Id, 2)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await CreatePart(client, 5, r.Id, 2)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreatePart(client, 5, r.Id, 1)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Put_parts_sets_the_order_and_refuses_a_missing_part()
+    {
+        var client = await SignedIn(this, "1");
+        var r = Seed(RecordingState.AwaitingDetails);
+        await CreatePart(client, 5, r.Id, 2);
+        await CreatePart(client, 5, r.Id, 3);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1, 2 } })).StatusCode);
+        Assert.Equal([3, 1, 2], (await recordings.Parts(r.Tenant, r.Id, default)).Select(p => p.Number));
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn(this, "2")).PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1, 2 } })).StatusCode);
+        recordings.Items[r.Id] = r with { State = RecordingState.Transcribing };
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 1, 2, 3 } })).StatusCode);
+    }
 
     private static byte[] Bytes(int length) => RandomNumberGenerator.GetBytes(length);
 

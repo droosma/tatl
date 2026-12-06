@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Tatl.Core.Pipeline;
 
-public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct);
+public sealed record StepContext(Recording Recording, IArtifactStore Artifacts, CancellationToken Ct, IReadOnlyList<RecordingPart>? Parts = null);
 
 public static class PipelineSteps
 {
@@ -87,7 +87,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 // Read fresh: a metadata edit (the locales) made since the lease must reach this step.
                 if (await recordings.Get(recording.Tenant, recording.Id, ct) is not { } fresh) return;
                 recording = fresh;
-                var ctx = new StepContext(recording, artifacts, ct);
+                var ctx = new StepContext(recording, artifacts, ct, await recordings.Parts(recording.Tenant, recording.Id, ct));
                 if (!await step.Applies(ctx)) continue;
                 var fingerprint = await step.Fingerprint(ctx);
                 if (!rerun && await store.Get(recording.Tenant, recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)

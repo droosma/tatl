@@ -9,6 +9,10 @@ public class PipelineTests
     private sealed class Repo : IRecordingRepository
     {
         public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
+        public Task<PartOutcome> AddPart(TenantId t, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct) => throw new NotSupportedException();
+        public Task CompletePart(TenantId t, Guid id, int number, CancellationToken ct) => throw new NotSupportedException();
+        public Task<PartOutcome> SetPartOrder(TenantId t, Guid id, IReadOnlyList<int> numbers, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RecordingPart>> Parts(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<RecordingPart>>([]);
         public readonly ConcurrentDictionary<Guid, Recording> Items = new();
         public Task<Suggestions> Suggestions(TenantId t, CancellationToken ct) => throw new NotSupportedException();
         public readonly List<RecordingState> States = [];

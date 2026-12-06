@@ -36,6 +36,20 @@ public sealed class RecordingRow
         RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail, DetailsConfirmed, TypeId);
 }
 
+/// <summary>One part of a recording. A recording with no rows has a single file.</summary>
+public sealed class RecordingPartRow
+{
+    public string Provider { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public Guid RecordingId { get; set; }
+    public int Number { get; set; }
+    public int Position { get; set; }
+    public string FileName { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public bool Uploaded { get; set; }
+}
+
 public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRepository
 {
     public async Task Add(Recording recording, CancellationToken ct)
@@ -92,6 +106,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
 
     public async Task QueueUploaded(Recording recording, CancellationToken ct)
     {
+        if (await HasUnfinishedPart(recording.Id, ct)) return;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
         await PostgresJobQueue.Insert(db, recording.Tenant, recording.Id, ct);
@@ -106,6 +121,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
+              AND NOT EXISTS (SELECT 1 FROM recording_parts p WHERE p.recording_id = recordings.id AND NOT p.uploaded)
               AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'AwaitingDetails', 'AwaitingType', 'Converting', 'Transcribing', 'Correcting', 'Writing', 'AwaitingAnswers', 'AwaitingSpeakers', 'Finalizing', 'Done')
                 AND NOT EXISTS (SELECT 1 FROM pipeline_jobs j WHERE j.recording_id = recordings.id
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
@@ -174,12 +190,64 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         return Core.Suggestions.Build(rows.Where(r => r.Kind == "tag").Select(S), rows.Where(r => r.Kind == "attendee").Select(S));
     }
 
+    private static readonly string[] PartStates = [nameof(RecordingState.Uploaded), nameof(RecordingState.AwaitingDetails)];
+
+    private Task<bool> HasUnfinishedPart(Guid id, CancellationToken ct) => db.RecordingParts.AnyAsync(p => p.RecordingId == id && !p.Uploaded, ct);
+
+    private static RecordingPart ToPart(RecordingPartRow r) => new(r.Position, r.FileName, r.ContentType, r.SizeBytes, r.Number, r.Uploaded);
+
+    public async Task<PartOutcome> AddPart(TenantId tenant, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The row lock makes a part change and a queueing call take turns.
+        var state = await db.Database.SqlQuery<string>($"SELECT state AS \"Value\" FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE").SingleOrDefaultAsync(ct);
+        if (state is null) return PartOutcome.NotFound;
+        if (!PartStates.Contains(state)) return PartOutcome.WrongState;
+        var parts = await db.RecordingParts.Where(p => p.RecordingId == id).ToListAsync(ct);
+        if (parts.Any(p => p.Number == number)) return PartOutcome.Duplicate;
+        if (parts.Count == 0)
+        {
+            var r = await db.Recordings.AsNoTracking().FirstAsync(x => x.Id == id, ct);
+            var first = new RecordingPartRow { Provider = tenant.Provider, UserId = tenant.UserId, RecordingId = id, Number = 1, Position = 1, FileName = r.FileName, ContentType = r.ContentType, SizeBytes = r.SizeBytes, Uploaded = true };
+            db.RecordingParts.Add(first);
+            parts.Add(first);
+        }
+
+        db.RecordingParts.Add(new RecordingPartRow { Provider = tenant.Provider, UserId = tenant.UserId, RecordingId = id, Number = number, Position = parts.Max(p => p.Position) + 1, FileName = fileName, ContentType = contentType, SizeBytes = sizeBytes });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return PartOutcome.Ok;
+    }
+
+    public async Task CompletePart(TenantId tenant, Guid id, int number, CancellationToken ct) =>
+        await db.RecordingParts.Where(p => p.RecordingId == id && p.Provider == tenant.Provider && p.UserId == tenant.UserId && p.Number == number)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Uploaded, true), ct);
+
+    public async Task<PartOutcome> SetPartOrder(TenantId tenant, Guid id, IReadOnlyList<int> numbers, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var state = await db.Database.SqlQuery<string>($"SELECT state AS \"Value\" FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE").SingleOrDefaultAsync(ct);
+        if (state is null) return PartOutcome.NotFound;
+        if (!PartStates.Contains(state)) return PartOutcome.WrongState;
+        var parts = await db.RecordingParts.Where(p => p.RecordingId == id).ToListAsync(ct);
+        if (parts.Count == 0 || !parts.Select(p => p.Number).Order().SequenceEqual(numbers.Order())) return PartOutcome.Mismatch;
+        foreach (var p in parts) p.Position = numbers.ToList().IndexOf(p.Number) + 1;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return PartOutcome.Ok;
+    }
+
+    public async Task<IReadOnlyList<RecordingPart>> Parts(TenantId tenant, Guid id, CancellationToken ct) =>
+        (await db.RecordingParts.AsNoTracking().Where(p => p.RecordingId == id && p.Provider == tenant.Provider && p.UserId == tenant.UserId)
+            .OrderBy(p => p.Position).ToListAsync(ct)).Select(ToPart).ToList();
+
     public async Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var found = await db.Database.ExecuteSqlAsync($"DELETE FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}", ct);
         if (found == 0) return false;
         await db.Database.ExecuteSqlAsync($"DELETE FROM step_records WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM recording_parts WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM pipeline_jobs WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
         await tx.CommitAsync(ct);
         return true;

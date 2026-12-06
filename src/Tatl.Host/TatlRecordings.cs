@@ -42,6 +42,7 @@ public static class TatlRecordings
     };
 
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
+    public sealed record PartsPut(IReadOnlyList<int>? Parts);
 
     public sealed record SpeakersPost(Dictionary<string, string?>? Names);
 
@@ -172,6 +173,16 @@ public static class TatlRecordings
             catch (Exception e) { logger.LogError(e, "Could not delete the artifact folder of recording {Recording}", id); }
             return Results.NoContent();
         });
+
+        // The final join order: every part number once. 400 when one is missing or unknown, 409 once conversion has started.
+        group.MapPut("/{id:guid}/parts", async (Guid id, PartsPut put, HttpContext context, [FromServices] IRecordingRepository repository) =>
+            await repository.SetPartOrder(Tenant(context), id, put?.Parts ?? [], context.RequestAborted) switch
+            {
+                PartOutcome.NotFound => Results.NotFound(),
+                PartOutcome.WrongState => Results.Conflict(),
+                PartOutcome.Ok => Results.NoContent(),
+                _ => Results.BadRequest(),
+            });
 
         // 202 when it queued the recording, 204 when it only set the flag.
         group.MapPost("/{id:guid}/confirm", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository) =>
