@@ -75,7 +75,7 @@ const editable = async (viewport, options = {}) => {
   let outdated = false;
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, outputOutdated: outdated } }));
   await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: rows, skipped: [] } }));
-  await page.route('**/api/recordings/t1/corrections/*', async (route) => {
+  await page.route('**/api/recordings/t1/corrections/**', async (route) => {
     const req = route.request();
     const line = Number(new URL(req.url()).pathname.split('/')[5]);
     const body = req.postDataJSON();
@@ -158,7 +158,7 @@ test('Use original sends revert, Undo my edit sends DELETE, Escape sends nothing
   assert.deepEqual(calls[0].body, { revert: true });
   await page.getByRole('button', { name: 'Edit line 2' }).click();
   await page.getByRole('button', { name: 'Undo my edit' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 1 && !document.querySelector('.edit-form'));
   assert.equal(calls[1].method, 'DELETE');
   assert.equal(calls[1].url, '/api/recordings/t1/corrections/2/edit');
   await context.close();
