@@ -185,3 +185,24 @@ test('index at 390 px: no horizontal scroll, axe clean with the drawer open, no 
   assert.deepEqual(bad.map((v) => v.id), []);
   await context.close();
 });
+
+for (const [width, drawer] of [[1280, false], [360, true]]) {
+  test(`period buttons stay on one line at ${width} px`, async () => {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: drawer ? 'dark' : 'light' });
+    const page = await context.newPage();
+    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED] }));
+    await page.goto(`${base}/`);
+    await page.locator('#recordings li').first().waitFor();
+    if (drawer) await page.locator('#filterButton').click();
+    const rows = await page.$$eval('#periodSet .seg button', (els) => els.map((e) => ({ t: e.textContent.trim(), clipped: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height })));
+    assert.deepEqual(rows.map((r) => r.t), ['Day', 'Week', 'Month']);
+    for (const r of rows) assert.ok(!r.clipped && r.h === 44, `${r.t} clipped=${r.clipped} h=${r.h}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal scroll');
+    if (process.env.E2E_SHOTS) {
+      await page.locator('#periodSet [data-kind=week]').click();
+      await page.screenshot({ path: `${process.env.E2E_SHOTS}/period-${width}.png` });
+    }
+    await context.close();
+  });
+}
