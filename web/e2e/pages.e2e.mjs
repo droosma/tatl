@@ -102,6 +102,7 @@ test('Choose file with three files shows three cards; Save on card 2 sends its P
   await page.locator('#c3-form').waitFor();
   assert.deepEqual(await page.locator('.file strong[id$="fileName"]').allInnerTexts(), ['Meeting 1.m4a', 'Meeting 2.m4a', 'Meeting 3.m4a']);
   assert.deepEqual(await page.locator('[id$="badge"]').allInnerTexts(), ['1 of 3', '2 of 3', '3 of 3']);
+  assert.equal(await page.locator('.file:has(#c2-fileName) #c2-form').count(), 1, 'file header and details share one card');
   assert.equal(await page.locator('#c2-title').inputValue(), 'Meeting 2');
   await page.fill('#c2-title', 'Second');
   await page.click('#c2-form button[type=submit]');

@@ -148,6 +148,8 @@ button:disabled { opacity: .6; cursor: default; }
 /* --- cards --- */
 .card { margin: var(--s4) 0; padding: var(--s4); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .card > :last-child { margin-bottom: 0; }
+.file .head { padding-bottom: var(--s3); border-bottom: 1px solid var(--hairline); margin-bottom: var(--s3); }
+.file .head > :last-child { margin-bottom: 0; }
 .count { margin-left: var(--s1); color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 
 /* --- tones: one meaning per color --- */
