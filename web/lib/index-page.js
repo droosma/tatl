@@ -68,14 +68,21 @@ function askDelete(li, record) {
   keep.focus();
 }
 
+let toastTimer;
+function toast(text) {
+  $('status').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('status').textContent = ''; }, 4000);
+}
+
 // true when the recording is gone and the list is drawn again.
 async function deleteRecording(record) {
   const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), { method: 'DELETE' }).catch(() => null);
-  if (!res || (!res.ok && res.status !== 404)) { $('status').textContent = 'Delete failed.'; return false; }
+  if (!res || (!res.ok && res.status !== 404)) { toast('Delete failed.'); return false; }
   await removeForRecording(record.id);
   records = records.filter((r) => r.id !== record.id);
   render();
-  $('status').textContent = `Deleted "${record.title}".`;
+  toast(`Deleted "${record.title}".`);
   return true;
 }
 
@@ -109,7 +116,7 @@ function listNodes(shown, q, now) {
 const deleted = sessionStorage.getItem('tatl.deleted');
 if (deleted !== null) {
   sessionStorage.removeItem('tatl.deleted');
-  $('status').textContent = `Deleted "${deleted}".`;
+  toast(`Deleted "${deleted}".`);
 }
 
 // The same steps as share() in web/sw.js, without the service worker.
