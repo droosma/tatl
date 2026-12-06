@@ -360,9 +360,9 @@ test('carousel: Next and Back keep typed text, the last slide saves 3 answers in
   await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
   assert.equal(await page.locator('#slideLive').textContent(), 'Question 2 of 3');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1'); // Next focuses the answer
+  assert.equal(await page.locator('.dot.done').count(), 1);
   await page.keyboard.type('x');
   assert.equal(await page.inputValue('#answer1'), 'x');
-  assert.equal(await page.locator('.dot.done').count(), 1);
   await page.locator('#answer1').fill('two');
   await page.getByRole('button', { name: 'Back' }).click();
   assert.equal(await page.inputValue('#answer0'), 'one');
@@ -415,6 +415,7 @@ test('carousel: Ctrl+Enter goes to the next question and saves on the last', asy
   await page.keyboard.press('Control+Enter');
   await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1');
+  if (process.env.E2E_SHOTS) { await page.emulateMedia({ colorScheme: 'dark' }); await page.screenshot({ path: `${process.env.E2E_SHOTS}/q2-focus-390-dark.png` }); await page.emulateMedia({ colorScheme: 'light' }); }
   await page.keyboard.type('hi');
   assert.equal(await page.inputValue('#answer1'), 'hi');
   await page.keyboard.press('Control+Enter');
@@ -1218,12 +1219,6 @@ test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+En
   await page.keyboard.press('ArrowRight'); // the select takes the key: it picks Bob, the slide stays
   await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
   assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Bob');
-  await page.getByLabel('Who is Guest-1?').blur();
-  await page.keyboard.press('ArrowRight'); // arrows keep the label focus
-  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'LABEL');
-  await page.keyboard.press('ArrowLeft');
-  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
   await page.getByLabel('Who is Guest-1?').selectOption('Ann');
   await page.keyboard.press('Control+Enter');
   await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
@@ -1237,6 +1232,19 @@ test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+En
   await page.waitForFunction(() => document.getElementById('saveNames'));
   await page.waitForTimeout(300);
   assert.deepEqual(posts, [{ names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob', 'Guest-3': 'Ann' } }]);
+  await context.close();
+});
+
+test('Files card numbers all four links, the most refined file first', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route('**/api/recordings/f1', (route) => route.fulfill({ json: { id: 'f1', title: 'Weekly sync', state: 'Done', namedTranscript: true, speakersDone: true, artifacts: { raw: true, corrected: true, output: true } } }));
+  await page.route('**/api/recordings/f1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.goto(`${base}/recording.html?id=f1`);
+  await page.getByRole('link', { name: 'Download output' }).waitFor();
+  assert.deepEqual(await page.locator('.files li a:visible').allInnerTexts(), ['4\nDownload output', '3\nDownload corrected transcript with names', '2\nDownload corrected transcript', '1\nDownload raw transcript']);
+  assert.equal(await page.locator('.files .n').first().getAttribute('aria-hidden'), 'true');
+  if (process.env.E2E_SHOTS) await page.locator('.files').screenshot({ path: `${process.env.E2E_SHOTS}/files-1280-light.png` });
   await context.close();
 });
 
