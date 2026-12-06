@@ -117,10 +117,14 @@ export function splitLine(line) {
 }
 export const joinLine = (line, text) => splitLine(line).label + text;
 
-/** Transcript download links, the best file first: named (with the unnamed fallback), else corrected, else raw. */
-export function transcriptLinks(view) {
-  if (view.namedTranscript) return [{ href: 'transcript.named.txt', text: 'Download corrected transcript' }, { href: 'transcript.corrected.txt', text: 'Download without names' }];
-  if (view.artifacts?.corrected) return [{ href: 'transcript.corrected.txt', text: 'Download corrected transcript' }];
-  if (view.artifacts?.raw) return [{ href: 'transcript.raw.txt', text: 'Download raw transcript' }];
-  return [];
+/** Visible download links in display order (most refined first), each with its chronological number (oldest file is 1). */
+export function fileLinks(view) {
+  const a = view.artifacts ?? {};
+  const files = [
+    [a.raw, 'download', 'transcript.raw.txt', 'Download raw transcript'],
+    [a.corrected, 'downloadCorrected', 'transcript.corrected.txt', 'Download corrected transcript'],
+    [a.corrected && view.namedTranscript, 'downloadNamed', 'transcript.named.txt', 'Download corrected transcript with names'],
+    [a.output, 'downloadOutput', 'output.md', 'Download output'],
+  ].filter(([on]) => on).map(([, id, href, text], i) => ({ id, href, n: i + 1, text }));
+  return files.reverse();
 }

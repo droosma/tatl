@@ -331,6 +331,7 @@ button:disabled { opacity: .6; cursor: default; }
 
 /* --- recording: files --- */
 .files a { justify-content: flex-start; width: 100%; padding: var(--s1) 0; }
+.files .n { flex: none; min-width: 1.5em; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--info-bg); color: var(--info); font-size: var(--fs-xs); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .files li + li { border-top: 1px solid var(--hairline); }
 .files li:has(> [hidden]) { display: none; }
 

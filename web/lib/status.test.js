@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { transcriptLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'internal'];
@@ -173,11 +173,11 @@ test('pose follows the step, and tone you waves', () => {
   assert.equal(pose({ tone: 'you', step: 1, busy: true }), 'wave');
 });
 
-test('transcriptLinks prefers the named file and keeps the unnamed one as a fallback', () => {
-  assert.deepEqual(transcriptLinks({ namedTranscript: true, artifacts: { corrected: true } }).map((l) => [l.text, l.href]),
-    [['Download corrected transcript', 'transcript.named.txt'], ['Download without names', 'transcript.corrected.txt']]);
-  assert.deepEqual(transcriptLinks({ artifacts: { corrected: true, raw: true } }).map((l) => l.href), ['transcript.corrected.txt']);
-  assert.deepEqual(transcriptLinks({ artifacts: { raw: true } }).map((l) => l.href), ['transcript.raw.txt']);
+test('fileLinks numbers the visible files, oldest first, and lists the most refined first', () => {
+  const all = fileLinks({ namedTranscript: true, artifacts: { raw: true, corrected: true, output: true } });
+  assert.deepEqual(all.map((l) => [l.n, l.text]), [[4, 'Download output'], [3, 'Download corrected transcript with names'], [2, 'Download corrected transcript'], [1, 'Download raw transcript']]);
+  assert.deepEqual(fileLinks({ artifacts: { raw: true, corrected: true } }).map((l) => [l.n, l.href]), [[2, 'transcript.corrected.txt'], [1, 'transcript.raw.txt']]);
+  assert.deepEqual(fileLinks({ artifacts: { raw: true } }).map((l) => l.n), [1]);
 });
 
 test('correctionRows maps edit values to marks and keeps claudeAfter', () => {
