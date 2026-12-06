@@ -43,7 +43,7 @@ test('a file saved offline reaches the server through the service worker, with n
     form.submit();
   });
   await page.waitForURL(/\/add\.html\?local=/);
-  await page.waitForFunction(() => document.getElementById('title').value !== ''); // the default title is in
+  await page.waitForFunction(() => !!document.getElementById('title')?.value); // the default title is in
   await page.fill('#title', 'Saved on the train');
   await page.click('#form button[type=submit]');
   await page.waitForURL(/\/recording\.html\?local=/);
