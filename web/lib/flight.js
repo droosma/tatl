@@ -25,7 +25,8 @@ export function zoneOf(host, card) {
 }
 
 /**
- * Flies fairyEl over the card `area` until stop(). Returns { stop, dartTo(x, y) }, x and y being offsets from her rest place.
+ * Flies fairyEl over the card `area` until stop(). Returns { stop, dartTo(x, y, wide) }, x and y being offsets from her rest place.
+ * dartTo pauses the random darts for a second; wide lets her cross the whole card, not only her column.
  * Does nothing under reduced motion.
  */
 export function startFlight(fairyEl, area, opts = {}) {
@@ -33,8 +34,12 @@ export function startFlight(fairyEl, area, opts = {}) {
   if (media.matches) return { stop() {}, dartTo() {} };
   const { k = 180, zeta = 0.62 } = opts;
   const host = fairyEl.parentElement;
-  let zone = { x0: 0, x1: 0, y0: 0, y1: 0 };
-  const measure = () => { zone = zoneOf(host.getBoundingClientRect(), area.getBoundingClientRect()); };
+  let zone = { x0: 0, x1: 0, y0: 0, y1: 0 }, wideX1 = 0;
+  const measure = () => {
+    const h = host.getBoundingClientRect(), a = area.getBoundingClientRect();
+    zone = zoneOf(h, a);
+    wideX1 = a.right - h.right - 2;
+  };
   // The faint blur copy of the wings sits on top of the real pair.
   const ghosts = [...fairyEl.querySelectorAll('.wing-up, .wing-down')].map((w) => {
     const g = w.cloneNode(true);
@@ -53,7 +58,10 @@ export function startFlight(fairyEl, area, opts = {}) {
   let motes = [];
   let raf = 0, last = 0, t = 0, nextDart = 0, stopped = false, hidden = document.hidden, visible = true;
   const rand = (a, b) => a + Math.random() * (b - a);
-  const dartTo = (x, y) => { anchor = { x: clamp(x, zone.x0, zone.x1), y: clamp(y, zone.y0, zone.y1) }; };
+  const dartTo = (x, y, wide = false) => {
+    anchor = { x: clamp(x, zone.x0, wide ? wideX1 : zone.x1), y: clamp(y, zone.y0, zone.y1) };
+    nextDart = t + 1;
+  };
 
   function frame(now) {
     raf = 0;

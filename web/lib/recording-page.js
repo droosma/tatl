@@ -1,4 +1,4 @@
-import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -36,21 +36,87 @@ const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'l
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
 let timer, retryConfirm, flight, currentView = {};
+let prevState, hopping = false, tugTimer;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const flash = (node, cls, ms) => { node.classList.add(cls); return wait(ms).then(() => node.classList.remove(cls)); };
+// Output ready: she hops down the five steps, each ticks as she lands, then a loop, eight stars and a double glow.
+const hop = async () => {
+  hopping = true;
+  const host = fairy.el.parentElement, lis = [...$('steps').children];
+  lis.forEach((li) => { li.className = ''; });
+  flight ??= startFlight(fairy.el, $('pipeline'));
+  const f = flight;
+  for (const li of lis) {
+    const h = host.getBoundingClientRect(), b = li.getBoundingClientRect();
+    f.dartTo(b.left + b.width / 2 - (h.left + h.width / 2), b.top - h.bottom, true);
+    await wait(500);
+    li.className = 'on tick';
+    host.classList.remove('land');
+    void host.offsetWidth; // restart the squash
+    host.classList.add('land');
+  }
+  await wait(300);
+  host.classList.remove('land');
+  hopping = false;
+  f.stop();
+  if (flight === f) flight = null;
+  host.append(...Array.from({ length: 8 }, (_, i) => {
+    const sp = Object.assign(document.createElement('span'), { className: 'spark' });
+    sp.style.setProperty('--a', `${45 * i}deg`);
+    return sp;
+  }));
+  await flash($('state'), 'glow', 1800);
+  host.querySelectorAll('.spark').forEach((x) => x.remove());
+};
+// Needs you: every 6 s she winds up, darts at the main button, tugs it and darts back. Not while the section is in view.
+const inView = new Set();
+const watchView = new IntersectionObserver((entries) => { for (const e of entries) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target); });
+watchView.observe($('questions'));
+watchView.observe($('speakers'));
+const tug = async () => {
+  const btn = ['start', 'nextSlide', 'saveAnswers', 'nextLabel', 'saveNames'].map($).find((b) => b.offsetParent);
+  if (!btn || !flight || inView.size || document.hidden || hopping) return;
+  const host = fairy.el.parentElement, h = host.getBoundingClientRect(), b = btn.getBoundingClientRect();
+  const dx = b.left + b.width / 2 - (h.left + h.width / 2), dy = b.top - h.bottom;
+  const f = flight;
+  f.dartTo(-dx * 0.15, -dy * 0.15, true); // wind-up
+  await wait(300);
+  f.dartTo(dx * 1.1, dy * 1.1, true); // overshoot
+  await wait(500);
+  btn.classList.add('tugged');
+  await flash($('pipeline'), 'tug', 700);
+  btn.classList.remove('tugged');
+  f.dartTo(0, 0, true);
+};
 const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
 const renderStatus = (r) => {
   const vm = viewModel(r);
   currentView = r;
   $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
   const p = pose(vm);
-  $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
+  const react = reaction(prevState, r.state);
+  prevState = r.state;
+  const droop = r.state === 'Failed' || r.state.startsWith('Blocked');
+  const needs = needsYou(r.state);
+  $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs' : '');
+  const host = fairy.el.parentElement;
+  if (react === 'failed' && !reduced.matches) flash(host, 'shake', 600);
+  if (react === 'retry' && !reduced.matches) flash(host, 'perk', 800);
+  $('retry').classList.toggle('pulse', droop);
+  if (react === 'done' && !reduced.matches) hop();
+  if (!needs) { clearInterval(tugTimer); tugTimer = 0; }
+  else if (!tugTimer) tugTimer = setInterval(tug, 6000);
+  if (react === 'needs') setTimeout(tug, 400);
   $('tattle').textContent = vm.tattle;
   fairy.setPose(p);
   // She flies while a step runs and at the Output ready moment, and rests otherwise.
-  if ((vm.busy || p === 'wave') && !flight) flight = startFlight(fairy.el, $('pipeline'));
-  else if (!vm.busy && p !== 'wave' && flight) { flight.stop(); flight = null; }
+  const flies = vm.busy || p === 'wave' || needs;
+  if (flies && !flight) flight = startFlight(fairy.el, $('pipeline'));
+  else if (!flies && !hopping && flight) { flight.stop(); flight = null; }
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
-  [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
+  if (!hopping) [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
   $('files').hidden = !(vm.showRawDownload || vm.showCorrectedDownload || vm.showOutput || (r.state === 'Done' && r.speakersDone));
   $('filesHeading').textContent = vm.showOutput ? 'The tattle' : 'Files';
   $('retry').hidden = !vm.showRetry;

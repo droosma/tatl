@@ -1,4 +1,4 @@
-import { stateView, formatWhen } from '/lib/status.js';
+import { stateView, formatWhen, needsYou } from '/lib/status.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
@@ -20,7 +20,7 @@ function rowFor(r, dateText = when(r)) {
   const track = el('div', 'track');
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
-  const orb = el('span', `orb tone-${view.tone}`);
+  const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs' : ''));
   orb.append(el('span', `glyph g-${view.glyph}`));
   orb.firstChild.setAttribute('aria-hidden', 'true');
   const main = el('span', 'row-main');

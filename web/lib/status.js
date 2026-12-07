@@ -1,4 +1,17 @@
 const FINAL = ['AwaitingAnswers', 'Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
+const NEEDS = ['AwaitingAnswers', 'AwaitingSpeakers', 'AwaitingType', 'AwaitingDetails'];
+const BAD = ['Failed', 'BlockedAuth', 'BlockedQuota'];
+/** True when the recording waits for the owner. */
+export const needsYou = (state) => NEEDS.includes(state);
+
+/** What the fairy does about a state change: 'done' | 'needs' | 'failed' | 'retry' | null. No previous state (a page load) gives null. */
+export function reaction(prevState, nextState) {
+  if (!prevState || prevState === nextState) return null;
+  if (nextState === 'Done') return 'done';
+  if (nextState === 'Failed') return 'failed';
+  if (BAD.includes(prevState) && !BAD.includes(nextState)) return 'retry';
+  return needsYou(nextState) ? 'needs' : null;
+}
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
 const REASONS = {
