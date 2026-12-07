@@ -246,6 +246,15 @@ public class CorrectStepTests
     }
 
     [Fact]
+    public void CorrectedText_applies_an_owner_edit_to_a_line_without_a_claude_change()
+    {
+        const string raw = "a\nb\nc\n";
+        var hash = CorrectedText.RawHash(raw);
+        Assert.Equal("a\nB\nmine\n", CorrectedText.Build(raw, Changes, new EditsFile(hash, new Dictionary<int, CorrectionEdit> { [3] = new("mine", false) })));
+        Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, new EditsFile(hash, new Dictionary<int, CorrectionEdit> { [3] = new(null, true) })));
+    }
+
+    [Fact]
     public void CorrectedText_applies_after_and_revert_and_ignores_a_different_raw_hash()
     {
         const string raw = "a\nb\nc\n";

@@ -227,4 +227,30 @@ public sealed class OutputTextTests
         Assert.Null(parsed.Changes);
         Assert.Equal(item[(item.IndexOf(']') + 2)..], parsed.Raw);
     }
+
+    [Fact]
+    public void ExtractDoubts_parses_blocks_legacy_lists_and_junk_lines()
+    {
+        var blocks = OutputText.ExtractDoubts("# S\n\n## Transcript Quality Review\n\nHeard: a\nLikely: b\nLines: L0213\n\nHeard: c\nLikely: unclear\nLines: L0012, L0040\n\n## Clarification Questions\n");
+        Assert.Equal(2, blocks.Count);
+        Assert.Equal([213], blocks[0].Lines);
+        Assert.Equal([12, 40], blocks[1].Lines);
+        Assert.Equal("b", blocks[0].Likely);
+
+        var legacy = OutputText.ExtractDoubts("## Transcript Quality Review\n\n1. one\n2. two\n3. three\n");
+        Assert.Equal(["one", "two", "three"], legacy.Select(d => d.Heard));
+        Assert.All(legacy, d => { Assert.Empty(d.Likely); Assert.Empty(d.Lines); });
+
+        Assert.Empty(OutputText.ExtractDoubts("# S\n\nText\n"));
+        var junk = OutputText.ExtractDoubts("## Transcript Quality Review\n\nHeard: a\nLikely: b\nLines: somewhere\n");
+        Assert.Single(junk);
+        Assert.Empty(junk[0].Lines);
+    }
+
+    [Fact]
+    public void RemoveQualitySection_removes_between_headings_and_at_the_end()
+    {
+        Assert.Equal("# S\n\n## Next\n\nx", OutputText.RemoveQualitySection("# S\n\n## Transcript Quality Review\n\nHeard: a\n\n## Next\n\nx\n"));
+        Assert.Equal("# S\n\ntext", OutputText.RemoveQualitySection("# S\n\ntext\n\n## Transcript Quality Review\n\n1. a\n"));
+    }
 }

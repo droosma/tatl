@@ -35,7 +35,13 @@ Machine-generated transcriptions often contain errors. Review the transcript for
 - **Possible misheard words** — especially names, technical terms, abbreviations, or numbers that look wrong in context
 - **Missing speaker attribution** — note if it's unclear who said what in important moments
 
-Present these as a numbered list of potential corrections. If the transcript appears clean, state that.
+Write each doubt as its own block under "## Transcript Quality Review", with these fixed lines:
+
+Heard: the exact transcript wording
+Likely: the probable meaning, or "unclear"
+Lines: 1 to 3 transcript lines, like L0213
+
+Keep the field names in English. Write the values in the transcript language. If there are no doubts, leave the section out.
 
 **11. Clarification Questions**
 
@@ -92,7 +98,9 @@ Final validation: [All detected instructions have been addressed / ⚠️ The fo
 
 ## Transcript Quality Review
 
-1. ...
+Heard: plankbranding zoonachtig
+Likely: landing zone
+Lines: L0213
 
 ## Clarification Questions
 
