@@ -57,7 +57,7 @@ test('getValues commits the draft', () => {
 test('suggestions are options: first is active, Enter picks it, click picks too', () => {
   const ed = make({ suggestions: [{ value: 'Ann', count: 2 }, { value: 'Anton', count: 1 }] }); const { input, matches } = parts(ed);
   type(input, 'an');
-  assert.deepEqual(matches.children.map((c) => c.children.map((p) => p.textContent).join('')), ['Ann', 'Anton']);
+  assert.deepEqual(matches.children.map((c) => c.children[0].children.map((p) => p.textContent).join('')), ['Ann', 'Anton']);
   assert.equal(input.attrs['aria-activedescendant'], 'tags-opt-0');
   input.fire('keydown', { key: 'ArrowDown' });
   assert.equal(input.attrs['aria-activedescendant'], 'tags-opt-1');
