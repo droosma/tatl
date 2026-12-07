@@ -345,6 +345,25 @@ button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left
 @keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(26px); } }
 @keyframes zip { from { left: -14px; } to { left: 100%; } }
 @keyframes celebrate-saved { 0%, 100% { filter: none; } }
+/* --- reactions: hop (done), tug (needs you), droop (failed) --- */
+.status .fairy-host.land { animation: land .5s ease-out 1; }
+.steps li.tick { animation: tick .4s ease-out 1; }
+#state.glow { animation: glow-twice .9s ease-in-out 2; }
+.status.needs.tug .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
+button.tugged { animation: tug-x .35s ease-in-out 2; }
+.status.droop .fairy-host { transform: translateY(8px) rotate(-14deg); transform-origin: 50% 100%; }
+.status .fairy-host.shake { animation: shake .5s ease-in-out 1; }
+.status .fairy-host.perk { animation: perk .8s ease-out 1; }
+.status.droop #retry.pulse { animation: soft-pulse 2s ease-in-out infinite; }
+.orb.needs { animation: gold-pulse 2.4s ease-in-out infinite; }
+@keyframes land { 0% { transform: scale(1.18, .8); } 40% { transform: scale(.9, 1.18) translateY(-8px); } 70% { transform: scale(1.05, .95); } 100% { transform: none; } }
+@keyframes tick { from { transform: scaleY(2.5); } }
+@keyframes glow-twice { 50% { text-shadow: 0 0 12px var(--glow), 0 0 2px var(--glow); } }
+@keyframes tug-x { 25% { translate: -3px 0; } 75% { translate: 3px 0; } }
+@keyframes shake { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
+@keyframes perk { from { filter: grayscale(.9) opacity(.75); transform: translateY(8px) rotate(-14deg); } 50% { transform: translateY(-8px) scale(1.15); } }
+@keyframes soft-pulse { 50% { box-shadow: 0 0 0 6px rgb(255 214 107 / .3); } }
+@keyframes gold-pulse { 50% { box-shadow: 0 0 0 5px rgb(255 214 107 / .35); } }
 @keyframes beat { 50% { transform: scaleX(.74); } }
 @keyframes listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-8deg); } }
 @keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
@@ -359,6 +378,8 @@ button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .fairy .wing-up, .fairy .wing-down { animation: none; }
+  .orb.needs, .status.droop #retry.pulse, .steps li.tick { animation: none; }
+  .status.needs .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
   .is-busy .fairy, .is-busy .steps li.now, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
   button:active, .btn:active { transform: none; }
   #filters { transition: none !important; }

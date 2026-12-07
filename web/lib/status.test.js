@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript, reaction } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
@@ -220,4 +220,17 @@ test('correctionSummary counts both kinds', () => {
   assert.equal(correctionSummary(12, 4), '12 corrections, 4 possible errors');
   assert.equal(correctionSummary(1, 1), '1 correction, 1 possible error');
   assert.equal(correctionSummary(2, 0), '2 corrections');
+});
+
+test('reaction names what the fairy does about a change', () => {
+  assert.equal(reaction('Finalizing', 'Done'), 'done');
+  assert.equal(reaction('Writing', 'AwaitingAnswers'), 'needs');
+  assert.equal(reaction('Transcribing', 'AwaitingSpeakers'), 'needs');
+  assert.equal(reaction('Transcribing', 'Failed'), 'failed');
+  assert.equal(reaction('Failed', 'Queued'), 'retry');
+  assert.equal(reaction('BlockedAuth', 'Queued'), 'retry');
+  assert.equal(reaction('Transcribing', 'BlockedAuth'), null);
+  assert.equal(reaction(undefined, 'Done'), null);
+  assert.equal(reaction('Done', 'Done'), null);
+  assert.equal(reaction('Queued', 'Converting'), null);
 });
