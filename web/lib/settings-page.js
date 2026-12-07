@@ -111,7 +111,6 @@ const recordings = (n) => `${n} ${n === 1 ? 'recording' : 'recordings'}`;
 function labelList({ name, kind, title }) {
   let items = [];
   const filter = h('input', { type: 'search', id: `${name}-filter`, placeholder: `Filter ${title.toLowerCase()}`, autocomplete: 'off' });
-  filter.setAttribute('aria-label', `Filter ${title.toLowerCase()}`);
   const list = h('ul', { className: 'labels' });
   const status = h('p', { role: 'status', id: `${name}-status` });
   const post = (action, body) => fetch(`/api/${name}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -174,6 +173,6 @@ function labelList({ name, kind, title }) {
   }
   filter.addEventListener('input', draw);
   reload();
-  return h('details', { open: true }, h('summary', { textContent: title }), filter, list, status);
+  return h('details', { open: true }, h('summary', { textContent: title }), h('label', { htmlFor: filter.id, className: 'vh', textContent: `Filter ${title.toLowerCase()}` }), filter, list, status);
 }
 $('labels').replaceChildren(...LABELS.map(labelList));
