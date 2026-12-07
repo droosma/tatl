@@ -127,10 +127,12 @@ function labelList({ name, kind, title }) {
   function row(item) {
     const li = h('li');
     const view = () => {
-      const edit = h('button', { type: 'button', className: 'icon', textContent: '✎', onclick: () => li.replaceChildren(...renaming()) });
+      const edit = h('button', { type: 'button', className: 'icon', onclick: () => li.replaceChildren(...renaming()) });
+      edit.append(h('span', { className: 'glyph g-edit' }));
       edit.setAttribute('aria-label', `Rename ${item.value}`);
-      const del = h('button', { type: 'button', className: 'icon danger', textContent: '🗑', onclick: () => li.replaceChildren(...removing()) });
-      del.setAttribute('aria-label', `Delete ${item.value}`);
+      const del = h('button', { type: 'button', className: 'icon danger', onclick: () => li.replaceChildren(...removing()) });
+      del.append(h('span', { className: 'glyph g-delete' }));
+      del.setAttribute('aria-label', `Remove ${item.value}`);
       return [h('span', { className: 'value', textContent: item.value }), h('span', { className: 'count', textContent: `in ${recordings(item.count)}` }), edit, del];
     };
     const renaming = () => {
@@ -156,7 +158,7 @@ function labelList({ name, kind, title }) {
       queueMicrotask(() => input.focus());
       return [form];
     };
-    const removing = () => [
+    const removing = () => [h('div', { className: 'confirm' },
       h('span', { className: 'value', textContent: `Remove ${item.value} from ${recordings(item.count)}?` }),
       h('button', {
         type: 'button', className: 'danger', textContent: 'Remove',
@@ -167,7 +169,7 @@ function labelList({ name, kind, title }) {
         },
       }),
       h('button', { type: 'button', textContent: 'Cancel', onclick: () => li.replaceChildren(...view()) }),
-    ];
+    )];
     li.append(...view());
     return li;
   }

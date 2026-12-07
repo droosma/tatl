@@ -1440,7 +1440,7 @@ test('settings attendees: rename, merge note, delete with confirm, and filter', 
   await row('Piet').waitFor();
   assert.deepEqual(posts[0], { url: 'rename', body: { from: 'piet', to: 'Piet' } });
   assert.equal(await page.locator('#attendees-status').innerText(), 'Renamed in 3 recordings.');
-  await row('Bob').getByRole('button', { name: 'Delete Bob' }).click();
+  await row('Bob').getByRole('button', { name: 'Remove Bob' }).click();
   assert.match(await row('Bob').innerText(), /Remove Bob from 1 recording\?/);
   await row('Bob').getByRole('button', { name: 'Remove', exact: true }).click();
   await row('Bob').waitFor({ state: 'detached' });
@@ -1465,12 +1465,14 @@ test('settings labels: rename row shows Merge on a phone, delete confirm shows o
   await phone.page.getByRole('button', { name: 'Rename piet' }).click();
   await phone.page.locator('#labels li form input').fill('anna');
   assert.equal(await phone.page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
-  await phone.page.locator('#labels details').first().scrollIntoViewIfNeeded();
+  const y = (sel) => phone.page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().top);
+  await phone.page.getByRole('button', { name: 'Rename Bob' }).waitFor();
+  assert.ok(Math.abs((await y('[aria-label="Rename Bob"]')) - (await y('[aria-label="Remove Bob"]'))) < 4, 'pencil and remove share a line');
   await shot(phone.page, 'attendees-rename-merge-390-dark');
   assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
   await phone.context.close();
   const desk = await open('light', { width: 1280, height: 900 });
-  await desk.page.getByRole('button', { name: 'Delete retro' }).click();
+  await desk.page.getByRole('button', { name: 'Remove retro' }).click();
   assert.match(await desk.page.locator('#labels li', { hasText: 'Remove retro' }).innerText(), /Remove retro from 5 recordings\?/);
   await shot(desk.page, 'tags-delete-confirm-1280-light');
   await desk.context.close();
