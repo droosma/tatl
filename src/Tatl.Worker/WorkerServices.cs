@@ -13,6 +13,7 @@ public static class WorkerServices
     /// <summary>The production wiring of the worker. Program and the tests both call it.</summary>
     public static HostApplicationBuilder AddTatlWorker(this HostApplicationBuilder builder)
     {
+        builder.Services.AddTatlTelemetry(builder.Configuration, "tatl-worker");
         builder.Services.AddDbContext<TatlDbContext>(options =>
             TatlDbContext.Configure(options, builder.Configuration.GetConnectionString("Tatl") ?? throw new InvalidOperationException("ConnectionStrings:Tatl is required.")));
         TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
