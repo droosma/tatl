@@ -380,6 +380,22 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("step_settings", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.Postgres.WorkerHeartbeatRow", b =>
+                {
+                    b.Property<string>("Worker")
+                        .HasColumnType("text")
+                        .HasColumnName("worker");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
+                    b.HasKey("Worker")
+                        .HasName("pk_worker_heartbeats");
+
+                    b.ToTable("worker_heartbeats", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.SpeechConnectionRow", b =>
                 {
                     b.Property<string>("Provider")

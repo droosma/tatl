@@ -40,6 +40,8 @@ public static class WorkerServices
         builder.Services.AddScoped<IPipelineStep, FinalizeStep>();
         builder.Services.AddHostedService<FfmpegCheck>();
         builder.Services.AddHostedService<ClaudeCheck>();
+        builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
+        builder.Services.AddHostedService<HeartbeatService>();
         builder.Services.AddHostedService<Worker>();
         return builder;
     }

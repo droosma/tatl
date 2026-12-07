@@ -93,7 +93,7 @@ restart_services() {
     for service in $SERVICES; do rc-service "$service" restart >/dev/null; done
 }
 
-# /health is 200 on loopback and the worker is started.
+# /health is 200 on loopback and the worker is started. /health gives the worker 5 minutes of start grace (Health:StartGraceMinutes), so a first heartbeat may come later than this loop ends.
 wait_healthy() {
     for _ in $(seq 1 45); do
         if curl -fs -o /dev/null "http://127.0.0.1:${TATL_PORT:-8080}/health" && rc-service tatl-worker status >/dev/null 2>&1; then return 0; fi
