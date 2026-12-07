@@ -82,7 +82,7 @@ List any topics that were explicitly deferred, parked, or left open (e.g., "let'
 
 The output must use this Markdown structure (omit optional sections if they don't apply):
 
-# Meeting Summary — [Date if mentioned, otherwise "Date Unknown"]
+# Meeting Summary — [the supplied Date, otherwise a date mentioned in the meeting, otherwise "Date Unknown"]
 
 **Meeting context**: [If a Subject/Agenda was provided, state it here. Otherwise write "No agenda provided."]
 
