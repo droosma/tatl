@@ -1519,3 +1519,18 @@ test('settings labels: rename row shows Merge on a phone, delete confirm shows o
   await shot(desk.page, 'tags-delete-confirm-1280-light');
   await desk.context.close();
 });
+
+test('pages load with no CSP violation and report the page start', async () => {
+  const { context, page } = await signedIn();
+  const seen = [];
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) seen.push(m.text()); });
+  page.on('securitypolicyviolation', (v) => seen.push(String(v)));
+  const reports = [];
+  await page.route('**/api/telemetry/client', (route) => { reports.push(route.request().postDataJSON()); route.fulfill({ status: 204 }); });
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
+  await page.goto(`${base}/`);
+  await sleep(1500);
+  assert.deepEqual(seen, []);
+  assert.equal(reports.filter((r) => r.kind === 'start').length, 1);
+  await context.close();
+});
