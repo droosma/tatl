@@ -425,10 +425,12 @@ test('carousel: Next and Back keep typed text, the last slide saves 3 answers in
 
 test('carousel: context shows the named transcript when speakers are named, else the corrected one', async () => {
   const named = await carousel(200, { ...ASKED, namedTranscript: true });
-  assert.ok((await labels(named.page)).includes('Ann'));
+  const speakers = (page) => page.locator('.slide:not([hidden]) .ctx-line .speaker').allTextContents();
+  assert.ok((await speakers(named.page)).some((t) => t.includes('Ann')));
+  if (process.env.E2E_SHOTS) { await named.page.emulateMedia({ colorScheme: 'dark' }); await named.page.screenshot({ path: `${process.env.E2E_SHOTS}/named-context.png`, fullPage: true }); }
   await named.context.close();
   const plain = await carousel(200);
-  const got = await labels(plain.page);
+  const got = (await speakers(plain.page)).join();
   assert.ok(got.includes('Sanne') && !got.includes('Ann'));
   await plain.context.close();
 });
