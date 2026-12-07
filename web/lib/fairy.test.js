@@ -16,7 +16,8 @@ function fakeHost() {
     querySelector: (s) => s,
     cloneNode: () => el,
   };
-  const host = { ownerDocument: { getElementById: () => ({ content: { firstElementChild: el } }) }, replaceChildren: (n) => { host.child = n; } };
+  globalThis.document = { getElementById: () => ({ content: { firstElementChild: el } }) };
+  const host = { replaceChildren: (n) => { host.child = n; } };
   return { host, groups, attrs, el };
 }
 const shown = (groups) => groups.filter((g) => g.on).map((g) => g.dataset.pose);
