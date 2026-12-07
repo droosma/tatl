@@ -1466,13 +1466,13 @@ test('settings attendees: rename, merge note, delete with confirm, and filter', 
   await page.goto(`${base}/settings.html`);
   const row = (name) => page.locator('#labels li', { hasText: name });
   await row('piet').waitFor();
-  assert.match(await row('piet').innerText(), /in 3 recordings/);
+  assert.match(await page.locator('#labels li form').innerText(), /in 3 recordings/);
   await row('piet').getByRole('button', { name: 'Rename piet' }).click();
-  await row('piet').locator('input').fill('anna');
-  assert.equal(await row('piet').locator('button[type=submit]').innerText(), 'Merge');
-  assert.match(await row('piet').innerText(), /become one/);
-  await row('piet').locator('input').fill('Piet');
-  await row('piet').locator('button[type=submit]').click();
+  await page.locator('#labels li form input').fill('anna');
+  assert.equal(await page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
+  assert.match(await page.locator('#labels li form').innerText(), /become one/);
+  await page.locator('#labels li form input').fill('Piet');
+  await page.locator('#labels li form button[type=submit]').click();
   await row('Piet').waitFor();
   assert.deepEqual(posts[0], { url: 'rename', body: { from: 'piet', to: 'Piet' } });
   assert.equal(await page.locator('#attendees-status').innerText(), 'Renamed in 3 recordings.');
@@ -1484,4 +1484,30 @@ test('settings attendees: rename, merge note, delete with confirm, and filter', 
   await page.locator('#attendees-filter').fill('an');
   assert.equal(await page.locator('#labels li').count(), 1);
   await context.close();
+});
+
+test('settings labels: rename row shows Merge on a phone, delete confirm shows on desktop', async () => {
+  const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+  const open = async (colorScheme, viewport) => {
+    const { context, page } = await signedIn({ colorScheme, viewport });
+    await page.route('**/api/settings/**', (route) => route.fulfill({ status: 404 }));
+    await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [{ value: 'piet', count: 3 }, { value: 'Anna', count: 4 }, { value: 'Bob', count: 1 }] } }));
+    await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [{ value: 'budget', count: 7 }, { value: 'planning', count: 2 }, { value: 'retro', count: 5 }] } }));
+    await page.goto(`${base}/settings.html`);
+    await page.locator('#labels li').first().waitFor();
+    return { context, page };
+  };
+  const phone = await open('dark', { width: 390, height: 844 });
+  await phone.page.getByRole('button', { name: 'Rename piet' }).click();
+  await phone.page.locator('#labels li form input').fill('anna');
+  assert.equal(await phone.page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
+  await phone.page.locator('#labels details').first().scrollIntoViewIfNeeded();
+  await shot(phone.page, 'attendees-rename-merge-390-dark');
+  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
+  await phone.context.close();
+  const desk = await open('light', { width: 1280, height: 900 });
+  await desk.page.getByRole('button', { name: 'Delete retro' }).click();
+  assert.match(await desk.page.locator('#labels li', { hasText: 'Remove retro' }).innerText(), /Remove retro from 5 recordings\?/);
+  await shot(desk.page, 'tags-delete-confirm-1280-light');
+  await desk.context.close();
 });
