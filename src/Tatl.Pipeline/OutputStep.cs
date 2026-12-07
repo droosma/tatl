@@ -60,7 +60,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, TypeArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(type.Instructions)), ctx.Ct);
         var draftPrompt = OutputPrompts.Compose(OutputPrompts.Base, type.Instructions);
         var state = await LoadState(ctx, fingerprint, chunks.Count);
-        var subject = string.IsNullOrEmpty(rec.Title) ? "" : $"**Subject/Agenda**: {rec.Title}\n\n";
+        var subject = Header(rec);
 
         Task<ModelReply> Ask(string system, string request, string stdin) => claude.Ask(system, request, model, stdin, token, timeout, ctx.Ct);
 
@@ -98,6 +98,11 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, DraftArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(state.Audited!)), ctx.Ct);
         return new StepResult(DraftArtifact);
     }
+
+    /// <summary>The header of every Claude call: the meeting date, then the title when there is one. Same date form as OutputFileName.</summary>
+    internal static string Header(Recording rec) =>
+        $"**Date**: {(rec.RecordedAt ?? rec.UploadedAt).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}\n\n"
+        + (string.IsNullOrEmpty(rec.Title) ? "" : $"**Subject/Agenda**: {rec.Title}\n\n");
 
     private static async Task<string> ExtractLedger(IReadOnlyList<string> chunk, string subject, Func<string, string, string, Task<ModelReply>> ask)
     {

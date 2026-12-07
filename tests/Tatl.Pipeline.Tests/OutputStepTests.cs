@@ -66,12 +66,12 @@ public class OutputStepTests
     private static OutputType TypeOf(string text) => new(Guid.NewGuid(), Tenant, "T", text, DateTimeOffset.UtcNow);
 
     private static (OutputStep step, StepContext ctx, Artifacts store) Setup(IClaudeCli cli, string corrected, string title = "", bool configured = true, string model = "sonnet",
-        OutputType? type = null, bool noType = false, IArtifactStore? artifacts = null)
+        OutputType? type = null, bool noType = false, IArtifactStore? artifacts = null, DateTimeOffset? recordedAt = null)
     {
         type ??= TypeOf(DefaultTypeText);
         var store = (Artifacts?)artifacts ?? new Artifacts();
         store.Files["transcript.corrected.txt"] = Encoding.UTF8.GetBytes(corrected);
-        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, recordedAt, title, [], [], "nl-NL", RecordingState.Writing, null, TypeId: noType ? null : type.Id);
         var step = new OutputStep(new Connections(configured), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), new Types(type), new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, model));
         return (step, new StepContext(rec, store, default), store);
     }
@@ -168,10 +168,19 @@ public class OutputStepTests
     public async Task Title_is_the_subject_line_of_every_stdin(string title, bool subject)
     {
         var cli = new Cli(Normal);
-        var (step, ctx, _) = Setup(cli, "a\n", title);
+        var (step, ctx, _) = Setup(cli, "a\n", title, recordedAt: new DateTimeOffset(2026, 12, 7, 10, 13, 6, TimeSpan.FromHours(1)));
         await step.Run(ctx);
-        Assert.All(cli.Calls, c => Assert.Equal(subject, c.Stdin.StartsWith("**Subject/Agenda**: Bilateraal X\n\n")));
+        Assert.All(cli.Calls, c => Assert.True(c.Stdin.StartsWith("**Date**: 2026-12-07\n\n" + (subject ? "**Subject/Agenda**: Bilateraal X\n\n" : ""))));
+        Assert.All(cli.Calls, c => Assert.Equal(subject, c.Stdin.Contains("**Subject/Agenda**: Bilateraal X\n\n")));
         if (!subject) Assert.All(cli.Calls, c => Assert.DoesNotContain("Subject/Agenda", c.Stdin));
+    }
+
+    [Fact]
+    public void Header_falls_back_to_the_upload_date()
+    {
+        var (_, ctx, _) = Setup(new Cli(Normal), "a\n");
+        var rec = ctx.Recording with { RecordedAt = null, UploadedAt = new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero) };
+        Assert.Equal("**Date**: 2026-12-05\n\n", OutputStep.Header(rec));
     }
 
     [Fact]
@@ -266,7 +275,7 @@ public class OutputStepTests
         "**2. Decisions & Choices**", "**3. Action Items**", "**4. Key Discussion Points**", "**5. Progress & Status Updates**",
         "**6. Ideas & Explorations**", "**7. Concerns & Risks**", "**8. Unresolved / Parked Topics**", "**9. Detected Instructions**",
         "**10. Transcript Quality Review**", "**11. Clarification Questions**", "## Expected Output Format",
-        "# Meeting Summary — [Date if mentioned, otherwise \"Date Unknown\"]", "## Attendees", "## People Mentioned", "## Decisions & Choices",
+        "# Meeting Summary — [the supplied Date, otherwise a date mentioned in the meeting, otherwise \"Date Unknown\"]", "## Attendees", "## People Mentioned", "## Decisions & Choices",
         "## Action Items", "## Key Discussion Points", "## Progress & Status Updates", "## Ideas & Explorations", "## Concerns & Risks",
         "## Unresolved / Parked Topics", "## Detected Instructions", "## Transcript Quality Review", "## Clarification Questions"];
 
