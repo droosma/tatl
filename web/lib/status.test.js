@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose, contextTranscript } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
@@ -201,4 +201,23 @@ test('contextTranscript picks the newest transcript the view has', () => {
   assert.deepEqual(contextTranscript({ namedTranscript: true, artifacts: a }), ['transcript.named.txt', 'transcript.corrected.txt', 'transcript.raw.txt']);
   assert.deepEqual(contextTranscript({ artifacts: a }), ['transcript.corrected.txt', 'transcript.raw.txt']);
   assert.deepEqual(contextTranscript({ artifacts: { raw: true } }), ['transcript.raw.txt']);
+});
+
+test('doubtRows maps open, fixed and no-line doubts', () => {
+  const rows = doubtRows([
+    { heard: 'a', likely: 'b', lines: [{ line: 3, before: 'x a', after: 'x a', edit: null }, { line: 5, before: 'y a', after: 'y b', edit: 'edited' }] },
+    { heard: 'c', likely: '', lines: [] },
+  ]);
+  assert.deepEqual(rows, [
+    { line: 3, heard: 'a', likely: 'b', before: 'x a', after: 'x a', state: 'open', canEdit: true },
+    { line: 5, heard: 'a', likely: 'b', before: 'y a', after: 'y b', state: 'fixed', canEdit: true },
+    { line: null, heard: 'c', likely: '', before: '', after: '', state: 'open', canEdit: false },
+  ]);
+  assert.deepEqual(doubtRows(undefined), []);
+});
+
+test('correctionSummary counts both kinds', () => {
+  assert.equal(correctionSummary(12, 4), '12 corrections, 4 possible errors');
+  assert.equal(correctionSummary(1, 1), '1 correction, 1 possible error');
+  assert.equal(correctionSummary(2, 0), '2 corrections');
 });

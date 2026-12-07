@@ -66,7 +66,7 @@ const LINES = [
   { line: 2, before: 'old', after: 'mine', claudeAfter: 'new', edit: 'edited' },
 ];
 // Serves the made-up corrections; a PUT or DELETE is recorded and applied to the rows, and the recording turns outdated.
-const editable = async (viewport, options = {}) => {
+const editable = async (viewport, options = {}, doubts = []) => {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -74,14 +74,14 @@ const editable = async (viewport, options = {}) => {
   const calls = [];
   let outdated = false;
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, outputOutdated: outdated } }));
-  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: rows, skipped: [] } }));
+  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: rows, skipped: [], doubts } }));
   await page.route('**/api/recordings/t1/corrections/**', async (route) => {
     const req = route.request();
     const line = Number(new URL(req.url()).pathname.split('/')[5]);
     const body = req.postDataJSON();
     calls.push({ method: req.method(), url: new URL(req.url()).pathname, body });
-    const row = rows.find((r) => r.line === line);
-    if (req.method() === 'DELETE') Object.assign(row, { after: row.claudeAfter, edit: null });
+    const row = rows.find((r) => r.line === line) ?? doubts.flatMap((d) => d.lines).find((l) => l.line === line);
+    if (req.method() === 'DELETE') Object.assign(row, { after: row.claudeAfter ?? row.before, edit: null });
     else if (body.revert) Object.assign(row, { after: row.before, edit: 'reverted' });
     else Object.assign(row, { after: body.after, edit: 'edited' });
     outdated = true;
@@ -97,7 +97,7 @@ test('Corrections are closed by default, open on the summary and have no strike-
   assert.equal(await page.locator('#correctionsBox').evaluate((d) => d.open), false);
   assert.equal(await page.locator('#correctionTable').isVisible(), false);
   const summary = page.locator('#corrections summary');
-  assert.equal(await summary.textContent(), 'Corrections (2)');
+  assert.equal(await summary.textContent(), '2 corrections');
   assert.ok((await summary.boundingBox()).height >= 44);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-closed-390-dark.png` });
   await summary.click();
@@ -161,5 +161,37 @@ test('Use original sends revert, Undo my edit sends DELETE, Escape sends nothing
   await page.waitForFunction(() => document.querySelectorAll('.mark').length === 1 && !document.querySelector('.edit-form'));
   assert.equal(calls[1].method, 'DELETE');
   assert.equal(calls[1].url, '/api/recordings/t1/corrections/2/edit');
+  await context.close();
+});
+
+test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo removes the fix', async () => {
+  const doubts = [
+    { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] },
+    { heard: 'old', likely: '', lines: [] },
+  ];
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' }, doubts);
+  const summary = page.locator('#corrections summary');
+  assert.equal(await summary.textContent(), '2 corrections, 2 possible errors');
+  await summary.click();
+  const table = page.locator('#correctionTable');
+  assert.equal(await table.locator('tbody tr').count(), 4);
+  assert.equal(await table.locator('.mark', { hasText: 'Not fixed' }).count(), 2);
+  assert.equal(await page.getByRole('button', { name: 'Edit line 7' }).count(), 1);
+  assert.equal(await table.locator('.edit-btn').count(), 3); // the no-line doubt has no pencil
+  await page.getByText('Heard “old”, likely Unclear').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-open-390-dark.png` });
+  await page.getByRole('button', { name: 'Edit line 7' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Use original' }).count(), 0);
+  const input = page.getByRole('textbox', { name: 'Line 7 after text' });
+  await input.fill('the Tatl app');
+  await input.press('Enter');
+  await page.getByText('Fixed by you').waitFor();
+  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app' } }]);
+  await page.waitForFunction(() => !document.getElementById('outdated').hidden);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-fixed-390-dark.png` });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 3 && !document.body.textContent.includes('Fixed by you'));
+  assert.deepEqual(calls[1], { method: 'DELETE', url: '/api/recordings/t1/corrections/7/edit', body: null });
   await context.close();
 });
