@@ -1,11 +1,15 @@
 import * as outbox from '/lib/outbox.js';
 import { startSync } from '/lib/upload.js';
 import { startReporter, appVersion } from '/lib/reporter.js';
+import { updateChecker } from '/lib/update-check.js';
 
 appVersion().then((version) => startReporter({ version, outbox, hello: true }));
 
 // A waiting worker means a new version is ready: offer a reload that activates it.
+const offered = new WeakSet();
 function offerReload(worker) {
+  if (offered.has(worker)) return;
+  offered.add(worker);
   const bar = document.createElement('div');
   bar.setAttribute('role', 'status');
   bar.className = 'update-bar';
@@ -25,6 +29,12 @@ if ('serviceWorker' in navigator) {
       const worker = reg.installing;
       worker?.addEventListener('statechange', () => { if (worker.state === 'installed' && navigator.serviceWorker.controller) offerReload(worker); });
     });
+    // Ask the browser for a new sw.js when the app comes back, not only on a full page load.
+    const check = updateChecker({ update: () => reg.update() });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    addEventListener('focus', check);
+    addEventListener('online', check);
+    setInterval(() => { if (document.visibilityState === 'visible') check(); }, 15 * 60_000);
   });
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) location.reload(); });
 }

@@ -52,6 +52,7 @@ export const SHELL_FILES = [
   '/lib/sync-boot.js',
   '/lib/tus-fetch.js',
   '/lib/lock.js',
+  '/lib/update-check.js',
   '/lib/upload.js',
   '/vendor/tus.min.js',
   '/icons/apple-touch-icon.png',
