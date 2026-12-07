@@ -80,3 +80,19 @@ test('reduced motion shows the end states only', async () => {
   assert.equal(await page.locator('#fairyHost.shake').count(), 0);
   await context.close();
 });
+
+test('under reduced motion no reaction class runs an animation', async () => {
+  const { context, page } = await open('AwaitingType', { reducedMotion: 'reduce' });
+  const names = await page.evaluate(() => {
+    const host = document.getElementById('fairyHost'), btn = document.getElementById('start'), state = document.getElementById('state');
+    const out = {};
+    for (const [key, el, cls] of [['land', host, 'land'], ['shake', host, 'shake'], ['perk', host, 'perk'], ['tugged', btn, 'tugged'], ['glow', state, 'glow']]) {
+      el.classList.add(cls);
+      out[key] = getComputedStyle(el).animationName;
+      el.classList.remove(cls);
+    }
+    return out;
+  });
+  assert.deepEqual(Object.values(names), ['none', 'none', 'none', 'none', 'none']);
+  await context.close();
+});

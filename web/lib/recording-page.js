@@ -8,7 +8,7 @@ import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 import { sendJoin, recordingApi } from '/lib/sync.js';
-import { mountFairy, celebrate } from '/lib/fairy.js';
+import { mountFairy, celebrate, burst } from '/lib/fairy.js';
 import { startFlight } from '/lib/flight.js';
 const $ = (id) => document.getElementById(id);
 const fairy = mountFairy($('fairyHost'));
@@ -61,11 +61,7 @@ const hop = async () => {
   hopping = false;
   f.stop();
   if (flight === f) flight = null;
-  host.append(...Array.from({ length: 8 }, (_, i) => {
-    const sp = Object.assign(document.createElement('span'), { className: 'spark' });
-    sp.style.setProperty('--a', `${45 * i}deg`);
-    return sp;
-  }));
+  burst(host);
   await flash($('state'), 'glow', 1800);
   host.querySelectorAll('.spark').forEach((x) => x.remove());
 };
@@ -76,7 +72,7 @@ watchView.observe($('questions'));
 watchView.observe($('speakers'));
 const tug = async () => {
   const btn = ['start', 'nextSlide', 'saveAnswers', 'nextLabel', 'saveNames'].map($).find((b) => b.offsetParent);
-  if (!btn || !flight || inView.size || document.hidden || hopping) return;
+  if (!btn || !flight || inView.size || document.hidden || hopping || reduced.matches) return;
   const host = fairy.el.parentElement, h = host.getBoundingClientRect(), b = btn.getBoundingClientRect();
   const dx = b.left + b.width / 2 - (h.left + h.width / 2), dy = b.top - h.bottom;
   const f = flight;
