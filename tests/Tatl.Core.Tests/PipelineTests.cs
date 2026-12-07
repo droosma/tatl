@@ -14,6 +14,8 @@ public class PipelineTests
         public Task<PartOutcome> SetPartOrder(TenantId t, Guid id, IReadOnlyList<int> numbers, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<RecordingPart>> Parts(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<RecordingPart>>([]);
         public readonly ConcurrentDictionary<Guid, Recording> Items = new();
+    public Task<int> RenameLabel(TenantId t, LabelKind kind, string from, string to, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteLabel(TenantId t, LabelKind kind, string value, CancellationToken ct) => throw new NotSupportedException();
         public Task<Suggestions> Suggestions(TenantId t, CancellationToken ct) => throw new NotSupportedException();
         public readonly List<RecordingState> States = [];
         public Task Add(Recording r, CancellationToken ct) { Items[r.Id] = r; return Task.CompletedTask; }

@@ -61,8 +61,53 @@ public static class TatlRecordings
             return Results.Json(new Dictionary<string, object> { [name] = pick(suggestions) }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         }).RequireAuthorization(TatlAuth.AllowedPolicy);
 
+    public sealed record RenamePost(string? From, string? To);
+    public sealed record DeletePost(string? Value);
+
+    private static readonly RecordingState[] RunningStates = [RecordingState.Queued, RecordingState.Converting, RecordingState.Transcribing, RecordingState.Correcting, RecordingState.Writing, RecordingState.Finalizing];
+
+    private static string NormalizeLabel(LabelKind kind, string? value)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(value ?? "", @"\s+", " ").Trim();
+        return kind == LabelKind.Tag ? t.ToLowerInvariant() : t;
+    }
+
+    /// <summary>The lists change in the repository. A stored Speakers fingerprint that matched before the change moves to the new attendee list, so the output is not "outdated". Recordings a worker may hold are left alone.</summary>
+    private static async Task<IResult> ChangeLabel(HttpContext context, LabelKind kind, string value, string? to, IRecordingRepository repository,
+        IArtifactStore artifacts, IStepStore? steps, IStepSettingsStore? settings)
+    {
+        var ct = context.RequestAborted;
+        var tenant = Tenant(context);
+        if (value.Length is 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["from"] = ["must be 1 to 50 characters."] });
+        if (to is { } t && (t.Length is 0 or > 50)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["must be 1 to 50 characters."] });
+        var fixes = new List<(Recording Recording, StepRecord Stored, string After)>();
+        if (steps is not null && settings is not null)
+            foreach (var r in await repository.List(tenant, ct))
+            {
+                if (RunningStates.Contains(r.State) || Labels.Replace(r.Attendees, kind, value, to) is not { } next || kind != LabelKind.Attendee) continue;
+                if (await steps.Get(tenant, r.Id, PipelineSteps.Speakers, ct) is not { } stored) continue;
+                if (await SpeakersStep.ComputeFingerprint(new StepContext(r, artifacts, ct), settings) != stored.Fingerprint) continue;
+                fixes.Add((r, stored, await SpeakersStep.ComputeFingerprint(new StepContext(r with { Attendees = next }, artifacts, ct), settings)));
+            }
+        var changed = to is null ? await repository.DeleteLabel(tenant, kind, value, ct) : await repository.RenameLabel(tenant, kind, value, to, ct);
+        foreach (var (r, stored, after) in fixes) await steps!.Put(tenant, stored with { Fingerprint = after }, ct);
+        return Results.Json(new { changed }, WebJson);
+    }
+
+    private static void MapLabelEdits(WebApplication app, string name, LabelKind kind)
+    {
+        app.MapPost($"/api/{name}/rename", (RenamePost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+            [FromServices] IStepStore? steps, [FromServices] IStepSettingsStore? settings) =>
+            ChangeLabel(context, kind, NormalizeLabel(kind, post.From), NormalizeLabel(kind, post.To), repository, artifacts, steps, settings)).RequireAuthorization(TatlAuth.AllowedPolicy);
+        app.MapPost($"/api/{name}/delete", (DeletePost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+            [FromServices] IStepStore? steps, [FromServices] IStepSettingsStore? settings) =>
+            ChangeLabel(context, kind, NormalizeLabel(kind, post.Value), null, repository, artifacts, steps, settings)).RequireAuthorization(TatlAuth.AllowedPolicy);
+    }
+
     public static void MapTatlRecordings(this WebApplication app)
     {
+        MapLabelEdits(app, "attendees", LabelKind.Attendee);
+        MapLabelEdits(app, "tags", LabelKind.Tag);
         MapSuggestions(app, "tags", s => s.Tags);
         MapSuggestions(app, "attendees", s => s.Attendees);
 

@@ -46,8 +46,11 @@ Rules:
         && ctx.Recording.Attendees.Count > 0
         && Speakers.GuestLabels(Encoding.UTF8.GetString(await ReadInput(ctx))).Count > 0;
 
-    public async Task<string> Fingerprint(StepContext ctx) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{Hash(await ReadInput(ctx))}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}|{Hash(await StepArtifacts.TryRead(ctx, AskArtifact) ?? [])}" +
+    public Task<string> Fingerprint(StepContext ctx) => ComputeFingerprint(ctx, settings);
+
+    /// <summary>Static so the host can compute the fingerprint for a recording with changed attendees.</summary>
+    public static async Task<string> ComputeFingerprint(StepContext ctx, IStepSettingsStore settings) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{Hash((await TranscriptChain.Input(ctx, settings)).Bytes)}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}|{Hash(await StepArtifacts.TryRead(ctx, AskArtifact) ?? [])}" +
         $"|{(await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model}|{PromptVersion}|{SystemPrompt}")));
 
     public async Task<StepResult> Run(StepContext ctx)

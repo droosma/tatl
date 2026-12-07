@@ -155,6 +155,45 @@ public class RecordingTypeTests : IDisposable
     }
 
     [Fact]
+    public async Task Rename_keeps_a_finished_recording_current_but_a_patch_makes_it_outdated()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        recordings.Items[r.Id] = r with { Attendees = ["piet"] };
+        files["transcript.corrected.txt"] = "[Guest-1]: hi"u8.ToArray();
+        files["transcript.named.txt"] = "[piet]: hi"u8.ToArray();
+        var ctx = new StepContext(recordings.Items[r.Id], new Store(files), default);
+        steps.Records["output"] = new StepRecord(r.Id, "output",
+            Tatl.Pipeline.OutputStep.ComputeFingerprint("transcript.named.txt", files["transcript.named.txt"], "sonnet", type.Instructions), "x", DateTimeOffset.UtcNow);
+        steps.Records["speakers"] = new StepRecord(r.Id, "speakers", await Tatl.Pipeline.SpeakersStep.ComputeFingerprint(ctx, steps), "x", DateTimeOffset.UtcNow);
+        var client = await SignedIn();
+
+        var response = await client.PostAsync("/api/attendees/rename", Json(new { from = "piet", to = " Piet " }));
+        Assert.Equal("""{"changed":1}""", await response.Content.ReadAsStringAsync());
+        Assert.Equal(["Piet"], recordings.Items[r.Id].Attendees);
+        var view = await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}");
+        Assert.False(view.GetProperty("outputOutdated").GetBoolean());
+        Assert.Equal(await Tatl.Pipeline.SpeakersStep.ComputeFingerprint(new StepContext(recordings.Items[r.Id], new Store(files), default), steps), steps.Records["speakers"].Fingerprint);
+
+        // The same edit through PATCH of one recording keeps the old behavior: the Speakers fingerprint stays and the step reruns.
+        await client.PatchAsync($"/api/recordings/{r.Id}", Json(new { attendees = new[] { "Pieter" } }));
+        Assert.NotEqual(await Tatl.Pipeline.SpeakersStep.ComputeFingerprint(new StepContext(recordings.Items[r.Id], new Store(files), default), steps), steps.Records["speakers"].Fingerprint);
+    }
+
+    [Fact]
+    public async Task Label_edits_validate_and_match_by_kind()
+    {
+        var r = Add(RecordingState.Done);
+        recordings.Items[r.Id] = r with { Attendees = ["piet", "Ann"], Tags = ["x", "X"] };
+        var client = await SignedIn();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/attendees/rename", Json(new { from = "piet", to = " " }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/tags/rename", Json(new { from = "x", to = new string('a', 51) }))).StatusCode);
+        Assert.Equal("""{"changed":1}""", await (await client.PostAsync("/api/attendees/rename", Json(new { from = "PIET", to = "Piet" }))).Content.ReadAsStringAsync());
+        Assert.Equal("""{"changed":1}""", await (await client.PostAsync("/api/tags/delete", Json(new { value = "x" }))).Content.ReadAsStringAsync());
+        Assert.Equal(["Piet", "Ann"], recordings.Items[r.Id].Attendees);
+        Assert.Equal(["X"], recordings.Items[r.Id].Tags);
+    }
+
+    [Fact]
     public async Task OutputOutdated_follows_the_transcript_chain_input()
     {
         var r = Add(RecordingState.Done, type.Id);

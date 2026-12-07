@@ -30,6 +30,8 @@ public class WorkerTests
         public Task<PartOutcome> SetPartOrder(TenantId t, Guid id, IReadOnlyList<int> numbers, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<RecordingPart>> Parts(TenantId t, Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<RecordingPart>>([]);
         public Recording? Item;
+    public Task<int> RenameLabel(TenantId t, LabelKind kind, string from, string to, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> DeleteLabel(TenantId t, LabelKind kind, string value, CancellationToken ct) => throw new NotSupportedException();
         public Task<Suggestions> Suggestions(TenantId t, CancellationToken ct) => throw new NotSupportedException();
         public Task Add(Recording r, CancellationToken ct) => Task.CompletedTask;
         public Task<Recording?> Get(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(Item is { } r && r.Tenant == t ? r : null);
