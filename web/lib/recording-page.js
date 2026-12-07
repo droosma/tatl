@@ -8,7 +8,9 @@ import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 import { sendJoin, recordingApi } from '/lib/sync.js';
+import { mountFairy } from '/lib/fairy.js';
 const $ = (id) => document.getElementById(id);
+const fairy = mountFairy($('fairyHost'));
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
 const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions);
 chips.set({});
@@ -41,7 +43,7 @@ const renderStatus = (r) => {
   const p = pose(vm);
   $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
   $('tattle').textContent = vm.tattle;
-  $('pipeline').querySelector('.fairy').src = `/icons/fairy-${p}.svg`;
+  fairy.setPose(p);
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
   [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });

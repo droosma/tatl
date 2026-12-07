@@ -18,6 +18,7 @@ export const SHELL_FILES = [
   '/app.css',
   '/manifest.webmanifest',
   '/lib/add-boot.js',
+  '/lib/fairy.js',
   '/lib/add-page.js',
   '/lib/add-run.js',
   '/lib/chip-editor.js',

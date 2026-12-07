@@ -5,6 +5,7 @@ import { start, save, saveJoin, joinOrder, move, joinBlock, defaultTitle, parseL
 import { abortUploads } from '/lib/upload.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
+import { mountFairy } from '/lib/fairy.js';
 import { fillTypes, localeChoices } from '/lib/recording-form.js';
 const ids = parseLocalIds(location.search);
 const many = ids.length > 1;
@@ -21,6 +22,7 @@ async function addCard(localId, index) {
   for (const node of root.querySelectorAll('[id]')) node.id = prefix + node.id;
   for (const label of root.querySelectorAll('label[for]')) label.htmlFor = prefix + label.htmlFor;
   const wrap = root.querySelector('.file');
+  mountFairy(wrap.querySelector('.fairy-host'), { size: 40 });
   const doc = {};
   for (const id of ['fileName', 'fileSize', 'title', 'locales', 'type', 'badge', 'recorded', 'progress', 'uploadText', 'retry', 'form', 'saved', 'savedName', 'savedTitle', 'reopen', 'status', 'attendees-slot', 'tags-slot']) doc[id] = root.querySelector(`#${CSS.escape(prefix + id)}`);
   document.getElementById('cards').append(root);
