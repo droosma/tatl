@@ -1,4 +1,4 @@
-import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -101,36 +101,44 @@ const editCell = (td, r) => {
   const cancel = () => renderCells(td, r);
   input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') cancel(); };
   const form = el('div', '', 'edit-form');
-  form.append(input, actionBtn('Save', save, 'primary'), actionBtn('Cancel', cancel), actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true })));
+  form.append(input, actionBtn('Save', save, 'primary'), actionBtn('Cancel', cancel));
+  if (!r.doubt) form.append(actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true }))); // a doubt has no Claude change to go back to
   if (r.edit) form.append(actionBtn('Undo my edit', () => saveEdit(r, 'DELETE')));
   td.replaceChildren(form);
   input.focus();
 };
 const renderCells = (td, r) => {
-  td.replaceChildren(r.after);
+  td.replaceChildren(r.note ?? r.after);
   if (r.mark) td.append(el('span', r.mark, 'mark'));
+  if (r.doubt && r.edit) td.append(actionBtn('Undo', () => saveEdit(r, 'DELETE')));
 };
 const showCorrections = async (available) => {
   $('corrections').hidden = !available;
   if (!available || $('correctionTable').querySelector('.edit-form')) return; // a refresh must not wipe an open edit
   const res = await fetch(url() + '/corrections');
   if (!res.ok) return;
-  const { rows, gapsText } = correctionRows(await res.json());
+  const file = await res.json();
+  const { rows: changes, gapsText } = correctionRows(file);
+  const doubts = doubtRows(file.doubts).map((d) => ({
+    ...d, doubt: true, edit: d.state === 'fixed' ? 'edited' : null, mark: d.state === 'fixed' ? 'Fixed by you' : 'Not fixed',
+    note: d.state === 'fixed' ? undefined : `Heard “${d.heard}”, likely ${d.likely ? `“${d.likely}”` : 'Unclear'}`,
+  }));
+  const rows = [...changes, ...doubts];
   $('gaps').hidden = !gapsText;
   $('gaps').textContent = gapsText ?? '';
-  $('correctionCount').textContent = `(${rows.length})`;
+  $('correctionCount').textContent = correctionSummary(changes.length, doubts.length);
   $('noCorrections').hidden = rows.length > 0;
   $('correctionTable').hidden = rows.length === 0;
   $('correctionTable').tBodies[0].replaceChildren(...rows.map((r) => {
     const tr = document.createElement('tr');
-    tr.append(el('td', r.line), el('td', r.before));
+    tr.append(el('td', r.line ?? ''), el('td', r.before));
     const after = tr.appendChild(document.createElement('td'));
     renderCells(after, r);
     const pencil = actionBtn('', () => editCell(after, r), 'edit-btn');
     pencil.ariaLabel = `Edit line ${r.line}`;
     pencil.append(el('span', '', 'glyph g-edit'));
     pencil.firstChild.setAttribute('aria-hidden', 'true');
-    tr.appendChild(el('td', '', 'edit-cell')).append(pencil);
+    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.canEdit === false ? [] : [pencil]));
     return tr;
   }));
 };

@@ -111,6 +111,23 @@ export function correctionRows(file) {
   return { rows, gapsText: skipped.length ? `Corrected with gaps: lines ${skipped.join(', ')} were not corrected.` : null };
 }
 
+/** One row per doubt line; a doubt without lines (old drafts) gives one row that cannot be edited. */
+export function doubtRows(doubts) {
+  return (doubts ?? []).flatMap((d) => {
+    const heard = d.heard ?? d.Heard;
+    const likely = d.likely ?? d.Likely ?? '';
+    const lines = d.lines ?? d.Lines ?? [];
+    if (!lines.length) return [{ line: null, heard, likely, before: '', after: '', state: 'open', canEdit: false }];
+    return lines.map((l) => ({ line: l.line, heard, likely, before: l.before, after: l.after, state: l.edit === 'edited' ? 'fixed' : 'open', canEdit: true }));
+  });
+}
+
+/** Summary text of the Corrections section, for example "12 corrections, 4 possible errors". */
+export function correctionSummary(changes, doubts) {
+  const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  return doubts ? `${n(changes, 'correction', 'corrections')}, ${n(doubts, 'possible error', 'possible errors')}` : n(changes, 'correction', 'corrections');
+}
+
 /** The edit input shows the text after the speaker label; the label goes back unchanged in front of the new text. */
 export function splitLine(line) {
   const i = line.indexOf(': ');
