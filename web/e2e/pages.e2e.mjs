@@ -44,7 +44,7 @@ test('chips and orbs follow the state tone', async () => {
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   assert.deepEqual(await page.locator('.chip').allInnerTexts(), ['Needs you', 'Tattling', 'Failed']);
-  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb tone-attn', 'orb tone-work', 'orb tone-bad']);
+  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb tone-attn needs-you', 'orb tone-work', 'orb tone-bad']);
   await context.close();
 });
 

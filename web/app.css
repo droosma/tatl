@@ -349,13 +349,13 @@ button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left
 .status .fairy-host.land { animation: land .5s ease-out 1; }
 .steps li.tick { animation: tick .4s ease-out 1; }
 #state.glow { animation: glow-twice .9s ease-in-out 2; }
-.status.needs.tug .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
+.status.needs-you.tug .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
 button.tugged { animation: tug-x .35s ease-in-out 2; }
 .status.droop .fairy-host { transform: translateY(8px) rotate(-14deg); transform-origin: 50% 100%; }
 .status .fairy-host.shake { animation: shake .5s ease-in-out 1; }
 .status .fairy-host.perk { animation: perk .8s ease-out 1; }
 .status.droop #retry.pulse { animation: soft-pulse 2s ease-in-out infinite; }
-.orb.needs { animation: gold-pulse 2.4s ease-in-out infinite; }
+.orb.needs-you { animation: gold-pulse 2.4s ease-in-out infinite; }
 @keyframes land { 0% { transform: scale(1.18, .8); } 40% { transform: scale(.9, 1.18) translateY(-8px); } 70% { transform: scale(1.05, .95); } 100% { transform: none; } }
 @keyframes tick { from { transform: scaleY(2.5); } }
 @keyframes glow-twice { 50% { text-shadow: 0 0 12px var(--glow), 0 0 2px var(--glow); } }
@@ -378,8 +378,8 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .fairy .wing-up, .fairy .wing-down { animation: none; }
-  .orb.needs, .status.droop #retry.pulse, .steps li.tick { animation: none; }
-  .status.needs .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
+  .orb.needs-you, .status.droop #retry.pulse, .steps li.tick { animation: none; }
+  .status.needs-you .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
   .is-busy .fairy, .is-busy .steps li.now, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
   button:active, .btn:active { transform: none; }
   #filters { transition: none !important; }
