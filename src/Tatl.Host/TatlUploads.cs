@@ -170,6 +170,7 @@ public static class TatlUploads
                 // A join lead waits for its parts: only Save (confirm) queues it, after the client has uploaded every part.
                 Meta("join") is null ? RecordingState.Uploaded : RecordingState.AwaitingDetails, null, DetailsConfirmed: false);
             await repository.Add(recording, ct);
+            UsageMetrics.Count(UsageMetrics.RecordingsCreated, "source", Meta("source") == "share" ? "share" : "file");
         }
 
         if (recording.State == RecordingState.Uploaded) await services.GetRequiredService<IRecordingEvents>().UploadCompleted(recording, ct);
@@ -190,7 +191,7 @@ public class UploadSweeper(TusDiskStore store, string directory, IServiceProvide
         await Recover(ct);
         // The owner did not save the details in time: go on with the stored locales.
         using (var scope = services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<IRecordingRepository>().ConfirmStale(DateTimeOffset.UtcNow - StaleAfter, ct);
+            UsageMetrics.DetailsAutoConfirmed.Add(await scope.ServiceProvider.GetRequiredService<IRecordingRepository>().ConfirmStale(DateTimeOffset.UtcNow - StaleAfter, ct));
         foreach (var id in await store.GetExpiredFilesAsync(ct)) File.Delete(TatlUploads.OwnerPath(Directory, id));
         await store.RemoveExpiredFilesAsync(ct);
     }

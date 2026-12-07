@@ -6,9 +6,11 @@ using Microsoft.Extensions.Options;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
 using Tatl.Pipeline;
+using Tatl.TestSupport;
 
 namespace Tatl.Pipeline.Tests;
 
+[Collection("UsageMetrics")]
 public class OutputStepTests
 {
     private const string Token = "oauth-token-0123456789abcdef";
@@ -321,6 +323,18 @@ public class OutputStepTests
         await step.Run(ctx);
         Assert.Contains("raw line", cli.Calls[0].Stdin);
         Assert.DoesNotContain("corrected", cli.Calls[0].Stdin);
+    }
+
+    [Fact]
+    public async Task Questions_in_the_audited_draft_are_counted_by_kind()
+    {
+        var cli = new Cli((n, args, stdin) => Ok(Prompt(args) == OutputPrompts.Audit
+            ? "# S\n\n## Clarification Questions\n\n1. [MATERIAL] A?\n2. [TERM] B?\n3. [TERM] C?\n" : "reply"));
+        var (step, ctx, _) = Setup(cli, "a\n");
+        using var metrics = new MetricCapture();
+        await step.Run(ctx);
+        Assert.Equal(1, metrics.Sum("tatl.questions.asked", "kind", "material"));
+        Assert.Equal(2, metrics.Sum("tatl.questions.asked", "kind", "term"));
     }
 
     [Fact]

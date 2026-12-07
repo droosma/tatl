@@ -10,6 +10,7 @@ using Tatl.Core.Pipeline;
 using Tatl.TestSupport;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Tatl.TestSupport;
 using Testcontainers.PostgreSql;
 
 namespace Tatl.Adapters.Tests;
@@ -423,6 +424,28 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         var job = await NewDb().PipelineJobs.AsNoTracking().SingleAsync(j => j.RecordingId == stuck.Id);
         Assert.Equal(("Pending", lease.JobId), (job.Status, job.Id));
         Assert.True(await repo.TryMarkQueuedForRetry(One, (await AddRecording(RecordingState.Done)).Id, default)); // the host allows Done only for an outdated transcript
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task SetState_records_how_long_the_recording_stayed_in_the_state_it_leaves()
+    {
+        await Migrate();
+        var r = await AddRecording(RecordingState.Queued);
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
+        await new PostgresRecordingRepository(NewDb(), clock).SetState(r.Id, RecordingState.AwaitingAnswers, null, null, null, default);
+        using var metrics = new MetricCapture();
+        clock.Now = clock.Now.AddSeconds(90);
+        Assert.True(await new PostgresRecordingRepository(NewDb(), clock).SetState(r.Id, RecordingState.Queued, null, null, RecordingState.AwaitingAnswers, default));
+        Assert.False(await new PostgresRecordingRepository(NewDb(), clock).SetState(r.Id, RecordingState.Done, null, null, RecordingState.AwaitingAnswers, default));
+        var sample = Assert.Single(metrics.Of("tatl.state.duration"));
+        Assert.Equal(90, sample.Value);
+        Assert.Equal("AwaitingAnswers", sample.Tags["state"]);
     }
 
     [Fact]

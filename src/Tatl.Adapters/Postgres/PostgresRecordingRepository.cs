@@ -24,12 +24,14 @@ public sealed class RecordingRow
     public double? FailureDetail { get; set; }
     public bool DetailsConfirmed { get; set; } = true;
     public Guid? TypeId { get; set; } // no foreign key: a deleted type leaves the id
+    public DateTimeOffset StateChangedAt { get; set; }
 
     public static RecordingRow From(Recording r) => new()
     {
         Id = r.Id, Provider = r.Tenant.Provider, UserId = r.Tenant.UserId, FileName = r.FileName, ContentType = r.ContentType,
         SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt.ToUniversalTime(), RecordedAt = r.RecordedAt?.ToUniversalTime(), Title = r.Title,
         Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail, DetailsConfirmed = r.DetailsConfirmed, TypeId = r.TypeId,
+        StateChangedAt = r.UploadedAt.ToUniversalTime(),
     };
 
     public Recording ToRecording() => new(Id, new TenantId(Provider, UserId), FileName, ContentType, SizeBytes, UploadedAt,
@@ -50,8 +52,12 @@ public sealed class RecordingPartRow
     public bool Uploaded { get; set; }
 }
 
-public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRepository
+public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? clock = null) : IRecordingRepository
 {
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
+
+    private sealed record Left(string State, DateTimeOffset StateChangedAt, DateTimeOffset UploadedAt, Guid? TypeId);
+
     public async Task Add(Recording recording, CancellationToken ct)
     {
         db.Recordings.Add(RecordingRow.From(recording));
@@ -100,8 +106,21 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
     {
         var name = state.ToString();
         var expectedName = expected?.ToString();
-        return await db.Recordings.Where(r => r.Id == id && (expectedName == null || r.State == expectedName))
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.State, name).SetProperty(r => r.FailureReason, reason).SetProperty(r => r.FailureDetail, detail), ct) > 0;
+        var now = time.GetUtcNow();
+        // The CTE locks the row and returns the state it had before this update.
+        var left = await db.Database.SqlQuery<Left>($"""
+            WITH old AS (SELECT id, state, state_changed_at, uploaded_at, type_id FROM recordings
+                         WHERE id = {id} AND ({expectedName}::text IS NULL OR state = {expectedName}) FOR UPDATE)
+            UPDATE recordings r SET state = {name}, failure_reason = {reason}, failure_detail = {detail}, state_changed_at = {now}
+            FROM old WHERE r.id = old.id
+            RETURNING old.state AS state, old.state_changed_at AS state_changed_at, old.uploaded_at AS uploaded_at, old.type_id AS type_id
+            """).ToListAsync(ct);
+        if (left.Count == 0) return false;
+        UsageMetrics.StateLeft(left[0].State, left[0].StateChangedAt, now);
+        if (state == RecordingState.Done)
+            UsageMetrics.Done(left[0].UploadedAt, now, left[0].TypeId is { } typeId
+                && await db.OutputTypes.AnyAsync(t => t.Id == typeId && t.Name.ToLower() == "meeting", ct));
+        return true;
     }
 
     public async Task QueueUploaded(Recording recording, CancellationToken ct)
@@ -117,9 +136,10 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // The row lock makes concurrent retries take turns, so the second one sees the job the first one made.
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE", ct);
+        var before = (await db.Database.SqlQuery<Left>($"SELECT state, state_changed_at, uploaded_at, type_id FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE").ToListAsync(ct)).FirstOrDefault();
+        var now = time.GetUtcNow();
         var changed = await db.Database.ExecuteSqlAsync($"""
-            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
+            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL, state_changed_at = {now}
             WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
               AND NOT EXISTS (SELECT 1 FROM recording_parts p WHERE p.recording_id = recordings.id AND NOT p.uploaded)
               AND (state IN ('Failed', 'BlockedAuth', 'BlockedQuota') OR (state IN ('Uploaded', 'Queued', 'AwaitingDetails', 'AwaitingType', 'Converting', 'Transcribing', 'Correcting', 'Writing', 'AwaitingAnswers', 'AwaitingSpeakers', 'Finalizing', 'Done')
@@ -127,6 +147,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
                     AND (j.status = 'Pending' OR (j.status = 'Leased' AND j.lease_expires_at > now())))))
             """, ct);
         if (changed == 0) return false;
+        if (before is not null) UsageMetrics.StateLeft(before.State, before.StateChangedAt, now);
         // A Leased row left here has an expired lease: hand it back with fresh attempts instead of adding a second job.
         await db.Database.ExecuteSqlAsync($"UPDATE pipeline_jobs SET status = 'Pending', attempts = 0, lease_token = NULL, lease_expires_at = NULL WHERE recording_id = {id} AND status = 'Leased'", ct);
         // A BlockedQuota recording waits on a deferred job: let it run now instead of adding a second job.
@@ -160,7 +181,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ids = await db.Database.SqlQuery<Guid>($"""
-            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL
+            UPDATE recordings SET state = 'Queued', failure_reason = NULL, failure_detail = NULL, state_changed_at = {time.GetUtcNow()}
             WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId}
               AND (state = 'BlockedAuth' OR (state = 'Done'
                 AND NOT EXISTS (SELECT 1 FROM step_settings c WHERE c.provider = recordings.provider AND c.user_id = recordings.user_id

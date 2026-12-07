@@ -7,10 +7,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
+using Tatl.TestSupport;
 using Tatl.Core.Pipeline;
 
 namespace Tatl.Host.Tests;
 
+[Collection("UsageMetrics")]
 public class SpeakersApiTests : IDisposable
 {
     private sealed class MemorySteps : IStepStore
@@ -122,6 +124,25 @@ public class SpeakersApiTests : IDisposable
         Assert.Equal("Ann", map.GetProperty("Guest-1").GetString());
         Assert.Equal(JsonValueKind.Null, map.GetProperty("Guest-2").ValueKind);
         Assert.Equal([r.Id], recordings.Retried);
+    }
+
+    [Fact]
+    public async Task Saving_names_counts_kept_changed_not_attendee_and_skipped_labels()
+    {
+        var r = await Add(RecordingState.AwaitingSpeakers); // proposal: Guest-1 is Ann
+        using var metrics = new MetricCapture();
+        var client = await SignedIn("1");
+        var kept = Body(new Dictionary<string, object> { ["names"] = new Dictionary<string, string?> { ["Guest-1"] = "Ann" } });
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/speakers", kept)).StatusCode);
+        recordings.Items[r.Id] = r; // the fake repository moved it to Queued
+        var other = Body(new Dictionary<string, object> { ["names"] = new Dictionary<string, string?> { ["Guest-1"] = "Bob", ["Guest-2"] = null } });
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/speakers", other)).StatusCode);
+        recordings.Items[r.Id] = r;
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/speakers/skip", null)).StatusCode);
+        Assert.Equal(1, metrics.Sum("tatl.speakers.labels", "result", "kept"));
+        Assert.Equal(1, metrics.Sum("tatl.speakers.labels", "result", "changed"));
+        Assert.Equal(1, metrics.Sum("tatl.speakers.labels", "result", "not_attendee"));
+        Assert.Equal(3, metrics.Sum("tatl.speakers.labels", "result", "skipped")); // Guest-2 once, then both labels on the skip
     }
 
     [Fact]

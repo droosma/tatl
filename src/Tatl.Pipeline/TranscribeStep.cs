@@ -48,6 +48,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, ResponseArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(json)), ctx.Ct);
         var phrases = TranscriptFormatter.ParseResponse(json);
         TranscriptFormatter.EnsureComplete(phrases, duration);
+        UsageMetrics.AudioSeconds.Add(duration.TotalSeconds);
 
         await WriteTranscript(ctx.Artifacts, rec, phrases, ctx.Ct);
         return new StepResult(TranscriptArtifact);

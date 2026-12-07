@@ -11,7 +11,7 @@ test('adds, lists and marks files as uploaded', async () => {
   await setMetadata(localId, { title: 'Kickoff' });
   await markUploaded(localId, 'rec-1');
   assert.ok((await pending()).some((p) => p.localId === localId), 'details still to send');
-  assert.deepEqual(await get(localId), { localId, file: null, metadata: { title: 'Kickoff' }, recordingId: 'rec-1', createdAt: (await get(localId)).createdAt });
+  assert.deepEqual(await get(localId), { localId, file: null, source: 'file', metadata: { title: 'Kickoff' }, recordingId: 'rec-1', createdAt: (await get(localId)).createdAt });
 
   await setMetadata(localId, null);
   assert.ok(!(await pending()).some((p) => p.localId === localId));

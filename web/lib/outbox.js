@@ -27,9 +27,9 @@ const update = (localId, change) => run('readwrite', (store) => {
   return get;
 });
 
-export async function addToOutbox(file) {
+export async function addToOutbox(file, source = 'file') {
   const localId = crypto.randomUUID();
-  await run('readwrite', (store) => store.add({ localId, file, metadata: null, recordingId: null, createdAt: Date.now() }));
+  await run('readwrite', (store) => store.add({ localId, file, source, metadata: null, recordingId: null, createdAt: Date.now() }));
   return localId;
 }
 

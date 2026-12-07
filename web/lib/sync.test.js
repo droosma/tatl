@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncPending } from './sync.js';
+import { syncPending, uploadMetadata } from './sync.js';
 import { UploadError } from './tus-fetch.js';
 
 function setup(records, { upload, metadata = {} } = {}) {
@@ -82,4 +82,11 @@ test('one failing upload does not stop the other four', async () => {
   };
   const { run } = setup(['A', 'B', 'C', 'D', 'E'].map((id, i) => rec(id, i)), { upload });
   assert.deepEqual(await run(), { uploaded: 4, failed: 0, retry: true, auth: false });
+});
+
+test('the upload metadata names the source: share from the share sheet, file otherwise', async () => {
+  const file = { name: 'a.m4a', type: 'audio/mp4', lastModified: 1 };
+  assert.equal((await uploadMetadata({ file, source: 'share' })).source, 'share');
+  assert.equal((await uploadMetadata({ file, source: 'file' })).source, 'file');
+  assert.equal((await uploadMetadata({ file })).source, 'file');
 });

@@ -144,7 +144,7 @@ async function share(request) {
   const files = (await request.formData()).getAll('audio').filter((f) => f instanceof File);
   if (!files.length) return Response.redirect('/', 303);
   const ids = [];
-  for (const file of files) ids.push(await addToOutbox(file));
+  for (const file of files) ids.push(await addToOutbox(file, 'share'));
   return Response.redirect(`/add.html?local=${ids.join(',')}`, 303);
 }
 
