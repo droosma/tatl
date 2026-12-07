@@ -22,7 +22,13 @@ test('visibility, focus and online ask the browser to update at most once a minu
     document.dispatchEvent(new Event('visibilitychange'));
     return window.__updates;
   });
-  assert.equal(await visible(), 1);
+  // The listeners are wired after register() resolves: poll until the first update() is seen.
+  await page.waitForFunction(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return window.__updates > 0;
+  });
+  assert.equal(await page.evaluate(() => window.__updates), 1);
   await visible(); // inside the 60 s gap: no second update
   assert.equal(await page.evaluate(() => window.__updates), 1);
   await page.evaluate(() => { dispatchEvent(new Event('focus')); dispatchEvent(new Event('online')); });
