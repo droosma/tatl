@@ -315,7 +315,7 @@ test('switching Correct off and Save puts the step; a 400 shows the error under 
   await context.close();
 });
 
-const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { output: false } };
+const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { raw: true, corrected: true, output: false } };
 const QUESTIONS = { questions: [
   { text: 'Who owns L0002? <img src=x onerror=alert(1)>', context: [{ line: 1, text: 'hello' }, { line: 2, text: 'world' }] },
   { text: 'What is the budget?', context: [{ line: 5, text: 'money' }] },
@@ -376,12 +376,13 @@ test('the Language and Questions help sits in an info popover that opens on clic
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
 const THREE = { questions: [[5], [8, 9], [12]].map((lines, i) => ({ text: `Question about L${lines[0]}?`, kind: 'material', changes: 'owner', why: 'It matters.', lines, context: [{ line: 1, text: 'fallback: from questions' }] })) };
 
-const carousel = async (transcriptStatus) => {
+const carousel = async (transcriptStatus, rec = ASKED) => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   const posts = [];
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: rec }));
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: THREE }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.named.txt', (route) => route.fulfill({ body: TRANSCRIPT.replace(/Sanne/g, 'Ann'), contentType: 'text/plain' }));
   await page.route('**/api/recordings/q1/artifacts/transcript.corrected.txt', (route) => (transcriptStatus === 200
     ? route.fulfill({ body: TRANSCRIPT, contentType: 'text/plain' }) : route.fulfill({ status: transcriptStatus, body: '' })));
   await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 200, body: '' }); });
@@ -420,6 +421,16 @@ test('carousel: Next and Back keep typed text, the last slide saves 3 answers in
   await page.waitForTimeout(200);
   assert.deepEqual(posts, [{ answers: ['one', 'two', 'three'] }]);
   await context.close();
+});
+
+test('carousel: context shows the named transcript when speakers are named, else the corrected one', async () => {
+  const named = await carousel(200, { ...ASKED, namedTranscript: true });
+  assert.ok((await labels(named.page)).includes('Ann'));
+  await named.context.close();
+  const plain = await carousel(200);
+  const got = await labels(plain.page);
+  assert.ok(got.includes('Sanne') && !got.includes('Ann'));
+  await plain.context.close();
 });
 
 test('carousel: swipe moves, arrow keys in the textarea do not', async () => {

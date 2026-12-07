@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, splitLine, joinLine, formatWhen, pose, contextTranscript } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
@@ -194,4 +194,11 @@ test('splitLine and joinLine keep the speaker label out of the edit input', () =
   assert.deepEqual(splitLine('no label'), { label: '', text: 'no label' });
   assert.equal(joinLine('Guest-1: old', 'new text'), 'Guest-1: new text');
   assert.equal(joinLine('plain', 'new'), 'new');
+});
+
+test('contextTranscript picks the newest transcript the view has', () => {
+  const a = { raw: true, corrected: true };
+  assert.deepEqual(contextTranscript({ namedTranscript: true, artifacts: a }), ['transcript.named.txt', 'transcript.corrected.txt', 'transcript.raw.txt']);
+  assert.deepEqual(contextTranscript({ artifacts: a }), ['transcript.corrected.txt', 'transcript.raw.txt']);
+  assert.deepEqual(contextTranscript({ artifacts: { raw: true } }), ['transcript.raw.txt']);
 });

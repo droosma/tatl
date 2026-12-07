@@ -129,3 +129,13 @@ export function fileLinks(view) {
   ].filter(([on]) => on).map(([, id, href, text], i) => ({ id, href, n: i + 1, text }));
   return files.reverse();
 }
+
+/** Transcript files the question context can load, newest first (the host's TranscriptChain order), limited to what the view has. */
+export function contextTranscript(view) {
+  const a = view.artifacts ?? {};
+  return [
+    [a.corrected && view.namedTranscript, 'transcript.named.txt'],
+    [a.corrected, 'transcript.corrected.txt'],
+    [a.raw, 'transcript.raw.txt'],
+  ].filter(([on]) => on).map(([, name]) => name);
+}
