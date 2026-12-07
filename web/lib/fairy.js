@@ -1,6 +1,6 @@
 const POSES = ['idle', 'listen', 'scribble', 'scroll', 'wave', 'loop', 'trail'];
 
-/** Clones #fairy-tpl into host. The page document finds it, since host may sit in an inert template fragment.
+/** Clones #fairy-tpl into host. The page document finds it: host may sit in an inert template fragment. */
 export function mountFairy(host, { size = 64, pose = 'idle' } = {}) {
   const el = document.getElementById('fairy-tpl').content.firstElementChild.cloneNode(true);
   el.setAttribute('width', size);
