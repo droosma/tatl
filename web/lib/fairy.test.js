@@ -79,3 +79,16 @@ test('celebrate under reduced motion sets the end state without the class', () =
   assert.equal(card.cls.size, 0);
   assert.equal(card.dataset.caught, '');
 });
+
+import { burst } from './fairy.js';
+
+test('burst appends eight sparks spread evenly around the circle', () => {
+  const made = [];
+  globalThis.document = { createElement: () => { const n = { style: { setProperty: (k, v) => { n.vars = { ...n.vars, [k]: v }; } } }; made.push(n); return n; } };
+  const host = { append: (...n) => { host.kids = n; } };
+  const sparks = burst(host);
+  assert.equal(sparks.length, 8);
+  assert.deepEqual(host.kids, sparks);
+  assert.deepEqual(sparks.map((s) => s.vars['--a']), [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `${d}deg`));
+  assert.ok(sparks.every((s) => s.className === 'spark'));
+});

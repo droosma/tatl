@@ -18,6 +18,17 @@ export function mountFairy(host, { size = 64, pose = 'idle' } = {}) {
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const SPARKS = 8;
 
+/** Appends a ring of sparks to host. Each one flies out along its --a angle; the caller removes them. */
+export function burst(host) {
+  const sparks = Array.from({ length: SPARKS }, (_, i) => {
+    const s = Object.assign(document.createElement('span'), { className: 'spark' });
+    s.style.setProperty('--a', `${(360 / SPARKS) * i}deg`);
+    return s;
+  });
+  host.append(...sparks);
+  return sparks;
+}
+
 /**
  * One-shot celebration. 'caught': el is an add card with data-file; a chip flies to its fairy, sparks burst, the edge glows.
  * 'saved': el is the button; a tiny fairy crosses it, then it reads "Saved". The class goes on animationend of the el's own
@@ -36,13 +47,8 @@ export function celebrate(kind, el) {
   if (kind === 'caught') {
     const host = el.querySelector('.fairy-host');
     const chip = Object.assign(document.createElement('span'), { className: 'chip-fly', textContent: el.dataset.file ?? '' });
-    extras.push(chip, ...Array.from({ length: SPARKS }, (_, i) => {
-      const s = Object.assign(document.createElement('span'), { className: 'spark' });
-      s.style.setProperty('--a', `${(360 / SPARKS) * i}deg`);
-      return s;
-    }));
+    extras.push(chip, ...burst(host));
     el.append(chip);
-    host.append(...extras.slice(1));
   }
   const name = `celebrate-${kind}`;
   const done = (e) => {
