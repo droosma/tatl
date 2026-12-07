@@ -1,5 +1,7 @@
 import { expiresSoon } from './claude-expiry.js';
 import { formatWhen } from './status.js';
+import { matchChips } from './chips.js';
+import { renameMode } from './labels.js';
 import { stepRows, stepPayload, stepErrors } from './settings-steps.js';
 const $ = (id) => document.getElementById(id);
 // ok: the connection is set. Not ok: not set, load error, or the Claude token expires soon.
@@ -101,3 +103,77 @@ async function loadSteps() {
   $('steps').replaceChildren(...stepRows(await response.json()).map(stepRow));
 }
 loadSteps();
+
+// Attendees and tags: rename, merge and delete a value across all recordings. Values go in as textContent only.
+const LABELS = [{ name: 'attendees', kind: 'attendee', title: 'Attendees' }, { name: 'tags', kind: 'tag', title: 'Tags' }];
+const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const recordings = (n) => `${n} ${n === 1 ? 'recording' : 'recordings'}`;
+function labelList({ name, kind, title }) {
+  let items = [];
+  const filter = h('input', { type: 'search', id: `${name}-filter`, placeholder: `Filter ${title.toLowerCase()}`, autocomplete: 'off' });
+  filter.setAttribute('aria-label', `Filter ${title.toLowerCase()}`);
+  const list = h('ul', { className: 'labels' });
+  const status = h('p', { role: 'status', id: `${name}-status` });
+  const post = (action, body) => fetch(`/api/${name}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  async function reload(message) {
+    const response = await fetch(`/api/${name}`);
+    items = response.ok ? ((await response.json())[name] ?? []) : [];
+    status.textContent = response.ok ? (message ?? '') : `Could not load ${title.toLowerCase()}.`;
+    draw();
+  }
+  function draw() {
+    const shown = filter.value.trim() ? new Set(matchChips(filter.value, items, [], Infinity)) : null;
+    list.replaceChildren(...items.filter((x) => !shown || shown.has(x.value)).map(row));
+  }
+  function row(item) {
+    const li = h('li');
+    const view = () => {
+      const edit = h('button', { type: 'button', className: 'icon', textContent: '✎', onclick: () => li.replaceChildren(...renaming()) });
+      edit.setAttribute('aria-label', `Rename ${item.value}`);
+      const del = h('button', { type: 'button', className: 'icon danger', textContent: '🗑', onclick: () => li.replaceChildren(...removing()) });
+      del.setAttribute('aria-label', `Delete ${item.value}`);
+      return [h('span', { className: 'value', textContent: item.value }), h('span', { className: 'count', textContent: `in ${recordings(item.count)}` }), edit, del];
+    };
+    const renaming = () => {
+      const input = h('input', { type: 'text', value: item.value, maxLength: 64 });
+      input.setAttribute('aria-label', `New name for ${item.value}`);
+      const save = h('button', { type: 'submit', className: 'primary' });
+      const note = h('span', { className: 'note' });
+      const sync = () => {
+        const mode = renameMode(items, item.value, input.value, kind);
+        save.textContent = mode === 'merge' ? 'Merge' : 'Save';
+        save.disabled = mode === 'same' || mode === 'invalid';
+        note.textContent = mode === 'merge' ? 'This name exists. The two become one.' : '';
+      };
+      input.addEventListener('input', sync);
+      sync();
+      const form = h('form', { className: 'edit' }, input, save, h('button', { type: 'button', textContent: 'Cancel', onclick: () => li.replaceChildren(...view()) }), note);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const response = await post('rename', { from: item.value, to: input.value });
+        if (!response.ok) { status.textContent = 'Rename failed.'; return; }
+        await reload(`Renamed in ${recordings((await response.json()).changed)}.`);
+      });
+      queueMicrotask(() => input.focus());
+      return [form];
+    };
+    const removing = () => [
+      h('span', { className: 'value', textContent: `Remove ${item.value} from ${recordings(item.count)}?` }),
+      h('button', {
+        type: 'button', className: 'danger', textContent: 'Remove',
+        onclick: async () => {
+          const response = await post('delete', { value: item.value });
+          if (!response.ok) { status.textContent = 'Remove failed.'; return; }
+          await reload(`Removed from ${recordings((await response.json()).changed)}.`);
+        },
+      }),
+      h('button', { type: 'button', textContent: 'Cancel', onclick: () => li.replaceChildren(...view()) }),
+    ];
+    li.append(...view());
+    return li;
+  }
+  filter.addEventListener('input', draw);
+  reload();
+  return h('details', { open: true }, h('summary', { textContent: title }), filter, list, status);
+}
+$('labels').replaceChildren(...LABELS.map(labelList));

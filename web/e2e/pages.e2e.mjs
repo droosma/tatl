@@ -1447,3 +1447,41 @@ test('the period filter shows one week as a flat list with a chip, keeps it in t
   assert.equal(new URL(page.url()).search, '');
   await context.close();
 });
+
+test('settings attendees: rename, merge note, delete with confirm, and filter', async () => {
+  const { context, page } = await signedIn();
+  let attendees = [{ value: 'piet', count: 3 }, { value: 'Anna', count: 4 }, { value: 'Bob', count: 1 }];
+  const posts = [];
+  await page.route('**/api/settings/**', (route) => route.fulfill({ status: 404 }));
+  await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [] } }));
+  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees } }));
+  await page.route('**/api/attendees/*', (route) => {
+    const body = route.request().postDataJSON();
+    posts.push({ url: route.request().url().split('/').pop(), body });
+    if (body.to) attendees = attendees.map((a) => (a.value === body.from ? { ...a, value: body.to } : a));
+    else attendees = attendees.filter((a) => a.value !== body.value);
+    return route.fulfill({ json: { changed: 3 } });
+  });
+  page.on('dialog', () => assert.fail('no window.confirm'));
+  await page.goto(`${base}/settings.html`);
+  const row = (name) => page.locator('#labels li', { hasText: name });
+  await row('piet').waitFor();
+  assert.match(await row('piet').innerText(), /in 3 recordings/);
+  await row('piet').getByRole('button', { name: 'Rename piet' }).click();
+  await row('piet').locator('input').fill('anna');
+  assert.equal(await row('piet').locator('button[type=submit]').innerText(), 'Merge');
+  assert.match(await row('piet').innerText(), /become one/);
+  await row('piet').locator('input').fill('Piet');
+  await row('piet').locator('button[type=submit]').click();
+  await row('Piet').waitFor();
+  assert.deepEqual(posts[0], { url: 'rename', body: { from: 'piet', to: 'Piet' } });
+  assert.equal(await page.locator('#attendees-status').innerText(), 'Renamed in 3 recordings.');
+  await row('Bob').getByRole('button', { name: 'Delete Bob' }).click();
+  assert.match(await row('Bob').innerText(), /Remove Bob from 1 recording\?/);
+  await row('Bob').getByRole('button', { name: 'Remove', exact: true }).click();
+  await row('Bob').waitFor({ state: 'detached' });
+  assert.deepEqual(posts[1], { url: 'delete', body: { value: 'Bob' } });
+  await page.locator('#attendees-filter').fill('an');
+  assert.equal(await page.locator('#labels li').count(), 1);
+  await context.close();
+});
