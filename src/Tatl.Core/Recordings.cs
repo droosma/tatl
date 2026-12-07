@@ -35,6 +35,19 @@ public sealed record Suggestions(IReadOnlyList<Suggestion> Tags, IReadOnlyList<S
         [.. rows.OrderByDescending(s => s.Count).ThenBy(s => s.Value, StringComparer.Ordinal)];
 }
 
+public enum LabelKind { Attendee, Tag }
+
+public static class Labels
+{
+    /// <summary>The list with <paramref name="from"/> replaced by <paramref name="to"/> (null removes it), or null when nothing changes. Attendees match case-insensitively, tags exactly. A merge keeps one entry.</summary>
+    public static IReadOnlyList<string>? Replace(IReadOnlyList<string> list, LabelKind kind, string from, string? to)
+    {
+        var cmp = kind == LabelKind.Attendee ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var result = list.Select(v => cmp.Equals(v, from) ? to : v).OfType<string>().Distinct(cmp).ToList();
+        return result.SequenceEqual(list) ? null : result;
+    }
+}
+
 /// <summary>Every method takes the tenant. A recording of another tenant is never returned or changed.</summary>
 public interface IRecordingRepository
 {
@@ -71,6 +84,12 @@ public interface IRecordingRepository
 
     /// <summary>The tenant's distinct tags and attendees with a count and the newest UploadedAt of a recording that has the value.</summary>
     Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct);
+
+    /// <summary>Replaces an attendee or tag in every recording of the tenant, in one transaction. Returns the number of recordings changed. Touches no step record.</summary>
+    Task<int> RenameLabel(TenantId tenant, LabelKind kind, string from, string to, CancellationToken ct);
+
+    /// <summary>Removes an attendee or tag from every recording of the tenant, in one transaction. Returns the number of recordings changed.</summary>
+    Task<int> DeleteLabel(TenantId tenant, LabelKind kind, string value, CancellationToken ct);
 
     /// <summary>Registers an unfinished part. Allowed only in Uploaded and AwaitingDetails. The first part also registers the original upload as part 1. Duplicate when the number exists.</summary>
     Task<PartOutcome> AddPart(TenantId tenant, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct);

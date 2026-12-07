@@ -190,6 +190,28 @@ public sealed class PostgresRecordingRepository(TatlDbContext db) : IRecordingRe
         return Core.Suggestions.Build(rows.Where(r => r.Kind == "tag").Select(S), rows.Where(r => r.Kind == "attendee").Select(S));
     }
 
+    public Task<int> RenameLabel(TenantId tenant, LabelKind kind, string from, string to, CancellationToken ct) => Change(tenant, kind, from, to, ct);
+
+    public Task<int> DeleteLabel(TenantId tenant, LabelKind kind, string value, CancellationToken ct) => Change(tenant, kind, value, null, ct);
+
+    private async Task<int> Change(TenantId tenant, LabelKind kind, string from, string? to, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Row locks stop a concurrent edit of one recording from being lost. The match itself runs in C# (shared with the fakes).
+        var rows = await db.Recordings.FromSql($"SELECT * FROM recordings WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE").ToListAsync(ct);
+        var changed = 0;
+        foreach (var row in rows)
+        {
+            var current = kind == LabelKind.Attendee ? row.Attendees : row.Tags;
+            if (Labels.Replace(current, kind, from, to) is not { } next) continue;
+            if (kind == LabelKind.Attendee) row.Attendees = [.. next]; else row.Tags = [.. next];
+            changed++;
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return changed;
+    }
+
     private static readonly string[] PartStates = [nameof(RecordingState.Uploaded), nameof(RecordingState.AwaitingDetails)];
 
     private Task<bool> HasUnfinishedPart(Guid id, CancellationToken ct) => db.RecordingParts.AnyAsync(p => p.RecordingId == id && !p.Uploaded, ct);

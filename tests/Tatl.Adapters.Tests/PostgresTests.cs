@@ -205,6 +205,39 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rename_and_delete_label_change_every_recording_of_the_tenant_only()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repository = new PostgresRecordingRepository(db);
+        var a = new TenantId("github", "1");
+        var b = new TenantId("github", "2");
+        Recording Make(TenantId t, string[] attendees, string[] tags) => new(Guid.NewGuid(), t, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", attendees, tags, "", RecordingState.Done, null);
+        var one = Make(a, ["piet", "Ann"], ["x"]);
+        var two = Make(a, ["PIET"], ["x", "y"]);
+        var merged = Make(a, ["piet", "Piet"], []);
+        var none = Make(a, ["Ann"], []);
+        var other = Make(b, ["piet"], ["x"]);
+        foreach (var r in new[] { one, two, merged, none, other }) await repository.Add(r, default);
+
+        Assert.Equal(3, await repository.RenameLabel(a, LabelKind.Attendee, "piet", "Piet", default));
+        Assert.Equal(["Piet", "Ann"], (await repository.Get(a, one.Id, default))!.Attendees);
+        Assert.Equal(["Piet"], (await repository.Get(a, two.Id, default))!.Attendees);
+        Assert.Equal(["Piet"], (await repository.Get(a, merged.Id, default))!.Attendees);
+        Assert.Equal(["piet"], (await repository.Get(b, other.Id, default))!.Attendees);
+
+        Assert.Equal(0, await repository.RenameLabel(a, LabelKind.Tag, "X", "z", default)); // tags match exactly
+        Assert.Equal(2, await repository.RenameLabel(a, LabelKind.Tag, "x", "z", default));
+        Assert.Equal(["z", "y"], (await repository.Get(a, two.Id, default))!.Tags);
+
+        Assert.Equal(3, await repository.DeleteLabel(a, LabelKind.Attendee, "piet", default));
+        Assert.Equal(["Ann"], (await repository.Get(a, one.Id, default))!.Attendees);
+        Assert.Empty((await repository.Get(a, two.Id, default))!.Attendees);
+        Assert.Equal(["x"], (await repository.Get(b, other.Id, default))!.Tags);
+    }
+
+    [Fact]
     public async Task Concurrent_leases_never_return_the_same_job()
     {
         using var services = Services();

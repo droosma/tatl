@@ -44,6 +44,19 @@ public sealed class MemoryRecordings : IRecordingRepository
         Items[id] = r with { State = state, FailureReason = reason, FailureDetail = detail };
         return Task.FromResult(true);
     }
+    public Task<int> RenameLabel(TenantId tenant, LabelKind kind, string from, string to, CancellationToken ct) => Change(tenant, kind, from, to);
+    public Task<int> DeleteLabel(TenantId tenant, LabelKind kind, string value, CancellationToken ct) => Change(tenant, kind, value, null);
+    private Task<int> Change(TenantId tenant, LabelKind kind, string from, string? to)
+    {
+        var changed = 0;
+        foreach (var r in Items.Values.Where(r => r.Tenant == tenant))
+            if (Labels.Replace(kind == LabelKind.Attendee ? r.Attendees : r.Tags, kind, from, to) is { } next)
+            {
+                Items[r.Id] = kind == LabelKind.Attendee ? r with { Attendees = next } : r with { Tags = next };
+                changed++;
+            }
+        return Task.FromResult(changed);
+    }
     public Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct) =>
         Task.FromResult(Tatl.Core.Suggestions.Of(Items.Values.Where(r => r.Tenant == tenant)));
     public Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
