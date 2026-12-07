@@ -94,7 +94,7 @@ public class FinalizeStepTests
     public async Task Quality_review_section_is_removed_after_answers()
     {
         var (step, ctx, store, _) = Setup("# Summary\n\n## Transcript Quality Review\n\nHeard: x\nLikely: y\nLines: L0001\n\n## Clarification Questions\n\n[MATERIAL]\nQuestion: Who?\nLines: L0002\n", items: 1,
-            reply: () => new ClaudeCliResult(ClaudeResultKind.Ok, "# Summary\n\n## Transcript Quality Review\n\n1. x\n", ""));
+            reply: () => Ok("# Summary\n\n## Transcript Quality Review\n\n1. x\n"));
         await step.Run(ctx);
         Assert.DoesNotContain("Transcript Quality Review", Output(store));
     }
