@@ -59,8 +59,11 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
       const opt = el('div', 'suggest-opt');
       opt.id = `${id}-opt-${i}`;
       opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-label', v); // the bold pieces would split the spoken name
       opt.setAttribute('aria-selected', String(i === active));
-      for (const part of matchParts(v, input.value)) opt.append(part.hit ? el('b', '', part.text) : document.createTextNode(part.text));
+      const text = el('span'); // one flex child, so the spaces between the pieces stay
+      for (const part of matchParts(v, input.value)) text.append(part.hit ? el('b', '', part.text) : document.createTextNode(part.text));
+      opt.append(text);
       opt.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the input
       opt.addEventListener('click', () => pick(v));
       return opt;
