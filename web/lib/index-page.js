@@ -20,7 +20,7 @@ function rowFor(r, dateText = when(r)) {
   const track = el('div', 'track');
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
-  const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs' : ''));
+  const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
   orb.append(el('span', `glyph g-${view.glyph}`));
   orb.firstChild.setAttribute('aria-hidden', 'true');
   const main = el('span', 'row-main');

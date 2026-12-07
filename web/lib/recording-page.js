@@ -99,7 +99,7 @@ const renderStatus = (r) => {
   prevState = r.state;
   const droop = r.state === 'Failed' || r.state.startsWith('Blocked');
   const needs = needsYou(r.state);
-  $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs' : '');
+  $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs-you' : '');
   const host = fairy.el.parentElement;
   if (react === 'failed' && !reduced.matches) flash(host, 'shake', 600);
   if (react === 'retry' && !reduced.matches) flash(host, 'perk', 800);

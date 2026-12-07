@@ -46,6 +46,8 @@ test('a page load of a Done recording does not replay the hop', async () => {
 
 test('a needs-you recording tugs every 6 s; the questions in view stop it', async () => {
   const a = await open('AwaitingType');
+  assert.equal(await a.page.locator('#pipeline.needs-you').count(), 1);
+  assert.equal(await a.page.locator('#pipeline').evaluate((e) => getComputedStyle(e).borderRadius), await a.page.locator('#questions').evaluate((e) => getComputedStyle(e).borderRadius), 'the status card keeps the card radius');
   await a.page.waitForSelector('#pipeline.tug', { timeout: 9000 });
   await a.context.close();
   const b = await open('AwaitingAnswers');
