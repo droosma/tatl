@@ -36,6 +36,7 @@ export const SHELL_FILES = [
   '/lib/questions.js',
   '/lib/speakers.js',
   '/lib/recording-boot.js',
+  '/lib/reporter.js',
   '/lib/recording-form.js',
   '/lib/recording-page.js',
   '/lib/session.js',

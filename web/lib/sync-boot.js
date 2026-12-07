@@ -1,5 +1,8 @@
 import * as outbox from '/lib/outbox.js';
 import { startSync } from '/lib/upload.js';
+import { startReporter, appVersion } from '/lib/reporter.js';
+
+appVersion().then((version) => startReporter({ version, outbox, hello: true }));
 
 // A waiting worker means a new version is ready: offer a reload that activates it.
 function offerReload(worker) {

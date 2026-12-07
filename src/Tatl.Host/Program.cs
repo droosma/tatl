@@ -84,6 +84,7 @@ app.MapTatlSettings();
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
 api.MapGet("/me", (HttpContext context) => context.Caller());
+api.MapTatlClientTelemetry();
 
 
 // Per-user Azure Speech connection. The key is write-only: GET returns the last 4 characters.
