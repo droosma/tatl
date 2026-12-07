@@ -15,6 +15,7 @@
 <template id="card">
 <section class="card file">
 <div class="head">
+  <span class="fairy-host"></span>
   <p><span id="badge" class="meta" hidden></span> <strong id="fileName"></strong> <span id="fileSize" class="meta"></span> <span id="recorded" class="meta"></span></p>
   <p id="upload" class="wide"><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Waiting</span> <button id="retry" type="button" hidden>Retry</button></p>
 </div>
@@ -32,6 +33,21 @@
 </template>
 <div id="end" hidden><div class="actions"><a class="btn primary" href="/">Done</a></div><p class="meta">Cards you did not save keep uploading. Tatl confirms them after 10 minutes.</p></div>
 <p id="openHint" class="meta" hidden>Keep Tatl open until the upload is done.</p>
+<template id="fairy-tpl"><svg class="fairy" xmlns="http://www.w3.org/2000/svg" viewBox="16 -8 480 480" aria-hidden="true" focusable="false">
+<defs><radialGradient id="fairy-orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFFDF2"/><stop offset=".5" stop-color="#FFE9A6"/><stop offset="1" stop-color="#FFC43D"/></radialGradient><linearGradient id="fairy-wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#B9B3F5"/></linearGradient></defs>
+<g class="wing-up" fill="url(#fairy-wing)" stroke="#7C74D6" stroke-width="5" stroke-linejoin="round"><path d="M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z"/><path d="M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z"/></g>
+<g class="wing-down" fill="url(#fairy-wing)" stroke="#7C74D6" stroke-width="5" stroke-linejoin="round"><path d="M 226 284 C 204 312 156 346 128 326 C 102 306 124 268 166 268 C 190 268 212 275 226 284 Z"/><path d="M 286 284 C 308 312 356 346 384 326 C 410 306 388 268 346 268 C 322 268 300 275 286 284 Z"/></g>
+<circle class="orb" cx="256" cy="262" r="60" fill="url(#fairy-orb)" stroke="#E3A21C" stroke-width="5"/>
+<g class="poses">
+<g data-pose="idle"></g>
+<g data-pose="listen" transform="translate(16 -8) scale(5)" stroke="#FFC43D" stroke-linecap="round" fill="none" stroke-width="2.5"><path d="M 12 30 Q 8 38 12 46"/><path d="M 6 26 Q 0 38 6 50"/></g>
+<g data-pose="scribble" transform="translate(16 -8) scale(5)"><path d="M 54 66 L 80 36" stroke="#B9B3F5" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M 80 36 C 88 30 90 24 90 24 C 84 26 76 30 72 42 Z" fill="#F6F3FF" stroke="#7C74D6" stroke-width="1.5" stroke-linejoin="round"/><path d="M 30 84 Q 42 78 54 84 T 78 84" stroke="#FFC43D" stroke-linecap="round" fill="none" stroke-width="2.5"/></g>
+<g data-pose="scroll" transform="translate(16 -8) scale(5)"><rect x="26" y="58" width="44" height="26" rx="3" fill="#FFF6DC" stroke="#E3A21C" stroke-width="2"/><ellipse cx="26" cy="71" rx="4" ry="13" fill="#FFE9A6" stroke="#E3A21C" stroke-width="2"/><ellipse cx="70" cy="71" rx="4" ry="13" fill="#FFE9A6" stroke="#E3A21C" stroke-width="2"/><path d="M 34 66 H 62 M 34 72 H 62 M 34 78 H 54" stroke="#B9A56A" stroke-width="2" stroke-linecap="round" fill="none"/><g stroke="#FFC43D" stroke-linecap="round" fill="none" stroke-width="2"><path d="M 66 36 L 74 33"/><path d="M 67 42 L 77 42"/></g></g>
+<g data-pose="wave" transform="translate(16 -8) scale(5)"><path d="M 82 12 L 80 26" stroke="#FFC43D" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="79.5" cy="32" r="2.4" fill="#FFC43D"/><g stroke="#FFC43D" stroke-linecap="round" fill="none" stroke-width="2"><path d="M 90 20 L 94 18"/><path d="M 70 14 L 67 11"/></g></g>
+<g data-pose="loop" transform="translate(16 -8) scale(5)" fill="#FFC43D"><path d="M 84 54 A 36 36 0 0 1 48 90" stroke="#FFC43D" stroke-linecap="round" fill="none" stroke-width="1.5" stroke-opacity=".5" transform="rotate(-20 48 54)"/><circle cx="81.8" cy="66.3" r="3"/><circle cx="68.6" cy="83.5" r="2.6"/><circle cx="48" cy="90" r="2.2"/><circle cx="27.4" cy="83.5" r="1.8"/><circle cx="14.2" cy="66.3" r="1.4"/><circle cx="13.2" cy="44.7" r="1.1"/></g>
+<g data-pose="trail"><path d="M190 348Q190 378 220 378Q190 378 190 408Q190 378 160 378Q190 378 190 348ZM140 400Q140 420 160 420Q140 420 140 440Q140 420 120 420Q140 420 140 400ZM104 434Q104 446 116 446Q104 446 104 458Q104 446 92 446Q104 446 104 434Z" fill="#FFCB4F"/></g>
+</g>
+</svg></template>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/add-boot.js"></script>
 </body>

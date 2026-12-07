@@ -299,7 +299,8 @@ button:disabled { opacity: .6; cursor: default; }
 
 /* --- recording: fairy status card --- */
 .status { display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
-.status .fairy { width: 64px; height: 64px; filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
+.status .fairy-host, .status .fairy { display: block; width: 64px; height: 64px; }
+.status .fairy { filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
 .status.tone-bad .fairy, .status.tone-attn.is-blocked .fairy { filter: grayscale(.9) opacity(.75); }
 .status-label { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); color: var(--tone, var(--text)); }
 .status > .wide { grid-column: 1 / -1; margin: 0; }
@@ -314,6 +315,13 @@ button:disabled { opacity: .6; cursor: default; }
 .is-busy.pose-scroll .steps li.now { animation: sparkle 1.6s ease-in-out infinite; background-image: radial-gradient(circle, var(--glow) 0 3px, transparent 4px); background-size: 12px 100%; background-repeat: no-repeat; }
 .pose-wave .fairy { animation: wave 1s ease-in-out infinite, pulse 2s ease-in-out infinite; }
 .pose-loop .fairy { animation: loop 1.2s ease-in-out 1 both; }
+/* The wings beat about the orb. The lower pair follows a quarter cycle later. */
+.fairy .wing-up, .fairy .wing-down { transform-box: view-box; transform-origin: 256px 262px; animation: beat .55s ease-in-out infinite; }
+.fairy .wing-down { animation-delay: .1375s; }
+.fairy [data-pose] { display: none; }
+.fairy [data-pose].on { display: inline; }
+.file .head > .fairy-host { float: left; margin-right: var(--s2); }
+@keyframes beat { 50% { transform: scaleX(.74); } }
 @keyframes listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-8deg); } }
 @keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes shimmer { from { background-position: -60% 0; } to { background-position: 160% 0; } }
@@ -326,6 +334,7 @@ button:disabled { opacity: .6; cursor: default; }
 @keyframes bob { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px) rotate(-3deg); } }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
+  .fairy .wing-up, .fairy .wing-down { animation: none; }
   .is-busy .fairy, .is-busy .steps li.now, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
   button:active, .btn:active { transform: none; }
   #filters { transition: none !important; }
