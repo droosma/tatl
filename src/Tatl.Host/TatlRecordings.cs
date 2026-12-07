@@ -239,7 +239,13 @@ public static class TatlRecordings
                 || await Exists(recording, artifacts, ct, TranscribeStep.TranscriptArtifact) is false) return Results.NotFound();
             var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { changes = CorrectedText.Rows(raw, corrections.Changes, await ReadEdits(recording, artifacts, ct)), skipped = corrections.Skipped }, WebJson);
+            var edits = await ReadEdits(recording, artifacts, ct);
+            return Results.Json(new
+            {
+                changes = CorrectedText.Rows(raw, corrections.Changes, edits),
+                skipped = corrections.Skipped,
+                doubts = CorrectedText.DoubtRows(raw, await ReadDoubts(recording, artifacts, ct), edits),
+            }, WebJson);
         });
 
         group.MapPut("/{id:guid}/corrections/{line:int}", (Guid id, int line, EditPut? body, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
@@ -249,16 +255,22 @@ public static class TatlRecordings
             ChangeEdit(id, line, null, context, repository, artifacts));
     }
 
-    /// <summary>A null body removes the edit of the line.</summary>
+    private static async Task<IReadOnlyList<TranscriptDoubt>> ReadDoubts(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await Exists(recording, artifacts, ct, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact)
+            ? OutputText.ExtractDoubts(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact)))
+            : [];
+
+    /// <summary>A null body removes the edit of the line. A line of a Claude change or of a doubt of the current draft can change.</summary>
     private static async Task<IResult> ChangeEdit(Guid id, int line, EditPut? body, HttpContext context, IRecordingRepository repository, IArtifactStore artifacts)
     {
         var ct = context.RequestAborted;
         if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
         if (await ReadJson<CorrectionsFile>(recording, CorrectStep.CorrectionsArtifact, artifacts, ct) is not { } corrections
             || !EditableStates.Contains(recording.State)) return Results.Conflict();
-        if (!corrections.Changes.Any(c => c.Line == line)) return Results.NotFound();
+        var isChange = corrections.Changes.Any(c => c.Line == line);
+        if (!isChange && !(await ReadDoubts(recording, artifacts, ct)).Any(d => d.Lines.Contains(line))) return Results.NotFound();
         var isPut = context.Request.Method == HttpMethods.Put;
-        if (isPut && (body is null || body.Revert == (body.After is not null)
+        if (isPut && (body is null || (body.Revert && !isChange) || body.Revert == (body.After is not null)
             || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r'))))) return Results.BadRequest();
 
         var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));

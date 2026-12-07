@@ -257,4 +257,52 @@ public class RecordingTypeTests : IDisposable
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync($"/api/recordings/{r.Id}/corrections/1", Json(body))).StatusCode);
         Assert.False(files.ContainsKey("transcript.edits.json"));
     }
+
+    private const string Draft = "# Notes\n\n## Transcript Quality Review\n\nHeard: helo\nLikely: hello\nLines: L0002\n\nHeard: byee\nLikely: bye\nLines: L0003\n";
+
+    [Fact]
+    public async Task Doubts_are_listed_edited_and_undone_on_their_lines()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("doubts").GetArrayLength());
+
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(Draft);
+        var doubts = (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("doubts");
+        Assert.Equal(2, doubts.GetArrayLength());
+        Console.WriteLine(doubts.GetRawText());
+        Assert.Equal("[Guest-2]: ok", doubts[0].GetProperty("lines")[0].GetProperty("before").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/2", Json(new { after = "[Guest-2]: okay" }))).StatusCode);
+        Assert.Contains("[Guest-2]: okay", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+        var line = (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("doubts")[0].GetProperty("lines")[0];
+        Assert.Equal("edited", line.GetProperty("edit").GetString());
+        Assert.Equal("[Guest-2]: okay", line.GetProperty("after").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync($"{url}/3", Json(new { revert = true }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync($"{url}/9", Json(new { after = "x" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}/2/edit")).StatusCode);
+        Assert.Contains("[Guest-2]: ok\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        Assert.Null((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("doubts")[0].GetProperty("lines")[0].GetProperty("edit").GetString());
+    }
+
+    [Fact]
+    public async Task Doubt_edit_is_rejected_while_a_job_runs()
+    {
+        var r = AddCorrected(RecordingState.Writing);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(Draft);
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn()).PutAsync($"/api/recordings/{r.Id}/corrections/2", Json(new { after = "x" }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Legacy_draft_gives_doubts_without_lines()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["summary.draft.md"] = Encoding.UTF8.GetBytes("## Transcript Quality Review\n\n1. helo\n");
+        var d = (await (await SignedIn()).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}/corrections")).GetProperty("doubts");
+        Assert.Equal(1, d.GetArrayLength());
+        Assert.Equal(0, d[0].GetProperty("lines").GetArrayLength());
+    }
 }

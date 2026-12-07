@@ -11,6 +11,11 @@ public sealed record EditsFile(string RawSha256, IReadOnlyDictionary<int, Correc
 /// <summary>Line is 1-based. Edit is "edited", "reverted" or null.</summary>
 public sealed record CorrectionRow(int Line, string Before, string ClaudeAfter, string After, string? Edit);
 
+/// <summary>A line named by a possible transcription error. Before is the raw text. After has the owner edit. Edit is "edited" or null.</summary>
+public sealed record DoubtLine(int Line, string Before, string After, string? Edit);
+
+public sealed record DoubtRow(string Heard, string Likely, IReadOnlyList<DoubtLine> Lines);
+
 /// <summary>The one place that builds the corrected text: raw lines, then Claude's changes, then the owner edits.</summary>
 public static class CorrectedText
 {
@@ -55,5 +60,17 @@ public static class CorrectedText
             return new CorrectionRow(c.Line, Plain(c.Before), Plain(c.After), Plain(edit is null ? c.After : Edited(c, edit)),
                 edit is null ? null : edit.Revert ? "reverted" : "edited");
         }).ToList();
+    }
+
+    /// <summary>Doubts with their lines. A line outside the raw text is skipped. Only an edit with text counts, a revert means nothing here.</summary>
+    public static IReadOnlyList<DoubtRow> DoubtRows(string raw, IReadOnlyList<TranscriptDoubt> doubts, EditsFile? edits)
+    {
+        var valid = Valid(raw, edits);
+        var lines = TranscriptCorrection.Number(raw).ToList();
+        return doubts.Select(d => new DoubtRow(d.Heard, d.Likely, d.Lines.Where(l => l >= 1 && l <= lines.Count).Select(l =>
+        {
+            var after = valid.TryGetValue(l, out var e) && !e.Revert ? e.After : null;
+            return new DoubtLine(l, Plain(lines[l - 1]), after ?? Plain(lines[l - 1]), after is null ? null : "edited");
+        }).ToList())).ToList();
     }
 }
