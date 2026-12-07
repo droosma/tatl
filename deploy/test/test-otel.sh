@@ -30,11 +30,12 @@ echo "ok: empty endpoint writes no OTEL_ lines"
 
 # --- tatl-install.sh keeps the values on a second run (existing + remember)
 eval "$(sed -n '/^existing()/,/^}/p;/^remember()/,/^}/p' "$T/tatl-install.sh")"
+# shellcheck disable=SC2034 # read by existing(), which was cut out above
 WEB_ENV="$env_file" WORKER_ENV=/nonexistent MIGRATE_ENV=/nonexistent
 TATL_OTLP_ENDPOINT=http://192.168.1.60:4318 TATL_OTLP_HEADERS=h write
 unset TATL_OTLP_ENDPOINT TATL_OTLP_HEADERS TATL_HOSTNAME TATL_NGINX_IP TATL_ALLOWED_USERS TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_PORT
 remember
-[ "$TATL_OTLP_ENDPOINT" = http://192.168.1.60:4318 ] && [ "$TATL_OTLP_HEADERS" = h ] || fail "second run lost the values"
+[ "$TATL_OTLP_ENDPOINT $TATL_OTLP_HEADERS" = "http://192.168.1.60:4318 h" ] || fail "second run lost the values"
 echo "ok: second run keeps the values"
 
 # --- tatl-otel: set, keep headers, clear (update never touches the env files: it only swaps the release)
@@ -44,7 +45,7 @@ otel() { bash "$T/tatl.sh" otel "$@"; }
 # restart needs systems that do not exist here: stub the function through a wrapper
 sed -i 's/^cmd_restart() {/cmd_restart() { return 0; }\n_unused() {/' "$T/tatl.sh"
 TATL_OTLP_HEADERS='Authorization=Bearer new' otel http://192.168.1.70:4318 >/dev/null
-grep -q "ENDPOINT='http://192.168.1.70:4318'" "$env_file" && grep -q "ENDPOINT='http://192.168.1.70:4318'" "$T/etc/tatl/worker.env" || fail "otel did not change both files"
+[ "$(grep -c "ENDPOINT='http://192.168.1.70:4318'" "$env_file" "$T/etc/tatl/worker.env" | tr '\n' ' ')" = "$env_file:1 $T/etc/tatl/worker.env:1 " ] || fail "otel did not change both files"
 grep -q "HEADERS='Authorization=Bearer new'" "$env_file" || fail "otel did not set the headers"
 [ "$(grep -c '^OTEL_EXPORTER_OTLP_ENDPOINT' "$env_file")" = 1 ] || fail "duplicate endpoint lines"
 [ "$(stat -c %a "$env_file")" = 640 ] || fail "otel changed the file mode"
