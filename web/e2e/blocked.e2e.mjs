@@ -169,7 +169,7 @@ test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo r
     { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] },
     { heard: 'old', likely: '', lines: [] },
   ];
-  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' }, doubts);
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark', hasTouch: true }, doubts);
   const summary = page.locator('#corrections summary');
   assert.equal(await summary.textContent(), '2 corrections, 2 possible errors');
   await summary.click();
@@ -178,9 +178,10 @@ test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo r
   assert.equal(await table.locator('.mark', { hasText: 'Not fixed' }).count(), 2);
   assert.equal(await page.getByRole('button', { name: 'Edit line 7' }).count(), 1);
   assert.equal(await table.locator('.edit-btn').count(), 3); // the no-line doubt has no pencil
+  assert.equal(await page.getByRole('button', { name: 'Edit line 7' }).evaluate((b) => getComputedStyle(b).opacity), '1'); // visible on touch
   await page.getByText('Heard “old”, likely Unclear').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-open-390-dark.png` });
+  if (process.env.E2E_SHOTS) await table.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-open-390-dark.png` });
   await page.getByRole('button', { name: 'Edit line 7' }).click();
   assert.equal(await page.getByRole('button', { name: 'Use original' }).count(), 0);
   const input = page.getByRole('textbox', { name: 'Line 7 after text' });
@@ -189,9 +190,14 @@ test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo r
   await page.getByText('Fixed by you').waitFor();
   assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app' } }]);
   await page.waitForFunction(() => !document.getElementById('outdated').hidden);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-fixed-390-dark.png` });
+  if (process.env.E2E_SHOTS) await table.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-fixed-390-dark.png` });
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.mark').length === 3 && !document.body.textContent.includes('Fixed by you'));
   assert.deepEqual(calls[1], { method: 'DELETE', url: '/api/recordings/t1/corrections/7/edit', body: null });
+  if (process.env.E2E_SHOTS) {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await table.screenshot({ path: `${process.env.E2E_SHOTS}/table-1280-light.png` });
+  }
   await context.close();
 });
