@@ -75,7 +75,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
         var model = (await settings.Get(tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var answersText = string.Join("\n", items.Select((a, i) => $"{i + 1}. Q: {a.Question}\n   A: {a.Answer}"));
-        var reply = await claude.Ask(IntegratePrompt, IntegrateRequest, model,
+        var reply = await claude.Ask(PipelineSteps.Finalize, IntegratePrompt, IntegrateRequest, model,
             $"## Current Summary\n\n{draft}\n\n## Answers to Clarification Questions\n\n{answersText}", token, options.Value.OutputTimeout, ctx.Ct);
         // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
         if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The integrated summary reply was cut off.");

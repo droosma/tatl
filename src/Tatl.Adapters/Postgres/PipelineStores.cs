@@ -73,17 +73,20 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
             FROM dead d WHERE r.id = d.recording_id AND r.provider = d.provider AND r.user_id = d.user_id
             """, ct);
         var rows = await db.Database.SqlQuery<LeasedRow>($"""
-            UPDATE pipeline_jobs SET status = 'Leased', lease_token = {token}, attempts = attempts + 1,
-                lease_expires_at = now() + make_interval(secs => {seconds})
-            WHERE id = (
-                SELECT id FROM pipeline_jobs
+            WITH picked AS (
+                SELECT id, status AS previous FROM pipeline_jobs
                 WHERE (status = 'Pending' AND (not_before IS NULL OR not_before <= now())) OR (status = 'Leased' AND lease_expires_at < now())
                 ORDER BY enqueued_at
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1)
-            RETURNING id, provider, user_id, recording_id
+            UPDATE pipeline_jobs j SET status = 'Leased', lease_token = {token}, attempts = j.attempts + 1,
+                lease_expires_at = now() + make_interval(secs => {seconds})
+            FROM picked WHERE j.id = picked.id
+            RETURNING j.id, j.provider, j.user_id, j.recording_id, picked.previous = 'Leased' AS expired
             """).ToListAsync(ct);
-        return rows.Count == 0 ? null : new Lease(rows[0].Id, token, new TenantId(rows[0].Provider, rows[0].UserId), rows[0].RecordingId);
+        if (rows.Count == 0) return null;
+        if (rows[0].Expired) PipelineMetrics.LeaseExpired.Add(1);
+        return new Lease(rows[0].Id, token, new TenantId(rows[0].Provider, rows[0].UserId), rows[0].RecordingId);
     }
 
     public Task Renew(Lease lease, TimeSpan duration, CancellationToken ct)
@@ -109,10 +112,15 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
 
     public Task Fail(Lease lease, string reason, CancellationToken ct) => Finish(lease, "Failed", reason, ct);
 
-    private Task Finish(Lease lease, string status, string? reason, CancellationToken ct) => db.Database.ExecuteSqlAsync($"""
-        UPDATE pipeline_jobs SET status = {status}, failure_reason = {reason}, lease_token = NULL, lease_expires_at = NULL
-        WHERE id = {lease.JobId} AND lease_token = {lease.Token}
-        """, ct);
+    private async Task Finish(Lease lease, string status, string? reason, CancellationToken ct)
+    {
+        var attempts = await db.Database.SqlQuery<int>($"""
+            UPDATE pipeline_jobs SET status = {status}, failure_reason = {reason}, lease_token = NULL, lease_expires_at = NULL
+            WHERE id = {lease.JobId} AND lease_token = {lease.Token}
+            RETURNING attempts AS "Value"
+            """).ToListAsync(ct);
+        if (attempts.Count > 0) PipelineMetrics.JobAttempts.Record(attempts[0], new KeyValuePair<string, object?>("status", status));
+    }
 
-    private sealed record LeasedRow(Guid Id, string Provider, string UserId, Guid RecordingId);
+    private sealed record LeasedRow(Guid Id, string Provider, string UserId, Guid RecordingId, bool Expired);
 }

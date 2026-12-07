@@ -43,6 +43,7 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
         await using var wav = await OpenAudio(ctx);
         var duration = TranscriptFormatter.WavDuration(wav);
         var json = await client.Transcribe(new FastTranscriptionRequest(connection.Endpoint, key, wav, Locales(rec.Locales), MaxSpeakers), ctx.Ct);
+        PipelineMetrics.SpeechAudio.Add(duration.TotalSeconds);
         // Store the response first: a truncated transcript can then be accepted without a second Azure call.
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, ResponseArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(json)), ctx.Ct);
         var phrases = TranscriptFormatter.ParseResponse(json);

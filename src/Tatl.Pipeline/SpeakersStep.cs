@@ -96,7 +96,7 @@ Rules:
         var token = await connections.Get(rec.Tenant, ctx.Ct) is null ? null : await connections.UnprotectToken(rec.Tenant, ctx.Ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
         var model = (await settings.Get(rec.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model;
-        var reply = await claude.Ask(SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ctx.Ct);
+        var reply = await claude.Ask(PipelineSteps.Speakers, SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ctx.Ct);
         return Parse(reply.Text, rec.Attendees);
     }
 

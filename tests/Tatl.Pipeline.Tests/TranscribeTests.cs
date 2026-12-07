@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.TestSupport;
 using Tatl.Pipeline;
 
 namespace Tatl.Pipeline.Tests;
@@ -109,6 +110,30 @@ public class TranscribeTests
     private static PipelineRunner Runner(TranscribeStep step, Store store) => new([step], store, store, store);
 
     private static readonly string Good = Response((1, 0, 30000, "Hello."), (2, 30000, 30000, "Hi."), (null, 60000, 30000, "Bye."));
+
+    [Fact]
+    public async Task Speech_duration_and_audio_seconds_are_measured()
+    {
+        using var capture = new MeterCapture();
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        await Runner(step, store).Run(rec, default);
+
+        Assert.Equal("ok", Assert.Single(capture.Of("tatl.speech.duration")).Tags["result"]);
+        Assert.Equal(100, Assert.Single(capture.Of("tatl.speech.audio_seconds")).Value);
+        Assert.Empty(capture.Of("tatl.speech.errors"));
+        capture.AssertNoForbiddenLabels();
+    }
+
+    [Fact]
+    public async Task A_speech_error_is_counted_with_its_reason_code()
+    {
+        using var capture = new MeterCapture();
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.Unauthorized, "")));
+        await Assert.ThrowsAsync<PipelineFailure>(() => Runner(step, store).Run(rec, default));
+
+        Assert.Equal(FailureCode.SpeechAuth.ToReason(), Assert.Single(capture.Of("tatl.speech.errors")).Tags["reason"]);
+        Assert.Equal("error", Assert.Single(capture.Of("tatl.speech.duration")).Tags["result"]);
+    }
 
     [Fact]
     public async Task Sends_url_key_and_definition_and_writes_the_transcript()

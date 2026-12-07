@@ -67,7 +67,7 @@ Hard requirements:
 
         for (var i = state.Chunks.Count; i < chunks.Count; i++)
         {
-            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => claude.Ask(SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ct), ctx.Ct));
+            state.Chunks.Add(await TranscriptCorrection.CorrectChunk(chunks[i], (stdin, ct) => claude.Ask(PipelineSteps.Correct, SystemPrompt, Request, model, stdin, token, options.Value.ClaudeTimeout, ct), ctx.Ct));
             await Write(ctx, StateArtifact, state);
         }
 

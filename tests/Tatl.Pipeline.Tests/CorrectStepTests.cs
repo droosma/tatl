@@ -168,7 +168,7 @@ public class CorrectStepTests
     {
         var cli = new Cli(NoChange);
         var call = new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance);
-        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => call.Ask("s", "r", "haiku", "in", "", TimeSpan.FromSeconds(1), default));
+        var e = await Assert.ThrowsAsync<PipelineBlocked>(() => call.Ask("correct", "s", "r", "haiku", "in", "", TimeSpan.FromSeconds(1), default));
         Assert.Equal(FailureCode.ClaudeNotConfigured, e.Code);
         Assert.Empty(cli.Calls);
     }

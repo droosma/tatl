@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Tatl.Core;
 using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
@@ -14,6 +16,19 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
     public TimeSpan[] Backoff { get; init; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)];
 
     public async Task<string> Transcribe(FastTranscriptionRequest request, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        string? error = null;
+        try { return await Send(request, ct); }
+        catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            error = PipelineFailure.ReasonOf(e);
+            throw;
+        }
+        finally { if (!ct.IsCancellationRequested) PipelineMetrics.Speech(Stopwatch.GetElapsedTime(started), error); }
+    }
+
+    private async Task<string> Send(FastTranscriptionRequest request, CancellationToken ct)
     {
         var url = $"{request.Endpoint.AbsoluteUri.TrimEnd('/')}/speechtotext/transcriptions:transcribe?api-version={ApiVersion}";
         var definition = JsonSerializer.Serialize(new
