@@ -671,11 +671,11 @@ for (const scheme of ['light', 'dark']) {
     });
     await page.goto(`${base}/recording.html?id=r1`);
     await page.locator('#attendees').fill('an');
-    await page.getByRole('button', { name: 'Add Ann' }).waitFor();
+    await page.getByRole('option', { name: 'Ann' }).waitFor();
     await page.locator('#tags').fill('pl');
-    await page.getByRole('button', { name: 'Add planning' }).waitFor();
+    await page.getByRole('option', { name: 'planning' }).waitFor();
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/details-chips-${scheme}.png`, fullPage: true });
-    await page.getByRole('button', { name: 'Add Ann' }).click();
+    await page.getByRole('option', { name: 'Ann' }).click();
     await page.locator('#tags').fill('');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Saved.').waitFor();
@@ -684,6 +684,43 @@ for (const scheme of ['light', 'dark']) {
     await context.close();
   });
 }
+
+test('Chip editor: type to search, keyboard and click pick a match (Attendees and Tags)', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  const item = (value, count) => ({ value, count, lastUsedAt: '2026-12-01T10:00:00Z' });
+  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [item('Duncan Roosma', 5), item('Rosa Vermeer', 3), item('Rob Smit', 1)] } }));
+  await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [item('weekly planning', 2), item('planning', 1)] } }));
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  await page.goto(`${base}/recording.html?id=r1`);
+  const chips = async (id) => (await page.locator(`#${id}`).locator('xpath=..').locator('.chip-btn').allInnerTexts());
+  const input = page.locator('#attendees');
+  await input.fill('roo');
+  const first = page.getByRole('option').first();
+  await first.waitFor();
+  assert.equal(await first.getAttribute('aria-selected'), 'true');
+  assert.equal(await first.locator('b').textContent(), 'Roo');
+  assert.equal(await input.getAttribute('aria-activedescendant'), await first.getAttribute('id'));
+  assert.ok((await first.boundingBox()).height >= 44);
+  await input.press('Enter');
+  assert.deepEqual(await chips('attendees'), ['Duncan Roosma ×']);
+  await input.fill('ro');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.deepEqual(await chips('attendees'), ['Duncan Roosma ×', 'Rob Smit ×']);
+  await input.fill('ro');
+  await input.press('Escape');
+  assert.equal(await page.getByRole('option').count(), 0);
+  await input.press('Enter');
+  assert.deepEqual(await chips('attendees'), ['Duncan Roosma ×', 'Rob Smit ×', 'ro ×']);
+  await input.fill('ver');
+  await input.press('Tab');
+  assert.equal((await chips('attendees')).at(-1), 'Rosa Vermeer ×');
+  const tags = page.locator('#tags');
+  await tags.fill('plan');
+  await page.getByRole('option', { name: 'weekly planning' }).click();
+  assert.deepEqual(await chips('tags'), ['weekly planning ×']);
+  await context.close();
+});
 
 test('Types page: list, add, copy and a refused delete', async () => {
   const { context, page } = await signedIn();
