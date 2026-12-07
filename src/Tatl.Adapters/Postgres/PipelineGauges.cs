@@ -26,9 +26,9 @@ public sealed class PipelineGauges : BackgroundService
         this.scopes = scopes;
         dataRoot = storage.Value.DataRoot;
         var meter = TatlTelemetry.Meter;
-        meter.CreateObservableGauge("tatl.queue.pending", () => Interlocked.Read(ref pending));
+        meter.CreateObservableGauge("tatl.queue.pending", () => Interlocked.Read(ref pending), "{job}");
         meter.CreateObservableGauge("tatl.queue.oldest_pending_age", () => Volatile.Read(ref oldest), "s");
-        meter.CreateObservableGauge("tatl.recordings.stuck", () => Interlocked.Read(ref stuck));
+        meter.CreateObservableGauge("tatl.recordings.stuck", () => Interlocked.Read(ref stuck), "{recording}");
         meter.CreateObservableGauge("tatl.artifacts.bytes", () => Interlocked.Read(ref bytes), "By");
     }
 

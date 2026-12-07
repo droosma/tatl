@@ -315,6 +315,31 @@ flowchart LR
 - **Execute.** Tatl code runs only approved actions, of the fixed types, and logs each one. Proposed: vault changes are Git commits, so you can undo them.
 - **Auto-approve.** Open. Possible later: auto-approve one action type per tenant when the danger check rates it safe and the change can be undone. Delete, overwrite and outward-facing actions always need approval.
 
+## Observability
+
+Decided (owner, 2026-12-06). Built in #317 to #322. Audited in #323.
+- Backend: a Grafana stack (Prometheus/Mimir, Loki, Tempo) in its own LXC. The owner sets it up by hand, with the collector. It is not part of this repository.
+- Collector: one gateway collector in that LXC. Tatl host and worker export OTLP straight to it. No sidecar in the Tatl LXC now. A sidecar can become an installer option later.
+- Scope: health, usage, pipeline steps, external calls, client.
+
+Setup:
+- Host and worker use the OpenTelemetry .NET SDK and export OTLP (`src/Tatl.Adapters/TatlTelemetryExtensions.cs`). Built-in instrumentation: HttpClient, runtime, Npgsql. Custom: the `Tatl` meter and activity source (`TatlTelemetry`).
+- Config uses the standard `OTEL_*` environment variables. The Proxmox installer writes them (`deploy/proxmox/README.md`). No endpoint means telemetry is off: no provider exists.
+- Titles, file names, attendees, tags, transcripts, prompts and Claude error text never go into metric labels or span attributes. Recording ids go only into logs and span attributes, never into metric labels. Identity is only `(provider, userId)`.
+- Names follow `tatl.<area>.<name>`. Units are UCUM: `s`, `By`, `1`, or a `{annotation}` for a count. `USD` is the one currency code. A test lists every instrument and checks name and unit (`TelemetryCatalogTests`). Label names are checked against a forbidden list (`MeterCapture`).
+
+Signals (labels in brackets; every label has a fixed set of values):
+- Pipeline: `tatl.step.duration` (s) [step, outcome, reason]; `tatl.job.lease_expired` ({lease}); `tatl.job.attempts` ({attempt}); `tatl.queue.pending` ({job}); `tatl.queue.oldest_pending_age` (s); `tatl.recordings.stuck` ({recording}); `tatl.artifacts.bytes` (By).
+- Claude: `tatl.claude.duration` (s) [step, model, result]; `tatl.claude.tokens` ({token}) [type]; `tatl.claude.cost_usd` (USD) [step, model].
+- Speech: `tatl.speech.duration` (s) [result]; `tatl.speech.audio_seconds` (s); `tatl.speech.errors` ({error}) [reason].
+- Usage: `tatl.recordings.created` ({recording}) [source]; `tatl.recordings.done` ({recording}) [output_type]; `tatl.recordings.deleted` ({recording}); `tatl.recordings.retried` ({recording}); `tatl.audio.seconds` (s); `tatl.details.auto_confirmed` ({recording}); `tatl.questions.asked` ({question}) [kind]; `tatl.questions.answered` ({question}) [result]; `tatl.questions.skip_all` ({recording}); `tatl.speakers.labels` ({speaker}) [result]; `tatl.speakers.ask_again` ({speaker}); `tatl.state.duration` (s) [state]; `tatl.recording.time_to_done` (s).
+- Health: `tatl.health.db` (1); `tatl.health.worker` (1); `tatl.health.worker.heartbeat_age` (s).
+- Client: `tatl.client.errors` ({error}) [kind]; `tatl.client.sessions` ({session}) [version].
+- Spans: `tatl.step`, with attributes `tatl.step`, `tatl.recording.id`, `tatl.outcome`, `tatl.reason`.
+- Built-in: HTTP server and client, .NET runtime and Npgsql metrics and traces.
+
+Not built: host metrics, log files and Postgres server metrics (they need a sidecar), and a sidecar installer option.
+
 ## Hosting and stack
 
 Decided (owner, 2026-12-02): .NET host and worker, port the pipeline to .NET. Same stack as Squirrel.

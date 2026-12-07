@@ -15,8 +15,8 @@ public static partial class TatlClientTelemetry
     public const int MaxBody = 2048;
     public const int MaxPerMinute = 30;
     private static readonly string[] ErrorKinds = ["error", "rejection", "outbox_stuck"];
-    private static readonly Counter<long> Errors = TatlTelemetry.Meter.CreateCounter<long>("tatl.client.errors", description: "Client-side errors reported by the PWA");
-    private static readonly Counter<long> Sessions = TatlTelemetry.Meter.CreateCounter<long>("tatl.client.sessions", description: "PWA page loads by app version");
+    private static readonly Counter<long> Errors = TatlTelemetry.Meter.CreateCounter<long>("tatl.client.errors", "{error}", description: "Client-side errors reported by the PWA");
+    private static readonly Counter<long> Sessions = TatlTelemetry.Meter.CreateCounter<long>("tatl.client.sessions", "{session}", description: "PWA page loads by app version");
     // shortcut: in-memory window per signed-in user, lost on restart; fine for one host.
     private static readonly ConcurrentDictionary<string, (long Window, int Count)> Windows = new();
 
