@@ -7,17 +7,17 @@ public static class UsageMetrics
 {
     private static readonly Meter M = TatlTelemetry.Meter;
 
-    public static readonly Counter<long> RecordingsCreated = M.CreateCounter<long>("tatl.recordings.created");
-    public static readonly Counter<long> RecordingsDone = M.CreateCounter<long>("tatl.recordings.done");
-    public static readonly Counter<long> RecordingsDeleted = M.CreateCounter<long>("tatl.recordings.deleted");
-    public static readonly Counter<long> RecordingsRetried = M.CreateCounter<long>("tatl.recordings.retried");
+    public static readonly Counter<long> RecordingsCreated = M.CreateCounter<long>("tatl.recordings.created", "{recording}");
+    public static readonly Counter<long> RecordingsDone = M.CreateCounter<long>("tatl.recordings.done", "{recording}");
+    public static readonly Counter<long> RecordingsDeleted = M.CreateCounter<long>("tatl.recordings.deleted", "{recording}");
+    public static readonly Counter<long> RecordingsRetried = M.CreateCounter<long>("tatl.recordings.retried", "{recording}");
     public static readonly Counter<double> AudioSeconds = M.CreateCounter<double>("tatl.audio.seconds", "s");
-    public static readonly Counter<long> DetailsAutoConfirmed = M.CreateCounter<long>("tatl.details.auto_confirmed");
-    public static readonly Counter<long> QuestionsAsked = M.CreateCounter<long>("tatl.questions.asked");
-    public static readonly Counter<long> QuestionsAnswered = M.CreateCounter<long>("tatl.questions.answered");
-    public static readonly Counter<long> QuestionsSkipAll = M.CreateCounter<long>("tatl.questions.skip_all");
-    public static readonly Counter<long> SpeakerLabels = M.CreateCounter<long>("tatl.speakers.labels");
-    public static readonly Counter<long> SpeakersAskAgain = M.CreateCounter<long>("tatl.speakers.ask_again");
+    public static readonly Counter<long> DetailsAutoConfirmed = M.CreateCounter<long>("tatl.details.auto_confirmed", "{recording}");
+    public static readonly Counter<long> QuestionsAsked = M.CreateCounter<long>("tatl.questions.asked", "{question}");
+    public static readonly Counter<long> QuestionsAnswered = M.CreateCounter<long>("tatl.questions.answered", "{question}");
+    public static readonly Counter<long> QuestionsSkipAll = M.CreateCounter<long>("tatl.questions.skip_all", "{recording}");
+    public static readonly Counter<long> SpeakerLabels = M.CreateCounter<long>("tatl.speakers.labels", "{speaker}");
+    public static readonly Counter<long> SpeakersAskAgain = M.CreateCounter<long>("tatl.speakers.ask_again", "{speaker}");
     public static readonly Histogram<double> StateDuration = M.CreateHistogram<double>("tatl.state.duration", "s");
     public static readonly Histogram<double> TimeToDone = M.CreateHistogram<double>("tatl.recording.time_to_done", "s");
 

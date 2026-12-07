@@ -16,8 +16,8 @@ public static class TatlHealth
 
     public static void AddTatlHealth(this WebApplicationBuilder builder)
     {
-        TatlTelemetry.Meter.CreateObservableGauge("tatl.health.db", () => db, description: "1 when the database answers, else 0");
-        TatlTelemetry.Meter.CreateObservableGauge("tatl.health.worker", () => worker, description: "1 when the worker heartbeat is fresh, else 0");
+        TatlTelemetry.Meter.CreateObservableGauge("tatl.health.db", () => db, "1", description: "1 when the database answers, else 0");
+        TatlTelemetry.Meter.CreateObservableGauge("tatl.health.worker", () => worker, "1", description: "1 when the worker heartbeat is fresh, else 0");
         TatlTelemetry.Meter.CreateObservableGauge("tatl.health.worker.heartbeat_age", () => age, "s", "Seconds since the newest worker heartbeat, -1 when none");
     }
 

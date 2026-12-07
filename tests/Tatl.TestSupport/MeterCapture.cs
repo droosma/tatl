@@ -7,7 +7,7 @@ public sealed record Measurement(string Instrument, double Value, IReadOnlyDicti
 /// <summary>Collects every measurement that the Tatl meter reports while it lives.</summary>
 public sealed class MeterCapture : IDisposable
 {
-    public static readonly string[] ForbiddenLabels = ["title", "attendee", "file", "recording"];
+    public static readonly string[] ForbiddenLabels = ["title", "attendee", "file", "recording", "tag", "transcript", "prompt", "message", "error", "text", "name", "email", "user", "id"];
 
     private readonly MeterListener listener = new();
     private readonly List<Measurement> items = [];

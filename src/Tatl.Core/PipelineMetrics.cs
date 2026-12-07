@@ -11,14 +11,14 @@ namespace Tatl.Core;
 public static class PipelineMetrics
 {
     public static readonly Histogram<double> StepDuration = TatlTelemetry.Meter.CreateHistogram<double>("tatl.step.duration", "s");
-    public static readonly Counter<long> LeaseExpired = TatlTelemetry.Meter.CreateCounter<long>("tatl.job.lease_expired");
-    public static readonly Histogram<int> JobAttempts = TatlTelemetry.Meter.CreateHistogram<int>("tatl.job.attempts");
+    public static readonly Counter<long> LeaseExpired = TatlTelemetry.Meter.CreateCounter<long>("tatl.job.lease_expired", "{lease}");
+    public static readonly Histogram<int> JobAttempts = TatlTelemetry.Meter.CreateHistogram<int>("tatl.job.attempts", "{attempt}");
     public static readonly Histogram<double> ClaudeDuration = TatlTelemetry.Meter.CreateHistogram<double>("tatl.claude.duration", "s");
-    public static readonly Counter<long> ClaudeTokens = TatlTelemetry.Meter.CreateCounter<long>("tatl.claude.tokens");
+    public static readonly Counter<long> ClaudeTokens = TatlTelemetry.Meter.CreateCounter<long>("tatl.claude.tokens", "{token}");
     public static readonly Counter<double> ClaudeCost = TatlTelemetry.Meter.CreateCounter<double>("tatl.claude.cost_usd", "USD");
     public static readonly Histogram<double> SpeechDuration = TatlTelemetry.Meter.CreateHistogram<double>("tatl.speech.duration", "s");
     public static readonly Counter<double> SpeechAudio = TatlTelemetry.Meter.CreateCounter<double>("tatl.speech.audio_seconds", "s");
-    public static readonly Counter<long> SpeechErrors = TatlTelemetry.Meter.CreateCounter<long>("tatl.speech.errors");
+    public static readonly Counter<long> SpeechErrors = TatlTelemetry.Meter.CreateCounter<long>("tatl.speech.errors", "{error}");
 
     private static KeyValuePair<string, object?> Tag(string key, object value) => new(key, value);
 
