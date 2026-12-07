@@ -26,6 +26,7 @@ export const SHELL_FILES = [
   '/lib/date-groups.js',
   '/lib/index-boot.js',
   '/lib/index-page.js',
+  '/lib/labels.js',
   '/lib/list-filter.js',
   '/lib/live.js',
   '/lib/outbox.js',
