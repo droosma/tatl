@@ -14,3 +14,43 @@ export function mountFairy(host, { size = 64, pose = 'idle' } = {}) {
   host.replaceChildren(el);
   return { el, setPose, wings: { up: el.querySelector('.wing-up'), down: el.querySelector('.wing-down') } };
 }
+
+const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const SPARKS = 8;
+
+/**
+ * One-shot celebration. 'caught': el is an add card with data-file; a chip flies to its fairy, sparks burst, the edge glows.
+ * 'saved': el is the button; a tiny fairy crosses it, then it reads "Saved". The class goes on animationend of the el's own
+ * keyframes (celebrate-<kind>). Reduced motion: no class, the end state shows at once.
+ */
+export function celebrate(kind, el) {
+  const extras = [];
+  if (kind === 'saved') {
+    el.dataset.label ??= el.textContent;
+    el.textContent = '\u2713 Saved';
+    setTimeout(() => { el.textContent = el.dataset.label; delete el.dataset.label; }, 2500);
+  } else {
+    el.dataset.caught = '';
+  }
+  if (reduced()) return;
+  if (kind === 'caught') {
+    const host = el.querySelector('.fairy-host');
+    const chip = Object.assign(document.createElement('span'), { className: 'chip-fly', textContent: el.dataset.file ?? '' });
+    extras.push(chip, ...Array.from({ length: SPARKS }, (_, i) => {
+      const s = Object.assign(document.createElement('span'), { className: 'spark' });
+      s.style.setProperty('--a', `${(360 / SPARKS) * i}deg`);
+      return s;
+    }));
+    el.append(chip);
+    host.append(...extras.slice(1));
+  }
+  const name = `celebrate-${kind}`;
+  const done = (e) => {
+    if (e.animationName !== name) return;
+    el.removeEventListener('animationend', done);
+    el.classList.remove(name);
+    for (const x of extras) x.remove();
+  };
+  el.addEventListener('animationend', done);
+  el.classList.add(name);
+}
