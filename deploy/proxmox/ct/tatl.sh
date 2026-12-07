@@ -29,6 +29,7 @@ var_gateway="${var_gateway:-}"
 var_backup="${var_backup:-ask}"                   # yes | no | ask
 var_backup_storage="${var_backup_storage:-local}"
 var_backup_schedule="${var_backup_schedule:-03:00}"
+var_otel_endpoint="${var_otel_endpoint:-}"       # OTLP endpoint, for example http://192.168.1.60:4318. Empty: telemetry off
 
 DRY_RUN=0
 TARBALL=""
@@ -53,7 +54,7 @@ pve() {
 usage() {
     echo "usage: var_ctid=<id> tatl.sh --tarball <file> [--dry-run]"
     echo "       tatl.sh --update <ctid> --tarball <file> [--dry-run]"
-    echo "Overrides: var_ctid (required) var_cpu var_ram var_swap var_disk var_version var_storage var_bridge var_net var_gateway var_backup ..."
+    echo "Overrides: var_ctid (required) var_cpu var_ram var_swap var_disk var_version var_storage var_bridge var_net var_gateway var_backup var_otel_endpoint ..."
     exit "${1:-0}"
 }
 
@@ -104,10 +105,13 @@ ask_config() {
     prompt TATL_ALLOWED_USERS "Allowed users, provider:userId comma-separated (empty: nobody can log in)"
     prompt TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)"
     if [ -n "$TATL_GH_CLIENT_ID" ]; then prompt TATL_GH_CLIENT_SECRET "GitHub client secret" "" secret; fi
+    TATL_OTLP_ENDPOINT="${TATL_OTLP_ENDPOINT:-$var_otel_endpoint}"
+    prompt TATL_OTLP_ENDPOINT "OTLP endpoint, for example http://192.168.1.60:4318 (empty = off)"
+    if [ -n "$TATL_OTLP_ENDPOINT" ]; then prompt TATL_OTLP_HEADERS "OTLP headers, for example Authorization=Bearer ... (empty = none)" "" secret; fi
     if [ -z "$TATL_HOSTNAME" ] || [ -z "$TATL_NGINX_IP" ]; then die "TATL_HOSTNAME and TATL_NGINX_IP are required"; fi
     (
         umask 077
-        for var in TATL_HOSTNAME TATL_NGINX_IP TATL_PORT TATL_ALLOWED_USERS TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_CLAUDE_VERSION; do
+        for var in TATL_HOSTNAME TATL_NGINX_IP TATL_PORT TATL_ALLOWED_USERS TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_OTLP_ENDPOINT TATL_OTLP_HEADERS TATL_CLAUDE_VERSION; do
             printf "%s=%q\n" "$var" "${!var:-}"
         done > "$WORK/answers"
     )
