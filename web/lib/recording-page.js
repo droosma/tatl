@@ -1,4 +1,4 @@
-import { viewModel, stateView, fileLinks, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, joinLine, splitLine, formatWhen, pose } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -32,10 +32,11 @@ const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'l
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
-let timer, retryConfirm;
+let timer, retryConfirm, currentView = {};
 const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
 const renderStatus = (r) => {
   const vm = viewModel(r);
+  currentView = r;
   $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
   const p = pose(vm);
   $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
@@ -200,9 +201,12 @@ const showQuestions = async (on) => {
   if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
   const { questions } = await res.json();
   if (transcriptLines === undefined) {
+    transcriptLines = null;
     try {
-      const t = await fetch(url() + '/artifacts/transcript.corrected.txt');
-      transcriptLines = t.ok ? (await t.text()).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : null;
+      for (const name of contextTranscript(currentView)) {
+        const t = await fetch(url() + '/artifacts/' + name);
+        if (t.ok) { transcriptLines = (await t.text()).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'); break; }
+      }
     } catch { transcriptLines = null; }
   }
   questionCount = questions.length;
