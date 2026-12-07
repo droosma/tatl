@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
+using Tatl.TestSupport;
 
 namespace Tatl.Host.Tests;
 
@@ -116,6 +117,7 @@ public sealed class MemoryRecordings : IRecordingRepository
     }
 }
 
+[Collection("UsageMetrics")]
 public class UploadTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "tatl-test-" + Guid.NewGuid().ToString("N"));
@@ -149,12 +151,13 @@ public class UploadTests : IDisposable
     private static HttpRequestMessage Tus(HttpMethod method, string url) =>
         new(method, url) { Headers = { { "Tus-Resumable", "1.0.0" } } };
 
-    private static async Task<string> Create(HttpClient client, int length, string fileName)
+    private static async Task<string> Create(HttpClient client, int length, string fileName, string? source = null)
     {
         var request = Tus(HttpMethod.Post, "/api/uploads");
         request.Headers.Add("Upload-Length", length.ToString());
         request.Headers.Add("Upload-Metadata",
-            $"filename {Convert.ToBase64String(Encoding.UTF8.GetBytes(fileName))},filetype {Convert.ToBase64String("audio/mp4"u8.ToArray())}");
+            $"filename {Convert.ToBase64String(Encoding.UTF8.GetBytes(fileName))},filetype {Convert.ToBase64String("audio/mp4"u8.ToArray())}"
+            + (source is null ? "" : $",source {Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}"));
         var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return response.Headers.Location!.ToString();
@@ -322,6 +325,18 @@ public class UploadTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NoContent, last.StatusCode);
         Assert.True(recordings.Items.ContainsKey(Guid.Parse(last.Headers.GetValues("X-Tatl-Recording").Single())));
+    }
+
+    [Fact]
+    public async Task Created_counter_has_the_share_and_file_source()
+    {
+        using var metrics = new MetricCapture();
+        var client = await SignedIn(this, "1");
+        var data = Bytes(10);
+        foreach (var source in new string?[] { "share", "file", null, "other" })
+            await Patch(client, await Create(client, data.Length, $"m{source}.m4a", source), data, 0, 10);
+        Assert.Equal(1, metrics.Sum("tatl.recordings.created", "source", "share"));
+        Assert.Equal(3, metrics.Sum("tatl.recordings.created", "source", "file"));
     }
 
     [Fact]

@@ -7,10 +7,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
+using Tatl.TestSupport;
 using Tatl.Pipeline;
 
 namespace Tatl.Host.Tests;
 
+[Collection("UsageMetrics")]
 public class QuestionsApiTests : IDisposable
 {
     private const string Draft = "# Summary\n\nText.\n\n## Clarification Questions\n\n1. [MATERIAL] Who owns X (L0002)?\n2. [MATERIAL] Is Y approved?\n";
@@ -59,6 +61,21 @@ public class QuestionsApiTests : IDisposable
         new(JsonSerializer.Serialize(new { answers }), Encoding.UTF8, "application/json");
 
     private string AnswersPath(Recording r) => store.LocalPath(r.Tenant, r.Id, "answers.json");
+
+    [Theory]
+    [InlineData("Yes", "weet ik niet", "", 1, 1, 1, 0)]
+    [InlineData("", " ", null, 0, 0, 3, 1)]
+    public async Task Answers_post_counts_answered_unknown_and_skipped(string a, string b, string? c, int answered, int unknown, int skipped, int skipAll)
+    {
+        const string draft = "# S\n\n## Clarification Questions\n\n1. [MATERIAL] Q1?\n2. [TERM] Q2?\n3. [IDENTITY] Q3?\n";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", draft), ("transcript.corrected.txt", Transcript));
+        using var metrics = new MetricCapture();
+        Assert.Equal(HttpStatusCode.Accepted, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/answers", Json(a, b, c))).StatusCode);
+        Assert.Equal(answered, metrics.Sum("tatl.questions.answered", "result", "answered"));
+        Assert.Equal(unknown, metrics.Sum("tatl.questions.answered", "result", "unknown"));
+        Assert.Equal(skipped, metrics.Sum("tatl.questions.answered", "result", "skipped"));
+        Assert.Equal(skipAll, metrics.Of("tatl.questions.skip_all").Count);
+    }
 
     [Fact]
     public async Task Get_questions_returns_marked_questions_with_context()

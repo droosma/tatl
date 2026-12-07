@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tatl.Adapters\Tatl.Adapters.csproj" />
+    <ProjectReference Include="..\Tatl.TestSupport\Tatl.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

@@ -69,7 +69,7 @@ public sealed class PostgresJobQueue(TatlDbContext db) : IJobQueue
                 UPDATE pipeline_jobs SET status = 'Failed', failure_reason = 'internal', lease_token = NULL, lease_expires_at = NULL
                 WHERE status = 'Leased' AND lease_expires_at < now() AND attempts >= {MaxAttempts}
                 RETURNING provider, user_id, recording_id)
-            UPDATE recordings r SET state = 'Failed', failure_reason = 'internal'
+            UPDATE recordings r SET state = 'Failed', failure_reason = 'internal', state_changed_at = now()
             FROM dead d WHERE r.id = d.recording_id AND r.provider = d.provider AND r.user_id = d.user_id
             """, ct);
         var rows = await db.Database.SqlQuery<LeasedRow>($"""

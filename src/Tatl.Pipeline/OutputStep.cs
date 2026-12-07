@@ -96,6 +96,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         }
 
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, DraftArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(state.Audited!)), ctx.Ct);
+        foreach (var q in OutputText.ExtractQuestionItems(state.Audited!)) UsageMetrics.Count(UsageMetrics.QuestionsAsked, "kind", q.Kind);
         return new StepResult(DraftArtifact);
     }
 

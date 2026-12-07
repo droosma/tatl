@@ -4,9 +4,11 @@ using System.Text.Json;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
 using Tatl.Pipeline;
+using Tatl.TestSupport;
 
 namespace Tatl.Pipeline.Tests;
 
+[Collection("UsageMetrics")]
 public class TranscribeTests
 {
     private const string Key = "super-secret-key-1234";
@@ -123,6 +125,15 @@ public class TranscribeTests
         Assert.Equal(["nl-NL", "en-US"], def.RootElement.GetProperty("locales").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal("[Guest-1]: Hello.\n[Guest-2]: Hi.\n[Unknown]: Bye.\n", Encoding.UTF8.GetString(store.Files["transcript.raw.txt"]));
         Assert.Equal(RecordingState.Done, store.Rec!.State);
+    }
+
+    [Fact]
+    public async Task The_audio_length_is_counted_in_seconds()
+    {
+        using var metrics = new MetricCapture();
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)), seconds: 100);
+        await Runner(step, store).Run(rec, default);
+        Assert.Equal(100, Assert.Single(metrics.Of("tatl.audio.seconds")).Value);
     }
 
     [Fact]

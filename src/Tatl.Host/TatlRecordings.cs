@@ -205,6 +205,11 @@ public static class TatlRecordings
                 .Select(p => new AnswerItem(WithContext(p.First, transcript), p.Second!.Trim())).ToList();
             await artifacts.Write(tenant, id, FinalizeStep.AnswersArtifact,
                 new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items))), ct);
+            var unknown = answers.Count(a => !string.IsNullOrWhiteSpace(a) && OutputText.IsUnknownAnswer(a));
+            UsageMetrics.Count(UsageMetrics.QuestionsAnswered, "result", "answered", items.Count);
+            UsageMetrics.Count(UsageMetrics.QuestionsAnswered, "result", "unknown", unknown);
+            UsageMetrics.Count(UsageMetrics.QuestionsAnswered, "result", "skipped", answers.Count - items.Count - unknown);
+            if (answers.Count > 0 && items.Count == 0 && unknown == 0) UsageMetrics.QuestionsSkipAll.Add(1);
             return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
         });
 
@@ -216,6 +221,7 @@ public static class TatlRecordings
             if (!await repository.Delete(tenant, id, context.RequestAborted)) return Results.NotFound();
             try { await artifacts.DeleteAll(tenant, id, CancellationToken.None); }
             catch (Exception e) { logger.LogError(e, "Could not delete the artifact folder of recording {Recording}", id); }
+            UsageMetrics.RecordingsDeleted.Add(1);
             return Results.NoContent();
         });
 
@@ -251,7 +257,9 @@ public static class TatlRecordings
                 && !await OutputOutdated(recording, artifacts, types, context.RequestAborted)
                 && !await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted))
                 return Results.Conflict();
-            return await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted) ? Results.Accepted() : Results.Conflict();
+            if (!await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted)) return Results.Conflict();
+            UsageMetrics.RecordingsRetried.Add(1);
+            return Results.Accepted();
         });
 
         MapCorrections(group);
@@ -414,7 +422,9 @@ public static class TatlRecordings
             if (post?.Label is null || !labels.Contains(post.Label) || post.Lines is not { Count: > 0 and <= MaxAskLines }) return Results.BadRequest();
             if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
             await WriteJson(recording, SpeakersStep.AskArtifact, new SpeakerAsk(post.Label, post.Lines), artifacts, ct);
-            return await repository.TryMarkQueuedForRetry(tenant, id, ct) ? Results.Accepted() : Results.Conflict();
+            if (!await repository.TryMarkQueuedForRetry(tenant, id, ct)) return Results.Conflict();
+            UsageMetrics.SpeakersAskAgain.Add(1);
+            return Results.Accepted();
         });
 
         group.MapPost("/{id:guid}/speakers", async (Guid id, SpeakersPost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
@@ -423,12 +433,12 @@ public static class TatlRecordings
             if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             if (await ReadTranscript(recording, artifacts, ct) is not var (_, labels)) return Results.Conflict();
             if (post?.Names is not { } names || names.Any(n => !labels.Contains(n.Key) || (n.Value is not null && !recording.Attendees.Contains(n.Value)))) return Results.BadRequest();
-            return await SaveMap(recording, names, repository, artifacts, ct);
+            return await SaveMap(recording, names, labels, repository, artifacts, ct);
         });
 
         group.MapPost("/{id:guid}/speakers/skip", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
-                ? await SaveMap(recording, [], repository, artifacts, context.RequestAborted) : Results.NotFound());
+                ? await SaveMap(recording, [], (await ReadTranscript(recording, artifacts, context.RequestAborted))?.Labels ?? [], repository, artifacts, context.RequestAborted) : Results.NotFound());
 
         // The step ran before (a record exists). Its saved map and proposals stay, so the owner edits them.
         group.MapPost("/{id:guid}/speakers/reopen", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IStepStore? steps) =>
@@ -441,11 +451,17 @@ public static class TatlRecordings
         });
     }
 
-    private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
+    private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IReadOnlyCollection<string> labels, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
     {
         if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
         await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
-        return await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct) ? Results.Accepted() : Results.Conflict();
+        var proposals = await ReadJson<List<SpeakerProposal>>(recording, SpeakersStep.ProposalArtifact, artifacts, ct) ?? [];
+        if (!await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct)) return Results.Conflict();
+        // The labels come from the transcript, so a skip counts every label as skipped.
+        foreach (var label in labels)
+            UsageMetrics.Count(UsageMetrics.SpeakerLabels, "result", !names.TryGetValue(label, out var name) ? "skipped"
+                : name is null ? "not_attendee" : proposals.Any(p => p.Label == label && p.Attendee == name) ? "kept" : "changed");
+        return Results.Accepted();
     }
 
     private static Task WriteJson<T>(Recording recording, string name, T value, IArtifactStore artifacts, CancellationToken ct) =>

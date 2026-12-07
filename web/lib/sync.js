@@ -14,8 +14,8 @@ export const recordingApi = (send) => ({
  * The tus metadata of one outbox record. A joined file is part 1 (the lead: a normal upload that waits for Save) or part N (needs the lead's recording id).
  * Returns null while the lead is not uploaded yet.
  */
-export async function uploadMetadata({ file, join }, outbox) {
-  const base = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified) };
+export async function uploadMetadata({ file, join, source }, outbox) {
+  const base = { filename: file.name, filetype: file.type, lastModified: String(file.lastModified), source: source === 'share' ? 'share' : 'file' };
   if (!join) return base;
   if (join.part === 1) return { ...base, join: '1' };
   const lead = await outbox.get(join.lead);
