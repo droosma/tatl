@@ -18,7 +18,10 @@ public interface IClaudeCli
 
 public enum ClaudeResultKind { Success, AuthFailure, QuotaLimit, Error }
 
-public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Truncated, string? ErrorDetail)
+/// <summary>Usage fields of the CLI JSON: usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens and total_cost_usd.</summary>
+public sealed record ClaudeUsage(long Input, long Output, long Cache, double? CostUsd);
+
+public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Truncated, string? ErrorDetail, ClaudeUsage? Usage = null)
 {
     private static readonly string[] AuthMarkers = ["not logged in", "please run /login", "invalid api key", "authentication_error", "oauth token has expired"];
     private static readonly string[] QuotaMarkers = ["rate limit", "usage limit", "quota", "limit reached", "too many requests"];
@@ -38,13 +41,21 @@ public sealed record ClaudeResult(ClaudeResultKind Kind, string? Text, bool Trun
             if (status == 429 || type == "rate_limit_error") return Fail(ClaudeResultKind.QuotaLimit, detail);
             if (isError || output.ExitCode != 0) return Fail(ClaudeResultKind.Error, detail);
             // shortcut: stop_reason == "max_tokens" is an assumption; task corr.live checks it against the real CLI.
-            return new ClaudeResult(ClaudeResultKind.Success, text, Str(json, "stop_reason") == "max_tokens", null);
+            return new ClaudeResult(ClaudeResultKind.Success, text, Str(json, "stop_reason") == "max_tokens", null, UsageOf(json));
         }
         // Stdout may hold transcript text, so only stderr is read for markers.
         var err = output.Stderr.ToLowerInvariant();
         var kind = AuthMarkers.Any(err.Contains) ? ClaudeResultKind.AuthFailure
             : QuotaMarkers.Any(err.Contains) ? ClaudeResultKind.QuotaLimit : ClaudeResultKind.Error;
         return Fail(kind, $"exit code {output.ExitCode}, stdout is not JSON");
+    }
+
+    private static ClaudeUsage? UsageOf(JsonElement json)
+    {
+        var cost = json.TryGetProperty("total_cost_usd", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetDouble() : (double?)null;
+        if (!json.TryGetProperty("usage", out var u) || u.ValueKind != JsonValueKind.Object) return cost is null ? null : new ClaudeUsage(0, 0, 0, cost);
+        long N(string name) => u.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : 0;
+        return new ClaudeUsage(N("input_tokens"), N("output_tokens"), N("cache_creation_input_tokens") + N("cache_read_input_tokens"), cost);
     }
 
     // The detail never holds CLI output: stdout can echo the transcript and stderr can echo the token.

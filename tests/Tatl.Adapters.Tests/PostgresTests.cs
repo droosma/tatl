@@ -7,6 +7,8 @@ using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.TestSupport;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -251,6 +253,54 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         Assert.Equal(["Ann"], (await repository.Get(a, one.Id, default))!.Attendees);
         Assert.Empty((await repository.Get(a, two.Id, default))!.Attendees);
         Assert.Equal(["x"], (await repository.Get(b, other.Id, default))!.Tags);
+    }
+
+    [Fact]
+    public async Task Queue_gauges_show_pending_jobs_oldest_age_and_stuck_recordings()
+    {
+        using var services = Services();
+        await Migrate();
+        var tenant = new TenantId("github", "1");
+        await AddRecording(RecordingState.Transcribing); // running, no job: stuck
+        await new PostgresJobQueue(NewDb()).Enqueue(tenant, Guid.NewGuid(), default);
+        await new PostgresJobQueue(NewDb()).Enqueue(tenant, Guid.NewGuid(), default);
+        await Task.Delay(50);
+        var root = Directory.CreateTempSubdirectory("tatl-gauges-").FullName;
+        await File.WriteAllBytesAsync(Path.Combine(root, "a.bin"), new byte[1234]);
+        try
+        {
+            using var capture = new MeterCapture();
+            var gauges = new PipelineGauges(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new TatlStorageOptions { DataRoot = root }));
+            await gauges.Sample(default);
+            capture.Observe();
+
+            // The meter is static: take the newest gauge of each name.
+            double Last(string name) => capture.Of(name).Last().Value;
+            Assert.Equal(2, Last("tatl.queue.pending"));
+            Assert.True(Last("tatl.queue.oldest_pending_age") > 0);
+            Assert.Equal(1, Last("tatl.recordings.stuck"));
+            Assert.Equal(1234, Last("tatl.artifacts.bytes"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Expired_lease_and_finish_are_measured()
+    {
+        using var services = Services();
+        await Migrate();
+        var tenant = new TenantId("github", "1");
+        await new PostgresJobQueue(NewDb()).Enqueue(tenant, Guid.NewGuid(), default);
+        using var capture = new MeterCapture();
+        await new PostgresJobQueue(NewDb()).Lease(TimeSpan.FromMilliseconds(50), default);
+        await Task.Delay(200);
+        var again = (await new PostgresJobQueue(NewDb()).Lease(TimeSpan.FromMinutes(1), default))!;
+        await new PostgresJobQueue(NewDb()).Complete(again, default);
+
+        Assert.Equal(1, Assert.Single(capture.Of("tatl.job.lease_expired")).Value);
+        var attempts = Assert.Single(capture.Of("tatl.job.attempts"));
+        Assert.Equal((2, "Done"), ((int)attempts.Value, attempts.Tags["status"]));
+        capture.AssertNoForbiddenLabels();
     }
 
     [Fact]

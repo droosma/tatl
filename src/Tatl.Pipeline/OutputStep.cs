@@ -62,7 +62,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var state = await LoadState(ctx, fingerprint, chunks.Count);
         var subject = Header(rec);
 
-        Task<ModelReply> Ask(string system, string request, string stdin) => claude.Ask(system, request, model, stdin, token, timeout, ctx.Ct);
+        Task<ModelReply> Ask(string system, string request, string stdin) => claude.Ask(PipelineSteps.Output, system, request, model, stdin, token, timeout, ctx.Ct);
 
         for (var i = state.Ledgers.Count; i < chunks.Count; i++)
         {

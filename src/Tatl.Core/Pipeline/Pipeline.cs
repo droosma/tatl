@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Tatl.Core.Pipeline;
@@ -89,33 +90,62 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 recording = fresh;
                 var ctx = new StepContext(recording, artifacts, ct, await recordings.Parts(recording.Tenant, recording.Id, ct));
                 if (!await step.Applies(ctx)) continue;
-                var fingerprint = await step.Fingerprint(ctx);
-                if (!rerun && await store.Get(recording.Tenant, recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
-                    && await ArtifactExists(recording, done.ArtifactName, ct))
+                using var activity = TatlTelemetry.Source.StartActivity("tatl.step");
+                activity?.SetTag("tatl.step", step.Name);
+                activity?.SetTag("tatl.recording.id", recording.Id.ToString());
+                var started = Stopwatch.GetTimestamp();
+                string? outcome = "ok"; // null: the worker stopped the run, which is no step result
+                var reason = "";
+                try
                 {
-                    logger?.LogInformation("Recording {Recording}: step {Step} skipped, artifact {Artifact} is still valid", recording.Id, step.Name, done.ArtifactName);
-                    continue;
-                }
+                    var fingerprint = await step.Fingerprint(ctx);
+                    if (!rerun && await store.Get(recording.Tenant, recording.Id, step.Name, ct) is { } done && (done.Fingerprint == fingerprint || done.Fingerprint == fingerprint + StepRecord.AcceptedSuffix)
+                        && await ArtifactExists(recording, done.ArtifactName, ct))
+                    {
+                        logger?.LogInformation("Recording {Recording}: step {Step} skipped, artifact {Artifact} is still valid", recording.Id, step.Name, done.ArtifactName);
+                        outcome = "skipped";
+                        continue;
+                    }
 
-                rerun = true;
-                logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
-                recording = await SetState(recording, step.RunningState, null, null, ct);
-                var result = await step.Run(ctx with { Recording = recording });
-                if (await recordings.Get(recording.Tenant, recording.Id, ct) is null)
+                    rerun = true;
+                    logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
+                    recording = await SetState(recording, step.RunningState, null, null, ct);
+                    var result = await step.Run(ctx with { Recording = recording });
+                    if (await recordings.Get(recording.Tenant, recording.Id, ct) is null)
+                    {
+                        // Deleted during the step: the step may have written the folder again, so remove it.
+                        logger?.LogInformation("Recording {Recording}: deleted while step {Step} ran, stopping", recording.Id, step.Name);
+                        await artifacts.DeleteAll(recording.Tenant, recording.Id, CancellationToken.None);
+                        return;
+                    }
+
+                    if (result.WaitIn is { } wait)
+                    {
+                        await SetState(recording, wait, null, null, ct);
+                        return;
+                    }
+
+                    await store.Put(recording.Tenant, new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    // Deleted during the step: the step may have written the folder again, so remove it.
-                    logger?.LogInformation("Recording {Recording}: deleted while step {Step} ran, stopping", recording.Id, step.Name);
-                    await artifacts.DeleteAll(recording.Tenant, recording.Id, CancellationToken.None);
-                    return;
+                    outcome = null;
+                    throw;
                 }
-
-                if (result.WaitIn is { } wait)
+                catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
                 {
-                    await SetState(recording, wait, null, null, ct);
-                    return;
+                    (outcome, reason) = PipelineMetrics.OutcomeOf(e);
+                    throw;
                 }
-
-                await store.Put(recording.Tenant, new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
+                finally
+                {
+                    if (outcome is not null)
+                    {
+                        activity?.SetTag("tatl.outcome", outcome);
+                        activity?.SetTag("tatl.reason", reason);
+                        PipelineMetrics.Step(step.Name, outcome, reason, Stopwatch.GetElapsedTime(started));
+                    }
+                }
             }
 
             await SetState(recording, RecordingState.Done, null, null, ct);

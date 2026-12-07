@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.TestSupport;
 
 namespace Tatl.Core.Tests;
 
@@ -100,6 +101,42 @@ public class PipelineTests
     }
 
     private Task Run() => new PipelineRunner([a, b], store, artifacts, repo).Run(repo.Items[recording.Id], default);
+
+    [Fact]
+    public async Task Every_step_run_is_measured_with_outcome_and_reason()
+    {
+        using var capture = new MeterCapture();
+        using var spans = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = src => src.Name == "Tatl",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
+        };
+        var stopped = new List<System.Diagnostics.Activity>();
+        spans.ActivityStopped = stopped.Add;
+        System.Diagnostics.ActivitySource.AddActivityListener(spans);
+
+        await Run();                                                  // a ok, b ok
+        await Run();                                                  // a skipped, b skipped
+        b.Fingerprint1 = "v2";
+        b.Throw = new PipelineFailure(FailureCode.SpeechUnavailable, "down");
+        await Assert.ThrowsAsync<PipelineFailure>(Run);              // a skipped, b failed
+        b.Throw = new PipelineBlocked(FailureCode.ClaudeAuth, "token");
+        await Assert.ThrowsAsync<PipelineBlocked>(Run);              // a skipped, b blocked
+
+        var rows = capture.Of("tatl.step.duration").Select(m => (m.Tags["step"], m.Tags["outcome"], m.Tags["reason"])).ToList();
+        Assert.Equal(
+        [
+            ("a", "ok", ""), ("b", "ok", ""),
+            ("a", "skipped", ""), ("b", "skipped", ""),
+            ("a", "skipped", ""), ("b", "failed", FailureCode.SpeechUnavailable.ToReason()),
+            ("a", "skipped", ""), ("b", "blocked", FailureCode.ClaudeAuth.ToReason()),
+        ], rows);
+        capture.AssertNoForbiddenLabels();
+        var span = stopped.Last(x => x.GetTagItem("tatl.step") as string == "b");
+        Assert.Equal(recording.Id.ToString(), span.GetTagItem("tatl.recording.id"));
+        Assert.Equal("blocked", span.GetTagItem("tatl.outcome"));
+        Assert.Equal(FailureCode.ClaudeAuth.ToReason(), span.GetTagItem("tatl.reason"));
+    }
 
     [Fact]
     public async Task First_run_calls_every_step_and_ends_Done()
