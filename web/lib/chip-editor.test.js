@@ -7,14 +7,15 @@ class Node_ {
   append(...c) { this.children.push(...c); }
   replaceChildren(...c) { this.children = c; }
   setAttribute(k, v) { this.attrs[k] = v; }
+  removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(t, f) { (this.listeners[t] ??= []).push(f); }
   fire(t, e = {}) { const ev = { preventDefault() { ev.prevented = true; }, ...e }; (this.listeners[t] ?? []).forEach((f) => f(ev)); return ev; }
 }
-globalThis.document = { createElement: (t) => new Node_(t) };
+globalThis.document = { createElement: (t) => new Node_(t), createTextNode: (text) => ({ textContent: text }) };
 const { createChipEditor } = await import('./chip-editor.js');
 
 const make = (o = {}) => createChipEditor({ id: 'tags', label: 'Tags', normalize: (s) => s.trim().toLowerCase(), max: 3, maxLength: 50, ...o });
-const parts = (ed) => ({ input: ed.element.children[2], chosen: ed.element.children[1], hint: ed.element.children[3], matches: ed.element.children[4] });
+const parts = (ed) => ({ input: ed.element.children[2], chosen: ed.element.children[1], matches: ed.element.children[3], hint: ed.element.children[4] });
 const type = (input, text) => { input.value = text; input.fire('input'); };
 
 test('Enter adds a chip and does not submit', () => {
@@ -53,10 +54,25 @@ test('getValues commits the draft', () => {
   assert.deepEqual(ed.getValues(), ['draft']);
 });
 
-test('prefix suggestions are chips that add on click', () => {
+test('suggestions are options: first is active, Enter picks it, click picks too', () => {
+  const ed = make({ suggestions: [{ value: 'Ann', count: 2 }, { value: 'Anton', count: 1 }] }); const { input, matches } = parts(ed);
+  type(input, 'an');
+  assert.deepEqual(matches.children.map((c) => c.children.map((p) => p.textContent).join('')), ['Ann', 'Anton']);
+  assert.equal(input.attrs['aria-activedescendant'], 'tags-opt-0');
+  input.fire('keydown', { key: 'ArrowDown' });
+  assert.equal(input.attrs['aria-activedescendant'], 'tags-opt-1');
+  input.fire('keydown', { key: 'Enter' });
+  assert.deepEqual(ed.getValues(), ['anton']);
+  type(input, 'an');
+  matches.children[0].fire('click');
+  assert.deepEqual(ed.getValues(), ['anton', 'ann']);
+});
+
+test('Esc closes the list and Enter then adds the typed text', () => {
   const ed = make({ suggestions: [{ value: 'Ann', count: 2 }] }); const { input, matches } = parts(ed);
   type(input, 'an');
-  assert.deepEqual(matches.children.map((c) => c.textContent), ['+ Ann']);
-  matches.children[0].fire('click');
-  assert.deepEqual(ed.getValues(), ['ann']);
+  input.fire('keydown', { key: 'Escape' });
+  assert.equal(matches.children.length, 0);
+  input.fire('keydown', { key: 'Enter' });
+  assert.deepEqual(ed.getValues(), ['an']);
 });

@@ -1,4 +1,4 @@
-import { matchChips, normalizeTag, normalizeAttendee } from './chips.js';
+import { matchChips, matchParts, normalizeTag, normalizeAttendee } from './chips.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -32,9 +32,44 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
   input.setAttribute('autocapitalize', 'none');
   const hint = el('p', 'meta');
   hint.setAttribute('role', 'status');
-  const matchRow = el('div', 'chips');
-  matchRow.setAttribute('aria-label', `Suggested ${noun}`);
-  element.append(labelEl, chosenRow, input, hint, matchRow);
+  const list = el('div', 'suggest-list');
+  list.id = `${id}-list`;
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', `Suggested ${noun}`);
+  list.hidden = true;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', list.id);
+  input.setAttribute('aria-expanded', 'false');
+  element.append(labelEl, chosenRow, input, list, hint);
+  let matches = [];
+  let active = 0;
+  let open = true; // Esc closes the list until the next keystroke
+
+  function pick(v) {
+    input.value = '';
+    open = false;
+    add(v);
+    render();
+  }
+  function renderList() {
+    matches = open && chosen.length < max ? matchChips(input.value, known, chosen) : [];
+    active = Math.min(active, Math.max(matches.length - 1, 0));
+    list.replaceChildren(...matches.map((v, i) => {
+      const opt = el('div', 'suggest-opt');
+      opt.id = `${id}-opt-${i}`;
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-selected', String(i === active));
+      for (const part of matchParts(v, input.value)) opt.append(part.hit ? el('b', '', part.text) : document.createTextNode(part.text));
+      opt.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the input
+      opt.addEventListener('click', () => pick(v));
+      return opt;
+    }));
+    list.hidden = matches.length === 0;
+    input.setAttribute('aria-expanded', String(matches.length > 0));
+    if (matches.length) input.setAttribute('aria-activedescendant', `${id}-opt-${active}`);
+    else input.removeAttribute('aria-activedescendant');
+  }
 
   function add(raw) {
     const value = normalize(raw);
@@ -56,10 +91,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
       render();
       onChange();
     })));
-    matchRow.replaceChildren(...(chosen.length >= max ? [] : matchChips(input.value, known, chosen)).map((v) => button(`+ ${v}`, `Add ${v}`, 'chip-btn suggest', () => {
-      input.value = '';
-      add(v);
-    })));
+    renderList();
   }
   input.addEventListener('input', () => {
     if (input.value.includes(',')) { // a comma ends a chip
@@ -67,12 +99,28 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
       input.value = parts.pop();
       for (const p of parts) add(p);
     }
+    open = true;
+    active = 0;
     render();
   });
+  input.addEventListener('blur', () => { open = false; renderList(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault(); // Enter adds a chip. It must not submit the form.
-    commit();
+    const n = matches.length;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      renderList();
+    } else if (e.key === 'Escape' && n) {
+      e.preventDefault();
+      open = false;
+      renderList();
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && n) {
+      e.preventDefault();
+      pick(matches[active]);
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); // Enter adds a chip. It must not submit the form.
+      commit();
+    }
   });
   render();
 

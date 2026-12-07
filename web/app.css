@@ -164,7 +164,10 @@ button:disabled { opacity: .6; cursor: default; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chips:empty { display: none; }
 .chip-btn { padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); }
-.chip-btn.suggest { background: transparent; border-style: dashed; }
+.suggest-list { margin-bottom: var(--s2); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-2); overflow: hidden; }
+.suggest-opt { min-height: 44px; display: flex; align-items: center; padding: 0 var(--s3); cursor: pointer; font-size: var(--fs-small); }
+.suggest-opt[aria-selected="true"] { background: var(--border); }
+.suggest-opt b { font-weight: 700; }
 .chip-editor .chips, .chip-editor input { margin-bottom: var(--s2); }
 
 /* --- glyphs: <span class="glyph g-done" aria-hidden="true"></span> --- */
