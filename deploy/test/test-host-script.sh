@@ -52,6 +52,17 @@ done
 grep -q 's3cret' "$T/out" && fail "dry run printed the secret"
 echo "ok: dry run"
 
+# dry run with an OTLP endpoint: the answers file carries it, the output and the arguments carry no secret
+var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" --dry-run || fail "otel dry run failed"
+grep -q 'otel-secret' "$T/out" && fail "dry run printed the OTLP headers"
+var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" || fail "otel install failed"
+grep -q "^TATL_OTLP_ENDPOINT=http://192.168.1.60:4318$" "$LOG.answers" || fail "answers lack the OTLP endpoint"
+grep -q "^TATL_OTLP_HEADERS=.*otel-secret-abc" "$LOG.answers" || fail "answers lack the OTLP headers"
+grep -q 'otel-secret' "$LOG" && fail "the OTLP headers are in the command arguments"
+var_ctid=9201 run --tarball "$tgz" || fail "install without OTLP failed"
+grep -q "^TATL_OTLP_ENDPOINT=''$\|^TATL_OTLP_ENDPOINT=$" "$LOG.answers" || fail "empty endpoint missing from answers"
+echo "ok: OTLP answers"
+
 # no var_ctid
 run --tarball "$tgz" && fail "no var_ctid was accepted"
 grep -q var_ctid "$T/out" || fail "message does not name var_ctid"

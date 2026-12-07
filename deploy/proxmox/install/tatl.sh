@@ -11,6 +11,9 @@
 #   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
 #   tatl.sh os-upgrade          (tatl-os-upgrade) apk upgrade, restarts the services when a package changed
 #   tatl.sh tools <release-dir> installs the scripts and services of a release folder
+#   tatl.sh otel <endpoint|off>  (tatl-otel) sets or clears the OTLP endpoint in both env files, then restarts. The headers
+#                               come from TATL_OTLP_HEADERS (never an argument); without it the current headers stay.
+#   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
 # There is no download code: the host pushes the tarball and its .sha256 into the LXC.
@@ -18,13 +21,15 @@ set -euo pipefail
 
 ROOT=/opt/tatl
 ENV_FILE=/etc/tatl/tatl.env
+WORKER_ENV_FILE=/etc/tatl/worker.env
+OTEL_FIREWALL=/etc/nftables.d/tatl-otel.nft
 MIGRATE_ENV=/etc/tatl/migrate.env
 BACKUP_DIR=/var/backups/tatl
 DATA_ROOT=/var/lib/tatl/data # the same path as in tatl-install.sh
 LIB_DIR=/usr/local/lib/tatl
 KEEP_RELEASES=3
 KEEP_BACKUPS="${TATL_KEEP_BACKUPS:-14}"
-COMMANDS="update rollback status backup os-upgrade"
+COMMANDS="update rollback status backup os-upgrade otel"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
@@ -262,6 +267,55 @@ cmd_os_upgrade() {
     wait_healthy || die "Tatl is not healthy after the OS update. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
 }
 
+# Replaces the OTEL_EXPORTER_OTLP_ lines of FILE. cat > keeps the owner and the mode of the file.
+rewrite_otel() {
+    local file="$1" endpoint="$2" headers="$3" tmp
+    tmp="$(umask 077 && mktemp "$(dirname "$file")/.otel.XXXXXX")"
+    grep -v '^OTEL_EXPORTER_OTLP_' "$file" > "$tmp" || true
+    if [ -n "$endpoint" ]; then
+        printf "OTEL_EXPORTER_OTLP_ENDPOINT='%s'\nOTEL_EXPORTER_OTLP_PROTOCOL='http/protobuf'\n" "$endpoint" >> "$tmp"
+        if [ -n "$headers" ]; then printf "OTEL_EXPORTER_OTLP_HEADERS='%s'\n" "$headers" >> "$tmp"; fi
+    fi
+    cat "$tmp" > "$file"
+    rm -f "$tmp"
+}
+
+# The outbound firewall rejects private addresses. An OTLP endpoint on the LAN (an IPv4 literal) gets an accept rule.
+# shortcut: only IPv4 literals, a host name on a private address stays blocked. Upgrade when someone needs it.
+cmd_otel_firewall() {
+    local endpoint rest host port
+    endpoint="$(sed -n "s/^OTEL_EXPORTER_OTLP_ENDPOINT='\(.*\)'\$/\1/p" "$ENV_FILE" 2>/dev/null || true)"
+    rm -f "$OTEL_FIREWALL"
+    [ -n "$endpoint" ] || return 0
+    rest="${endpoint#*://}"; rest="${rest%%/*}"
+    host="${rest%%:*}"
+    case "$rest" in *:*) port="${rest##*:}" ;; *) if [ "${endpoint%%://*}" = https ]; then port=443; else port=80; fi ;; esac
+    [[ "$host" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && [[ "$port" =~ ^[0-9]+$ ]] || return 0
+    mkdir -p /etc/nftables.d
+    # Loaded before tatl.nft (name order), so the accept comes before its reject.
+    printf '# Written by tatl.sh otel\ntable inet filter {\n\tchain output {\n\t\tip daddr %s tcp dport %s accept comment "OTLP endpoint"\n\t}\n}\n' "$host" "$port" > "$OTEL_FIREWALL"
+}
+
+cmd_otel() {
+    local endpoint="${1:-}" headers="${TATL_OTLP_HEADERS:-}"
+    [ -n "$endpoint" ] || die "usage: tatl-otel <endpoint|off>, for example tatl-otel http://192.168.1.60:4318 (headers: TATL_OTLP_HEADERS in the environment)"
+    load_env
+    if [ "$endpoint" = off ]; then
+        endpoint=""
+    else
+        [[ "$endpoint" =~ ^https?://[^[:space:]\']+$ ]] || die "the endpoint must be an http:// or https:// URL without a single quote"
+        # Keep the current headers unless new ones are given.
+        if [ -z "$headers" ]; then headers="${OTEL_EXPORTER_OTLP_HEADERS:-}"; fi
+        case "$headers" in *"'"* | *$'\n'*) die "the headers must not contain a single quote or a line break" ;; esac
+    fi
+    rewrite_otel "$ENV_FILE" "$endpoint" "$headers"
+    rewrite_otel "$WORKER_ENV_FILE" "$endpoint" "$headers"
+    cmd_otel_firewall
+    rc-service nftables restart >/dev/null
+    cmd_restart
+    if [ -n "$endpoint" ]; then log "Telemetry goes to $endpoint"; else log "Telemetry is off"; fi
+}
+
 cmd_restart() {
     load_env
     restart_services
@@ -296,8 +350,10 @@ main() {
         backup) cmd_backup ;;
         os-upgrade) cmd_os_upgrade ;;
         restart) cmd_restart ;;
+        otel) cmd_otel "$@" ;;
+        otel-firewall) cmd_otel_firewall ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|restart|status> [args]" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|otel|otel-firewall|restart|status> [args]" ;;
     esac
 }
 main "$@"

@@ -31,4 +31,5 @@ start_pre() {
 	set -a
 	. /etc/tatl/worker.env
 	set +a
+	export OTEL_SERVICE_NAME=tatl-worker
 }

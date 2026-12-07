@@ -85,6 +85,8 @@ The script asks these questions on the host. An environment variable with the sa
 | `TATL_PORT` | App port. Default `8080` |
 | `TATL_ALLOWED_USERS` | Allow-list of immutable ids, comma-separated, such as `github:12345678`. Empty: nobody can log in |
 | `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. Empty: no GitHub login |
+| `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) | Optional OTLP endpoint, for example `http://192.168.1.60:4318`. Empty: telemetry off |
+| `TATL_OTLP_HEADERS` | Optional secret, asked only when an endpoint is set, for example `Authorization=Bearer ...`. Hidden input |
 | `TATL_CLAUDE_VERSION` | Optional. The `claude-code` apk version to pin. Default: the newest in the stable channel |
 
 The answers go into the container in a file with mode 0600, by `pct push`. They are never a command argument. The installer reads the file and deletes it.
@@ -115,6 +117,21 @@ Run the installer again in the container with the changed values. Values you do 
 ```bash
 pct exec <ctid> -- env TATL_ALLOWED_USERS=github:12345678 bash /usr/local/lib/tatl/tatl-install.sh
 ```
+
+## Telemetry (OTLP)
+
+With an endpoint, the installer writes `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` and, when you give headers, `OTEL_EXPORTER_OTLP_HEADERS`
+to `/etc/tatl/tatl.env` and `/etc/tatl/worker.env`. The service files set `OTEL_SERVICE_NAME` (`tatl-web`, `tatl-worker`). Without an endpoint, no `OTEL_` line exists and telemetry is off.
+An update (`--update`) does not touch these files, so the values stay. An IPv4 endpoint gets a firewall rule (`/etc/nftables.d/tatl-otel.nft`), because the container blocks private addresses.
+
+Change it later, without a file edit. The headers go in the environment, never in an argument; without them the current headers stay:
+
+```bash
+pct exec <ctid> -- env TATL_OTLP_HEADERS='Authorization=Bearer ...' /usr/local/bin/tatl-otel http://192.168.1.60:4318
+pct exec <ctid> -- /usr/local/bin/tatl-otel off
+```
+
+The command restarts both services. The env files keep their owner and mode (`root:tatl` and `root:tatl-worker`, 0640), as for the other secrets.
 
 ## Backups
 

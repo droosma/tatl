@@ -28,4 +28,5 @@ start_pre() {
 	set -a
 	. /etc/tatl/tatl.env
 	set +a
+	export OTEL_SERVICE_NAME=tatl-web
 }

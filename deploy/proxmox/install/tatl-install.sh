@@ -14,6 +14,8 @@
 #   TATL_PORT            app port (default 8080)
 #   TATL_ALLOWED_USERS   comma-separated immutable ids, for example github:12345678; empty denies everyone
 #   TATL_GH_CLIENT_ID, TATL_GH_CLIENT_SECRET   GitHub login
+#   TATL_OTLP_ENDPOINT   OTLP endpoint, for example http://192.168.1.60:4318 (empty: telemetry off)
+#   TATL_OTLP_HEADERS    OTLP headers, for example Authorization=Bearer ... (optional secret)
 #   TATL_CLAUDE_VERSION  claude-code apk version to pin (default: the newest in the stable channel)
 #
 # Users and files:
@@ -79,6 +81,8 @@ remember() {
     [ -n "${TATL_GH_CLIENT_ID:-}" ] || TATL_GH_CLIENT_ID="$(existing Auth__GitHub__ClientId)"
     [ -n "${TATL_GH_CLIENT_SECRET:-}" ] || TATL_GH_CLIENT_SECRET="$(existing Auth__GitHub__ClientSecret)"
     [ -n "${TATL_PORT:-}" ] || TATL_PORT="$(existing TATL_PORT)"
+    [ -n "${TATL_OTLP_ENDPOINT:-}" ] || TATL_OTLP_ENDPOINT="$(existing OTEL_EXPORTER_OTLP_ENDPOINT)"
+    [ -n "${TATL_OTLP_HEADERS:-}" ] || TATL_OTLP_HEADERS="$(existing OTEL_EXPORTER_OTLP_HEADERS)"
 }
 
 configure() {
@@ -90,11 +94,14 @@ configure() {
     ask TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)"
     if [ -n "$TATL_GH_CLIENT_ID" ]; then ask TATL_GH_CLIENT_SECRET "GitHub client secret" "" secret; fi
     TATL_GH_CLIENT_SECRET="${TATL_GH_CLIENT_SECRET:-}"
+    ask TATL_OTLP_ENDPOINT "OTLP endpoint, for example http://192.168.1.60:4318 (empty = off)"
+    if [ -n "$TATL_OTLP_ENDPOINT" ]; then ask TATL_OTLP_HEADERS "OTLP headers (empty = none)" "" secret; else TATL_OTLP_HEADERS=""; fi
     TATL_CLAUDE_VERSION="${TATL_CLAUDE_VERSION:-}"
 
     [[ "$TATL_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "TATL_HOSTNAME must be a host name, for example tatl.example.com"
     [[ "$TATL_NGINX_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "TATL_NGINX_IP must be an IPv4 address"
     [[ "$TATL_PORT" =~ ^[0-9]+$ ]] || die "TATL_PORT must be a number"
+    if [ -n "$TATL_OTLP_ENDPOINT" ]; then [[ "$TATL_OTLP_ENDPOINT" =~ ^https?://[^[:space:]]+$ ]] || die "TATL_OTLP_ENDPOINT must be an http:// or https:// URL"; fi
     if [ -z "$TATL_GH_CLIENT_ID" ]; then echo "warning: no login provider configured, nobody can log in" >&2; fi
     if [ -z "$TATL_ALLOWED_USERS" ]; then echo "warning: the allow-list is empty, every login gets 403 until you set it" >&2; fi
 }
@@ -222,6 +229,14 @@ PGHBA
 
 line() { if [ -n "$2" ]; then printf "%s='%s'\n" "$1" "$2"; fi; }
 
+# The OTEL_ lines of both services. Nothing when the endpoint is empty: telemetry stays off.
+otel_lines() {
+    [ -n "$TATL_OTLP_ENDPOINT" ] || return 0
+    line OTEL_EXPORTER_OTLP_ENDPOINT "$TATL_OTLP_ENDPOINT"
+    line OTEL_EXPORTER_OTLP_PROTOCOL http/protobuf
+    line OTEL_EXPORTER_OTLP_HEADERS "$TATL_OTLP_HEADERS"
+}
+
 # Writes FILE from stdin with OWNER:GROUP and MODE, through a temp file in the same folder (no partial file).
 write_file() {
     local file="$1" owner="$2" mode="$3" tmp
@@ -256,6 +271,7 @@ write_env() {
         line Database__MigrateOnStart false
         line DataProtection__CertificatePath "$DP_PFX"
         line DataProtection__CertificatePassword "$DP_PASSWORD"
+        otel_lines
     } | write_file "$WEB_ENV" root:tatl 0640
     {
         echo "# tatl-worker config, written by tatl-install.sh. Secrets: keep this file root:tatl-worker 0640."
@@ -271,6 +287,7 @@ write_env() {
         line Pipeline__Claude /usr/bin/claude
         line Pipeline__ClaudeVersion "${CLAUDE_INSTALLED%-r[0-9]*}"
         line Pipeline__Ffmpeg /usr/bin/ffmpeg
+        otel_lines
     } | write_file "$WORKER_ENV" root:tatl-worker 0640
     {
         echo "# Migration bundle config, written by tatl-install.sh. The database owner role: root only."
@@ -372,6 +389,7 @@ main() {
     setup_postgres
     setup_dp_pfx
     write_env
+    bash "$ops" otel-firewall
     setup_firewall
     setup_logrotate
     setup_cron
@@ -384,7 +402,7 @@ main() {
 
     log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT for $TATL_NGINX_IP only."
     echo "    OAuth callback URL: https://$TATL_HOSTNAME/signin-github"
-    echo "    Commands: tatl-status, tatl-update, tatl-rollback, tatl-backup"
+    echo "    Commands: tatl-status, tatl-update, tatl-rollback, tatl-backup, tatl-otel"
 }
 
 main "$@"
