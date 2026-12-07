@@ -9,6 +9,7 @@ import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 import { sendJoin, recordingApi } from '/lib/sync.js';
 import { mountFairy, celebrate } from '/lib/fairy.js';
+import { startFlight } from '/lib/flight.js';
 const $ = (id) => document.getElementById(id);
 const fairy = mountFairy($('fairyHost'));
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
@@ -34,7 +35,7 @@ const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'l
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
-let timer, retryConfirm, currentView = {};
+let timer, retryConfirm, flight, currentView = {};
 const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
 const renderStatus = (r) => {
   const vm = viewModel(r);
@@ -44,6 +45,9 @@ const renderStatus = (r) => {
   $('pipeline').className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '');
   $('tattle').textContent = vm.tattle;
   fairy.setPose(p);
+  // She flies while a step runs and at the Output ready moment, and rests otherwise.
+  if ((vm.busy || p === 'wave') && !flight) flight = startFlight(fairy.el, $('pipeline'));
+  else if (!vm.busy && p !== 'wave' && flight) { flight.stop(); flight = null; }
   $('steps').hidden = vm.step === null;
   $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
   [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
