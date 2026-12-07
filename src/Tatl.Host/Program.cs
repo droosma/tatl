@@ -5,6 +5,8 @@ using Microsoft.Extensions.FileProviders;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 using Tatl.Host;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,6 +29,9 @@ else
     builder.Services.AddDataProtection().SetApplicationName("tatl");
 }
 
+builder.Services.AddTatlTelemetry(builder.Configuration, "tatl-host");
+builder.Services.ConfigureOpenTelemetryMeterProvider(m => m.AddAspNetCoreInstrumentation());
+builder.Services.ConfigureOpenTelemetryTracerProvider(t => t.AddAspNetCoreInstrumentation());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.AddTatlAuth();
 builder.AddTatlRecordings();
