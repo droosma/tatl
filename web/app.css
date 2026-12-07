@@ -324,6 +324,21 @@ button:disabled { opacity: .6; cursor: default; }
 .fairy [data-pose] { display: none; }
 .fairy [data-pose].on { display: inline; }
 .file .head > .fairy-host { float: left; margin-right: var(--s2); }
+/* --- celebrations: a class starts them, lib/fairy.js removes it on animationend --- */
+.file { position: relative; }
+.file.celebrate-caught { animation: celebrate-caught 1.5s ease-out 1; }
+.chip-fly { position: absolute; top: var(--s2); right: var(--s2); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px var(--s2); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-small, .8rem); animation: chip-fly .6s ease-in forwards; }
+.file.celebrate-caught .fairy { animation: catch-pop .5s ease-out .5s 1; }
+.spark { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--glow); opacity: 0; animation: spark .7s ease-out .5s 1 both; }
+.file .fairy-host { position: relative; }
+button.celebrate-saved { position: relative; overflow: hidden; animation: celebrate-saved .8s linear 1; }
+button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--glow); box-shadow: -10px 0 8px -2px rgb(255 214 107 / .8), -22px 0 10px -4px rgb(255 214 107 / .4); animation: zip .8s ease-in-out 1 both; }
+@keyframes celebrate-caught { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 14px 2px var(--glow); } }
+@keyframes chip-fly { to { transform: translate(-60%, 0) scale(.3); opacity: 0; } }
+@keyframes catch-pop { 50% { transform: scale(1.35) rotate(-10deg); } }
+@keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(26px); } }
+@keyframes zip { from { left: -14px; } to { left: 100%; } }
+@keyframes celebrate-saved { 0%, 100% { filter: none; } }
 @keyframes beat { 50% { transform: scaleX(.74); } }
 @keyframes listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-8deg); } }
 @keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }

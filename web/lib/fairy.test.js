@@ -40,3 +40,42 @@ test('setPose switches the visible pose group and an unknown pose falls back to 
   f.setPose('nope');
   assert.deepEqual(shown(groups), ['idle']);
 });
+
+import { celebrate } from './fairy.js';
+
+// A button stand-in that records listeners and classes.
+function fakeEl() {
+  const l = {}; const cls = new Set();
+  return {
+    dataset: {}, textContent: 'Save', cls,
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c) },
+    addEventListener: (t, f) => { l[t] = f; }, removeEventListener: (t) => { delete l[t]; },
+    fire: (animationName) => l.animationend?.({ animationName }), l,
+  };
+}
+const motion = (reduce) => { globalThis.matchMedia = () => ({ matches: reduce }); };
+
+test('celebrate adds the class and removes it on its own animationend', () => {
+  motion(false);
+  const el = fakeEl();
+  celebrate('saved', el);
+  assert.ok(el.cls.has('celebrate-saved'));
+  assert.equal(el.textContent, '✓ Saved');
+  el.fire('zip');
+  assert.ok(el.cls.has('celebrate-saved'));
+  el.fire('celebrate-saved');
+  assert.equal(el.cls.size, 0);
+  assert.equal(el.l.animationend, undefined);
+});
+
+test('celebrate under reduced motion sets the end state without the class', () => {
+  motion(true);
+  const el = fakeEl();
+  celebrate('saved', el);
+  assert.equal(el.cls.size, 0);
+  assert.equal(el.textContent, '✓ Saved');
+  const card = fakeEl();
+  celebrate('caught', card);
+  assert.equal(card.cls.size, 0);
+  assert.equal(card.dataset.caught, '');
+});

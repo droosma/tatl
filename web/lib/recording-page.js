@@ -8,7 +8,7 @@ import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sync } from '/lib/sync-boot.js';
 import { sendJoin, recordingApi } from '/lib/sync.js';
-import { mountFairy } from '/lib/fairy.js';
+import { mountFairy, celebrate } from '/lib/fairy.js';
 const $ = (id) => document.getElementById(id);
 const fairy = mountFairy($('fairyHost'));
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
@@ -88,22 +88,24 @@ const renderStatus = (r) => {
 // Cells use textContent only: the text comes from the model.
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 const actionBtn = (text, onClick, cls) => Object.assign(el('button', text, cls), { type: 'button', onclick: onClick });
-const saveEdit = async (r, method, body) => {
+const saveEdit = async (r, method, body, btn) => {
   $('correctionError').textContent = '';
   const path = `${url()}/corrections/${r.line}${method === 'DELETE' ? '/edit' : ''}`;
   const res = await fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   if (!res.ok) { $('correctionError').textContent = 'The edit was not saved.'; return; }
+  if (btn) celebrate('saved', btn);
   $('correctionTable').querySelector('.edit-form')?.remove();
   await poll(); // refreshes the table and the outdated-output notice; no Claude call
 };
 const editCell = (td, r) => {
   const { text } = splitLine(r.after);
   const input = Object.assign(document.createElement('input'), { value: text, ariaLabel: `Line ${r.line} after text` });
-  const save = () => { const v = input.value.trim(); if (v) saveEdit(r, 'PUT', { after: joinLine(r.after, v) }); };
+  const save = () => { const v = input.value.trim(); if (v) saveEdit(r, 'PUT', { after: joinLine(r.after, v) }, saveBtn); };
   const cancel = () => renderCells(td, r);
   input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') cancel(); };
   const form = el('div', '', 'edit-form');
-  form.append(input, actionBtn('Save', save, 'primary'), actionBtn('Cancel', cancel));
+  const saveBtn = actionBtn('Save', save, 'primary');
+  form.append(input, saveBtn, actionBtn('Cancel', cancel));
   if (!r.doubt) form.append(actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true }))); // a doubt has no Claude change to go back to
   if (r.edit) form.append(actionBtn('Undo my edit', () => saveEdit(r, 'DELETE')));
   td.replaceChildren(form);
@@ -277,7 +279,7 @@ const sendAnswers = async (answers) => {
   try {
     const res = await fetch(url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
     $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-    if (res.ok) { questionCount = 0; transcriptLines = undefined; await poll(); }
+    if (res.ok) { celebrate('saved', $('saveAnswers')); questionCount = 0; transcriptLines = undefined; await poll(); }
   } catch {
     $('answersStatus').textContent = 'The answers were not saved. Try again.';
   } finally {
@@ -395,7 +397,7 @@ const sendNames = async (path, body) => {
   try {
     const res = await sendJson(path, body);
     $('speakersStatus').textContent = res.ok ? '' : 'The names were not saved. Try again.';
-    if (res.ok) { speakerData = null; await poll(); }
+    if (res.ok) { celebrate('saved', $('saveNames')); speakerData = null; await poll(); }
   } catch {
     $('speakersStatus').textContent = 'The names were not saved. Try again.';
   } finally {

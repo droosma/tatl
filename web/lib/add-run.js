@@ -5,7 +5,7 @@ import { start, save, saveJoin, joinOrder, move, joinBlock, defaultTitle, parseL
 import { abortUploads } from '/lib/upload.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
-import { mountFairy } from '/lib/fairy.js';
+import { mountFairy, celebrate } from '/lib/fairy.js';
 import { fillTypes, localeChoices } from '/lib/recording-form.js';
 const ids = parseLocalIds(location.search);
 const many = ids.length > 1;
@@ -24,13 +24,14 @@ async function addCard(localId, index) {
   const wrap = root.querySelector('.file');
   mountFairy(wrap.querySelector('.fairy-host'), { size: 40 });
   const doc = {};
-  for (const id of ['fileName', 'fileSize', 'title', 'locales', 'type', 'badge', 'recorded', 'progress', 'uploadText', 'retry', 'form', 'saved', 'savedName', 'savedTitle', 'reopen', 'status', 'attendees-slot', 'tags-slot']) doc[id] = root.querySelector(`#${CSS.escape(prefix + id)}`);
+  for (const id of ['fileName', 'fileSize', 'title', 'locales', 'type', 'badge', 'recorded', 'progress', 'uploadText', 'retry', 'form', 'voice', 'saved', 'savedName', 'savedTitle', 'reopen', 'status', 'attendees-slot', 'tags-slot']) doc[id] = root.querySelector(`#${CSS.escape(prefix + id)}`);
   document.getElementById('cards').append(root);
   const chips = formEditors({ attendees: doc['attendees-slot'], tags: doc['tags-slot'] }, loadSuggestions, prefix);
   chips.set({});
   await fillTypes(doc.type);
   await start({ localId, outbox, doc });
   const model = cardModel(await outbox.get(localId), index, ids.length);
+  wrap.dataset.file = model.title;
   doc.badge.hidden = !model.badge;
   doc.badge.textContent = model.badge;
   doc.recorded.textContent = model.recorded;
@@ -48,16 +49,16 @@ async function addCard(localId, index) {
       doc.status.textContent = '';
       collapse(true);
     };
-    try { await save(values, { localId, outbox, api, nav }); } catch {
+    try { await save(values, { localId, outbox, api, nav }); celebrate('saved', event.submitter ?? doc.form.querySelector('.primary')); } catch {
       doc.status.textContent = 'Save failed. The details are kept on this device. Try again.';
     }
   });
-  cards.set(localId, { doc, index });
+  cards.set(localId, { doc, index, wrap });
   await paint(localId);
 }
 
 async function paint(localId) {
-  const { doc, index } = cards.get(localId);
+  const { doc, index, wrap } = cards.get(localId);
   const m = cardModel(await outbox.get(localId), index, ids.length, live[localId]);
   doc.progress.value = m.percent;
   doc.progress.hidden = m.state === 'failed';
@@ -65,6 +66,11 @@ async function paint(localId) {
   doc.uploadText.textContent = { waiting: 'Waiting', uploading: `Uploading ${m.percent}%`, uploaded: 'Uploaded', failed: 'Upload failed' }[m.state];
   const li = document.querySelector(`#parts li[data-id="${localId}"] .state`);
   if (li) li.textContent = doc.uploadText.textContent;
+  if (live[localId]?.percent >= 100 && !wrap.dataset.caught && !doc.voice.textContent) {
+    doc.voice.textContent = 'Psst. Got it. I will listen now.';
+    doc.voice.hidden = false;
+    celebrate('caught', wrap);
+  }
   refreshJoin();
 }
 
