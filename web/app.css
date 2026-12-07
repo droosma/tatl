@@ -301,7 +301,9 @@ button:disabled { opacity: .6; cursor: default; }
 .tattle { margin: 0; font: italic var(--fs-body)/1.4 var(--font-voice); color: var(--text); }
 
 /* --- recording: fairy status card --- */
-.status { display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
+.status { position: relative; display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
+.status .fairy-host { position: relative; z-index: 1; }
+.status .dust { position: absolute; inset: 0; pointer-events: none; }
 .status .fairy-host, .status .fairy { display: block; width: 64px; height: 64px; }
 .status .fairy { filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
 .status.tone-bad .fairy, .status.tone-attn.is-blocked .fairy { filter: grayscale(.9) opacity(.75); }
@@ -321,6 +323,10 @@ button:disabled { opacity: .6; cursor: default; }
 /* The wings beat about the orb. The lower pair follows a quarter cycle later. */
 .fairy .wing-up, .fairy .wing-down { transform-box: view-box; transform-origin: 256px 262px; animation: beat .55s ease-in-out infinite; }
 .fairy .wing-down { animation-delay: .1375s; }
+/* In flight the script moves her: the wings beat fast (--flap) and a faint copy blurs behind. */
+.fairy.flying { animation: none !important; }
+.fairy.flying .wing-up, .fairy.flying .wing-down { animation-duration: var(--flap, .1s); }
+.fairy .ghost { opacity: .3; filter: blur(2px); }
 .fairy [data-pose] { display: none; }
 .fairy [data-pose].on { display: inline; }
 .file .head > .fairy-host { float: left; margin-right: var(--s2); }
