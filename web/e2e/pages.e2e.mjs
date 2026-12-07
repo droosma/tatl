@@ -684,11 +684,10 @@ for (const scheme of ['light', 'dark']) {
     });
     await page.goto(`${base}/recording.html?id=r1`);
     await page.locator('#attendees').fill('an');
-    await page.getByRole('option', { name: 'Ann', exact: true }).waitFor();
+    await page.getByRole('option', { name: 'Ann', exact: true }).click(); // the list closes on blur, so pick before moving on
     await page.locator('#tags').fill('pl');
     await page.getByRole('option', { name: 'planning', exact: true }).waitFor();
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/details-chips-${scheme}.png`, fullPage: true });
-    await page.getByRole('option', { name: 'Ann', exact: true }).click();
     await page.locator('#tags').fill('');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Saved.').waitFor();
