@@ -131,8 +131,8 @@ test('the status card fairy is an inline svg whose wings beat, and every pose re
     await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
     await page.goto(`${base}/recording.html?id=w1`);
     await page.waitForSelector('#pipeline svg.fairy .wing-up');
-    assert.equal(await page.locator('#pipeline svg.fairy .wing-down').count(), 1);
-    const name = await page.evaluate(() => getComputedStyle(document.querySelector('#pipeline .wing-up')).animationName);
+    assert.equal(await page.locator('#pipeline svg.fairy .wing-down:not(.ghost)').count(), 1);
+    const name = await page.evaluate(() => getComputedStyle(document.querySelector('#pipeline .wing-up:not(.ghost)')).animationName);
     assert.equal(name, reduced ? 'none' : 'beat');
     for (const p of ['idle', 'listen', 'scribble', 'scroll', 'wave', 'loop', 'trail']) {
       const shown = await page.evaluate((p) => {
@@ -159,7 +159,7 @@ for (const reduced of [true, false]) {
       const pose = await page.evaluate(() => document.querySelector('#pipeline .fairy [data-pose].on').dataset.pose);
       assert.match(pose, /^(listen|scribble|scroll|wave|loop)$/, state);
       await page.waitForTimeout(100);
-      const running = await page.evaluate(() => document.querySelector('#pipeline .fairy').getAnimations().filter((a) => a.playState === 'running').length);
+      const running = await page.evaluate(() => document.querySelector('#pipeline .fairy').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
       if (reduced) assert.equal(running, 0, state);
       else if (['Transcribing', 'Correcting', 'Writing'].includes(state)) assert.ok(running > 0, state);
     }
