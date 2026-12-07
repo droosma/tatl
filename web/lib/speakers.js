@@ -3,7 +3,7 @@ export const NOT_ATTENDEE = 'Not an attendee';
 const nav = (index, count) => ({ canPrev: index > 0, canNext: index < count - 1 });
 
 /** index is 0-based. */
-export const excerptState = (excerpts, index) => ({ label: `Excerpt ${index + 1} of ${excerpts.length}`, ...nav(index, excerpts.length) });
+export const excerptState = (excerpts, index) => ({ label: `Excerpt ${index + 1} of ${excerpts.length}`, count: `${index + 1} / ${excerpts.length}`, ...nav(index, excerpts.length) });
 
 /** choices: { label: select value }. "Not an attendee" becomes null. */
 export const namesPayload = (choices) => ({ names: Object.fromEntries(Object.entries(choices).map(([k, v]) => [k, v === NOT_ATTENDEE ? null : v])) });

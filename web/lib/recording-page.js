@@ -372,27 +372,42 @@ const sUrl = (p = '') => url() + '/speakers' + p;
 const sendJson = (path, body) => fetch(sUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
 const speakerEl = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls ?? '' });
 const button = (text, onclick, cls = '') => Object.assign(speakerEl('button', text, cls), { type: 'button', onclick });
+const glyph = (name) => Object.assign(speakerEl('span', '', 'glyph g-' + name), { ariaHidden: 'true' });
+const iconButton = (name, label, onclick, text = '') => {
+  const b = button('', onclick);
+  b.append(glyph(name), ...(text ? [text] : []));
+  b.setAttribute('aria-label', label);
+  return b;
+};
 const drawExcerpt = (l, box) => {
   const st = excerptState(l.excerpts, excerptAt[l.label]);
   const ex = l.excerpts[excerptAt[l.label]];
-  box.replaceChildren(
-    speakerEl('strong', st.label),
-    ...ex.context.map((c) => ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line)),
-  );
-  const prev = button('Prev excerpt', () => { excerptAt[l.label]--; drawExcerpt(l, box); });
-  const next = button('Next excerpt', () => { excerptAt[l.label]++; drawExcerpt(l, box); });
+  const go = (d) => () => { excerptAt[l.label] += d; drawExcerpt(l, box); };
+  const prev = iconButton('chevron-left', 'Previous excerpt', go(-1));
+  const next = iconButton('chevron-right', 'Next excerpt', go(1));
   prev.disabled = !st.canPrev; next.disabled = !st.canNext;
-  const more = button('More excerpts', async () => {
-    const res = await fetch(sUrl(`/excerpts?label=${encodeURIComponent(l.label)}&skip=${l.excerpts.length}`));
-    if (!res.ok) { $('speakersStatus').textContent = 'More excerpts did not load.'; return; }
-    const page = await res.json();
-    l.excerpts.push(...page.excerpts);
-    l.hasMore = page.hasMore;
-    drawExcerpt(l, box);
-  });
-  box.append(speakerEl('div', '', 'actions'));
-  box.lastChild.append(prev, next);
-  if (l.hasMore) box.lastChild.append(more);
+  const pager = speakerEl('span', '', 'pager');
+  pager.append(prev, Object.assign(speakerEl('span', st.count, 'count'), { ariaHidden: 'true' }), speakerEl('span', st.label, 'vh'), next);
+  const foot = speakerEl('div', '', 'excerpt-foot');
+  if (l.hasMore) {
+    foot.append(iconButton('plus', 'More excerpts', async () => {
+      const res = await fetch(sUrl(`/excerpts?label=${encodeURIComponent(l.label)}&skip=${l.excerpts.length}`));
+      if (!res.ok) { $('speakersStatus').textContent = 'More excerpts did not load.'; return; }
+      const page = await res.json();
+      l.excerpts.push(...page.excerpts);
+      l.hasMore = page.hasMore;
+      drawExcerpt(l, box);
+    }, 'More'));
+    foot.lastChild.className = 'more';
+  }
+  foot.append(pager);
+  box.replaceChildren(...ex.context.map((c) => ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line)), foot);
+};
+const setAsking = (ask) => {
+  ask.classList.add('asking');
+  ask.title = 'Asking Claude…';
+  ask.setAttribute('aria-label', 'Asking Claude…');
+  $('speakersStatus').textContent = 'Asking Claude…';
 };
 const labelSlide = (l, attendees, n) => {
   const div = speakerEl('div', '', 'slide');
@@ -413,14 +428,17 @@ const labelSlide = (l, attendees, n) => {
   select.replaceChildren(...[...attendees, NOT_ATTENDEE].map((n) => new Option(n, n)));
   selects[l.label] = select;
   select.addEventListener('change', () => { setByYou[l.label] = select.value; redraw(); markSet(); });
-  div.appendChild(select);
   const asking = speakerData.asking === l.label;
-  const ask = div.appendChild(button(asking ? 'Asking Claude…' : 'Ask Claude again', async () => {
+  const ask = iconButton('ask', 'Ask Claude again', async () => {
     ask.disabled = true;
     const res = await sendJson('/ask', { label: l.label, lines: l.excerpts.map((e) => e.line).slice(0, 20) });
-    if (res.ok) { speakerData.asking = l.label; ask.textContent = 'Asking Claude…'; poll(); } else { ask.disabled = false; $('speakersStatus').textContent = 'Claude was not asked. Try again.'; }
-  }));
+    if (res.ok) { speakerData.asking = l.label; setAsking(ask); poll(); } else { ask.disabled = false; $('speakersStatus').textContent = 'Claude was not asked. Try again.'; }
+  });
+  ask.classList.add('ask');
+  ask.title = 'Ask Claude again';
+  if (asking) setAsking(ask);
   ask.disabled = speakerData.asking != null;
+  div.appendChild(speakerEl('div', '', 'who-row')).append(select, ask);
   return div;
 };
 const markSet = () => [...$('labelDots').children].forEach((d, n) => d.classList.toggle('done', speakerData.labels[n].label in setByYou || !!speakerData.labels[n].saved));
