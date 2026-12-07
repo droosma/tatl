@@ -22,11 +22,14 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     public DbSet<StepSettingRow> StepSettings => Set<StepSettingRow>();
 
+    public DbSet<WorkerHeartbeatRow> WorkerHeartbeats => Set<WorkerHeartbeatRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
         modelBuilder.Entity<ClaudeConnectionRow>().ToTable("claude_connections").HasKey(r => new { r.Provider, r.UserId });
         modelBuilder.Entity<StepSettingRow>().ToTable("step_settings").HasKey(r => new { r.Provider, r.UserId, r.Step });
+        modelBuilder.Entity<WorkerHeartbeatRow>().ToTable("worker_heartbeats").HasKey(r => r.Worker);
         modelBuilder.Entity<OutputTypeRow>().ToTable("output_types").HasKey(r => new { r.Provider, r.UserId, r.Id });
         modelBuilder.Entity<PipelineJobRow>(e =>
         {

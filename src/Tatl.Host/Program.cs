@@ -19,6 +19,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
     builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
     builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
+    builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -33,6 +34,7 @@ builder.Services.AddTatlTelemetry(builder.Configuration, "tatl-host");
 builder.Services.ConfigureOpenTelemetryMeterProvider(m => m.AddAspNetCoreInstrumentation());
 builder.Services.ConfigureOpenTelemetryTracerProvider(t => t.AddAspNetCoreInstrumentation());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+builder.AddTatlHealth();
 builder.AddTatlAuth();
 builder.AddTatlRecordings();
 builder.AddTatlTypes();
@@ -48,7 +50,12 @@ if (app.Configuration.GetValue("Database:MigrateOnStart", app.Environment.IsDeve
 }
 
 app.UseTatlEdge();
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health", async (HttpContext context, TimeProvider time) =>
+{
+    using var scope = context.RequestServices.CreateScope();
+    var report = await TatlHealth.Check(scope.ServiceProvider.GetService<IWorkerHeartbeat>(), time, TimeSpan.FromMinutes(context.RequestServices.GetRequiredService<IConfiguration>().GetValue("Health:StartGraceMinutes", 5.0)), context.RequestAborted);
+    return Results.Json(report, statusCode: report.Status == "ok" ? 200 : 503);
+});
 
 // Static files come from web/ (override with Web:Dir); missing dir serves nothing.
 var webDir = Path.GetFullPath(app.Configuration["Web:Dir"] ?? "web", app.Environment.ContentRootPath);

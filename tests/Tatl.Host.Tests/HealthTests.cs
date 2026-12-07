@@ -1,17 +1,65 @@
 using System.Net;
-using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Tatl.Core;
 
 namespace Tatl.Host.Tests;
 
-public class HealthTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class HealthTests
 {
-    [Fact]
-    public async Task Health_returns_ok()
+    private sealed class FakeHeartbeat(Func<DateTimeOffset?> latest) : IWorkerHeartbeat
     {
-        var response = await factory.CreateClient().GetAsync("/health");
+        public Task Beat(string worker, CancellationToken ct) => Task.CompletedTask;
+        public Task<DateTimeOffset?> Latest(CancellationToken ct) => Task.FromResult(latest());
+    }
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("""{"status":"ok"}""", (await response.Content.ReadAsStringAsync()).Trim());
+    private static async Task<(HttpStatusCode, string)> Get(IWorkerHeartbeat? heartbeat, double graceMinutes = 0)
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Health:StartGraceMinutes", graceMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (heartbeat is not null) b.ConfigureServices(s => s.AddScoped(_ => heartbeat));
+        });
+        var response = await factory.CreateClient().GetAsync("/health");
+        return (response.StatusCode, (await response.Content.ReadAsStringAsync()).Trim());
+    }
+
+    [Fact]
+    public async Task Without_a_database_health_is_ok_and_parts_are_off()
+    {
+        var (status, body) = await Get(null);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("""{"status":"ok","db":"off","worker":"off"}""", body);
+    }
+
+    [Fact]
+    public async Task Fresh_heartbeat_is_ok()
+    {
+        var (status, body) = await Get(new FakeHeartbeat(() => DateTimeOffset.UtcNow.AddSeconds(-30)));
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("""{"status":"ok","db":"ok","worker":"ok"}""", body);
+    }
+
+    [Fact]
+    public async Task Heartbeat_older_than_five_minutes_is_503_with_worker_stale()
+    {
+        var (status, body) = await Get(new FakeHeartbeat(() => DateTimeOffset.UtcNow.AddMinutes(-6)));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal("""{"status":"unavailable","db":"ok","worker":"stale"}""", body);
+    }
+
+    [Fact]
+    public async Task Unreachable_database_is_503_with_db_down()
+    {
+        var (status, body) = await Get(new FakeHeartbeat(() => throw new InvalidOperationException("connection closed")));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal("""{"status":"unavailable","db":"down","worker":"unknown"}""", body);
+    }
+
+    [Fact]
+    public async Task No_heartbeat_yet_passes_during_the_start_grace_and_fails_after()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await Get(new FakeHeartbeat(() => null), graceMinutes: 5)).Item1);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get(new FakeHeartbeat(() => null), graceMinutes: 0)).Item1);
     }
 }

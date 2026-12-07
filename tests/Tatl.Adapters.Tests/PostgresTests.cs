@@ -74,6 +74,22 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Worker_heartbeat_upserts_and_reports_the_newest()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var heartbeat = new PostgresWorkerHeartbeat(db);
+        Assert.Null(await heartbeat.Latest(default));
+
+        await heartbeat.Beat("worker", default);
+        await heartbeat.Beat("worker", default);
+
+        Assert.Equal(1, await db.WorkerHeartbeats.CountAsync());
+        Assert.InRange((DateTimeOffset.UtcNow - (await heartbeat.Latest(default))!.Value).TotalSeconds, -5, 30);
+    }
+
+    [Fact]
     public async Task Speech_store_encrypts_the_key_and_isolates_tenants()
     {
         const string key = "0123456789abcdefABCD";
