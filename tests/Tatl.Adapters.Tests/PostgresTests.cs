@@ -263,9 +263,9 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         var recordingId = Guid.NewGuid();
         await queue.Enqueue(new TenantId("github", "1"), recordingId, default);
 
-        var first = (await queue.Lease(TimeSpan.FromMilliseconds(50), default))!;
+        var first = (await queue.Lease(TimeSpan.FromSeconds(1), default))!;
         Assert.Null(await queue.Lease(TimeSpan.FromMinutes(1), default));
-        await Task.Delay(200);
+        await Task.Delay(1500);
         var second = (await queue.Lease(TimeSpan.FromMinutes(1), default))!;
 
         Assert.Equal(first.JobId, second.JobId);
