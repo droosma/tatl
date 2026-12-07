@@ -1466,7 +1466,7 @@ test('settings attendees: rename, merge note, delete with confirm, and filter', 
   await page.goto(`${base}/settings.html`);
   const row = (name) => page.locator('#labels li', { hasText: name });
   await row('piet').waitFor();
-  assert.match(await page.locator('#labels li form').innerText(), /in 3 recordings/);
+  assert.match(await row('piet').innerText(), /in 3 recordings/);
   await row('piet').getByRole('button', { name: 'Rename piet' }).click();
   await page.locator('#labels li form input').fill('anna');
   assert.equal(await page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
