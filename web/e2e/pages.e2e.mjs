@@ -1277,10 +1277,16 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   await page.getByText('Excerpt 1 of 2').waitFor();
   await page.getByRole('button', { name: 'Next excerpt' }).click();
   await page.getByText('Excerpt 2 of 2').waitFor();
+  assert.equal(await page.locator('.slide:not([hidden]) .pager .count').innerText(), '2 / 2');
   await page.getByRole('button', { name: 'More excerpts' }).click();
   await page.getByText('Excerpt 2 of 3').waitFor();
+  assert.equal(await page.locator('.slide:not([hidden]) .pager .count').innerText(), '2 / 3', 'total grows after More');
+  const [sel, askBox] = await Promise.all([page.locator('.slide:not([hidden]) select').boundingBox(), page.getByRole('button', { name: 'Ask Claude again' }).boundingBox()]);
+  assert.ok(Math.abs(sel.y - askBox.y) < 8 && askBox.width === 44 && askBox.height === 44, 'select and Ask share one row');
   await page.getByRole('button', { name: 'Ask Claude again' }).click();
   await page.getByRole('button', { name: 'Asking Claude…' }).waitFor();
+  assert.equal(await page.locator('#speakersStatus').innerText(), 'Asking Claude…');
+  assert.equal(await page.evaluate(() => { const s = document.querySelector('.slide:not([hidden])'); const w = s.getBoundingClientRect().width; return [...s.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > w + 1).length; }), 0, 'nothing wider than the card');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
   assert.equal(await page.locator('#labelDots .dot.done').count(), 2, 'Next confirms speaker 1; speaker 2 is saved');

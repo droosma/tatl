@@ -7,7 +7,9 @@ test('namesPayload maps "Not an attendee" to null', () => {
 });
 
 test('excerptState bounds the buttons', () => {
-  assert.deepEqual(excerptState([1, 2, 3, 4, 5], 0), { label: 'Excerpt 1 of 5', canPrev: false, canNext: true });
+  assert.deepEqual(excerptState([1, 2, 3, 4, 5], 0), { label: 'Excerpt 1 of 5', count: '1 / 5', canPrev: false, canNext: true });
+  assert.deepEqual(excerptState([1, 2, 3, 4, 5], 1), { label: 'Excerpt 2 of 5', count: '2 / 5', canPrev: true, canNext: true });
+  assert.equal(excerptState([1, 2, 3, 4, 5], 4).canNext, false);
   assert.equal(excerptState([1], 0).canNext, false);
 });
 
