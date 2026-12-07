@@ -7,7 +7,7 @@ dependencies:
   materialization_repo_url: Xebia/xms-factory
   name: factory
   host: github.com
-  resolved_commit: 090c9aad843392d9ae9af97539227e051834c9df
+  resolved_commit: 299c6c132731b442edc7303332fa6fa1d866bbdb
   version: 1.0.0
   package_type: apm_package
   deployed_files:
@@ -30,14 +30,14 @@ dependencies:
   deployed_file_hashes:
     .claude/agents/chief-of-staff.md: sha256:fbb12e73a84d28d4842a14eada3b297a766fec441ccb314778a5282b64b4b539
     .claude/agents/observer.md: sha256:96d94400252ba5872c1a85422da4a621cc23b6f3eb16f0b58d8bd766004278a7
-    .claude/skills/chief-of-staff/SKILL.md: sha256:def7755d7e93819eae72d732e37486c71700d3d8a29993272bcfb31d8c0e5dcb
-    .claude/skills/factory-cli/SKILL.md: sha256:a0cb3d0a7a85488eec48e7183852664c90c841b632fea990f63b08f56e52f06b
-    .claude/skills/factory-design/SKILL.md: sha256:e17a9b6eb5e95fadc5ab4eb40e3be42d2c16577682c20f8d57b3519c84159684
+    .claude/skills/chief-of-staff/SKILL.md: sha256:c3cc9c9aa9e40cb5c46225bb59b026ed11d1bd83aaae4b7f412f5904f1ea103c
+    .claude/skills/factory-cli/SKILL.md: sha256:6dd9c77e0036be78771f777856871c1198e391a950975d42344eb43edace74ee
+    .claude/skills/factory-design/SKILL.md: sha256:a587a21e3e3c4ac47af29b3f203285b676404df5693016f6c4b1542ee8cdd721
     .claude/skills/factory-observer/SKILL.md: sha256:01ee61351dcd361d1dbf544b946ed4d7dfc87241659bf980d256a7c2eabd22ce
-    .claude/skills/factory-review/SKILL.md: sha256:23419419e947d8e0833c1dfc54d0e83e44c3da21dd1db2d88c35492737cf46aa
+    .claude/skills/factory-review/SKILL.md: sha256:0670e3b3188470483b43abe6484e93d3925ff157d86a2ece58e988559ac6e80c
     .claude/skills/factory-setup/SKILL.md: sha256:150f7369a29087489b0917a360c81e1860172bacda2098bc94c39156255e12eb
-    .claude/skills/factory-worker/SKILL.md: sha256:f344f61d04555fd973849a1679cb7ef995635652be7fcfccfbb186dd48f981dc
-  content_hash: sha256:8b92f465c724c67f67c8e111f29964c76ec8de6266c9b815197669625a83cf96
+    .claude/skills/factory-worker/SKILL.md: sha256:560e9ab5286ec1699fa610365c2d2a8e94fda70bf11446322db1fda6cf7ad2a9
+  content_hash: sha256:99dd5d8dc41d1dc00aff8bf9182ec228b456b9382e9ed129b64a729a93c20588
   package_targets:
   - agent-skills
   - claude
@@ -78,7 +78,7 @@ deployments:
   owners:
   - xebia/xms-factory
   active_owner: xebia/xms-factory
-  content_hash: sha256:def7755d7e93819eae72d732e37486c71700d3d8a29993272bcfb31d8c0e5dcb
+  content_hash: sha256:c3cc9c9aa9e40cb5c46225bb59b026ed11d1bd83aaae4b7f412f5904f1ea103c
 - kind: project-relative
   target: claude
   value: .claude/skills/factory-cli
@@ -96,7 +96,7 @@ deployments:
   owners:
   - xebia/xms-factory
   active_owner: xebia/xms-factory
-  content_hash: sha256:a0cb3d0a7a85488eec48e7183852664c90c841b632fea990f63b08f56e52f06b
+  content_hash: sha256:6dd9c77e0036be78771f777856871c1198e391a950975d42344eb43edace74ee
 - kind: project-relative
   target: claude
   value: .claude/skills/factory-design
@@ -114,7 +114,7 @@ deployments:
   owners:
   - xebia/xms-factory
   active_owner: xebia/xms-factory
-  content_hash: sha256:e17a9b6eb5e95fadc5ab4eb40e3be42d2c16577682c20f8d57b3519c84159684
+  content_hash: sha256:a587a21e3e3c4ac47af29b3f203285b676404df5693016f6c4b1542ee8cdd721
 - kind: project-relative
   target: claude
   value: .claude/skills/factory-observer
@@ -150,7 +150,7 @@ deployments:
   owners:
   - xebia/xms-factory
   active_owner: xebia/xms-factory
-  content_hash: sha256:23419419e947d8e0833c1dfc54d0e83e44c3da21dd1db2d88c35492737cf46aa
+  content_hash: sha256:0670e3b3188470483b43abe6484e93d3925ff157d86a2ece58e988559ac6e80c
 - kind: project-relative
   target: claude
   value: .claude/skills/factory-setup
@@ -186,4 +186,4 @@ deployments:
   owners:
   - xebia/xms-factory
   active_owner: xebia/xms-factory
-  content_hash: sha256:f344f61d04555fd973849a1679cb7ef995635652be7fcfccfbb186dd48f981dc
+  content_hash: sha256:560e9ab5286ec1699fa610365c2d2a8e94fda70bf11446322db1fda6cf7ad2a9
