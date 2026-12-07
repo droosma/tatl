@@ -34,6 +34,11 @@ public static class CorrectedText
             if (c.Line < 1 || c.Line > lines.Count) continue;
             lines[c.Line - 1] = valid.TryGetValue(c.Line, out var e) ? Edited(c, e) : c.After;
         }
+        // An owner edit on a line without a Claude change replaces the raw text. A revert there means nothing.
+        var changed = changes.Select(c => c.Line).ToHashSet();
+        foreach (var (line, e) in valid)
+            if (line >= 1 && line <= lines.Count && !changed.Contains(line) && !e.Revert && e.After is { } after)
+                lines[line - 1] = $"L{line:D4}: {after}";
         return TranscriptCorrection.Unnumber(lines, raw.Replace("\r\n", "\n").EndsWith('\n'));
     }
 

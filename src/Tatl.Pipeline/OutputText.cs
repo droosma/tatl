@@ -7,6 +7,9 @@ public sealed record ContextLine(int Line, string Text);
 /// <summary>One clarification question. Raw is the whole item text, as the answers and finalize steps use it.</summary>
 public sealed record QuestionItem(string Kind, string? Changes, string Question, string? Why, IReadOnlyList<int> Lines, string Raw);
 
+/// <summary>One possible transcription error. Likely is empty for legacy list items.</summary>
+public sealed record TranscriptDoubt(string Heard, string Likely, IReadOnlyList<int> Lines);
+
 /// <summary>Pure output text rules ported from the CLI. No I/O and no model call.</summary>
 public static partial class OutputText
 {
@@ -43,6 +46,15 @@ public static partial class OutputText
 
     [GeneratedRegex(@"\*{0,2}Why this matters\*{0,2}\s*:\s*", RegexOptions.IgnoreCase)]
     private static partial Regex LegacyWhyRx();
+
+    [GeneratedRegex(@"(?:^|\n)##\s*Transcript Quality Review[ \t]*\n(.*?)(?=\n##\s|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex QualityRx();
+
+    [GeneratedRegex(@"^(Heard|Likely|Lines):[ \t]*(.*?)(?=^(?:Heard|Likely|Lines):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex DoubtFieldRx();
+
+    [GeneratedRegex(@"^\s*\d+[.)]\s*(.+?)(?=^\s*\d+[.)]\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex NumberedRx();
 
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
@@ -89,6 +101,39 @@ public static partial class OutputText
 
     private static IReadOnlyList<int> LineNumbers(string text) =>
         LineRefRx().Matches(text).Select(m => int.Parse(m.Groups[1].Value)).Distinct().ToList();
+
+    public static IReadOnlyList<TranscriptDoubt> ExtractDoubts(string draft)
+    {
+        var match = QualityRx().Match(Lf(draft));
+        if (!match.Success) return [];
+        var section = match.Groups[1].Value.Trim();
+        if (DoubtFieldRx().IsMatch(section))
+        {
+            var doubts = new List<TranscriptDoubt>();
+            Dictionary<string, string>? block = null;
+            foreach (var f in DoubtFieldRx().Matches(section))
+            {
+                var m = (Match)f;
+                var key = m.Groups[1].Value;
+                if (key == "Heard") { Flush(); block = []; }
+                if (block is not null) block[key] = m.Groups[2].Value.Trim();
+            }
+            Flush();
+            return doubts;
+
+            void Flush()
+            {
+                if (block is null || block.GetValueOrDefault("Heard", "").Length == 0) return;
+                // Junk Lines value gives no line numbers; the doubt stays.
+                var lines = LineNumbers(block.GetValueOrDefault("Lines", "")).Take(3).ToList();
+                doubts.Add(new TranscriptDoubt(block["Heard"], block.GetValueOrDefault("Likely", ""), lines));
+            }
+        }
+        return NumberedRx().Matches(section).Select(m => new TranscriptDoubt(m.Groups[1].Value.Trim(), "", [])).ToList();
+    }
+
+    public static string RemoveQualitySection(string summary) =>
+        QualityRx().Replace(Lf(summary), "").TrimEnd();
 
     public static string RemoveQuestionsSection(string output) =>
         RemoveSectionRx().Replace(Lf(output), "").TrimEnd();

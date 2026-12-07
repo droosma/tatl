@@ -72,7 +72,8 @@ Revise the draft so that:
 
 Keep the requested Markdown structure, deduplicate repeated facts, and return only the complete
 revised summary. Put low-impact garbled wording and uncertain names in Transcript Quality Review,
-not Clarification Questions. Do not ask the participant to validate an inference unsupported by
+not Clarification Questions. Keep each item there as a block of three lines: Heard (exact transcript
+wording), Likely (probable meaning or "unclear") and Lines (1 to 3 transcript lines, like L0213). Do not ask the participant to validate an inference unsupported by
 the transcript; remove the inference instead. Keep every clarification question that meets the material rule, and remove the rest.
 Prefix every retained question with the literal marker [MATERIAL]. Questions without material
 impact must not receive this marker and must be removed.
