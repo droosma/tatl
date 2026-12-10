@@ -35,5 +35,5 @@ public static partial class HtmlOutput
         return html.Insert(tag.Index + tag.Length, $"<head>{CspMeta}</head>");
     }
 
-    public static string SourceHash(byte[] outputMd) => Convert.ToHexString(SHA256.HashData(outputMd));
+    public static string SourceHash(byte[] outputMd) => Convert.ToHexString(SHA256.HashData(outputMd)).ToLowerInvariant();
 }

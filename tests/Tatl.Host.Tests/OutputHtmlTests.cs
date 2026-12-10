@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
 
 namespace Tatl.Host.Tests;
 
