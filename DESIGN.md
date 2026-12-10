@@ -76,8 +76,8 @@ Audio clips (Decided, owner, 2026-12-10; not built): the owner can play the audi
 - `audio.wav` stays. Its retention stays Open (open question 4).
 - Proposed: the request follows the `speakers.ask.json` pattern. The host writes the request, the worker cuts the clip, and the page gets it when it is ready. A 16 kHz mono 16-bit WAV needs no ffmpeg to cut: a 44-byte header plus 32 bytes per ms.
 - Proposed: the clip endpoint uses the same tenant check as the artifacts endpoint. The service worker does not cache clips. About 1 s of padding before and after the line.
-- Open: a phrase with a line break in its text gives two transcript lines, so the line-to-phrase map must handle it.
-- Open: the clip lifetimes above are the only cleanup. No limit applies to the number or size of clips.
+- Decided (owner, 2026-12-10): the line-to-phrase map follows `TranscriptFormatter.Format`. A phrase with a line break gives several transcript lines, and each of those lines plays the time range of the whole phrase.
+- Decided (owner, 2026-12-10): no limit on the number or size of clips. The lifetimes above are the only cleanup.
 
 `AwaitingAnswers` is a pause between Output and Finalize. This replaces, for now, the 2026-12-03 decision that the output moves to groups.
 The later group and profile flow can replace Output and Finalize.
