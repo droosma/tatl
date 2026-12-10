@@ -138,6 +138,26 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeFact]
+    public async Task Html_handler_makes_a_page_that_passes_prepare()
+    {
+        var md = Encoding.UTF8.GetBytes("# Weekly sync\n\n## Decisions\n\n- Ship on Friday.\n\n## Action Items\n\n- Ann sends the offer.\n");
+        var store = new Store("");
+        store.Files[FinalizeStep.OutputArtifact] = md;
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Done, null);
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var handler = new HtmlOutputHandler(claude, new Connection(Token()), new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, Model), store);
+
+        await handler.Handle(new SideRequest(Guid.NewGuid(), Tenant, rec.Id, HtmlOutput.Kind, HtmlOutput.SourceHash(md)), rec, default);
+
+        var html = Encoding.UTF8.GetString(store.Files[HtmlOutput.Artifact]);
+        Assert.Contains(HtmlOutput.Csp, html);
+        Assert.Contains("Action Items", html);
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllTextAsync(Path.Combine(dir, "output.html"), html);
+    }
+
+    [LiveClaudeFact]
     public async Task Speakers_step_reply_parses()
     {
         var store = new Store("[Guest-1]: Hi, I am Ann and I lead the project.\n[Guest-2]: Thanks Ann, Bob here.\n");

@@ -18,6 +18,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Prompts\output-base.md" LogicalName="Tatl.Pipeline.Prompts.output-base.md" />
     <EmbeddedResource Include="Prompts\type-meeting.md" LogicalName="Tatl.Pipeline.Prompts.type-meeting.md" />
+    <EmbeddedResource Include="Prompts\output-html.md" LogicalName="Tatl.Pipeline.Prompts.output-html.md" />
   </ItemGroup>
 
   <ItemGroup>
