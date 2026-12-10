@@ -67,6 +67,18 @@ Built (#237 audit): speaker naming.
 - Artifacts: `speakers.proposal.json`, `speakers.ask.json` (empty file means no ask), `speakers.json`, `transcript.named.txt`.
 - The live Claude test `Speakers_step_reply_parses` (trait `Backend=Claude`) covers the proposal. It runs with `TATL_LIVE_CLAUDE=1`.
 
+Audio clips (Decided, owner, 2026-12-10; not built): the owner can play the audio of one transcript line.
+- Speaker naming uses a clip to hear the voice. Corrections use a clip to hear what was said.
+- Tatl cuts a clip only when the owner asks for it. It cuts no clip ahead of time.
+- The cut runs asynchronously, not inside the request.
+- The times come from `speech.response.json`. Line N of `transcript.raw.txt` is the Nth phrase with text (`TranscriptFormatter.Format`). The clip is cut from `audio.wav`.
+- Speaker clips are deleted when the owner saves or skips the speaker map. Correction clips are deleted when the recording reaches `Done`. A later request cuts the clip again.
+- `audio.wav` stays. Its retention stays Open (open question 4).
+- Proposed: the request follows the `speakers.ask.json` pattern. The host writes the request, the worker cuts the clip, and the page gets it when it is ready. A 16 kHz mono 16-bit WAV needs no ffmpeg to cut: a 44-byte header plus 32 bytes per ms.
+- Proposed: the clip endpoint uses the same tenant check as the artifacts endpoint. The service worker does not cache clips. About 1 s of padding before and after the line.
+- Open: a phrase with a line break in its text gives two transcript lines, so the line-to-phrase map must handle it.
+- Open: the clip lifetimes above are the only cleanup. No limit applies to the number or size of clips.
+
 `AwaitingAnswers` is a pause between Output and Finalize. This replaces, for now, the 2026-12-03 decision that the output moves to groups.
 The later group and profile flow can replace Output and Finalize.
 
@@ -240,6 +252,11 @@ How Tatl reads the vault is open:
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
 - Transcript with names: built as `transcript.named.txt` (the corrected transcript with `Guest-N` labels mapped to names, #237 audit). The file name `transcript.md` is not used. The task page offers it first as "Download corrected transcript", then `transcript.corrected.txt` as "Download without names", else the raw and corrected files.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
+- HTML output (Decided, owner, 2026-12-10; not built): next to `output.md`, the owner can get the output as one self-contained HTML page with a more readable style. Claude writes the page from `output.md` (a Claude request). Tatl makes it only when the owner presses a button. It is not part of the pipeline.
+- Proposed: the request runs asynchronously in the worker, as `speakers.ask.json` does. The page is stored as `output.html` and is valid for the same `output.md` hash. A new `output.md` makes it outdated. The download name is `OutputFileName.Of` with `.html`.
+- Proposed: the transcript can steer Claude, so the HTML can contain script. Tatl serves `output.html` only as a download (`Content-Disposition: attachment`, `nosniff`), never as a page on its own origin. Tatl adds a `Content-Security-Policy` meta tag that blocks scripts.
+- Decided (owner, 2026-12-10): the HTML request uses the `output` step model (default `sonnet`).
+- The owner accepts a fixed template in place of the Claude request only if it always renders any output correctly.
 
 ## Identity, tenancy and Azure access
 

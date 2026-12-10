@@ -10,6 +10,7 @@ import { sync } from '/lib/sync-boot.js';
 import { sendJoin, recordingApi } from '/lib/sync.js';
 import { mountFairy, celebrate, burst } from '/lib/fairy.js';
 import { startFlight } from '/lib/flight.js';
+import { nextInState } from '/lib/list-filter.js';
 const $ = (id) => document.getElementById(id);
 const fairy = mountFairy($('fairyHost'));
 const fields = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
@@ -340,12 +341,18 @@ const swipeable = (list, go) => {
   });
 };
 swipeable($('questionList'), (d) => showSlide(slide + d, 'label'));
+// A finished task opens the next recording that waits for the same task, else the list.
+const goNext = async (state) => {
+  const list = await fetch('/api/recordings').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const next = nextInState(list, state, recordingId);
+  location.href = next ? `/recording.html?id=${encodeURIComponent(next)}` : '/';
+};
 const sendAnswers = async (answers) => {
   $('saveAnswers').disabled = $('skipAnswers').disabled = true;
   try {
     const res = await fetch(url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
     $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-    if (res.ok) { celebrate('saved', $('saveAnswers')); questionCount = 0; transcriptLines = undefined; await poll(); }
+    if (res.ok) { celebrate('saved', $('saveAnswers')); await goNext('AwaitingAnswers'); }
   } catch {
     $('answersStatus').textContent = 'The answers were not saved. Try again.';
   } finally {
@@ -481,7 +488,7 @@ const sendNames = async (path, body) => {
   try {
     const res = await sendJson(path, body);
     $('speakersStatus').textContent = res.ok ? '' : 'The names were not saved. Try again.';
-    if (res.ok) { celebrate('saved', $('saveNames')); speakerData = null; await poll(); }
+    if (res.ok) { celebrate('saved', $('saveNames')); await goNext('AwaitingSpeakers'); }
   } catch {
     $('speakersStatus').textContent = 'The names were not saved. Try again.';
   } finally {
@@ -635,12 +642,12 @@ $('form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!recordingId) {
     await outbox.setMetadata(localId, patchOf());
-    $('status').textContent = 'Kept. It is saved when the upload is done.';
+    location.href = '/'; // the list page goes on with the upload and sends the details when it is done
     return;
   }
   const res = await patch(payload());
   const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
   for (const f of fields) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
-  if (res.ok) show(await res.json());
-  $('status').textContent = res.ok ? 'Saved.' : res.status === 400 ? 'Fix the errors above.' : 'Save failed.';
+  if (res.ok) { location.href = '/'; return; }
+  $('status').textContent = res.status === 400 ? 'Fix the errors above.' : 'Save failed.';
 });

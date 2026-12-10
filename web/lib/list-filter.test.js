@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, isEmpty, needsOrder, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
+import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, isEmpty, needsOrder, nextInState, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
 
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
@@ -144,4 +144,15 @@ test('sort compares instants, not ISO text, so offsets do not reorder rows', () 
   ];
   assert.deepEqual(titles(applyQuery(rs, q({ sort: 'recorded' }))), ['later', 'earlier']);
   assert.deepEqual(needsOrder(rs.map((r) => ({ ...r, state: 'BlockedAuth', id: r.title }))), ['later', 'earlier']);
+});
+
+test('nextInState picks the newest other recording that waits for the same task', () => {
+  const records = [
+    { id: 'cur', state: 'AwaitingSpeakers', uploadedAt: '2026-12-09T10:00:00Z' },
+    { id: 'ans', state: 'AwaitingAnswers', uploadedAt: '2026-12-08T10:00:00Z' },
+    { id: 'old', state: 'AwaitingSpeakers', uploadedAt: '2026-12-01T10:00:00Z' },
+    { id: 'new', state: 'AwaitingSpeakers', uploadedAt: '2026-12-05T10:00:00Z' },
+  ];
+  assert.equal(nextInState(records, 'AwaitingSpeakers', 'cur'), 'new');
+  assert.equal(nextInState(records, 'AwaitingAnswers', 'ans'), null);
 });

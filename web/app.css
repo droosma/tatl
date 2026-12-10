@@ -207,17 +207,19 @@ button:disabled { opacity: .6; cursor: default; }
 .row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
 .rows li + li { border-top: 1px solid var(--hairline); }
 
-/* --- home: row delete. Touch swipes the track, a mouse hovers or focuses the row. --- */
+/* --- home: row download and delete. Touch swipes the track, a mouse hovers or focuses the row. --- */
 .swipe { position: relative; }
 .swipe .track { display: flex; align-items: center; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .swipe .track::-webkit-scrollbar { display: none; }
 .swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
-.del { flex: none; width: 44px; height: 44px; margin: 0 var(--s2); padding: 0; scroll-snap-align: end; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
-.del .glyph, .yes .glyph { width: 20px; height: 20px; }
+.del, .dl { flex: none; width: 44px; height: 44px; margin: 0 var(--s2); padding: 0; scroll-snap-align: end; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
+.dl { display: grid; place-items: center; margin-right: 0; color: var(--on-primary); background: var(--primary); }
+.del .glyph, .dl .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
   .swipe .track { position: relative; overflow: hidden; } /* the absolute .del is clipped only when the track is its containing block */
-  .swipe .del { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
-  .swipe:is(:hover, :focus-within) .del { opacity: 1; transform: translate(0, -50%); }
+  .swipe :is(.del, .dl) { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
+  .swipe .dl { right: calc(var(--s2) * 2 + 44px); }
+  .swipe:is(:hover, :focus-within) :is(.del, .dl) { opacity: 1; transform: translate(0, -50%); }
   .swipe .chip { transition: opacity var(--t-fast) var(--ease); }
   .swipe:is(:hover, :focus-within) .chip { opacity: 0; }
 }

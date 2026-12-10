@@ -80,3 +80,10 @@ export function startSync({ tus, outbox, onProgress, onError }) {
   if (!listening) { listening = true; addEventListener('online', run); }
   return run();
 }
+
+/** The home-page line for n files still in the outbox. Empty when there are none. */
+export function uploadLine(n, running) {
+  if (!n) return '';
+  const files = n === 1 ? '1 file' : `${n} files`;
+  return running ? `Uploading ${files}. You can leave this page.` : `${files} not uploaded yet. Tatl tries again when the connection returns.`;
+}
