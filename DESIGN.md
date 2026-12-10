@@ -67,15 +67,15 @@ Built (#237 audit): speaker naming.
 - Artifacts: `speakers.proposal.json`, `speakers.ask.json` (empty file means no ask), `speakers.json`, `transcript.named.txt`.
 - The live Claude test `Speakers_step_reply_parses` (trait `Backend=Claude`) covers the proposal. It runs with `TATL_LIVE_CLAUDE=1`.
 
-Audio clips (Decided, owner, 2026-12-10; not built): the owner can play the audio of one transcript line.
+Audio clips (Decided, owner, 2026-12-10; built in #391): the owner can play the audio of one transcript line.
 - Speaker naming uses a clip to hear the voice. Corrections use a clip to hear what was said.
 - Tatl cuts a clip only when the owner asks for it. It cuts no clip ahead of time.
 - The cut runs asynchronously, not inside the request.
 - The times come from `speech.response.json`. Line N of `transcript.raw.txt` is the Nth phrase with text (`TranscriptFormatter.Format`). The clip is cut from `audio.wav`.
 - Speaker clips are deleted when the owner saves or skips the speaker map. Correction clips are deleted when the recording reaches `Done`. A later request cuts the clip again.
 - `audio.wav` stays. Its retention stays Open (open question 4).
-- Proposed: the request follows the `speakers.ask.json` pattern. The host writes the request, the worker cuts the clip, and the page gets it when it is ready. A 16 kHz mono 16-bit WAV needs no ffmpeg to cut: a 44-byte header plus 32 bytes per ms.
-- Proposed: the clip endpoint uses the same tenant check as the artifacts endpoint. The service worker does not cache clips. About 1 s of padding before and after the line.
+- Built: the request is a side request (kind `clip`, `ClipHandler`; see "Side requests"). The host enqueues it, the worker cuts the clip, and the page polls until it is ready. A 16 kHz mono 16-bit WAV needs no ffmpeg to cut: a 44-byte header plus 32 bytes per ms.
+- Built: the clip endpoints (POST and GET) use the same tenant check as the artifacts endpoint. Clips are sent with `Cache-Control: no-store`, and the service worker does not cache `/api/`. Padding is 1 s before and after the line (`AudioClips.PadMs`).
 - Decided (owner, 2026-12-10): the line-to-phrase map follows `TranscriptFormatter.Format`. A phrase with a line break gives several transcript lines, and each of those lines plays the time range of the whole phrase.
 - Decided (owner, 2026-12-10): no limit on the number or size of clips. The lifetimes above are the only cleanup.
 
