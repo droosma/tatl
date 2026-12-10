@@ -217,7 +217,7 @@ const showCorrections = async (available) => {
     pencil.ariaLabel = `Edit line ${r.line}`;
     pencil.append(el('span', '', 'glyph g-edit'));
     pencil.firstChild.setAttribute('aria-hidden', 'true');
-    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.canEdit === false ? [] : [pencil]));
+    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.line == null ? [] : [playButton(r.line, 'corrections', $('corrections'), $('correctionError'))]), ...(r.canEdit === false ? [] : [pencil]));
     return tr;
   }));
 };
@@ -393,19 +393,19 @@ const player = clipPlayer({ fetch: (...a) => fetch(...a), audio, sleep: (ms) => 
 let playing = null; // the play button that waits or plays
 const rest = (b) => { b.removeAttribute('aria-busy'); b.className = 'play'; b.replaceChildren(glyph('play')); b.setAttribute('aria-label', 'Play line ' + b.dataset.line); };
 audio.addEventListener('ended', () => playing && rest(playing));
-const playButton = (line) => {
+const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = $('speakersStatus')) => {
   const b = button('', async () => {
     if (playing === b) { player.stop(); rest(b); playing = null; return; }
     if (playing) rest(playing);
     playing = b;
     b.setAttribute('aria-busy', 'true');
     b.setAttribute('aria-label', 'Loading line ' + line);
-    $('speakersStatus').textContent = '';
-    const result = await player.play({ recordingId, purpose: 'speakers', line });
+    status.textContent = '';
+    const result = await player.play({ recordingId, purpose, line });
     if (result === 'stopped') return;
     if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); return; }
     rest(b); playing = null;
-    if (result === 'unavailable') $('speakers').classList.add('no-clips'); else $('speakersStatus').textContent = 'The clip did not play. Try again.';
+    if (result === 'unavailable') scope.classList.add('no-clips'); else status.textContent = 'The clip did not play. Try again.';
   }, 'play');
   b.dataset.line = line;
   rest(b);
