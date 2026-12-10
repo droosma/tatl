@@ -53,6 +53,7 @@ public class PipelineTests
     {
         public int Deletes;
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) { Deletes++; Names.Clear(); return Task.CompletedTask; }
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) { Names.RemoveWhere(n => n.StartsWith(prefix)); return Task.CompletedTask; }
         public readonly HashSet<string> Names = [];
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { Names.Add(name); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) =>
@@ -136,6 +137,16 @@ public class PipelineTests
         Assert.Equal(recording.Id.ToString(), span.GetTagItem("tatl.recording.id"));
         Assert.Equal("blocked", span.GetTagItem("tatl.outcome"));
         Assert.Equal(FailureCode.ClaudeAuth.ToReason(), span.GetTagItem("tatl.reason"));
+    }
+
+    [Fact]
+    public async Task Reaching_Done_removes_correction_clips_only()
+    {
+        artifacts.Names.UnionWith(["clip.corrections.2.wav", "clip.speakers.2.wav", "audio.wav"]);
+        await Run();
+        Assert.DoesNotContain("clip.corrections.2.wav", artifacts.Names);
+        Assert.Contains("clip.speakers.2.wav", artifacts.Names);
+        Assert.Contains("audio.wav", artifacts.Names);
     }
 
     [Fact]
