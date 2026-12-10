@@ -381,11 +381,11 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         Assert.False(await Q().Enqueue(One, a.Id, "html", "k", default));
         Assert.True(await Q().Enqueue(One, b.Id, "html", "k", default));
 
-        var first = (await Q().Lease(TimeSpan.FromMilliseconds(50), default))!;
+        var first = (await Q().Lease(TimeSpan.FromSeconds(2), default))!;
         Assert.Equal((a.Id, "html", "k"), (first.RecordingId, first.Kind, first.Key));
         Assert.Equal(b.Id, (await Q().Lease(TimeSpan.FromMinutes(1), default))!.RecordingId);
 
-        await Task.Delay(200);
+        await Task.Delay(2200);
         var again = (await Q().Lease(TimeSpan.FromMinutes(1), default))!; // the expired lease
         Assert.Equal(first.Id, again.Id);
         await Q().Fail(again, "unknown-kind", default);
