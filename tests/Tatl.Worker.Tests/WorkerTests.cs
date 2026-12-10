@@ -53,6 +53,7 @@ public class WorkerTests
     private sealed class NoSteps : IStepStore, IArtifactStore
     {
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
         public Task<StepRecord?> Get(TenantId t, Guid id, string s, CancellationToken ct) => Task.FromResult<StepRecord?>(null);
         public Task Put(TenantId t, StepRecord r, CancellationToken ct) => Task.CompletedTask;
         public Task Write(TenantId t, Guid id, string n, Stream c, CancellationToken ct) => Task.CompletedTask;

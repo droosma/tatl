@@ -46,6 +46,7 @@ public static class WorkerServices
         builder.Services.AddHostedService<HeartbeatService>();
         builder.Services.AddHostedService<PipelineGauges>();
         builder.Services.AddHostedService<Worker>();
+        builder.Services.AddScoped<ISideRequestHandler, ClipHandler>();
         builder.Services.AddHostedService<SideRequestWorker>();
         return builder;
     }
