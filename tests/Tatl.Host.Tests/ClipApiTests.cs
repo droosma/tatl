@@ -95,6 +95,8 @@ public class ClipApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/clips", Body("speakers", 3))).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/clips", Body("speakers", 3))).StatusCode);
         Assert.Equal(["clip/speakers:3"], queue.Enqueued);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).PostAsync($"/api/recordings/{r.Id}/clips", Body("speakers", 3))).StatusCode);
+        Assert.Single(queue.Enqueued);
         await Write(r, "clip.speakers.3.wav", "RIFF");
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/recordings/{r.Id}/clips", Body("speakers", 3))).StatusCode);
     }
