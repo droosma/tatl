@@ -109,6 +109,8 @@ stateDiagram-v2
     Failed --> Queued: retry from last good artifact
 ```
 
+Side requests (Built, #390 audit): work that the owner asks for after Done runs in a second queue, apart from the pipeline jobs. The table `side_requests` (`ISideRequestQueue`, `SideRequestQueue`) holds one row per `(recording, kind, key)`. A second enqueue of a live row (Pending or Leased) is a no-op. `SideRequestWorker` has its own loop. It leases a row for 5 minutes and picks the `ISideRequestHandler` with the same `Kind`. A handler failure stores a reason code on the row (`Failed`). A request never changes the recording state and never queues a pipeline job. The kinds are `html` (key: SHA-256 of `output.md`) and `clip` (key: purpose and line, see `ClipKeys`).
+
 Output types (decided, owner, 2026-12-04): the output prompt has two layers. The base layer (`output-base.md`) holds the structure and rules. The type layer is the owner's instructions of one output type (`Meeting` is seeded). `OutputPrompts.Compose` joins them as `base + "## Output type" + type text`. The draft call uses the composed prompt. The audit call uses the fixed audit prompt and gets the same type text in its input under "Output type instructions".
 `AwaitingType` is a pause after Correcting. A recording with no type, or with a deleted type, waits there before Output spends any Claude time. Choosing a type queues it again.
 The Output step stores the type text as `type.md` before the first Claude call. The recording view sets `outputOutdated` when the SHA-256 of `type.md` differs from that of the current type text (`OutputStep.TypeHash`, the hash that the step fingerprint also uses). Retry then runs Output again.

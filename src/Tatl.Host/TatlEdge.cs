@@ -52,7 +52,7 @@ public static class TatlEdge
             context.Response.OnStarting(() =>
             {
                 var headers = context.Response.Headers;
-                if (!headers.ContainsKey("Content-Security-Policy")) // the HTML download sets its own "sandbox"
+                if (!headers.ContainsKey("Content-Security-Policy")) // the HTML download sets its own policy (HtmlOutput.Csp and sandbox)
                     headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'";
                 headers.XContentTypeOptions = "nosniff";
                 headers["Referrer-Policy"] = "same-origin";
