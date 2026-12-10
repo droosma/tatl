@@ -9,7 +9,7 @@ public static partial class HtmlOutput
 {
     public const string Kind = "html";
     public const string Artifact = "output.html";
-    public const string SourceArtifact = "output.html.source"; // SHA-256 hex of the output.md it was made from
+    public const string SourceArtifact = "output.html.source"; // SHA-256 hex of the prompt and the output.md it was made from
     public const string Csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
     private static readonly string CspMeta = $"<meta http-equiv=\"Content-Security-Policy\" content=\"{Csp}\">";
@@ -35,5 +35,7 @@ public static partial class HtmlOutput
         return html.Insert(tag.Index + tag.Length, $"<head>{CspMeta}</head>");
     }
 
-    public static string SourceHash(byte[] outputMd) => Convert.ToHexString(SHA256.HashData(outputMd)).ToLowerInvariant();
+    /// <summary>A new prompt makes earlier pages outdated, so the owner can make them again.</summary>
+    public static string SourceHash(byte[] outputMd) =>
+        Convert.ToHexString(SHA256.HashData([.. System.Text.Encoding.UTF8.GetBytes(OutputPrompts.Html), 0, .. outputMd])).ToLowerInvariant();
 }

@@ -48,6 +48,14 @@ public class HtmlOutputTests
         Assert.Contains(theirs, html);
     }
 
+    [Fact]
+    public void The_source_hash_covers_the_prompt()
+    {
+        var md = Encoding.UTF8.GetBytes("# Notes");
+        Assert.NotEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(md)).ToLowerInvariant(), HtmlOutput.SourceHash(md));
+        Assert.Equal(HtmlOutput.SourceHash(md), HtmlOutput.SourceHash(Encoding.UTF8.GetBytes("# Notes")));
+    }
+
     private sealed class Connections(bool configured = true) : IClaudeConnectionStore
     {
         public Task Save(TenantId t, string? p, CancellationToken ct) => Task.CompletedTask;
