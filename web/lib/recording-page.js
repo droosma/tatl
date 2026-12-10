@@ -1,6 +1,7 @@
 import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
+import { clipPlayer } from '/lib/clip-player.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -379,6 +380,29 @@ const iconButton = (name, label, onclick, text = '') => {
   b.setAttribute('aria-label', label);
   return b;
 };
+const audio = new Audio();
+const player = clipPlayer({ fetch: (...a) => fetch(...a), audio, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+let playing = null; // the play button that waits or plays
+const rest = (b) => { b.removeAttribute('aria-busy'); b.className = 'play'; b.replaceChildren(glyph('play')); b.setAttribute('aria-label', 'Play line ' + b.dataset.line); };
+audio.addEventListener('ended', () => playing && rest(playing));
+const playButton = (line) => {
+  const b = button('', async () => {
+    if (playing === b) { player.stop(); rest(b); playing = null; return; }
+    if (playing) rest(playing);
+    playing = b;
+    b.setAttribute('aria-busy', 'true');
+    b.setAttribute('aria-label', 'Loading line ' + line);
+    $('speakersStatus').textContent = '';
+    const result = await player.play({ recordingId, purpose: 'speakers', line });
+    if (result === 'stopped') return;
+    if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); return; }
+    rest(b); playing = null;
+    if (result === 'unavailable') $('speakers').classList.add('no-clips'); else $('speakersStatus').textContent = 'The clip did not play. Try again.';
+  }, 'play');
+  b.dataset.line = line;
+  rest(b);
+  return b;
+};
 const drawExcerpt = (l, box) => {
   const st = excerptState(l.excerpts, excerptAt[l.label]);
   const ex = l.excerpts[excerptAt[l.label]];
@@ -401,7 +425,9 @@ const drawExcerpt = (l, box) => {
     foot.lastChild.className = 'more';
   }
   foot.append(pager);
-  box.replaceChildren(...ex.context.map((c) => ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line)), foot);
+  playing = null;
+  player.stop();
+  box.replaceChildren(...ex.context.map((c) => { const p = ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line); p.prepend(playButton(c.line)); return p; }), foot);
 };
 const setAsking = (ask) => {
   ask.classList.add('asking');

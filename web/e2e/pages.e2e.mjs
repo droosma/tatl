@@ -1249,6 +1249,41 @@ const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [
   { label: 'Guest-2', proposal: { attendee: null, reason: 'Unclear' }, saved: 'Bob', excerpts: [{ ...ex(8), label: 'Guest-2' }], hasMore: false },
 ] };
 
+const clipPage = async (postStatus) => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const posts = [];
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = function () { window.__played = this.src; return Promise.resolve(); }; HTMLMediaElement.prototype.pause = () => {}; });
+  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
+  await page.route('**/api/recordings/s1/speakers', (route) => route.fulfill({ json: SPEAKERS }));
+  await page.route('**/api/recordings/s1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: postStatus, body: '' }); });
+  await page.route('**/api/recordings/s1/clips/speakers/*', (route) => new Promise((r) => setTimeout(r, 700)).then(() => route.fulfill({ status: 200, contentType: 'audio/wav', body: 'x' })));
+  await page.goto(`${base}/recording.html?id=s1`);
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 2' }).waitFor();
+  return { context, page, posts };
+};
+
+test('speaker excerpt play button requests the clip, waits, then plays', async () => {
+  const { context, page, posts } = await clipPage(202);
+  const btn = page.getByRole('button', { name: 'Play line 2' });
+  const box = await btn.boundingBox();
+  assert.deepEqual([box.width, box.height], [44, 44]);
+  await btn.click();
+  await page.locator('.play[aria-busy="true"]').waitFor();
+  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  assert.deepEqual(posts, [{ purpose: 'speakers', line: 2 }]);
+  assert.match(await page.evaluate(() => window.__played), /\/api\/recordings\/s1\/clips\/speakers\/2$/);
+  await context.close();
+});
+
+test('a 409 on the clip request hides the play buttons', async () => {
+  const { context, page } = await clipPage(409);
+  await page.getByRole('button', { name: 'Play line 2' }).click();
+  await page.locator('.play').first().waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.play:visible').count(), 0);
+  await context.close();
+});
+
 test('AwaitingSpeakers shows the carousel and calls the speakers API', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
