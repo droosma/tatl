@@ -485,7 +485,8 @@ td:nth-child(3) { color: var(--text); }
 #corrections summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); font-size: var(--fs-lead); font-weight: 600; cursor: pointer; }
 .mark { margin-left: var(--s2); padding: 0 var(--s2); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-xs); white-space: nowrap; }
 .edit-btn { width: var(--touch); height: var(--touch); padding: 0; border: 0; background: transparent; color: var(--muted); }
-.edit-cell { width: var(--touch); padding: 0; }
+.edit-cell { width: var(--touch); padding: 0; white-space: nowrap; }
+.edit-cell .play { float: none; margin: 0; }
 .edit-form { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .edit-form input { flex: 1 1 100%; min-width: 0; }
 @media (hover: hover) and (pointer: fine) {
