@@ -26,6 +26,7 @@ public static class TatlRecordings
         {
             builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
             builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
+            builder.Services.AddScoped<ISideRequestQueue, SideRequestQueue>();
             builder.Services.AddScoped<IStepStore, PostgresStepStore>();
             builder.Services.AddScoped<IRecordingEvents, QueueingRecordingEvents>();
         }

@@ -371,6 +371,38 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Side_requests_queue_lease_expire_and_finish()
+    {
+        await Migrate();
+        var a = await AddRecording(RecordingState.Done);
+        var b = await AddRecording(RecordingState.Done);
+        SideRequestQueue Q() => new(NewDb());
+        Assert.True(await Q().Enqueue(One, a.Id, "html", "k", default));
+        Assert.False(await Q().Enqueue(One, a.Id, "html", "k", default));
+        Assert.True(await Q().Enqueue(One, b.Id, "html", "k", default));
+
+        var first = (await Q().Lease(TimeSpan.FromMilliseconds(50), default))!;
+        Assert.Equal((a.Id, "html", "k"), (first.RecordingId, first.Kind, first.Key));
+        Assert.Equal(b.Id, (await Q().Lease(TimeSpan.FromMinutes(1), default))!.RecordingId);
+
+        await Task.Delay(200);
+        var again = (await Q().Lease(TimeSpan.FromMinutes(1), default))!; // the expired lease
+        Assert.Equal(first.Id, again.Id);
+        await Q().Fail(again, "unknown-kind", default);
+        Assert.Equal(new SideRequestState(SideRequestStatus.Failed, "unknown-kind"), await Q().Latest(One, a.Id, "html", "k", default));
+
+        Assert.True(await Q().Enqueue(One, a.Id, "html", "k", default)); // the failed one is not live
+        Assert.Equal(SideRequestStatus.Pending, (await Q().Latest(One, a.Id, "html", "k", default))!.Status);
+        var next = (await Q().Lease(TimeSpan.FromMinutes(1), default))!;
+        await Q().Complete(next, default);
+        Assert.Equal(new SideRequestState(SideRequestStatus.Done, null), await Q().Latest(One, a.Id, "html", "k", default));
+        Assert.Null(await Q().Latest(One, a.Id, "html", "other", default));
+
+        Assert.True(await new PostgresRecordingRepository(NewDb()).Delete(One, a.Id, default));
+        Assert.Equal([b.Id], await NewDb().SideRequests.Select(r => r.RecordingId).Distinct().ToListAsync());
+    }
+
+    [Fact]
     public async Task Delete_removes_the_recording_its_job_and_steps_and_nothing_else()
     {
         await Migrate();
