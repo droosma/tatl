@@ -170,3 +170,6 @@ export function nextNeeds(order, lastId) {
   const index = (order.indexOf(lastId) + 1) % order.length;
   return { id: order[index], position: index + 1, total: order.length };
 }
+
+/** The first recording, in needs order, that waits in state and is not currentId. null when there is none. */
+export const nextInState = (records, state, currentId) => needsOrder(records.filter((r) => r.state === state && r.id !== currentId))[0] ?? null;

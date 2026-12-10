@@ -28,7 +28,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
   assert.equal(await page.getByText('Signed in as').count(), 1, 'only inside the menu');
-  assert.equal(await page.locator('p.meta').innerText(), '', 'no Signed in as meta line');
+  assert.equal(await page.locator('#user').innerText(), '', 'no Signed in as meta line');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.chip').innerText(), 'Queued');
@@ -114,6 +114,8 @@ test('Choose file with three files shows three cards; Save on card 2 sends its P
   await page.click('#c2-reopen');
   assert.equal(await page.locator('#c2-form').isVisible(), true);
   assert.equal(await page.getByRole('link', { name: 'Done' }).isVisible(), true);
+  for (const card of ['c1', 'c2', 'c3']) await page.click(`#${card}-form button[type=submit]`);
+  await page.waitForURL(`${base}/`); // the last card saved goes back to the list
   await context.close();
 });
 
@@ -345,7 +347,7 @@ test('AwaitingAnswers shows only the questions as text and sends one POST with 2
   await page.locator('textarea').first().fill('Ann');
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByRole('button', { name: 'Save answers and finish' }).click();
-  await page.getByText('Writing it up').first().waitFor();
+  await page.waitForURL(`${base}/`); // no other recording waits for answers: back to the list
   assert.deepEqual(posts, [{ answers: ['Ann', null] }]);
   await context.close();
 });
@@ -417,8 +419,7 @@ test('carousel: Next and Back keep typed text, the last slide saves 3 answers in
   assert.equal(await page.getByRole('button', { name: 'Skip all' }).isVisible(), true);
   await page.locator('#answer2').fill('three');
   await page.getByRole('button', { name: 'Save answers and finish' }).click();
-  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
-  await page.waitForTimeout(200);
+  await page.waitForURL(`${base}/`);
   assert.deepEqual(posts, [{ answers: ['one', 'two', 'three'] }]);
   await context.close();
 });
@@ -476,8 +477,7 @@ test('carousel: Ctrl+Enter goes to the next question and saves on the last', asy
   await page.locator('#slideLabel', { hasText: 'Question 3 of 3' }).waitFor();
   await page.locator('#answer2').focus();
   await page.keyboard.press('Control+Enter');
-  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
-  while (!posts.length) await page.waitForTimeout(50);
+  await page.waitForURL(`${base}/`);
   assert.deepEqual(posts, [{ answers: ['one', 'hi', null] }]);
   await context.close();
 });
@@ -663,11 +663,10 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
   await page.locator('select#locales option[value="en-US,de-DE"]').waitFor({ state: 'attached' });
   assert.equal(await select.inputValue(), 'en-US,de-DE');
   assert.equal(await select.locator('option').count(), 7);
+  assert.equal(await select.locator('option[value="nl-NL,en-US"]').textContent(), 'Auto-detect (Dutch or English)');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Saved.').waitFor();
+  await page.waitForURL(`${base}/`); // Save goes back to the list
   assert.equal(patched.locales, 'en-US,de-DE');
-  await select.selectOption('nl-NL,en-US');
-  assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
   await context.close();
 });
 
@@ -690,7 +689,7 @@ for (const scheme of ['light', 'dark']) {
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/details-chips-${scheme}.png`, fullPage: true });
     await page.locator('#tags').fill('');
     await page.getByRole('button', { name: 'Save' }).click();
-    await page.getByText('Saved.').waitFor();
+    await page.waitForURL(`${base}/`);
     assert.deepEqual(patched.attendees, ['Ann']);
     assert.deepEqual(patched.tags, ['weekly']);
     await context.close();
@@ -932,7 +931,7 @@ const delPage = async (options, status = 204) => {
     return route.fulfill({ status });
   });
   await page.goto(`${base}/`);
-  await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
+  await page.locator('li[data-id=x1] .row').waitFor();
   await sleep(600); // the live socket reloads the list once on open; let that redraw pass
   return { context, page, deletes };
 };
@@ -998,6 +997,23 @@ test('Row delete on desktop: hover and Tab focus show the trash button', async (
   await page.getByRole('link', { name: 'Running one' }).focus();
   await sleep(300);
   assert.equal(await page.getByRole('button', { name: 'Delete Running one' }).evaluate((e) => getComputedStyle(e).opacity), '1');
+  await context.close();
+});
+
+test('Row download: a Done row offers its output next to the trash, a working row does not', async () => {
+  const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
+  const dl = page.getByRole('link', { name: 'Download output of Weekly sync' });
+  assert.equal(await dl.getAttribute('href'), '/api/recordings/x1/artifacts/output.md');
+  assert.equal(await page.getByRole('link', { name: 'Download output of Running one' }).count(), 0);
+  await page.locator('li[data-id=x1] .row').hover();
+  await sleep(300);
+  assert.equal(await dl.evaluate((e) => getComputedStyle(e).opacity), '1');
+  const [d, t] = await Promise.all([dl.boundingBox(), page.getByRole('button', { name: 'Delete Weekly sync' }).boundingBox()]);
+  assert.ok(d.x + d.width <= t.x, 'download sits left of the trash');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/row-download-hover.png` });
+  // Playwright cannot route a download request; the server sets the file name, as for the recording page link.
+  const [download] = await Promise.all([page.waitForEvent('download'), dl.click()]);
+  assert.equal(download.url(), `${base}/api/recordings/x1/artifacts/output.md`);
   await context.close();
 });
 
@@ -1123,7 +1139,7 @@ test('a live state message moves a row in and out of the active status filter', 
   await page.locator('#recordings li').first().waitFor();
   assert.deepEqual(await titles(page), ['Charlie']);
   await send({ type: 'state', id: 'f-failed', state: 'Done', step: 5 });
-  await page.getByRole('link', { name: 'Alpha' }).waitFor();
+  await page.getByRole('link', { name: /^Alpha/ }).waitFor();
   assert.deepEqual(await titles(page), ['Alpha', 'Charlie']);
   await send({ type: 'state', id: 'f-done', state: 'Failed', step: 3 });
   await page.getByRole('link', { name: 'Charlie' }).waitFor({ state: 'detached' });
@@ -1327,9 +1343,15 @@ test('AwaitingSpeakers shows the carousel and calls the speakers API', async () 
   assert.equal(await page.locator('#labelDots .dot.done').count(), 2, 'Next confirms speaker 1; speaker 2 is saved');
   assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
   assert.equal(posts.filter((p) => p[0] === 'names').length, 0, 'nothing sent before the last slide');
+  // Another recording waits for names: Save opens it. With none left, Skip goes back to the list.
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ ...SPEAKING, id: 's1' }, { ...SPEAKING, id: 's2' }, { ...SPEAKING, id: 'a1', state: 'AwaitingAnswers' }] }));
   await page.getByRole('button', { name: 'Save names and finish' }).click();
-  await page.getByRole('button', { name: 'Skip' }).click();
-  await page.waitForFunction(() => document.getElementById('skipNames') && !document.getElementById('skipNames').disabled);
+  await page.waitForURL(/\/recording\.html\?id=s2$/);
+  await page.unroute('**/api/recordings');
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ ...SPEAKING, id: 's1' }] }));
+  await page.goto(`${base}/recording.html?id=s1`);
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.waitForURL(`${base}/`);
   assert.deepEqual(posts, [['ask', { label: 'Guest-1', lines: [2, 5, 9] }], ['names', { names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob' } }], ['skip']]);
   await context.close();
 });
@@ -1360,8 +1382,7 @@ test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+En
   await page.locator('#labelTitle', { hasText: 'Speaker 3 of 3' }).waitFor();
   await page.getByRole('button', { name: 'Save names and finish' }).waitFor();
   await page.keyboard.press('Control+Enter');
-  await page.waitForFunction(() => document.getElementById('saveNames'));
-  await page.waitForTimeout(300);
+  await page.waitForURL(`${base}/`);
   assert.deepEqual(posts, [{ names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob', 'Guest-3': 'Ann' } }]);
   await context.close();
 });
