@@ -5,6 +5,7 @@ public static class ClipKeys
 {
     public const string Kind = "clip";
     public const string CorrectionsPrefix = "clip.corrections.";
+    public const string SpeakersPrefix = "clip.speakers.";
     public static readonly string[] Purposes = ["speakers", "corrections"];
 
     public static string Key(string purpose, int line) => $"{purpose}:{line}";
