@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript, reaction } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
@@ -233,4 +233,17 @@ test('reaction names what the fairy does about a change', () => {
   assert.equal(reaction(undefined, 'Done'), null);
   assert.equal(reaction('Done', 'Done'), null);
   assert.equal(reaction('Queued', 'Converting'), null);
+});
+
+test('htmlOutputView maps each status to an action and label; no output gives null', () => {
+  const rec = (outputHtml, extra = {}) => ({ artifacts: { output: true }, outputHtml, ...extra });
+  assert.deepEqual(htmlOutputView(rec('none')), { action: 'make', label: 'Make HTML page', reason: null });
+  assert.deepEqual(htmlOutputView(rec('outdated')), { action: 'remake', label: 'Make HTML page again', reason: null });
+  assert.deepEqual(htmlOutputView(rec('pending')), { action: 'wait', label: 'Making the HTML page…', reason: null });
+  assert.deepEqual(htmlOutputView(rec('ready')), { action: 'download', label: 'Download HTML', reason: null });
+  const failed = htmlOutputView(rec('failed', { outputHtmlReason: 'claude-auth' }));
+  assert.equal(failed.action, 'make');
+  assert.equal(failed.reason, reasonView('claude-auth').text);
+  assert.equal(htmlOutputView({ artifacts: { output: false }, outputHtml: 'none' }).action, null);
+  assert.equal(htmlOutputView({}).action, null);
 });
