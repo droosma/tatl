@@ -48,6 +48,8 @@ public static class TatlRecordings
 
     public sealed record SpeakersPost(Dictionary<string, string?>? Names);
 
+    public sealed record ClipPost(string? Purpose, int? Line);
+
     public sealed record AskPost(string? Label, List<int>? Lines);
 
     private const int MaxAnswerLength = 2000;
@@ -279,6 +281,7 @@ public static class TatlRecordings
 
         MapCorrections(group);
         MapSpeakers(group);
+        MapClips(group);
     }
 
     public sealed record EditPut(string? After, bool Revert);
@@ -466,10 +469,46 @@ public static class TatlRecordings
         });
     }
 
+    private static void MapClips(RouteGroupBuilder group)
+    {
+        group.MapPost("/{id:guid}/clips", async (Guid id, ClipPost? post, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] ISideRequestQueue queue) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (post?.Purpose is not { } purpose || post.Line is not { } line || !ClipKeys.TryParse(ClipKeys.Key(purpose, line), out _, out _)) return Results.BadRequest();
+            if (!await Exists(recording, artifacts, ct, TranscribeStep.ResponseArtifact) || !await Exists(recording, artifacts, ct, TranscribeStep.AudioArtifact)
+                || (purpose == "speakers" && recording.State != RecordingState.AwaitingSpeakers)) return Results.Conflict();
+            if (await Exists(recording, artifacts, ct, ClipKeys.Artifact(purpose, line))) return Results.Ok();
+            await queue.Enqueue(recording.Tenant, id, ClipKeys.Kind, ClipKeys.Key(purpose, line), ct);
+            return Results.Accepted();
+        });
+
+        group.MapGet("/{id:guid}/clips/{purpose}/{line:int}", async (Guid id, string purpose, int line, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] ISideRequestQueue queue) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording || !ClipKeys.TryParse(ClipKeys.Key(purpose, line), out _, out _)) return Results.NotFound();
+            if (await artifacts.OpenRead(recording.Tenant, id, ClipKeys.Artifact(purpose, line), ct) is { } wav)
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers.XContentTypeOptions = "nosniff";
+                return Results.File(wav, "audio/wav");
+            }
+            return await queue.Latest(recording.Tenant, id, ClipKeys.Kind, ClipKeys.Key(purpose, line), ct) switch
+            {
+                { Status: SideRequestStatus.Pending or SideRequestStatus.Leased } => Results.Accepted(),
+                { Status: SideRequestStatus.Failed } f => Results.Json(new { reason = f.Reason }, statusCode: StatusCodes.Status422UnprocessableEntity),
+                _ => Results.NotFound(),
+            };
+        });
+    }
+
     private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IReadOnlyCollection<string> labels, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
     {
         if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
         await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
+        await artifacts.DeletePrefix(recording.Tenant, recording.Id, ClipKeys.SpeakersPrefix, ct);
         var proposals = await ReadJson<List<SpeakerProposal>>(recording, SpeakersStep.ProposalArtifact, artifacts, ct) ?? [];
         if (!await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct)) return Results.Conflict();
         // The labels come from the transcript, so a skip counts every label as skipped.
