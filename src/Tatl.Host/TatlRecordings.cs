@@ -139,7 +139,7 @@ public static class TatlRecordings
             if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
             if (!isOutput && name != HtmlOutput.Artifact) return Results.File(stream, contentType, $"{recording.Title} {name}");
-            if (name == HtmlOutput.Artifact) context.Response.Headers.ContentSecurityPolicy = "sandbox";
+            if (name == HtmlOutput.Artifact) context.Response.Headers.ContentSecurityPolicy = $"{HtmlOutput.Csp}; sandbox";
             var typeName = recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;
             return Results.File(stream, contentType, OutputFileName.Of(recording, typeName, isOutput ? ".md" : ".html"));
         });

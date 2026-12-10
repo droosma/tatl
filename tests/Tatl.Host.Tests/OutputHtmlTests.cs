@@ -136,7 +136,7 @@ public class OutputHtmlTests : IDisposable
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
         Assert.EndsWith(" - Weekly sync.html", response.Content.Headers.ContentDisposition.FileName!.Trim('"'));
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
-        Assert.Equal("sandbox", response.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal($"{HtmlOutput.Csp}; sandbox", response.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).GetAsync($"/api/recordings/{r.Id}/artifacts/output.html")).StatusCode);
     }
 }
