@@ -190,6 +190,8 @@ button:disabled { opacity: .6; cursor: default; }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
 .g-plus { mask-image: url(/icons/glyph-plus.svg); }
+.g-play { mask-image: url(/icons/glyph-play.svg); }
+.g-stop { mask-image: url(/icons/glyph-stop.svg); }
 .g-ask { mask-image: url(/icons/glyph-ask.svg); }
 .g-edit { mask-image: url(/icons/glyph-edit.svg); }
 
@@ -465,6 +467,10 @@ kbd { padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2p
 .ctx-line { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid transparent; color: var(--muted); font-size: var(--fs-small); }
 .ctx-line.ref { border-left-color: var(--bar); color: var(--text); }
 .ctx-line > span { margin-right: var(--s2); font-variant-numeric: tabular-nums; }
+.no-clips .play { display: none; }
+.play { float: right; margin-left: var(--s2); width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.play[aria-busy="true"] .glyph { mask: none; background: none; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; width: 20px; height: 20px; animation: loop 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .play[aria-busy="true"] .glyph { animation-duration: 2.4s; } }
 .speaker { margin-right: var(--s1); }
 .speaker::after { content: ':'; }
 .slide textarea { margin-top: var(--s2); }
