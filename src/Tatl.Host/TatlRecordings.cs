@@ -40,6 +40,7 @@ public static class TatlRecordings
         [CorrectStep.CorrectionsArtifact] = "application/json",
         [FinalizeStep.OutputArtifact] = "text/markdown; charset=utf-8",
         [FinalizeStep.LegacyOutputArtifact] = "text/markdown; charset=utf-8",
+        [HtmlOutput.Artifact] = "text/html; charset=utf-8",
     };
 
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
@@ -135,9 +136,22 @@ public static class TatlRecordings
                 ?? (isOutput ? await artifacts.OpenRead(recording.Tenant, id, FinalizeStep.LegacyOutputArtifact, ct) : null);
             if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            if (!isOutput) return Results.File(stream, contentType, $"{recording.Title} {name}");
+            if (!isOutput && name != HtmlOutput.Artifact) return Results.File(stream, contentType, $"{recording.Title} {name}");
+            if (name == HtmlOutput.Artifact) context.Response.Headers.ContentSecurityPolicy = "sandbox";
             var typeName = recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;
-            return Results.File(stream, contentType, OutputFileName.Of(recording, typeName));
+            return Results.File(stream, contentType, OutputFileName.Of(recording, typeName, isOutput ? ".md" : ".html"));
+        });
+
+        group.MapPost("/{id:guid}/output-html", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] ISideRequestQueue? queue) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (await HtmlSourceHash(recording, artifacts, ct) is not { } hash) return Results.Conflict();
+            if (await StoredSource(recording, artifacts, ct) == hash) return Results.Ok();
+            if (queue is null) return Results.Conflict();
+            await queue.Enqueue(recording.Tenant, id, HtmlOutput.Kind, hash, ct); // false: already live, still 202
+            return Results.Accepted();
         });
 
         // Only a recording that failed as speech-truncated. The transcript comes from the stored response: no Azure call.
@@ -503,6 +517,34 @@ public static class TatlRecordings
         }
     }
 
+    /// <summary>Hash of the current output.md (or legacy summary.md), or null when there is none.</summary>
+    private static async Task<string?> HtmlSourceHash(Recording recording, IArtifactStore artifacts, CancellationToken ct)
+    {
+        try { return HtmlOutput.SourceHash(await ReadAll(recording, FinalizeStep.OutputArtifact, artifacts, ct, FinalizeStep.LegacyOutputArtifact)); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    private static async Task<string?> StoredSource(Recording recording, IArtifactStore artifacts, CancellationToken ct)
+    {
+        if (!await Exists(recording, artifacts, ct, HtmlOutput.Artifact)) return null;
+        try { return Encoding.UTF8.GetString(await ReadAll(recording, HtmlOutput.SourceArtifact, artifacts, ct)).Trim(); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    internal static async Task<(string Status, string? Reason)> OutputHtmlStatus(Recording r, IArtifactStore a, ISideRequestQueue? q, CancellationToken ct)
+    {
+        var hash = await HtmlSourceHash(r, a, ct);
+        var stored = await StoredSource(r, a, ct);
+        if (hash is not null && stored == hash) return ("ready", null);
+        var latest = hash is null || q is null ? null : await q.Latest(r.Tenant, r.Id, HtmlOutput.Kind, hash, ct);
+        return latest?.Status switch
+        {
+            SideRequestStatus.Pending or SideRequestStatus.Leased => ("pending", null),
+            SideRequestStatus.Failed => ("failed", latest.Reason),
+            _ => await Exists(r, a, ct, HtmlOutput.Artifact) ? ("outdated", null) : ("none", null),
+        };
+    }
+
     private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types, IStepSettingsStore? settings)
     {
         var node = JsonSerializer.SerializeToNode(recording, context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)!.AsObject();
@@ -513,6 +555,7 @@ public static class TatlRecordings
         node["typeDeleted"] = recording.TypeId is not null && type is null;
         node["outputOutdated"] = await OutputOutdated(recording, artifacts, types, context.RequestAborted)
             || await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted);
+        (node["outputHtml"], node["outputHtmlReason"]) = await OutputHtmlStatus(recording, artifacts, context.RequestServices.GetService<ISideRequestQueue>(), context.RequestAborted);
         node["namedTranscript"] = await Exists(recording, artifacts, context.RequestAborted, SpeakersStep.NamedArtifact);
         node["speakersDone"] = recording.State == RecordingState.Done && steps is not null
             && await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Speakers, context.RequestAborted) is not null;
