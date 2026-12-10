@@ -1534,3 +1534,37 @@ test('pages load with no CSP violation and report the page start', async () => {
   assert.equal(reports.filter((r) => r.kind === 'start').length, 1);
   await context.close();
 });
+
+test('Make HTML page: POST, pending, then Download HTML; failed shows the reason; 409 hides the button', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: true }, outputHtml: 'none' };
+  let posts = 0;
+  let conflict = false;
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/recordings/q1/output-html', (route) => {
+    posts++;
+    if (conflict) return route.fulfill({ status: 409 });
+    current = { ...current, outputHtml: 'pending' };
+    route.fulfill({ status: 202 });
+  });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Make HTML page', exact: true }).click();
+  const wait = page.getByRole('button', { name: 'Making the HTML page…' });
+  await wait.waitFor();
+  assert.equal(await wait.isDisabled(), true);
+  assert.equal(posts, 1);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/html-pending.png`, fullPage: true });
+  current = { ...current, outputHtml: 'ready' };
+  const link = page.getByRole('link', { name: 'Download HTML' });
+  await link.waitFor({ timeout: 40000 }); // the poll (30 s while the live socket is open) picks the change up
+  assert.match(await link.getAttribute('href'), /\/artifacts\/output\.html$/);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/html-ready.png`, fullPage: true });
+  current = { ...current, outputHtml: 'failed', outputHtmlReason: 'claude-auth' };
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByText('The Claude token was rejected').waitFor();
+  conflict = true;
+  await page.getByRole('button', { name: 'Make HTML page again' }).click();
+  await page.waitForFunction(() => document.getElementById('makeHtml').hidden);
+  await context.close();
+});

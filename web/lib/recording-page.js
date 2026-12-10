@@ -1,4 +1,4 @@
-import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou, htmlOutputView } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
@@ -136,6 +136,14 @@ const renderStatus = (r) => {
   showCorrections(vm.showCorrectedDownload);
   $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
+  const html = htmlOutputView(r);
+  $('makeHtml').hidden = !['make', 'remake', 'wait'].includes(html.action) || htmlHidden;
+  $('makeHtml').textContent = html.label;
+  $('makeHtml').disabled = html.action === 'wait';
+  $('htmlReason').hidden = !html.reason;
+  $('htmlReason').textContent = html.reason ?? '';
+  $('downloadHtml').hidden = html.action !== 'download';
+  $('downloadHtml').href = `${url()}/artifacts/output.html`;
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
   $('startRow').hidden = r.state !== 'AwaitingType';
   $('typeRow').hidden = !$('startRow').hidden; // the status card already asks for the type
@@ -149,7 +157,7 @@ const renderStatus = (r) => {
   showSpeakers(r.state === 'AwaitingSpeakers');
   showQuestions(vm.showQuestions);
   clearTimeout(timer);
-  if (vm.poll) timer = setTimeout(poll, pollDelay(live.isOpen()));
+  if (vm.poll || html.action === 'wait') timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
 // Cells use textContent only: the text comes from the model.
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
@@ -499,6 +507,14 @@ $('copyOutput').addEventListener('click', async () => {
   } catch {
     $('copyStatus').textContent = 'Copy failed. Use the download.';
   }
+});
+let htmlHidden = false; // 409: the recording has no output to make a page from
+$('makeHtml').addEventListener('click', async () => {
+  $('makeHtml').disabled = true;
+  const res = await fetch(url() + '/output-html', { method: 'POST' });
+  if (res.status === 409) { htmlHidden = true; $('makeHtml').hidden = true; return; }
+  if (res.ok) await poll(); // 202: the view says pending; 200: ready
+  else { $('makeHtml').disabled = false; $('htmlReason').hidden = false; $('htmlReason').textContent = 'The HTML page was not requested. Try again.'; }
 });
 const poll = async () => {
   const res = await fetch(url());
