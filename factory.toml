@@ -5,6 +5,10 @@
 remote = "origin"
 main_branch = "main"
 
+[update]
+# Factory updates come from the factory repo, not this project repo.
+source = "https://github.com/xebia/xms-factory"
+
 [operator]
 # Accountable human, assigned to every claimed issue. "@me" = the gh user.
 login = "@me"
@@ -36,26 +40,18 @@ branch_template = "factory/{issue}-{slug}"
 # warmup = [["cargo", "build"], ["npm", "ci"]]
 warmup = [["dotnet", "build", "Tatl.slnx"], ["npm", "ci", "--prefix", "web"]]
 
-[worker]
-# Worker command. Placeholders: {prompt} {prompt_file} {cwd} {branch} {issue.number} {issue.title} {model} {session_id}
-# Commands are argument arrays, not shell strings. See README.md for Claude and Pi examples.
+[agent]
+# One harness runs every role. Set review_model to turn on pull request review.
+harness = "claude"
 model = "sonnet"
-command = [
-  "claude", "--dangerously-skip-permissions", "--model", "{model}",
-  "--session-id", "{session_id}", "{prompt}",
-]
+
+[worker]
 implement_prompt = ".factory/prompts/implement.md"
 fix_prompt = ".factory/prompts/fix.md"
 collapse_prompt = true
 
 [terminal]
-# Select Herdr's pane API or prepend wrap to the agent command. With wrap
-# selected, an empty list prints the command for you to start.
-#   Herdr:
 launcher = "herdr"
-#   Windows Terminal:  wrap = ["wt", "-w", "0", "sp", "-d", "{cwd}", "--"]
-#   tmux:              wrap = ["tmux", "new-window", "-c", "{cwd}", "-n", "#{issue.number}"]
-wrap = []
 
 [verify]
 fail_fast = false
@@ -68,17 +64,8 @@ steps = [
 ]
 
 [verify.review]
-# Light review is separate from factory verify and caches results by HEAD SHA.
-enabled = false
-model = "fusion"
-command = [
-  "copilot", "-p", "Read and follow the review prompt in {prompt_file}.",
-  "--silent", "--no-color",
-  "--log-level", "error", "--stream", "off", "--yolo", "--model", "{model}",
-]
 timeout_seconds = 600
 blocking_severities = ["high", "critical"]
-max_diff_bytes = 262144
 
 [submit]
 template = ".factory/templates/pull_request.md"
