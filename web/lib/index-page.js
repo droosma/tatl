@@ -36,8 +36,12 @@ function selectRowFor(r, dateText, view) {
   return li;
 }
 
+// A processed row is a Done row with the owner's mark. 'Processed' is not a state, so it stays out of STATES.
+const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
+const viewOf = (r) => (isProcessed(r) ? { ...stateView(r.state), chip: 'Processed', tone: 'muted' } : stateView(r.state));
+
 function rowFor(r, dateText = when(r)) {
-  const view = stateView(r.state);
+  const view = viewOf(r);
   if (selecting) return selectRowFor(r, dateText, view);
   const li = el('li', 'swipe');
   const track = el('div', 'track');
@@ -55,10 +59,39 @@ function rowFor(r, dateText = when(r)) {
   del.append(el('span', 'glyph g-delete'));
   del.firstChild.setAttribute('aria-hidden', 'true');
   del.addEventListener('click', () => askDelete(li, r));
-  track.append(a, del);
+  const actions = el('div', 'actions');
+  if (r.state === 'Done') actions.append(markButton(r));
+  actions.append(del);
+  track.append(a, actions);
   li.append(track);
   li.dataset.id = r.id;
   return li;
+}
+
+function markButton(r) {
+  const mark = el('button', 'mark');
+  mark.type = 'button';
+  mark.setAttribute('aria-label', `Mark ${r.title} as ${isProcessed(r) ? 'not ' : ''}processed`);
+  mark.append(el('span', 'glyph g-check'));
+  mark.firstChild.setAttribute('aria-hidden', 'true');
+  mark.addEventListener('click', () => setProcessed(r, !isProcessed(r)));
+  return mark;
+}
+
+// The row changes at once. A failed request puts the old mark back.
+async function setProcessed(record, processed) {
+  const before = record.processedAt;
+  record.processedAt = processed ? new Date().toISOString() : null;
+  render();
+  $('recordings').querySelector(`li[data-id="${CSS.escape(record.id)}"] .mark`)?.focus(); // a redraw must not drop the keyboard position
+  toast(processed ? 'Marked as processed.' : 'Marked as not processed.');
+  const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed }),
+  }).catch(() => null);
+  if (res?.ok) return;
+  record.processedAt = before;
+  render();
+  toast('Update failed.');
 }
 
 // The confirm row replaces the row. Keep or Escape puts the row back and focuses its trash button.
@@ -344,6 +377,7 @@ async function onLive(m) {
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
+    if (m.state === 'Done') known.processedAt = null; // a run again gives a new output
     render();
   } else {
     await reload();

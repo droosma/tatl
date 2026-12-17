@@ -184,7 +184,8 @@ Proposed, based on Squirrel's PWA.
 
 Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home list filters and sorts in the browser. The server returns the full list and has no filter parameters.
 
-- Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth, BlockedQuota), `working` (every other state, also an unknown one), `done` (Done) and `failed` (Failed). `statusGroup` in `list-filter.js` is the only place that maps a state to a group.
+- Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth, BlockedQuota), `working` (every other state, also an unknown one), `done` (Done, not processed), `processed` (Done with a processed mark) and `failed` (Failed). `statusGroup(record)` in `list-filter.js` is the only place that maps a record to a group.
+- Decided (owner, 2026-12-17): the owner marks a Done recording as processed from a row button (check glyph), next to the trash button, with the same hover, focus and swipe behavior. The mark is the nullable column `processed_at`, set only by `PATCH /api/recordings/{id}` with `{"processed": true|false}` (409 when not Done). It is not a `RecordingState`. A processed row shows the muted chip "Processed". `SetState` clears the mark when it sets `Done`. Tatl never sets it.
 - Match rule: status is any-of. Tags and attendees are all-of and ignore case.
 - Sort: `recorded` (newest first, default), `recorded-asc`, `uploaded` and `title`.
 - URL format: `/?status=needs&status=failed&tag=vertimart&attendee=Ann&sort=title`. Each filter value repeats its key. The default sort is not written. An unknown status or sort is dropped. The page updates the URL with `history.replaceState`, so a reload or a shared link keeps the filters.

@@ -5,7 +5,7 @@ public enum RecordingState { Uploaded, Queued, Converting, Transcribing, Correct
 public sealed record Recording(Guid Id, TenantId Tenant, string FileName, string ContentType, long SizeBytes,
     DateTimeOffset UploadedAt, DateTimeOffset? RecordedAt, string Title, IReadOnlyList<string> Attendees,
     IReadOnlyList<string> Tags, string Locales, RecordingState State, string? FailureReason,
-    double? FailureDetail = null, bool DetailsConfirmed = true, Guid? TypeId = null);
+    double? FailureDetail = null, bool DetailsConfirmed = true, Guid? TypeId = null, DateTimeOffset? ProcessedAt = null);
 
 /// <summary>One uploaded file of a recording. <paramref name="Number"/> names the artifact (<see cref="ArtifactNames.Part"/>), <paramref name="Order"/> is the join order, <paramref name="Uploaded"/> is false until the file is stored.</summary>
 public sealed record RecordingPart(int Order, string FileName, string ContentType, long SizeBytes, int Number = 1, bool Uploaded = true);

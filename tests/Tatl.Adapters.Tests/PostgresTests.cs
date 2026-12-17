@@ -937,6 +937,25 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Processed_mark_survives_a_title_patch_and_a_new_Done_clears_it()
+    {
+        using var services = Services();
+        var db = services.GetRequiredService<TatlDbContext>();
+        await db.Database.MigrateAsync();
+        var repo = new PostgresRecordingRepository(db);
+        var tenant = new TenantId("github", "1");
+        var recording = new Recording(Guid.NewGuid(), tenant, "a.m4a", "audio/mp4", 10, DateTimeOffset.UtcNow, null, "a", [], [], "", RecordingState.Done, null);
+        await repo.Add(recording, default);
+        Assert.Null((await repo.Get(tenant, recording.Id, default))!.ProcessedAt);
+        await repo.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, null, null, null, null, Processed: true), default);
+        Assert.NotNull((await repo.Get(tenant, recording.Id, default))!.ProcessedAt);
+        await repo.UpdateMetadata(tenant, recording.Id, new RecordingPatch(null, false, "b", null, null, null), default);
+        Assert.NotNull((await repo.Get(tenant, recording.Id, default))!.ProcessedAt);
+        await repo.SetState(recording.Id, RecordingState.Done, null, null, null, default);
+        Assert.Null((await repo.Get(tenant, recording.Id, default))!.ProcessedAt);
+    }
+
+    [Fact]
     public async Task Suggestions_query_matches_the_fake_on_a_seeded_set()
     {
         using var services = Services();

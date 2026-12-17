@@ -170,7 +170,8 @@ public static class TatlRecordings
             [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
         {
             var ct = context.RequestAborted;
-            if (await repository.Get(Tenant(context), id, ct) is null) return Results.NotFound();
+            if (await repository.Get(Tenant(context), id, ct) is not { } current) return Results.NotFound();
+            if (patch.Processed is not null && current.State != RecordingState.Done) return Results.Conflict();
             var errors = RecordingValidator.Validate(patch).ToList();
             if (patch.TypeId is { } typeId && (types is null || await types.Get(Tenant(context), typeId, ct) is null)) errors.Add("typeId: unknown type");
             if (errors.Count > 0)

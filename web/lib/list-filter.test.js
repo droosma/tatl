@@ -5,12 +5,15 @@ import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, peri
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
 
-test('statusGroup maps states to groups', () => {
-  assert.equal(statusGroup('AwaitingSpeakers'), 'needs');
-  assert.equal(statusGroup('BlockedQuota'), 'needs');
-  for (const s of ['Writing', 'Summarizing', 'Nope']) assert.equal(statusGroup(s), 'working');
-  assert.equal(statusGroup('Done'), 'done');
-  assert.equal(statusGroup('Failed'), 'failed');
+test('statusGroup maps records to groups', () => {
+  const g = (state, processedAt) => statusGroup({ state, processedAt });
+  assert.equal(g('AwaitingSpeakers'), 'needs');
+  assert.equal(g('BlockedQuota'), 'needs');
+  for (const s of ['Writing', 'Summarizing', 'Nope']) assert.equal(g(s), 'working');
+  assert.equal(g('Done'), 'done');
+  assert.equal(g('Done', '2026-12-17T10:00:00Z'), 'processed');
+  assert.equal(g('Failed'), 'failed');
+  assert.equal(g('Failed', '2026-12-17T10:00:00Z'), 'failed');
 });
 
 test('tags filter needs every chosen tag', () => {
@@ -26,6 +29,13 @@ test('attendees match without case', () => {
 test('status filter keeps the chosen groups', () => {
   const rs = ['Done', 'Failed', 'Writing', 'BlockedAuth'].map((state) => ({ title: state, state }));
   assert.deepEqual(titles(applyQuery(rs, q({ status: ['done', 'failed'] }))).sort(), ['Done', 'Failed']);
+});
+
+test('filter Done hides processed rows and Processed shows only those', () => {
+  const rs = [{ title: 'new', state: 'Done' }, { title: 'used', state: 'Done', processedAt: '2026-12-17T10:00:00Z' }];
+  assert.deepEqual(titles(applyQuery(rs, q({ status: ['done'] }))), ['new']);
+  assert.deepEqual(titles(applyQuery(rs, q({ status: ['processed'] }))), ['used']);
+  assert.deepEqual(parseQuery('?status=processed').status, ['processed']);
 });
 
 test('sort title ignores case', () => {
