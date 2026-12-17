@@ -134,14 +134,48 @@ public static class TatlRecordings
             if (!Served.TryGetValue(name, out var contentType) || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             var isOutput = name == FinalizeStep.OutputArtifact;
             // Recordings finished before the rename only have summary.md. The URL stays output.md.
-            var stream = await artifacts.OpenRead(recording.Tenant, id, name, ct)
-                ?? (isOutput ? await artifacts.OpenRead(recording.Tenant, id, FinalizeStep.LegacyOutputArtifact, ct) : null);
+            var stream = isOutput ? await OpenOutput(recording, artifacts, ct) : await artifacts.OpenRead(recording.Tenant, id, name, ct);
             if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
             if (!isOutput && name != HtmlOutput.Artifact) return Results.File(stream, contentType, $"{recording.Title} {name}");
             if (name == HtmlOutput.Artifact) context.Response.Headers.ContentSecurityPolicy = $"{HtmlOutput.Csp}; sandbox";
-            var typeName = recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;
-            return Results.File(stream, contentType, OutputFileName.Of(recording, typeName, isOutput ? ".md" : ".html"));
+            return Results.File(stream, contentType, OutputFileName.Of(recording, await TypeName(recording, types, ct), isOutput ? ".md" : ".html"));
+        });
+
+        // One zip with the output.md of each listed recording. Other tenants, unknown ids and recordings without output are skipped silently.
+        group.MapGet("/outputs.zip", async (HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] IOutputTypeRepository? types) =>
+        {
+            var ct = context.RequestAborted;
+            var raw = context.Request.Query["id"];
+            if (raw.Count is 0 or > MaxZipIds || raw.Any(v => !Guid.TryParse(v, out _))) return Results.BadRequest();
+            var found = new List<(Recording Recording, string Name)>();
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in raw.Select(v => Guid.Parse(v!)).Distinct())
+            {
+                if (await repository.Get(Tenant(context), id, ct) is not { } recording
+                    || !await Exists(recording, artifacts, ct, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact)) continue;
+                var stem = OutputFileName.Of(recording, await TypeName(recording, types, ct), "");
+                var name = stem + ".md";
+                for (var n = 2; !used.Add(name); n++) name = $"{stem} ({n}).md";
+                found.Add((recording, name));
+            }
+            if (found.Count == 0) return Results.NotFound();
+            context.Response.ContentType = "application/zip";
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+                { FileName = $"Tatl outputs {DateTime.UtcNow:yyyy-MM-dd}.zip" }.ToString();
+            // ZipArchive writes synchronously when it closes. Kestrel refuses that unless this is set.
+            context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>()!.AllowSynchronousIO = true;
+            using var zip = new System.IO.Compression.ZipArchive(context.Response.Body, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true);
+            foreach (var (recording, name) in found)
+            {
+                await using var source = await OpenOutput(recording, artifacts, ct);
+                if (source is null) continue;
+                await using var entry = zip.CreateEntry(name).Open();
+                await source.CopyToAsync(entry, ct);
+            }
+            return Results.Empty;
         });
 
         group.MapPost("/{id:guid}/output-html", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
@@ -617,6 +651,16 @@ public static class TatlRecordings
         };
         return Results.Json(node, statusCode: 200);
     }
+
+    private const int MaxZipIds = 100;
+
+    /// <summary>output.md, else the legacy summary.md. Null when neither exists.</summary>
+    private static async Task<Stream?> OpenOutput(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await artifacts.OpenRead(recording.Tenant, recording.Id, FinalizeStep.OutputArtifact, ct)
+            ?? await artifacts.OpenRead(recording.Tenant, recording.Id, FinalizeStep.LegacyOutputArtifact, ct);
+
+    private static async Task<string?> TypeName(Recording recording, IOutputTypeRepository? types, CancellationToken ct) =>
+        recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;
 
     private static async Task<byte[]> ReadAll(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct, string? fallback = null)
     {

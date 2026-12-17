@@ -1746,6 +1746,51 @@ test('select two rows, add a tag and an attendee in one dialog; old labels stay,
   await context.close();
 });
 
+// --- selection mode: download outputs (#428) ---
+const downloadRoutes = async (page) => {
+  const { db } = await bulkPage(page);
+  db.q = { id: 'q', title: 'Queued one', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z', tags: [], attendees: [], locales: 'nl-NL' };
+  await page.route('**/api/recordings/outputs.zip?*', (route) => route.fulfill({ body: 'PK', headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="Tatl outputs 2026-12-17.zip"' } }));
+  await page.route('**/api/recordings/*/artifacts/output.md', (route) => route.fulfill({ body: '# x', headers: { 'Content-Type': 'text/markdown', 'Content-Disposition': 'attachment; filename="x.md"' } }));
+  return db;
+};
+
+test('Download: two Done rows and a Queued row give one zip, and the toast names the one left out', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await downloadRoutes(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  for (const t of ['Alpha', 'Beta', 'Queued one']) await page.getByText(t).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
+  assert.equal(download.suggestedFilename(), 'Tatl outputs 2026-12-17.zip');
+  assert.deepEqual(new URL(download.url()).searchParams.getAll('id').sort(), ['a', 'b']);
+  await page.getByText('Downloading 2 outputs. 1 has no output yet.').waitFor();
+  assert.equal(await page.locator('#bulkCount').innerText(), '3 selected', 'the selection stays');
+  await shot(page, 'download-1280');
+  await context.close();
+});
+
+test('Download: one Done row gives the .md file; only a Queued row disables the button', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 360, height: 800 }, colorScheme: 'dark' });
+  await downloadRoutes(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.getByText('Queued one').click();
+  assert.equal(await page.locator('#bulkDownload').isDisabled(), true);
+  await page.getByText('Queued one').click();
+  await page.getByText('Alpha').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
+  assert.equal(download.suggestedFilename(), 'x.md');
+  await page.getByText('Downloading 1 output.').waitFor();
+  const boxes = await page.locator('#bulkBar button').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { top: Math.round(r.top), w: r.width, h: r.height, right: r.right }; }));
+  assert.equal(new Set(boxes.map((b) => b.top)).size, 1, 'one row');
+  for (const b of boxes) { assert.ok(b.h >= 44 && b.w >= 44, 'touch target'); assert.ok(b.right <= 360); }
+  await shot(page, 'download-360-dark');
+  await context.close();
+});
+
 test('a press on a row in selection mode does not navigate; after Done it does', async () => {
   const { context, page } = await signedIn();
   await bulkPage(page);
