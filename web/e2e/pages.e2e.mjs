@@ -1281,6 +1281,13 @@ test('Play voice is the first control, plays a cut sample at once and is hidden 
   const voice = page.getByRole('button', { name: 'Play voice of Guest-1' });
   assert.equal(await voice.innerText(), 'Play voice');
   assert.equal(await page.locator('.slide:not([hidden]) button, .slide:not([hidden]) select').first().getAttribute('aria-label'), 'Play voice of Guest-1');
+  if (process.env.E2E_SHOTS) {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/voice-phone-dark.png`, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/voice-1280-light.png`, fullPage: true });
+  }
   await voice.click();
   await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
   assert.deepEqual(posts, [{ purpose: 'speakers', line: 3 }]);
