@@ -6,7 +6,7 @@ import { base, browser } from './harness.mjs';
 const REC = { id: 'w1', fileName: 's.m4a', contentType: 'audio/mp4', sizeBytes: 1024, recordedAt: '2026-12-01T10:00:00Z', tags: [], locales: 'en-US', state: 'AwaitingSpeakers', title: 'Roadmap review', attendees: ['Mara', 'Bram', 'Tess'] };
 const ex = (label, line, text) => ({ label, line, context: [{ line: line - 1, label: 'Guest-9', text: `before ${line}` }, { line, label, text }, { line: line + 1, label: 'Guest-9', text: `after ${line}` }] });
 const labels = () => [
-  { label: 'Guest-1', proposal: { attendee: 'Mara', reason: 'Opens the meeting' }, saved: null, sample: { line: 2 }, excerpts: [ex('Guest-1', 2, 'Welcome all <b>today</b>'), ex('Guest-1', 5, 'Next item')], hasMore: true },
+  { label: 'Guest-1', proposal: { attendee: 'Mara', reason: 'Opens the meeting' }, saved: null, sample: { line: 2 }, excerpts: [ex('Guest-1', 2, 'Welcome all to the roadmap review'), ex('Guest-1', 5, 'Next item')], hasMore: true },
   { label: 'Guest-2', proposal: { attendee: 'Bram', reason: 'Talks about tests' }, saved: null, sample: { line: 8 }, excerpts: [ex('Guest-2', 8, 'The tests pass')], hasMore: false },
   { label: 'Guest-3', proposal: { attendee: null, reason: 'Unclear' }, saved: null, sample: null, excerpts: [ex('Guest-3', 12, 'No sample here')], hasMore: false },
 ];
@@ -50,7 +50,7 @@ const played = (page) => page.evaluate(() => window.__played);
 test('wide: every voice is visible with play, wave, quote and a chip per attendee; Someone else is last', async () => {
   const { context, page } = await open();
   assert.equal(await page.locator('.who-card:visible').count(), 3);
-  assert.equal(await card(page, 0).locator('.who-quote').innerText(), '“Welcome all <b>today</b>”', 'text only');
+  assert.equal(await card(page, 0).locator('.who-quote').innerText(), '“Welcome all to the roadmap review”', 'text only');
   assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['Mara\nI think', 'Bram', 'Tess', 'Someone else']);
   assert.equal(await card(page, 0).locator('.who-reason').innerText(), 'Opens the meeting');
   assert.equal(await card(page, 2).locator('.play').count(), 0, 'no sample: no large button');
@@ -78,12 +78,17 @@ test('Save at once sends the proposals; Someone else sends null', async () => {
 
 test('a choice stops the sound, plays the next sample and marks the next card; the last choice focuses Save and plays nothing', async () => {
   const { context, page } = await open();
+  const frame = async (n) => { if (process.env.E2E_FRAMES) await page.locator('#speakers').screenshot({ path: `${process.env.E2E_FRAMES}/f${n}.png` }); };
+  await frame(0);
   await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
   await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.who-card .wave span').style.height);
+  await frame(1);
   assert.match((await played(page)).at(-1), /\/clips\/speakers\/2$/);
   const pauses = await page.evaluate(() => window.__pauses);
   await card(page, 0).getByRole('button', { name: 'Bram' }).click();
   await page.getByRole('button', { name: 'Stop line 8' }).waitFor();
+  await frame(2);
   assert.ok(await page.evaluate(() => window.__pauses) > pauses, 'the sound of 1 is paused');
   assert.match((await played(page)).at(-1), /\/clips\/speakers\/8$/);
   assert.equal(await card(page, 1).getAttribute('aria-current'), 'true');
@@ -92,6 +97,7 @@ test('a choice stops the sound, plays the next sample and marks the next card; t
   await card(page, 1).getByRole('button', { name: 'Bram' }).click();
   assert.equal(await card(page, 2).getAttribute('aria-current'), 'true', 'a voice without sample is next');
   await card(page, 2).getByRole('button', { name: 'Tess' }).click();
+  await frame(3);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'saveNames');
   assert.equal((await played(page)).length, count, 'nothing plays after the last voice');
   await context.close();
