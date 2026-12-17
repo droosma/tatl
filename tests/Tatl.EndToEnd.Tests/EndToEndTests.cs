@@ -19,7 +19,6 @@ public class EndToEndTests(TatlStack stack) : IClassFixture<TatlStack>
         await stack.WaitForState(id, RecordingState.AwaitingDetails, Timeout);
         Assert.Equal(0, stack.Speech.Calls - before);
         await stack.Confirm(id, Timeout);
-        await stack.ChooseType(id, Timeout);
 
         await stack.WaitForState(id, RecordingState.Done, Timeout);
         var download = await stack.Host.GetStringAsync($"/api/recordings/{id}/artifacts/transcript.raw.txt");
@@ -45,7 +44,6 @@ public class EndToEndTests(TatlStack stack) : IClassFixture<TatlStack>
 
         await stack.SetSpeechKey(GoodKey, accepted: true);
         Assert.Equal(HttpStatusCode.Accepted, (await stack.Host.PostAsync($"/api/recordings/{id}/retry", null)).StatusCode);
-        await stack.ChooseType(id, Timeout);
         await stack.WaitForState(id, RecordingState.Done, Timeout);
 
         Assert.Equal(1, stack.Convert.Converts - convertsBefore);
