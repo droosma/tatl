@@ -196,6 +196,9 @@ public class QuestionsApiTests : IDisposable
         var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", Draft), ("transcript.corrected.txt", Transcript), ("answers.json", old));
         var client = await SignedIn("1");
         var kept = JsonDocument.Parse(await (await client.GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(0, kept.GetProperty("keptAnswers").GetInt32()); // the present draft was made without pairs
+        await store.Write(r.Tenant, r.Id, "output.state.json", new MemoryStream("{\"Fingerprint\":\"f\",\"Ledgers\":[],\"Draft\":null,\"Audited\":null,\"PairsKey\":\"k\"}"u8.ToArray()), default);
+        kept = JsonDocument.Parse(await (await client.GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadAsStringAsync()).RootElement;
         Assert.Equal(2, kept.GetProperty("keptAnswers").GetInt32());
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/answers", Json("Piet", "weet ik niet"))).StatusCode);
         var file = JsonDocument.Parse(await File.ReadAllTextAsync(AnswersPath(r))).RootElement;

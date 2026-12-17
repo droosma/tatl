@@ -33,16 +33,21 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var (name, bytes) = await TranscriptChain.Latest(ctx, settings);
         var model = (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
         var typeText = (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "";
-        return ComputeFingerprint(name, bytes, model, typeText, await PairsKey(ctx, name, bytes, model, typeText, await AnswerPairs.Read(ctx)));
+        return ComputeFingerprint(name, bytes, model, typeText, await PairsKey(ctx, name, bytes, model, typeText));
     }
 
     /// <summary>Pairs change the fingerprint only for a new transcript, type or model. A saved state of the same input keeps its key, so answers to its draft do not rerun the step.</summary>
-    private static async Task<string> PairsKey(StepContext ctx, string name, byte[] bytes, string model, string typeText, List<AnswerItem> pairs)
+    /// The host uses it too, so a stored fingerprint and the current one come from one rule.
+    public static async Task<string> PairsKey(StepContext ctx, string name, byte[] bytes, string model, string typeText)
     {
         var state = await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null);
         return state is not null && state.Fingerprint == ComputeFingerprint(name, bytes, model, typeText, state.PairsKey ?? "")
-            ? state.PairsKey ?? "" : AnswerPairs.Hash(pairs);
+            ? state.PairsKey ?? "" : AnswerPairs.Hash(await AnswerPairs.Read(ctx));
     }
+
+    /// <summary>The pairs key of the saved draft. Empty when the draft was made without pairs.</summary>
+    public static async Task<string> DraftPairsKey(StepContext ctx) =>
+        (await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null))?.PairsKey ?? "";
 
     /// <summary>The one hash of type text: the fingerprint and the host's outputOutdated both use it, on the UTF-8 bytes.</summary>
     public static string TypeHash(byte[] typeBytes) => Convert.ToHexString(SHA256.HashData(typeBytes));
@@ -64,7 +69,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
 
         var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx, settings);
         var pairs = await AnswerPairs.Read(ctx);
-        var pairsKey = await PairsKey(ctx, inputName, correctedBytes, model, type.Instructions, pairs);
+        var pairsKey = await PairsKey(ctx, inputName, correctedBytes, model, type.Instructions);
         var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions, pairsKey);
         var owner = pairs.Count == 0 ? "" : AnswerPairs.Section(pairs);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),

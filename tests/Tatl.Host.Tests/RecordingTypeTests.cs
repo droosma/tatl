@@ -357,4 +357,39 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(1, d.GetArrayLength());
         Assert.Equal(0, d[0].GetProperty("lines").GetArrayLength());
     }
+
+    private const string PairsJson = "{\"DraftSha256\":\"h\",\"Items\":[],\"Pairs\":[{\"Question\":\"Who owns X?\",\"Answer\":\"Anna\"}]}";
+
+    [Fact]
+    public async Task An_output_made_with_pairs_is_current_and_a_new_named_transcript_outdates_it()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        files["summary.md"] = [1];
+        files["transcript.corrected.txt"] = "[Guest-1]: hi"u8.ToArray();
+        files["answers.json"] = Encoding.UTF8.GetBytes(PairsJson);
+        var key = Tatl.Pipeline.AnswerPairs.Hash(await Tatl.Pipeline.AnswerPairs.Read(new StepContext(r, new Store(files), default)));
+        var fp = Tatl.Pipeline.OutputStep.ComputeFingerprint("transcript.corrected.txt", files["transcript.corrected.txt"], "sonnet", type.Instructions, key);
+        files["output.state.json"] = JsonSerializer.SerializeToUtf8Bytes(new Tatl.Pipeline.OutputState(fp, [], null, null, key));
+        steps.Records["output"] = new StepRecord(r.Id, "output", fp, "x", DateTimeOffset.UtcNow);
+        var client = await SignedIn();
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{r.Id}/retry", null)).StatusCode);
+
+        recordings.Items[r.Id] = r with { Attendees = ["Ann"] };
+        files["transcript.named.txt"] = "[Ann]: hi"u8.ToArray();
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_finished_recording_with_an_old_answers_file_and_a_state_without_a_key_is_current()
+    {
+        var r = Add(RecordingState.Done, type.Id);
+        files["summary.md"] = [1];
+        files["transcript.corrected.txt"] = "[Guest-1]: hi"u8.ToArray();
+        files["answers.json"] = "{\"DraftSha256\":\"h\",\"Items\":[{\"Question\":\"Q?\",\"Answer\":\"A\"}]}"u8.ToArray();
+        var fp = Tatl.Pipeline.OutputStep.ComputeFingerprint("transcript.corrected.txt", files["transcript.corrected.txt"], "sonnet", type.Instructions);
+        files["output.state.json"] = JsonSerializer.SerializeToUtf8Bytes(new Tatl.Pipeline.OutputState(fp, [], null, null));
+        steps.Records["output"] = new StepRecord(r.Id, "output", fp, "x", DateTimeOffset.UtcNow);
+        Assert.False((await (await SignedIn()).GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+    }
 }
