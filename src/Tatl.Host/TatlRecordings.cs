@@ -401,6 +401,14 @@ public static class TatlRecordings
             var saved = await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) ?? [];
             var ask = await ReadJson<SpeakerAsk>(recording, SpeakersStep.AskArtifact, artifacts, ct);
             context.Response.Headers.CacheControl = "no-store";
+            IReadOnlyList<ClipSpan>? spans = null;
+            if (await artifacts.OpenRead(recording.Tenant, recording.Id, TranscribeStep.ResponseArtifact, ct) is { } response)
+                await using (response)
+                {
+                    using var reader = new StreamReader(response, Encoding.UTF8);
+                    spans = AudioClips.LineSpans(TranscriptFormatter.ParseResponse(await reader.ReadToEndAsync(ct)));
+                }
+            var parsed = Speakers.Parse(transcript);
             return Results.Json(new
             {
                 attendees = recording.Attendees,
@@ -413,6 +421,7 @@ public static class TatlRecordings
                         label,
                         proposal = p is null ? null : new { attendee = p.Attendee, reason = p.Reason },
                         saved = saved.GetValueOrDefault(label),
+                        sample = spans is null || AudioClips.SampleLine(parsed, spans, label) is not { } sl ? null : new { line = sl },
                         excerpts = page.Take(ExcerptPage),
                         hasMore = page.Count > ExcerptPage,
                     };

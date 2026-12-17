@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
@@ -13,7 +14,7 @@ public sealed record SpeakerProposal(string Label, string? Attendee, string Reas
 public sealed record SpeakerAsk(string Label, List<int> Lines);
 
 /// <summary>Proposes an attendee name for each Guest label with one Claude call, waits for the owner's speakers.json, then writes the named transcript.</summary>
-public sealed class SpeakersStep(IStepSettingsStore settings, IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options) : IPipelineStep
+public sealed class SpeakersStep(IStepSettingsStore settings, IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, ILogger<SpeakersStep>? log = null) : IPipelineStep
 {
     public const string ProposalArtifact = "speakers.proposal.json";
     public const string AskArtifact = "speakers.ask.json";
@@ -81,6 +82,7 @@ Rules:
             var excerpts = Speakers.GuestLabels(input).Select(label =>
                 $"## {label}\n" + string.Join("\n---\n", Speakers.Pick(input, label, 0, 5).Select(e => string.Join("\n", e.Context.Select(l => $"[{l.Label}]: {l.Text}")))));
             await StepArtifacts.WriteJson(ctx, ProposalArtifact, await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}"));
+            await CutSamples(ctx, input);
             return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
         }
 
@@ -88,6 +90,27 @@ Rules:
         var named = Speakers.ApplyNames(input, new SpeakerMap(Deserialize<Dictionary<string, string?>>(mapBytes)));
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, NamedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(named)), ctx.Ct);
         return new StepResult(NamedArtifact);
+    }
+
+    /// <summary>One voice clip per label, so the naming page plays at once. A sample is a convenience: a failure only logs.</summary>
+    private async Task CutSamples(StepContext ctx, string input)
+    {
+        var rec = ctx.Recording;
+        try
+        {
+            await using var response = await ctx.Artifacts.OpenRead(rec.Tenant, rec.Id, TranscribeStep.ResponseArtifact, ctx.Ct);
+            if (response is null) { log?.LogWarning("No speech.response.json: no voice samples for {Recording}.", rec.Id); return; }
+            using var reader = new StreamReader(response, Encoding.UTF8);
+            var spans = AudioClips.LineSpans(TranscriptFormatter.ParseResponse(await reader.ReadToEndAsync(ctx.Ct)));
+            var lines = Speakers.Parse(input);
+            foreach (var label in Speakers.GuestLabels(input))
+                if (AudioClips.SampleLine(lines, spans, label) is { } line)
+                    await ClipHandler.Cut(ctx.Artifacts, rec.Tenant, rec.Id, "speakers", line, ctx.Ct, spans);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log?.LogWarning(e, "Voice samples failed for {Recording}.", rec.Id);
+        }
     }
 
     private async Task<List<SpeakerProposal>> Propose(StepContext ctx, string stdin)

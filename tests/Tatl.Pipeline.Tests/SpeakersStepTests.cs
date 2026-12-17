@@ -39,7 +39,7 @@ public class SpeakersStepTests
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
         public string LocalPath(TenantId t, Guid id, string name) => name;
-        public string TempPath(TenantId t, Guid id, string name) => name + ".tmp";
+        public string TempPath(TenantId t, Guid id, string name) => Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".tmp");
     }
 
     private static (SpeakersStep step, StepContext ctx, Artifacts store, Cli cli) Setup(string reply, string[]? attendees = null, string transcript = Transcript)
@@ -77,6 +77,41 @@ public class SpeakersStepTests
 
         Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
         Assert.Single(cli.Stdin);
+    }
+
+    private static byte[] Wav(int seconds)
+    {
+        var data = seconds * 32000;
+        var m = new MemoryStream();
+        var w = new BinaryWriter(m);
+        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+        w.Write(16000); w.Write(32000); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(data);
+        w.Write(new byte[data]);
+        return m.ToArray();
+    }
+
+    private const string SpeechResponse = """{"phrases":[{"speaker":1,"offsetMilliseconds":0,"durationMilliseconds":5000,"text":"Hi, Ann here, I lead the project."},{"speaker":2,"offsetMilliseconds":5000,"durationMilliseconds":4000,"text":"Thanks Ann."},{"speaker":1,"offsetMilliseconds":9000,"durationMilliseconds":1000,"text":"Next topic."}]}""";
+
+    [Fact]
+    public async Task One_sample_clip_per_label_is_cut_before_waiting_and_a_rerun_cuts_no_more()
+    {
+        var (step, ctx, store, _) = Setup(Reply);
+        store.Files[ArtifactNames.Wav] = Wav(12);
+        store.Files[TranscribeStep.ResponseArtifact] = Encoding.UTF8.GetBytes(SpeechResponse);
+        Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
+        Assert.Equal(["clip.speakers.1.wav", "clip.speakers.2.wav"], store.Files.Keys.Where(k => k.StartsWith("clip.")).Order());
+        store.Files.Remove("clip.speakers.2.wav");
+        await step.Run(ctx);
+        Assert.False(store.Files.ContainsKey("clip.speakers.2.wav"));
+    }
+
+    [Fact]
+    public async Task Without_the_audio_the_step_still_waits_and_cuts_nothing()
+    {
+        var (step, ctx, store, _) = Setup(Reply);
+        store.Files[TranscribeStep.ResponseArtifact] = Encoding.UTF8.GetBytes(SpeechResponse);
+        Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
+        Assert.DoesNotContain(store.Files.Keys, k => k.StartsWith("clip."));
     }
 
     [Fact]

@@ -1245,8 +1245,8 @@ test('an empty result shows the no-match line, and a live change re-applies the 
 const SPEAKING = { ...ASKED, id: 's1', state: 'AwaitingSpeakers', attendees: ['Ann', 'Bob'] };
 const ex = (line) => ({ label: 'Guest-1', line, context: [{ line: line - 1, label: 'Guest-2', text: `before ${line}` }, { line, label: 'Guest-1', text: `said <b>${line}</b>` }, { line: line + 1, label: 'Guest-2', text: `after ${line}` }] });
 const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [
-  { label: 'Guest-1', proposal: { attendee: 'Ann', reason: 'Greets the team' }, saved: null, excerpts: [ex(2), ex(5)], hasMore: true },
-  { label: 'Guest-2', proposal: { attendee: null, reason: 'Unclear' }, saved: 'Bob', excerpts: [{ ...ex(8), label: 'Guest-2' }], hasMore: false },
+  { label: 'Guest-1', proposal: { attendee: 'Ann', reason: 'Greets the team' }, saved: null, sample: { line: 3 }, excerpts: [ex(2), ex(5)], hasMore: true },
+  { label: 'Guest-2', proposal: { attendee: null, reason: 'Unclear' }, saved: 'Bob', sample: null, excerpts: [{ ...ex(8), label: 'Guest-2' }], hasMore: false },
 ] };
 
 const clipPage = async (postStatus) => {
@@ -1273,6 +1273,21 @@ test('speaker excerpt play button requests the clip, waits, then plays', async (
   await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
   assert.deepEqual(posts, [{ purpose: 'speakers', line: 2 }]);
   assert.match(await page.evaluate(() => window.__played), /\/api\/recordings\/s1\/clips\/speakers\/2$/);
+  await context.close();
+});
+
+test('Play voice is the first control, plays a cut sample at once and is hidden without a sample', async () => {
+  const { context, page, posts } = await clipPage(200);
+  const voice = page.getByRole('button', { name: 'Play voice of Guest-1' });
+  assert.equal(await voice.innerText(), 'Play voice');
+  assert.equal(await page.locator('.slide:not([hidden]) button, .slide:not([hidden]) select').first().getAttribute('aria-label'), 'Play voice of Guest-1');
+  await voice.click();
+  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
+  assert.deepEqual(posts, [{ purpose: 'speakers', line: 3 }]);
+  assert.match(await page.evaluate(() => window.__played), /\/clips\/speakers\/3$/);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /Play voice/ }).count(), 0);
   await context.close();
 });
 

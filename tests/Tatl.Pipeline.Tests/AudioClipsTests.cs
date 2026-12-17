@@ -1,3 +1,4 @@
+using Tatl.Core;
 using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline.Tests;
@@ -62,5 +63,17 @@ public class AudioClipsTests
     {
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => Cut(Wav(2, 8000), 0, 1000));
         Assert.Contains("16 kHz", e.Message);
+    }
+
+    private static int? Sample(string label, params (string Label, long Ms, string Text)[] ls) =>
+        AudioClips.SampleLine(ls.Select((l, i) => new SpeakerLine(i + 1, l.Label, l.Text)).ToList(), ls.Select(l => new ClipSpan(0, l.Ms)).ToList(), label);
+
+    [Fact]
+    public void SampleLine_prefers_3_to_8_s_then_most_text_then_nearest()
+    {
+        Assert.Equal(2, Sample("G", ("G", 2000, "a"), ("G", 5000, "b"), ("G", 20000, "c")));
+        Assert.Equal(2, Sample("G", ("G", 4000, "short"), ("G", 6000, "much longer text")));
+        Assert.Equal(1, Sample("G", ("G", 1000, "a"), ("G", 12000, "b")));
+        Assert.Null(Sample("X", ("G", 5000, "a")));
     }
 }
