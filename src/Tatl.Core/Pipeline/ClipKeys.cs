@@ -6,7 +6,9 @@ public static class ClipKeys
     public const string Kind = "clip";
     public const string CorrectionsPrefix = "clip.corrections.";
     public const string SpeakersPrefix = "clip.speakers.";
-    public static readonly string[] Purposes = ["speakers", "corrections"];
+    public const string TranscriptPrefix = "clip.transcript.";
+    public const int TranscriptKeep = 50;
+    public static readonly string[] Purposes = ["speakers", "corrections", "transcript"];
 
     public static string Key(string purpose, int line) => $"{purpose}:{line}";
     public static string Artifact(string purpose, int line) => $"clip.{purpose}.{line}.wav";

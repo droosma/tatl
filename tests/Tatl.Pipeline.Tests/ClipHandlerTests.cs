@@ -80,4 +80,28 @@ public class ClipHandlerTests
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => Run(h, rec, "speakers:1"));
         Assert.Equal(FailureCode.OriginalMissing, e.Code);
     }
+
+    [Fact]
+    public async Task Transcript_clips_keep_the_50_newest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tatl-clip-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var disk = new Tatl.Adapters.DiskArtifactStore(root);
+            var id = Guid.NewGuid();
+            await disk.Write(Tenant, id, ArtifactNames.Wav, new MemoryStream(Wav(6)), default);
+            await disk.Write(Tenant, id, TranscribeStep.ResponseArtifact, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Response)), default);
+            for (var n = 100; n < 151; n++)
+            {
+                await disk.Write(Tenant, id, $"clip.transcript.{n}.wav", new MemoryStream([1]), default);
+                File.SetLastWriteTimeUtc(disk.LocalPath(Tenant, id, $"clip.transcript.{n}.wav"), DateTime.UtcNow.AddHours(-1000 + n));
+            }
+            await ClipHandler.Cut(disk, Tenant, id, "transcript", 1, default);
+            var left = Directory.GetFiles(Path.GetDirectoryName(disk.LocalPath(Tenant, id, "x"))!, "clip.transcript.*");
+            Assert.Equal(50, left.Length);
+            Assert.Contains(left, f => f.EndsWith("clip.transcript.1.wav"));
+            Assert.DoesNotContain(left, f => f.EndsWith("clip.transcript.100.wav"));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }
