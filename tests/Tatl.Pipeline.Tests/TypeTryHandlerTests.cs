@@ -98,11 +98,11 @@ public class TypeTryHandlerTests
     [Fact]
     public async Task The_time_limit_ends_the_trial_as_a_failure_and_a_worker_stop_still_cancels()
     {
-        var (handler, store, _, rec, _) = Setup(new Cli(hang: true), true, limit: TimeSpan.FromMilliseconds(50));
+        var (handler, store, _, rec, _) = Setup(new Cli(hang: true), true, limit: TimeSpan.FromMilliseconds(500));
         Assert.Equal(FailureCode.ClaudeUnavailable, (await Assert.ThrowsAsync<PipelineFailure>(() => handler.Handle(Request(rec), rec, default))).Code);
         Assert.DoesNotContain(TypeTry.OutputArtifact, store.Files.Keys);
 
-        using var stop = new CancellationTokenSource(50);
+        using var stop = new CancellationTokenSource(20);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => handler.Handle(Request(rec), rec, stop.Token));
     }
 
