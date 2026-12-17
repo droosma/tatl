@@ -39,4 +39,31 @@ public class SpeakersTests
 
     [Fact]
     public void AwaitingSpeakers_IsStep3() => Assert.Equal(3, RecordingSteps.Of(RecordingState.AwaitingSpeakers));
+
+    private static readonly string[] Labels = ["Guest-1", "Guest-2"];
+    private static Dictionary<string, string?> Map(params (string, string?)[] p) => p.ToDictionary(x => x.Item1, x => x.Item2);
+
+    [Theory]
+    [InlineData(new string[0], new[] { "Ann" }, true)] // an attendee added, no names
+    [InlineData(new[] { "Ann" }, new[] { "Ann", "Bob" }, true)]
+    [InlineData(new[] { "Ann", "Bob" }, new[] { "Bob", "Ann" }, false)] // order only
+    [InlineData(new[] { "Ann", "Bob" }, new[] { "Ann" }, false)] // removed, no label
+    [InlineData(new[] { "Ann" }, new string[0], false)] // none left
+    public void Start_on_save_without_a_map(string[] before, string[] after, bool start) =>
+        Assert.Equal(start, SpeakerStart.OnSave(before, after, Labels, Map()));
+
+    [Fact]
+    public void Start_on_save_with_a_map_and_without_labels()
+    {
+        var all = Map(("Guest-1", "Ann"), ("Guest-2", "Bob"));
+        Assert.False(SpeakerStart.OnSave(["Ann", "Bob"], ["Ann", "Bob", "Eva"], Labels, all)); // every label has a name
+        Assert.True(SpeakerStart.OnSave(["Ann", "Bob"], ["Ann", "Eva"], Labels, all)); // Bob had a label
+        Assert.True(SpeakerStart.OnSave(["Ann"], ["Eva"], Labels, Map(("Guest-1", "Ann")))); // replaced
+        Assert.False(SpeakerStart.OnSave(["Ann"], ["Ann", "Eva"], [], Map())); // no Guest label
+        Assert.True(SpeakerStart.OnSave(["Ann"], ["Ann", "Eva"], Labels, Map(("Guest-1", "Ann")))); // Guest-2 has no name
+    }
+
+    [Fact]
+    public void A_name_of_a_removed_attendee_counts_as_no_name() =>
+        Assert.Equal(["Guest-1"], SpeakerStart.Unnamed(["Guest-1"], Map(("Guest-1", "Ann")), ["Eva"]));
 }

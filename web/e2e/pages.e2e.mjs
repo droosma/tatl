@@ -937,6 +937,45 @@ const liveSocket = async (page) => {
   return async (message) => { while (!ws) await sleep(50); ws.send(JSON.stringify(message)); };
 };
 
+test('Save of a new attendee on a Done recording says so, and the live update shows the Speakers section', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 900 }, colorScheme: 'dark' });
+  let rec = { id: 'ds1', state: 'Done', title: 'Weekly sync', attendees: [], tags: [], locales: 'nl-NL', speakersCanStart: false, artifacts: { raw: true, corrected: true, output: true } };
+  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [] } }));
+  await page.route('**/api/recordings/ds1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/ds1/speakers', (route) => route.fulfill({ json: SPEAKERS }));
+  await page.route('**/api/recordings/ds1', (route) => {
+    if (route.request().method() === 'PATCH') { rec = { ...rec, state: 'Queued', attendees: route.request().postDataJSON().attendees }; return route.fulfill({ json: rec }); }
+    return route.fulfill({ json: rec });
+  });
+  const send = await liveSocket(page);
+  await page.goto(`${base}/recording.html?id=ds1`);
+  await page.getByText('Done', { exact: true }).first().waitFor();
+  await page.fill('#attendees', 'Ann');
+  await page.press('#attendees', 'Enter');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Saved. I look who is who, then I ask you.').waitFor();
+  rec = { ...rec, state: 'AwaitingSpeakers' };
+  await send({ type: 'state', id: 'ds1', state: 'AwaitingSpeakers', step: 4 });
+  await page.locator('#speakers').waitFor({ state: 'visible' });
+  await shot(page, 'speakers-after-save');
+  await context.close();
+});
+
+test('Match speakers shows on a Done recording that never ran the step and posts to start', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 900 } });
+  let rec = { id: 'ms1', state: 'Done', title: 'Weekly sync', attendees: ['Ann', 'Bob', 'Cy'], tags: [], locales: 'nl-NL', speakersDone: false, speakersCanStart: true, artifacts: { raw: true, corrected: true, output: true } };
+  let started = 0;
+  await page.route('**/api/recordings/ms1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
+  await page.route('**/api/recordings/ms1/speakers/start', (route) => { started++; rec = { ...rec, state: 'Queued', speakersCanStart: false }; route.fulfill({ status: 202 }); });
+  await page.route('**/api/recordings/ms1', (route) => route.fulfill({ json: rec }));
+  await page.goto(`${base}/recording.html?id=ms1`);
+  assert.equal(await page.getByRole('button', { name: 'Match speakers again' }).count(), 0);
+  await page.getByRole('button', { name: 'Match speakers', exact: true }).click();
+  await page.getByText('Queued', { exact: true }).first().waitFor();
+  assert.equal(started, 1);
+  await context.close();
+});
+
 test('the recording page follows a socket message without waiting for the poll', async () => {
   const { context, page } = await signedIn();
   let state = 'Transcribing';
@@ -1825,6 +1864,42 @@ test('a press on a Done row in selection mode does not open the pane on a wide s
   await page.getByText('Alpha').click();
   assert.equal(new URL(page.url()).search, '');
   assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  await context.close();
+});
+
+test('bulk add on two Done recordings with unknown speakers: the dialog says so and both rows turn to Needs you', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 }, colorScheme: 'dark' });
+  const { db } = await bulkPage(page);
+  await page.route('**/api/recordings/speakers-unknown', (route) => route.fulfill({ json: { count: 2 } }));
+  const send = await liveSocket(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.locator('li[data-id=b] input').check();
+  await page.locator('li[data-id=c] input').check();
+  await page.locator('#bulkAdd').click();
+  await page.getByText('I will ask who is who in finished recordings with unknown speakers.').waitFor();
+  await shot(page, 'bulk-ask-dialog');
+  await page.locator('#bulk-attendees-slot input').fill('Ann');
+  await page.locator('#bulk-attendees-slot input').press('Enter');
+  await page.locator('#bulkSubmit').click();
+  await page.waitForFunction(() => !document.getElementById('bulkDialog').open);
+  for (const id of ['b', 'c']) { db[id].state = 'AwaitingSpeakers'; await send({ type: 'state', id, state: 'AwaitingSpeakers', step: 4 }); }
+  await page.waitForFunction(() => document.querySelectorAll('#recordings .chip').length && [...document.querySelectorAll('li[data-id=b] .chip, li[data-id=c] .chip')].every((c) => c.textContent === 'Needs you'));
+  await context.close();
+});
+
+test('the bulk dialog has no who-is-who line when no selected recording has unknown speakers', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
+  await bulkPage(page);
+  await page.route('**/api/recordings/speakers-unknown', (route) => route.fulfill({ json: { count: 0 } }));
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.locator('li[data-id=b] input').check();
+  await page.locator('#bulkAdd').click();
+  await sleep(300);
+  assert.equal(await page.locator('#bulkAsk').isHidden(), true);
   await context.close();
 });
 

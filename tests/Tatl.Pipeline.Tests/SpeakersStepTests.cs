@@ -190,4 +190,39 @@ public class SpeakersStepTests
         var e = await Assert.ThrowsAsync<PipelineFailure>(() => bad.Run(badCtx));
         Assert.Equal(FailureCode.ClaudeFailed, e.Code);
     }
+
+    [Fact]
+    public async Task A_skip_without_an_earlier_name_writes_no_named_file_and_keeps_the_input_of_Output()
+    {
+        var (step, ctx, store, cli) = Setup(Reply);
+        await step.Run(ctx);
+        store.Files[SpeakersStep.MapArtifact] = Encoding.UTF8.GetBytes("{}");
+        var result = await step.Run(ctx);
+        Assert.True(result.Unchanged);
+        Assert.Null(result.WaitIn);
+        Assert.False(store.Files.ContainsKey(SpeakersStep.NamedArtifact));
+        Assert.Single(cli.Stdin);
+    }
+
+    [Fact]
+    public async Task A_skip_with_an_earlier_name_leaves_the_named_file_as_it_is()
+    {
+        var (step, ctx, store, _) = Setup(Reply);
+        await step.Run(ctx);
+        store.Files[SpeakersStep.MapArtifact] = Encoding.UTF8.GetBytes("""{"Guest-1":"Ann"}""");
+        Assert.False((await step.Run(ctx)).Unchanged);
+        var named = store.Files[SpeakersStep.NamedArtifact];
+        Assert.True((await step.Run(ctx)).Unchanged); // the same map again: no new bytes
+        Assert.Equal(named, store.Files[SpeakersStep.NamedArtifact]);
+    }
+
+    [Fact]
+    public async Task New_proposals_ask_only_for_labels_without_a_name()
+    {
+        var (step, ctx, store, cli) = Setup(Reply);
+        store.Files[SpeakersStep.MapArtifact] = Encoding.UTF8.GetBytes("""{"Guest-1":"Ann"}""");
+        await step.Run(ctx);
+        Assert.DoesNotContain("## Guest-1", cli.Stdin.Single());
+        Assert.Contains("## Guest-2", cli.Stdin.Single());
+    }
 }

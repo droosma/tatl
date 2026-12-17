@@ -13,8 +13,9 @@ public static class PipelineSteps
     public const string Speakers = "speakers";
 }
 
-/// <summary>A step sets <paramref name="WaitIn"/> to pause the recording for owner input. The runner stores no step record and stops.</summary>
-public sealed record StepResult(string ArtifactName, RecordingState? WaitIn = null);
+/// <summary>A step sets <paramref name="WaitIn"/> to pause the recording for owner input. The runner stores no step record and stops.
+/// <paramref name="Unchanged"/>: the artifact that later steps read has the same content as before, so they may skip.</summary>
+public sealed record StepResult(string ArtifactName, RecordingState? WaitIn = null, bool Unchanged = false);
 
 public interface IPipelineStep
 {
@@ -81,6 +82,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
     public async Task Run(Recording recording, CancellationToken ct)
     {
         var rerun = false;
+        var outputRan = false;
+        DateTimeOffset? processed = null;
         try
         {
             foreach (var step in steps)
@@ -88,6 +91,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 // Read fresh: a metadata edit (the locales) made since the lease must reach this step.
                 if (await recordings.Get(recording.Tenant, recording.Id, ct) is not { } fresh) return;
                 recording = fresh;
+                processed ??= fresh.ProcessedAt;
                 var ctx = new StepContext(recording, artifacts, ct, await recordings.Parts(recording.Tenant, recording.Id, ct));
                 if (!await step.Applies(ctx)) continue;
                 using var activity = TatlTelemetry.Source.StartActivity("tatl.step");
@@ -107,7 +111,6 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                         continue;
                     }
 
-                    rerun = true;
                     logger?.LogInformation("Recording {Recording}: step {Step} running", recording.Id, step.Name);
                     recording = await SetState(recording, step.RunningState, null, null, ct);
                     var result = await step.Run(ctx with { Recording = recording });
@@ -125,6 +128,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                         return;
                     }
 
+                    rerun |= !result.Unchanged;
+                    outputRan |= step.Name == PipelineSteps.Output;
                     await store.Put(recording.Tenant, new StepRecord(recording.Id, step.Name, fingerprint, result.ArtifactName, DateTimeOffset.UtcNow), ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -150,6 +155,8 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
 
             await artifacts.DeletePrefix(recording.Tenant, recording.Id, ClipKeys.CorrectionsPrefix, ct);
             await SetState(recording, RecordingState.Done, null, null, ct);
+            // Done clears the mark "Processed". It stays when no new output was written (a skipped speakers question, #435).
+            if (processed is not null && !outputRan) await recordings.UpdateMetadata(recording.Tenant, recording.Id, new RecordingPatch(null, false, null, null, null, null, Processed: true), ct);
         }
         catch (PipelineBlocked b)
         {

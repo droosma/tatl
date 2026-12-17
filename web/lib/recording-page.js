@@ -132,7 +132,10 @@ const renderStatus = (r) => {
     $(id).hidden = !l;
     if (l) { $(id).href = `${url()}/artifacts/${l.href}`; $(id).querySelector('.n').textContent = l.n; }
   }
-  $('reopenSpeakers').hidden = !(r.state === 'Done' && r.speakersDone);
+  $('reopenSpeakers').hidden = !(r.state === 'Done' && (r.speakersDone || r.speakersCanStart));
+  // Never asked before: the first press starts the step. After an earlier run the text stays "Match speakers again".
+  $('reopenSpeakers').textContent = r.speakersDone ? 'Match speakers again' : 'Match speakers';
+  reopenPath = r.speakersDone ? '/speakers/reopen' : '/speakers/start';
   $('outdated').hidden = !(r.state === 'Done' && r.outputOutdated);
   showCorrections(vm.showCorrectedDownload, r);
   $('copyOutput').hidden = !vm.showOutput;
@@ -600,11 +603,12 @@ $('start').addEventListener('click', async () => {
     $('start').disabled = false;
   }
 });
+let reopenPath = '/speakers/reopen';
 $('reopenSpeakers').addEventListener('click', async () => {
   $('reopenSpeakers').disabled = true;
   try {
-    const res = await fetch(url() + '/speakers/reopen', { method: 'POST' });
-    $('status').textContent = res.ok ? '' : 'Match speakers again failed.';
+    const res = await fetch(url() + reopenPath, { method: 'POST' });
+    $('status').textContent = res.ok ? '' : `${$('reopenSpeakers').textContent} failed.`;
     if (res.ok) await poll();
   } finally {
     $('reopenSpeakers').disabled = false;
@@ -656,7 +660,9 @@ $('confirmYes').addEventListener('click', async () => {
     $('confirmYes').disabled = false;
   }
 });
+let shownState = null;
 const show = (r) => {
+  shownState = r.state;
   recordingTitle = r.title;
   $('remove').hidden = false;
   $('heading').textContent = r.title || 'Recording';
@@ -725,6 +731,9 @@ $('form').addEventListener('submit', async (event) => {
   const res = await patch(payload());
   const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
   for (const f of fields) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
+  const was = shownState;
   if (res.ok) show(await res.json());
-  $('status').textContent = res.ok ? 'Saved.' : res.status === 400 ? 'Fix the errors above.' : 'Save failed.';
+  // A Done recording that the save put in the queue starts the who-is-who step (#435).
+  const asks = res.ok && was === 'Done' && shownState === 'Queued';
+  $('status').textContent = res.ok ? (asks ? 'Saved. I look who is who, then I ask you.' : 'Saved.') : res.status === 400 ? 'Fix the errors above.' : 'Save failed.';
 });

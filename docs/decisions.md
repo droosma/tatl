@@ -145,3 +145,4 @@ The backend, collector, scope and signals are in [Observability](../DESIGN.md#ob
 - Workers do not run live Claude tests, because they have no token. The `claude-live` workflow runs only on `workflow_dispatch`, with a secret limited to `main`. Owner, 2026-12-03 (#73).
 - The `[verify.review.policy]` table was removed for factory 0.3.0, with the owner's approval. Date: 2026-12-06.
 - Earlier answers stay through every rerun and are not asked again, also when the speakers get names. Owner, 2026-12-17 (#438).
+- A save that adds attendees to a Done recording starts the Speakers step when a `Guest-N` label has no name, and a skip leaves the output as it is. Owner, 2026-12-17 (#435).

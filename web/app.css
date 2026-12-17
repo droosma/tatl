@@ -575,6 +575,7 @@ body.selecting { padding-bottom: calc(var(--touch) + 2 * var(--s2) + env(safe-ar
 body.selecting .toast:not(:empty), body.selecting .update-bar { bottom: calc(var(--touch) + 3 * var(--s2) + env(safe-area-inset-bottom)); }
 #bulkDialog { width: min(480px, calc(100vw - 2 * var(--s3))); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); color: var(--text); }
 .bulk-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s3); }
+.bulk-ask { margin: var(--s2) 0 0; font-size: .9em; color: var(--muted); }
 
 /* Upload bar: in the normal flow after header.top, never sticky (the home list heads stick at fixed offsets) */
 .upload-bar { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--info-bg); color: var(--info); border-radius: var(--r-control); }
