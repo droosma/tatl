@@ -53,9 +53,21 @@ public class ArtifactDownloadTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/plain; charset=utf-8", response.Content.Headers.ContentType!.ToString());
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
-        Assert.Contains("Weekly sync transcript.raw.txt", response.Content.Headers.ContentDisposition.FileName);
+        Assert.EndsWith(" - Weekly sync - transcript.txt", response.Content.Headers.ContentDisposition.FileName!.Trim('"'));
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("hello", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("transcript.raw.txt", "transcript")]
+    [InlineData("transcript.corrected.txt", "transcript-corrected")]
+    [InlineData("transcript.named.txt", "transcript-corrected-names")]
+    public async Task Transcripts_are_named_like_the_output(string name, string kind)
+    {
+        var r = await Add(name, "x");
+        var date = r.UploadedAt.ToString("yyyy-MM-dd");
+        var response = await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/artifacts/{name}");
+        Assert.Equal($"{date} - Weekly sync - {kind}.txt", response.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
     }
 
     [Fact]

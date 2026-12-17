@@ -43,6 +43,14 @@ public static class TatlRecordings
         [HtmlOutput.Artifact] = "text/html; charset=utf-8",
     };
 
+    // The kind of transcript in the download name, in the place of the output type.
+    private static readonly Dictionary<string, string> TranscriptKinds = new()
+    {
+        [TranscribeStep.TranscriptArtifact] = "transcript",
+        [CorrectStep.CorrectedArtifact] = "transcript-corrected",
+        [SpeakersStep.NamedArtifact] = "transcript-corrected-names",
+    };
+
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
     public sealed record PartsPut(IReadOnlyList<int>? Parts);
 
@@ -137,6 +145,7 @@ public static class TatlRecordings
             var stream = isOutput ? await OpenOutput(recording, artifacts, ct) : await artifacts.OpenRead(recording.Tenant, id, name, ct);
             if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
+            if (TranscriptKinds.TryGetValue(name, out var kind)) return Results.File(stream, contentType, OutputFileName.Of(recording, kind, ".txt"));
             if (!isOutput && name != HtmlOutput.Artifact) return Results.File(stream, contentType, $"{recording.Title} {name}");
             if (name == HtmlOutput.Artifact) context.Response.Headers.ContentSecurityPolicy = $"{HtmlOutput.Csp}; sandbox";
             return Results.File(stream, contentType, OutputFileName.Of(recording, await TypeName(recording, types, ct), isOutput ? ".md" : ".html"));
