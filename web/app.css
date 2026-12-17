@@ -467,7 +467,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2p
 .ctx-line { margin: 0 0 var(--s1); padding-left: var(--s2); border-left: 3px solid transparent; color: var(--muted); font-size: var(--fs-small); }
 .ctx-line.ref { border-left-color: var(--bar); color: var(--text); }
 .ctx-line > span { margin-right: var(--s2); font-variant-numeric: tabular-nums; }
-.no-clips .play { display: none; }
+.no-clips .play, .no-clips .play.voice { display: none; }
 .play { float: right; margin-left: var(--s2); width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .play[aria-busy="true"] .glyph { mask: none; background: none; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; width: 20px; height: 20px; animation: loop 0.8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .play[aria-busy="true"] .glyph { animation-duration: 2.4s; } }
