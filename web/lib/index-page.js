@@ -32,7 +32,18 @@ function rowFor(r, dateText = when(r)) {
   del.append(el('span', 'glyph g-delete'));
   del.firstChild.setAttribute('aria-hidden', 'true');
   del.addEventListener('click', () => askDelete(li, r));
-  track.append(a, del);
+  track.append(a);
+  // shortcut: the list has no artifact flags, so a Done recording without output.md gives a failed download; add a flag to the list API if that shows up.
+  if (r.state === 'Done') {
+    const dl = el('a', 'dl');
+    dl.href = `/api/recordings/${encodeURIComponent(r.id)}/artifacts/output.md`;
+    dl.download = ''; // the server sets the file name
+    dl.setAttribute('aria-label', `Download output of ${r.title}`);
+    dl.append(el('span', 'glyph g-download'));
+    dl.firstChild.setAttribute('aria-hidden', 'true');
+    track.append(dl);
+  }
+  track.append(del);
   li.append(track);
   li.dataset.id = r.id;
   return li;

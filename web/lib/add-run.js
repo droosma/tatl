@@ -48,6 +48,8 @@ async function addCard(localId, index) {
       doc.savedTitle.textContent = doc.title.value.trim();
       doc.status.textContent = '';
       collapse(true);
+      // The last card saved: nothing is left to fill in, so go back to the list.
+      if ([...cards.values()].every((c) => !c.doc.saved.hidden)) location.href = '/';
     };
     try { await save(values, { localId, outbox, api, nav }); celebrate('saved', event.submitter ?? doc.form.querySelector('.primary')); } catch {
       doc.status.textContent = 'Save failed. The details are kept on this device. Try again.';

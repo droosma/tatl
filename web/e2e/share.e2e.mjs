@@ -171,6 +171,19 @@ test('the home list shows a recording that the home page itself uploads', async 
   await context.close();
 });
 
+test('the home page says a file is still uploading, and drops the line when it is in the list', async () => {
+  const { context, page } = await newPage();
+  await context.setOffline(true); // the file cannot finish before the home page shows
+  await share(page, 'Later 2026-12-04 12-00.m4a', 1 * MB);
+  await page.goto(`${base}/`);
+  await page.locator('#uploading', { hasText: '1 file' }).waitFor(); // "Uploading", or "not uploaded yet" once the offline try ends
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/share-uploading-line.png` });
+  await context.setOffline(false);
+  await page.locator('#uploading').waitFor({ state: 'hidden', timeout: 60000 });
+  await page.waitForSelector('#recordings li a');
+  await context.close();
+});
+
 // A multipart share carries no recorded time: give A, B and C the times 1, 2 and 3 seconds in the outbox.
 const dateFiles = (page) => page.evaluate(() => new Promise((resolve) => {
   const open = indexedDB.open('tatl');

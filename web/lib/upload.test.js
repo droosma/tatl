@@ -63,3 +63,10 @@ test('a stored upload url whose upload finished is marked uploaded without a new
   await uploadPending({ tus, outbox });
   assert.deepEqual(marked, [['L1', 'R1']]);
 });
+
+test('uploadLine counts the files and tells a running upload from a waiting one', async () => {
+  const { uploadLine } = await import('./upload.js');
+  assert.equal(uploadLine(0, true), '');
+  assert.equal(uploadLine(1, true), 'Uploading 1 file. You can leave this page.');
+  assert.equal(uploadLine(7, false), '7 files not uploaded yet. Tatl tries again when the connection returns.');
+});
