@@ -262,7 +262,7 @@ public static class TatlRecordings
                 keptAnswers = kept,
                 questions = questions.Select(q => new
                 {
-                    text = q.Question, why = q.Why, kind = q.Kind, changes = q.Changes, lines = q.Lines,
+                    text = q.Question, why = q.Why, kind = q.Kind, changes = q.Changes, lines = q.Lines, options = q.Options,
                     context = OutputText.QuestionContext(string.Join(' ', q.Lines.Select(n => $"L{n}")), transcript).Select(c => new { line = c.Line, text = c.Text }),
                 }),
             });

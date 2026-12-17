@@ -16,6 +16,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
     public const string LegacyDraftArtifact = "summary.draft.md";
     public const string TypeArtifact = "type.md";
     public const string StateArtifact = "output.state.json";
+    // Stays 2 on purpose: the Options prompt line only adds to new drafts. A bump would outdate and rewrite finished recordings and waiting drafts.
     public const int PromptVersion = 2;
     public const string LedgerRequest = "Extract the fact ledger from the transcript chunk on stdin. Follow the system prompt.";
     public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system prompt.";

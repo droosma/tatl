@@ -105,10 +105,20 @@ public class QuestionsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Get_questions_returns_options()
+    {
+        const string draft = "# S\n\n## Clarification Questions\n[TERM]\nQuestion: Is it Northfold or Norvold?\nWhy: Spelled both ways.\nLines: L0003\nOptions: Northfold | Norvold\n";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", draft), ("transcript.corrected.txt", Transcript));
+        var q = (await (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions")[0];
+        Assert.Equal(["Northfold", "Norvold"], q.GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+    }
+
+    [Fact]
     public async Task Get_questions_of_an_old_draft_has_the_item_as_text_and_no_why()
     {
         var r = await Awaiting();
         var q = (await (await (await SignedIn("1")).GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions")[0];
+        Assert.Equal(0, q.GetProperty("options").GetArrayLength());
         Assert.Equal("Who owns X (L0002)?", q.GetProperty("text").GetString());
         Assert.Equal(JsonValueKind.Null, q.GetProperty("why").ValueKind);
     }

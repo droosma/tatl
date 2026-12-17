@@ -93,10 +93,12 @@ Changes: owner
 Question: Who sends the offer to Hendriks, Sanne or Piet, and when?
 Why: Sanne said she sends it tomorrow, but later Piet said he sends it on Friday.
 Lines: L0042, L0108
+Options: Sanne sends it tomorrow | Piet sends it on Friday
 Changes: only for [MATERIAL]. Use one of decision, action, owner, deadline, dependency, risk.
 Question: one short question, at most about 20 words, with no line labels.
 Why: one sentence with the conflict or the gap. Do not write a summary.
 Lines: the 1 to 3 transcript lines that show the problem.
+Options: optional, after Lines. Two or three short answers, at most about 6 words each, split by " | ", in the transcript language. Each is a complete answer that the transcript supports. No "I don't know" and no "other". If there are no good options, leave the line out.
 Keep the field names in English. Write the field values in the transcript language.
 Do not describe the audit.
 """;
