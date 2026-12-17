@@ -588,3 +588,17 @@ body.selecting .toast:not(:empty), body.selecting .update-bar { bottom: calc(var
 .upload-bar .ub-act { margin: var(--s2) 0 0; }
 .upload-bar .ub-act:empty { display: none; }
 .upload-bar a { color: var(--link); }
+
+/* --- recording page: first paint --- */
+/* The placeholder keeps the space. It shows 150 ms after the page, so a fast answer gives no flash. */
+.skeleton { display: none; }
+body.booting .skeleton { display: block; min-height: 24rem; }
+body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: skel-in 0s linear 150ms forwards; }
+.skeleton .bar { display: block; height: 1rem; margin: var(--s3) 0; border-radius: var(--r-control); background: var(--hairline); }
+.skeleton .bar.short { width: 60%; }
+body.booting > .card:not(.skeleton) { display: none; }
+.card.pending { min-height: 12rem; }
+.card.pending > * { visibility: hidden; }
+@keyframes skel-in { to { opacity: 1; } }
+@keyframes skel-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: no-preference) { .skeleton .bar { animation: skel-in 0s linear 150ms forwards, skel-pulse 1.6s ease-in-out 150ms infinite; } }
