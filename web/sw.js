@@ -43,6 +43,7 @@ export const SHELL_FILES = [
   '/lib/profile-menu.js',
   '/lib/questions.js',
   '/lib/reading-pane.js',
+  '/lib/row-text.js',
   '/lib/speakers.js',
   '/lib/recording-boot.js',
   '/lib/reporter.js',

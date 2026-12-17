@@ -16,7 +16,9 @@
 <p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
 <div class="home-grid">
 <div class="home-list">
-<div class="list-head"><h1 class="vh">Recordings</h1><button id="needs" class="needs" type="button" title="Next that needs you" hidden><img src="/icons/fairy.svg" alt=""><span id="needsText"></span></button><button id="selectButton" type="button" hidden>Select</button><button id="filterButton" type="button" aria-controls="filters">More filters</button></div>
+<div class="list-head"><h1 class="vh">Recordings</h1><button id="filterButton" type="button" aria-controls="filters">More filters</button></div>
+<section id="startCard" class="start-card" aria-label="Recordings that need you" hidden><img src="/icons/fairy.svg" alt="" width="44" height="44"><div class="start-text"><strong id="startText"></strong><span id="startSub"></span></div><button id="start" type="button">Start</button></section>
+<p id="calmLine" class="calm" hidden>Nobody needs you. I have it from here.</p>
 <div class="pills" id="pills" role="group" aria-label="Show"><button type="button" data-pill="open">Open</button><button type="button" data-pill="needs">Needs you</button><button type="button" data-pill="processed">Processed</button><button type="button" data-pill="all">All</button></div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <aside id="filters" aria-label="Filters">
@@ -64,7 +66,7 @@
   <button id="bulkAll" type="button">All</button>
   <button id="bulkDownload" type="button" aria-label="Download outputs" title="Download outputs">&#8595;<span class="bulk-text"> Download</span></button>
   <button id="bulkAdd" type="button" class="primary">Add labels</button>
-  <button id="bulkDone" type="button">Done</button>
+  <button id="bulkDone" type="button">Clear</button>
 </div>
 <dialog id="bulkDialog" aria-labelledby="bulkTitle">
   <form id="bulkForm" method="dialog">

@@ -7,7 +7,8 @@ import { addToAll, keepShown } from '/lib/bulk.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import { createReadingPane, isPlainClick, WIDE } from '/lib/reading-pane.js';
-import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
+import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
+import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
 const el = (tag, className, text) => {
@@ -18,23 +19,21 @@ const el = (tag, className, text) => {
 };
 const $ = (id) => document.getElementById(id);
 
-// Selection mode: the Set of ids lives outside the DOM, so a redraw keeps it.
-let selecting = false;
+// The selected ids live outside the DOM, so a redraw keeps them. Hidden rows leave the set in render().
 let selected = new Set();
+let anchor = null; // the row of the last plain pick: Shift click selects from here
 
-function selectRowFor(r, dateText, view) {
-  const li = el('li', 'swipe');
-  li.dataset.id = r.id;
-  const row = el('label', 'row select-row');
-  const box = el('input', '');
-  box.type = 'checkbox';
-  box.checked = selected.has(r.id);
-  box.addEventListener('change', () => { if (box.checked) selected.add(r.id); else selected.delete(r.id); renderBar(); });
-  const main = el('span', 'row-main');
-  main.append(el('span', 'row-title', r.title), el('span', 'row-meta', dateText));
-  row.append(box, main, el('span', `chip tone-${view.tone}`, view.chip));
-  li.append(row);
-  return li;
+function pick(id, range) {
+  const ids = [...$('recordings').querySelectorAll('li[data-id]')].map((li) => li.dataset.id);
+  if (range && anchor && ids.includes(anchor) && ids.includes(id)) {
+    const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
+    for (const k of ids.slice(a, b + 1)) selected.add(k);
+  } else {
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    anchor = id;
+  }
+  render();
+  $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .pick`)?.focus(); // a redraw must not drop the keyboard position
 }
 
 // A processed row is a Done row with the owner's mark. 'Processed' is not a state, so it stays out of STATES.
@@ -43,9 +42,18 @@ const viewOf = (r) => (isProcessed(r) ? { ...stateView(r.state), chip: 'Processe
 
 function rowFor(r, dateText = when(r)) {
   const view = viewOf(r);
-  if (selecting) return selectRowFor(r, dateText, view);
-  const li = el('li', 'swipe');
+  const li = el('li', 'swipe' + (selected.has(r.id) ? ' picked' : ''));
   const track = el('div', 'track');
+  const line = el('div', 'rowx');
+  const on = selected.has(r.id);
+  const orb = el('button', `orb pick tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
+  orb.type = 'button';
+  orb.setAttribute('aria-pressed', String(on));
+  orb.setAttribute('aria-label', `Select ${r.title}`);
+  const glyph = el('span', `glyph g-${on ? 'check' : view.glyph}`);
+  glyph.setAttribute('aria-hidden', 'true');
+  orb.append(glyph);
+  orb.addEventListener('click', (e) => pick(r.id, e.shiftKey));
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
   if (pane.id === r.id) a.setAttribute('aria-current', 'true');
@@ -55,12 +63,16 @@ function rowFor(r, dateText = when(r)) {
     if (r.state === 'Done' && matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
     keepForNext(r);
   });
-  const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
-  orb.append(el('span', `glyph g-${view.glyph}`));
-  orb.firstChild.setAttribute('aria-hidden', 'true');
+  const state = stateLine(r);
+  const people = (r.attendees ?? []).join(', ');
   const main = el('span', 'row-main');
-  main.append(el('span', 'row-title', r.title), el('span', 'row-meta', dateText));
-  a.append(orb, main, el('span', `chip tone-${view.tone}`, view.chip));
+  const meta = el('span', 'row-meta');
+  meta.append(el('span', `meta-text${state ? ` tone-${state.tone}` : ''}`, [dateText, state?.text ?? people].filter(Boolean).join(' · ')));
+  for (const t of tagBadges(r.tags)) meta.append(el('span', 'tag', t));
+  main.append(el('span', 'row-title', r.title), meta);
+  a.append(main);
+  line.append(orb, a);
+  if (r.state === 'Done') line.append(tickButton(r));
   const del = el('button', 'del');
   del.type = 'button';
   del.setAttribute('aria-label', `Delete ${r.title}`);
@@ -68,31 +80,39 @@ function rowFor(r, dateText = when(r)) {
   del.firstChild.setAttribute('aria-hidden', 'true');
   del.addEventListener('click', () => askDelete(li, r));
   const actions = el('div', 'actions');
-  if (r.state === 'Done') actions.append(markButton(r));
   actions.append(del);
-  track.append(a, actions);
+  track.append(line, actions);
   li.append(track);
   li.dataset.id = r.id;
   return li;
 }
 
-function markButton(r) {
-  const mark = el('button', 'mark-btn');
-  mark.type = 'button';
-  mark.setAttribute('aria-label', `Mark ${r.title} as ${isProcessed(r) ? 'not ' : ''}processed`);
-  mark.append(el('span', 'glyph g-check'));
-  mark.firstChild.setAttribute('aria-hidden', 'true');
-  mark.addEventListener('click', () => setProcessed(r, !isProcessed(r)));
-  return mark;
+function tickButton(r) {
+  const done = isProcessed(r);
+  const tick = el('button', 'tick');
+  tick.type = 'button';
+  tick.setAttribute('aria-pressed', String(done));
+  tick.setAttribute('aria-label', `Mark ${r.title} as ${done ? 'not ' : ''}processed`);
+  const ring = el('span', 'ring');
+  ring.append(el('span', 'glyph g-check'));
+  ring.firstChild.setAttribute('aria-hidden', 'true');
+  tick.append(ring);
+  tick.addEventListener('click', () => setProcessed(r, !done));
+  return tick;
 }
 
-// The row changes at once. A failed request puts the old mark back.
+// The row changes at once. A failed request puts the old mark back. Undo sends the opposite PATCH.
 async function setProcessed(record, processed) {
   const before = record.processedAt;
+  const following = [...$('recordings').querySelectorAll('li[data-id]')].map((li) => li.dataset.id);
+  const at = following.indexOf(record.id);
   record.processedAt = processed ? new Date().toISOString() : null;
   render();
-  $('recordings').querySelector(`li[data-id="${CSS.escape(record.id)}"] .mark-btn`)?.focus(); // a redraw must not drop the keyboard position
-  toast(processed ? 'Marked as processed.' : 'Marked as not processed.');
+  // A row that left the list takes the focus with it: give it to the next row.
+  const next = [record.id, ...following.slice(at + 1), ...following.slice(0, at).reverse()].find((id) => $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"]`));
+  const row = next && $('recordings').querySelector(`li[data-id="${CSS.escape(next)}"]`);
+  (row?.querySelector('.tick') ?? row?.querySelector('.pick'))?.focus();
+  toast(processed ? `${record.title} is processed.` : 'Back in your list.', () => setProcessed(record, !processed));
   const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed }),
   }).catch(() => null);
@@ -133,10 +153,17 @@ function askDelete(li, record) {
 }
 
 let toastTimer;
-function toast(text) {
-  $('status').textContent = text;
+function toast(text, undo) {
+  const box = $('status');
+  box.textContent = text;
+  if (undo) {
+    const b = el('button', 'btn quiet', 'Undo');
+    b.type = 'button';
+    b.addEventListener('click', () => { box.textContent = ''; undo(); });
+    box.append(b);
+  }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('status').textContent = ''; }, 4000);
+  toastTimer = setTimeout(() => { box.textContent = ''; }, undo ? 8000 : 4000);
 }
 
 // true when the recording is gone and the list is drawn again.
@@ -174,7 +201,7 @@ function syncUrl() {
 let restoreOpen = new URLSearchParams(location.search).get('open');
 // Escape empties the pane and gives the focus back to its row.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !pane.id || selecting || $('bulkDialog').open) return;
+  if (e.key !== 'Escape' || !pane.id || selected.size || $('bulkDialog').open) return;
   const id = pane.id;
   pane.clear();
   $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] a.row`)?.focus();
@@ -278,29 +305,20 @@ function renderPeriod() {
   if (p) $('periodText').textContent = periodLabel(p);
 }
 let pickedKind = false;
-let lastNeedsId = null;
+// The card above the list: how many need the owner. Start opens the newest one.
 function renderNeeds() {
   const total = needsOrder(records).length;
-  $('needs').hidden = total === 0;
-  $('needsText').textContent = String(total);
-  $('needs').setAttribute('aria-label', `Go to the next recording that needs you. ${total} need you.`);
+  const card = startCard(total);
+  $('startCard').hidden = records.length === 0 || !card;
+  $('calmLine').hidden = records.length === 0 || !!card;
+  if (card) { $('startText').textContent = card.text; $('startSub').textContent = card.sub; }
 }
-function onNeeds() {
-  if (!isEmpty(query)) setQuery({ ...parseQuery(''), sort: query.sort }); // setQuery renders
-  const next = nextNeeds(needsOrder(records), lastNeedsId);
-  if (!next) return;
-  lastNeedsId = next.id;
-  const li = $('recordings').querySelector(`li[data-id="${CSS.escape(next.id)}"]`);
-  const row = li.querySelector('.row');
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  row.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
-  row.classList.remove('flash');
-  void row.offsetWidth; // restart the animation on a repeat press
-  row.classList.add('flash');
-  row.focus({ preventScroll: true });
-  $('needsText').textContent = `${next.position}/${next.total}`;
-}
-$('needs').addEventListener('click', onNeeds);
+$('start').addEventListener('click', () => {
+  const record = records.find((r) => r.id === needsOrder(records)[0]);
+  if (!record) return;
+  keepForNext(record);
+  location.href = '/recording.html?id=' + encodeURIComponent(record.id);
+});
 function render() {
   renderFacets();
   const shown = applyQuery(records, query);
@@ -308,12 +326,8 @@ function render() {
   $('recordings').classList.toggle('groups', !flat(query));
   // A redraw (live message, reload) must not close a row the owner has swiped open.
   const swiped = [...$('recordings').querySelectorAll('.track')].filter((t) => t.scrollLeft > 0).map((t) => [t.closest('li').dataset.id, t.scrollLeft]);
-  if (selecting && records.length === 0) selecting = false;
-  if (selecting) selected = keepShown(selected, shown);
-  const focusId = selecting ? document.activeElement?.closest?.('li[data-id]')?.dataset.id : null;
+  selected = keepShown(selected, shown);
   $('recordings').replaceChildren(...listNodes(shown, query, drawn));
-  if (focusId) $('recordings').querySelector(`li[data-id="${CSS.escape(focusId)}"] input`)?.focus(); // a redraw must not drop the keyboard position
-  $('selectButton').hidden = records.length === 0 || selecting;
   renderBar(shown);
   for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
   $('empty').hidden = records.length > 0;
@@ -385,7 +399,7 @@ $('filtersBackdrop').addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $('bulkDialog').open) return; // the dialog closes itself first
   closeDrawer();
-  if (selecting) endSelect();
+  if (selected.size) clearSelection();
 });
 // Draws the list. false when it did not load.
 async function loadList() {
@@ -455,27 +469,24 @@ fetch('/.auth/me').then(async (response) => {
   }
 });
 
-// --- selection mode: add tags and attendees to many recordings ---
+// --- selection: add tags and attendees to many recordings ---
 let shownNow = [];
 function renderBar(shown = shownNow) {
   shownNow = shown;
-  $('bulkBar').hidden = !selecting;
-  document.body.classList.toggle('selecting', selecting);
+  $('bulkBar').hidden = selected.size === 0;
+  document.body.classList.toggle('selecting', selected.size > 0);
   $('bulkCount').textContent = `${selected.size} selected`;
-  $('bulkAdd').disabled = selected.size === 0;
   $('bulkDownload').disabled = withOutput().length === 0;
 }
 // The list does not carry an "has output" flag, so a Done row stands for one.
 const withOutput = () => shownNow.filter((r) => selected.has(r.id) && r.state === 'Done');
 const MAX_ZIP_IDS = 100;
-function endSelect() {
-  selecting = false;
+function clearSelection() {
   selected = new Set();
+  anchor = null;
   render();
-  $('selectButton').focus();
 }
-$('selectButton').addEventListener('click', () => { selecting = true; render(); });
-$('bulkDone').addEventListener('click', endSelect);
+$('bulkDone').addEventListener('click', clearSelection);
 $('bulkAll').addEventListener('click', () => { selected = new Set(shownNow.map((r) => r.id)); render(); });
 
 const bulkChips = formEditors({ attendees: $('bulk-attendees-slot'), tags: $('bulk-tags-slot') }, loadSuggestions, 'bulk-');
