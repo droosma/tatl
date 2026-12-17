@@ -174,7 +174,9 @@ test('the text typed last wins on Write, after a chip and after I don’t know; 
   await page.getByRole('button', { name: 'Sanne', exact: true }).click();
   await page.getByRole('button', { name: 'I don’t know' }).click(); // question 2 is open
   await page.locator('.q-item:nth-child(1) .q-head').click();
+  assert.equal(await page.getByRole('button', { name: 'Sanne', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByLabel('Your answer to: Who owns').fill('Mara');
+  assert.equal(await page.getByRole('button', { name: 'Sanne', exact: true }).getAttribute('aria-pressed'), 'false');
   assert.equal(await page.textContent('#questionsTitle'), 'One question left');
   await page.locator('.q-item:nth-child(2) .q-head').click();
   await page.getByLabel('Your answer to: When is it due').fill('Tuesday');
