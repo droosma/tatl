@@ -2,7 +2,7 @@ import { stateView, formatWhen, needsYou } from '/lib/status.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
-import { initProfileMenu } from '/lib/profile-menu.js';
+import { initProfileMenu, forgetKept, userKey } from '/lib/profile-menu.js';
 import { addToAll, keepShown } from '/lib/bulk.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -49,11 +49,11 @@ function rowFor(r, dateText = when(r)) {
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
   if (pane.id === r.id) a.setAttribute('aria-current', 'true');
-  // A Done row opens in the pane on a wide screen. Other clicks and other rows follow the link.
-  if (r.state === 'Done') a.addEventListener('click', (e) => {
-    if (!matchMedia(WIDE).matches || !isPlainClick(e)) return;
-    e.preventDefault();
-    openInPane(r, true);
+  a.addEventListener('click', (e) => {
+    if (!isPlainClick(e)) return;
+    // A Done row opens in the pane on a wide screen. Other clicks and other rows follow the link.
+    if (r.state === 'Done' && matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
+    keepForNext(r);
   });
   const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
   orb.append(el('span', `glyph g-${view.glyph}`));
@@ -433,6 +433,7 @@ fetch('/.auth/me').then(async (response) => {
   const user = $('user');
   if (response.status === 401) {
     const link = document.createElement('a');
+    forgetKept();
     link.href = '/.auth/login/github?post_login_redirect_uri=/';
     link.textContent = 'Sign in with GitHub';
     user.append(link);
@@ -440,7 +441,9 @@ fetch('/.auth/me').then(async (response) => {
   } else if (response.ok) {
     const me = await response.json();
     initProfileMenu({ details: document.querySelector('details.profile'), me });
+    who = userKey(me);
     $('add').hidden = false;
+    restoreKept(); // after the parts above the list have their size, so the scroll position is the one that was kept
     reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
     connectLive(onLive, { onOpen: reload });
   }
@@ -518,3 +521,19 @@ $('bulkForm').addEventListener('submit', async (e) => {
     reload(); // the filter counts follow the new labels
   } finally { $('bulkSubmit').disabled = false; }
 });
+
+// The recording page paints its head from what the list kept. Both keys carry the user, so another user in the same tab gets nothing.
+let who = null;
+function keepForNext(r) {
+  if (!who) return;
+  sessionStorage.setItem('tatl.peek', JSON.stringify({ user: who, id: r.id, title: r.title, at: r.recordedAt ?? r.uploadedAt, state: r.state }));
+  sessionStorage.setItem('tatl.list', JSON.stringify({ user: who, records, y: scrollY }));
+}
+// Back from a recording: draw the kept list at the same scroll position, but only after /.auth/me named the same user.
+function restoreKept() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem('tatl.list'));
+    sessionStorage.removeItem('tatl.list');
+    if (kept?.user === who && Array.isArray(kept.records)) { records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
+  } catch { /* no kept list */ }
+}

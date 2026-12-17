@@ -36,6 +36,9 @@ const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'l
 // Only fields the user filled in: an empty title or locale would fail validation.
 const patchOf = () => Object.fromEntries(Object.entries(payload()).filter(([, v]) => v != null && v !== '' && v.length !== 0));
 const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
+// Requests started early for the first paint. get() hands one over once; a later poll fetches fresh.
+const early = new Map();
+const get = (path) => { const p = early.get(path); early.delete(path); return p ?? fetch(path); };
 let timer, retryConfirm, flight, currentView = {};
 let prevState, hopping = false, tugTimer;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -87,7 +90,9 @@ const tug = async () => {
   f.dartTo(0, 0, true);
 };
 const live = connectLive((m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); });
+let fills = []; // the section fills of the last render; load() waits for them before it shows the page
 const renderStatus = (r) => {
+  fills = [];
   const vm = viewModel(r);
   currentView = r;
   $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
@@ -137,7 +142,7 @@ const renderStatus = (r) => {
   $('reopenSpeakers').textContent = r.speakersDone ? 'Match speakers again' : 'Match speakers';
   reopenPath = r.speakersDone ? '/speakers/reopen' : '/speakers/start';
   $('outdated').hidden = !(r.state === 'Done' && r.outputOutdated);
-  showCorrections(vm.showCorrectedDownload, r);
+  fills.push(showCorrections(vm.showCorrectedDownload, r));
   $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
   const html = htmlOutputView(r);
@@ -152,14 +157,13 @@ const renderStatus = (r) => {
   $('startRow').hidden = r.state !== 'AwaitingType';
   $('typeRow').hidden = !$('startRow').hidden; // the status card already asks for the type
   if (!$('startRow').hidden && !$('startType').options.length) {
-    fetch('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
+    get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
       $('startType').replaceChildren(...typeChoices(types).options.slice(1).map((o) => new Option(o.text, o.value)));
       $('start').disabled = !$('startType').options.length;
     });
   }
   $('form').hidden = vm.showQuestions || r.state === 'AwaitingSpeakers';
-  showSpeakers(r.state === 'AwaitingSpeakers');
-  showQuestions(vm.showQuestions);
+  fills.push(showSpeakers(r.state === 'AwaitingSpeakers'), showQuestions(vm.showQuestions));
   clearTimeout(timer);
   if (vm.poll || html.action === 'wait') timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
@@ -221,9 +225,15 @@ const renderCells = (td, r) => {
 const showCorrections = async (available, rec) => {
   $('corrections').hidden = !available;
   if (!available) return;
-  const res = await fetch(url() + '/corrections');
-  if (!res.ok) return;
-  const file = await res.json();
+  // Reserve the space while the first answer is on its way, so a late answer pushes nothing.
+  const first = !$('correctionCount').textContent;
+  $('corrections').classList.toggle('pending', first);
+  let file;
+  try {
+    const res = await get(url() + '/corrections');
+    if (!res.ok) return;
+    file = await res.json();
+  } finally { $('corrections').classList.remove('pending'); }
   canEditNow = file.canEdit !== false;
   const outdated = rec?.state === 'Done' && rec.outputOutdated === true;
   $('correctionNote').hidden = canEditNow && !outdated;
@@ -319,7 +329,11 @@ const markAnswered = () => [...$('dots').children].forEach((d, n) => d.classList
 const showQuestions = async (on) => {
   $('questions').hidden = !on;
   if (!on || questionCount) return;
-  const res = await fetch(url() + '/questions');
+  $('questions').classList.add('pending'); // reserve the space for a late answer
+  try { await fillQuestions(); } finally { $('questions').classList.remove('pending'); }
+};
+const fillQuestions = async () => {
+  const res = await get(url() + '/questions');
   if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
   const { questions, keptAnswers = 0 } = await res.json();
   $('keptAnswers').hidden = !(keptAnswers > 0 && questions.length);
@@ -328,7 +342,7 @@ const showQuestions = async (on) => {
     transcriptLines = null;
     try {
       for (const name of contextTranscript(currentView)) {
-        const t = await fetch(url() + '/artifacts/' + name);
+        const t = await get(url() + '/artifacts/' + name);
         if (t.ok) { transcriptLines = (await t.text()).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n'); break; }
       }
     } catch { transcriptLines = null; }
@@ -542,7 +556,11 @@ const showSpeakers = async (on) => {
   $('speakers').hidden = !on;
   if (!on) { speakerData = null; return; }
   if (speakerData) return;
-  const res = await fetch(sUrl());
+  $('speakers').classList.add('pending'); // reserve the space for a late answer
+  try { await fillSpeakers(); } finally { $('speakers').classList.remove('pending'); }
+};
+const fillSpeakers = async () => {
+  const res = await get(sUrl());
   if (!res.ok) { $('speakersStatus').textContent = 'The speakers did not load. Reload the page.'; return; }
   speakerData = await res.json();
   for (const k of Object.keys(setByYou)) delete setByYou[k];
@@ -681,10 +699,36 @@ const show = (r) => {
 };
 const patch = (body) => fetch(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+// The one place for the first paint. It starts every request the state needs together and waits for them,
+// at most 800 ms. A slower part fills its reserved space later. Polls skip this and keep their own behavior.
+const SLOW = 800;
+async function firstPaint(r) {
+  const vm = viewModel(r), paths = [];
+  if (vm.showCorrectedDownload) paths.push('/corrections');
+  if (vm.showQuestions) paths.push('/questions', ...contextTranscript(r).slice(0, 1).map((n) => '/artifacts/' + n));
+  if (r.state === 'AwaitingSpeakers') paths.push('/speakers');
+  if (r.state === 'AwaitingType') paths.push('/api/types');
+  const started = paths.map((p) => { const full = p.startsWith('/api/') ? p : url() + p; early.set(full, fetch(full)); return early.get(full); });
+  // An unused answer must not serve a later poll.
+  setTimeout(() => paths.forEach((p) => early.delete(p.startsWith('/api/') ? p : url() + p)), 10000);
+  // Wait for the bodies too: the sections then fill in the same frame that shows them.
+  const bodies = started.map((p) => p.then((res) => res.clone().arrayBuffer()));
+  await Promise.race([Promise.allSettled(bodies), wait(SLOW)]);
+}
+
 async function load() {
-  const response = await fetch(url());
-  if (response.ok) show(await response.json());
-  else { $('status').textContent = loadError(response.status); setFormEnabled(false); }
+  try {
+    const mine = globalThis.tatlEarly?.id === recordingId ? globalThis.tatlEarly.response : null;
+    delete globalThis.tatlEarly;
+    const response = (await mine) ?? await fetch(url());
+    if (response.ok) {
+      const r = await response.json();
+      await firstPaint(r);
+      show(r);
+      await Promise.race([Promise.allSettled(fills), wait(50)]); // the page shows with its data; a part still out keeps its space
+    }
+    else { $('status').textContent = loadError(response.status); setFormEnabled(false); }
+  } finally { document.body.classList.remove('booting'); }
 }
 
 // The recording exists: send the metadata typed during the upload, then show the saved recording.
@@ -703,6 +747,7 @@ async function uploaded(id) {
 }
 
 if (localId) {
+  document.body.classList.remove('booting');
   $('upload').hidden = false;
   const up = stateView('Uploading');
   $('state').textContent = up.label;
