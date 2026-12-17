@@ -9,7 +9,10 @@ const RECORDS = [
   { id: 'd2', title: 'Budget call', state: 'Done', uploadedAt: at },
   { id: 'q1', title: 'Waiting one', state: 'Queued', uploadedAt: at },
 ];
-const HTML = { d1: '<h3>Decisions</h3><table><tr><td>cell</td></tr></table>', d2: '<h3>Budget</h3>' };
+const HTML = {
+  d1: '<h3>Decisions</h3><p>See <a href="https://example.org/plan">the plan</a> for the details of this long sentence.</p><table><tr><td>cell</td><td>b</td></tr></table>',
+  d2: '<h3>Budget</h3>',
+};
 
 const open = async (viewport, options = {}, search = '') => {
   const context = await browser.newContext({ viewport, ...options });
@@ -31,7 +34,7 @@ test('a click shows the output, marks the row and keeps the choice in the URL ac
   assert.match(await page.locator('.pane-empty').innerText(), /Pick a finished recording/);
   await page.getByRole('link', { name: /Weekly sync/ }).click();
   await page.locator('#paneBody h3').waitFor();
-  assert.equal(await page.locator('#paneBody td').innerText(), 'cell');
+  assert.equal(await page.locator('#paneBody td').first().innerText(), 'cell');
   assert.equal(await page.locator('#paneTitle').innerText(), 'Weekly sync');
   assert.equal(new URL(page.url()).pathname, '/');
   assert.equal(new URL(page.url()).searchParams.get('open'), 'd1');
@@ -81,5 +84,24 @@ test('at 1100 px a click opens the recording page and there is no pane', async (
   assert.equal(await page.locator('#pane').isVisible(), false);
   await page.getByRole('link', { name: /Weekly sync/ }).click();
   await page.waitForURL(/recording\.html\?id=d1/);
+  await context.close();
+});
+
+test('a table cell and a link in the pane read as plain text', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: /Weekly sync/ }).click();
+  await page.locator('#paneBody td').first().waitFor();
+  const look = await page.evaluate(() => {
+    const style = (e) => getComputedStyle(e);
+    const p = document.querySelector('#paneBody p');
+    const [td, td2] = document.querySelectorAll('#paneBody td');
+    const a = document.querySelector('#paneBody a');
+    return { p: style(p).fontFamily, td: style(td).fontFamily, space: style(td).whiteSpace, color: style(p).color, td2color: style(td2).color, size: style(p).fontSize, tdsize: style(td).fontSize, link: style(a).display };
+  });
+  assert.equal(look.td, look.p);
+  assert.equal(look.space, 'normal');
+  assert.equal(look.td2color, look.color);
+  assert.equal(look.tdsize, look.size);
+  assert.equal(look.link, 'inline');
   await context.close();
 });
