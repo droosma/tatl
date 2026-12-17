@@ -1672,7 +1672,7 @@ test('a live state message keeps the checkboxes checked', async () => {
   await page.locator('#selectButton').click();
   await page.getByText('Beta').click();
   await send({ type: 'state', id: 'a', state: 'Failed', step: 1 });
-  await page.getByText('Failed', { exact: true }).waitFor();
+  await page.locator('#recordings .chip', { hasText: 'Failed' }).waitFor();
   assert.equal(await page.locator('li[data-id=b] input').isChecked(), true);
   assert.equal(await page.locator('#bulkCount').innerText(), '1 selected');
   await context.close();
