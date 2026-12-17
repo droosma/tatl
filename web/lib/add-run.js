@@ -28,7 +28,7 @@ async function addCard(localId, index) {
   document.getElementById('cards').append(root);
   const chips = formEditors({ attendees: doc['attendees-slot'], tags: doc['tags-slot'] }, loadSuggestions, prefix);
   chips.set({});
-  await fillTypes(doc.type);
+  await fillTypes(doc.type, undefined, true);
   await start({ localId, outbox, doc });
   const model = cardModel(await outbox.get(localId), index, ids.length);
   wrap.dataset.file = model.title;
@@ -135,7 +135,7 @@ async function showJoin(on) {
   const status = get('status');
   const chips = formEditors({ attendees: get('attendees-slot'), tags: get('tags-slot') }, loadSuggestions, 'j-');
   chips.set({});
-  await fillTypes(get('type'));
+  await fillTypes(get('type'), undefined, true);
   const { options, value } = localeChoices();
   get('locales').replaceChildren(...options.map((o) => new Option(o.text, o.value)));
   get('locales').value = value;

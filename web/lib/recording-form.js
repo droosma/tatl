@@ -30,17 +30,17 @@ export function toPayload(values) {
   };
 }
 
-/** Type options for a select: "Choose later" first. A current type that is not in the list shows as one extra "(deleted)" option. */
-export function typeChoices(types, current) {
+/** Type options for a select: "Choose later" first. The add page passes selectOnly: with exactly one type and no current one, that type is selected. A current type that is not in the list shows as one extra "(deleted)" option. */
+export function typeChoices(types, current, selectOnly = false) {
   const options = [{ value: '', text: 'Choose later' }, ...types.map((t) => ({ value: t.id, text: t.name }))];
   if (current && !types.some((t) => t.id === current)) options.push({ value: current, text: '(deleted)' });
-  return { options, value: current ?? '' };
+  return { options, value: current ?? (selectOnly && types.length === 1 ? types[0].id : '') };
 }
 
 /** Fills a type select from GET /api/types. A failed load leaves only "Choose later". */
-export async function fillTypes(select, current) {
+export async function fillTypes(select, current, selectOnly = false) {
   const res = await fetch('/api/types').catch(() => null);
-  const { options, value } = typeChoices(res?.ok ? await res.json() : [], current);
+  const { options, value } = typeChoices(res?.ok ? await res.json() : [], current, selectOnly);
   select.replaceChildren(...options.map((o) => new Option(o.text, o.value)));
   select.value = value;
 }

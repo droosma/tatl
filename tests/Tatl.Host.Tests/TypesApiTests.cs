@@ -12,7 +12,7 @@ namespace Tatl.Host.Tests;
 
 public class TypesApiTests : IDisposable
 {
-    private sealed class MemoryTypes : IOutputTypeRepository
+    internal sealed class MemoryTypes : IOutputTypeRepository
     {
         public readonly ConcurrentDictionary<Guid, OutputType> Items = new();
         private IEnumerable<OutputType> Mine(TenantId t) => Items.Values.Where(x => x.Tenant == t);

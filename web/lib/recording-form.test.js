@@ -69,3 +69,11 @@ test('typeChoices starts with Choose later and shows a deleted current type', ()
   assert.equal(typeChoices(types, undefined).value, '');
   assert.deepEqual(typeChoices(types, 'GONE').options.at(-1), { value: 'GONE', text: '(deleted)' });
 });
+
+test('typeChoices selects the only type on the add page only', () => {
+  const one = [{ id: 'T1', name: 'Meeting' }];
+  const two = [...one, { id: 'T2', name: 'Notes' }];
+  assert.equal(typeChoices(one, undefined, true).value, 'T1');
+  assert.equal(typeChoices(two, undefined, true).value, '');
+  assert.equal(typeChoices(one, undefined).value, '');
+});

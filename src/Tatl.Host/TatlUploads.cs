@@ -15,6 +15,7 @@ using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
 
 namespace Tatl.Host;
 
@@ -137,6 +138,15 @@ public static class TatlUploads
         return result;
     }
 
+    // The only type of the tenant (seeding "Meeting" first, as GET /api/types does), or null for none or for several.
+    private static async Task<Guid?> OnlyType(IServiceProvider services, TenantId tenant, CancellationToken ct)
+    {
+        if (services.GetService<IOutputTypeRepository>() is not { } types) return null;
+        var all = await types.List(tenant, ct);
+        if (all.Count == 0) all = [await types.EnsureSeeded(tenant, "Meeting", OutputPrompts.MeetingType, ct, TatlTypes.MeetingStatusLine)];
+        return all is [var only] ? only.Id : null;
+    }
+
     /// <summary>The recording id is derived from the upload id, so a repeat run finds the first result. Returns null when the upload is gone.</summary>
     internal static async Task<Guid?> Finalize(string fileId, IServiceProvider services, TusDiskStore store, string dir, CancellationToken ct)
     {
@@ -169,7 +179,7 @@ public static class TatlUploads
                 await store.GetUploadLengthAsync(fileId, ct) ?? 0, now, recordedAt, title, [], [], DefaultLocales,
                 // A join lead waits for its parts: only Save (confirm) queues it, after the client has uploaded every part.
                 Meta("join") is null ? RecordingState.Uploaded : RecordingState.AwaitingDetails, null, DetailsConfirmed: false);
-            await repository.Add(recording, ct);
+            await repository.Add(recording with { TypeId = await OnlyType(services, tenant, ct) }, ct);
             UsageMetrics.Count(UsageMetrics.RecordingsCreated, "source", Meta("source") == "share" ? "share" : "file");
         }
 

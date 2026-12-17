@@ -122,6 +122,7 @@ public class UploadTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "tatl-test-" + Guid.NewGuid().ToString("N"));
     private readonly MemoryRecordings recordings = new();
+    private readonly TypesApiTests.MemoryTypes types = new();
     private readonly WebApplicationFactory<Program> host;
 
     public UploadTests() =>
@@ -130,7 +131,11 @@ public class UploadTests : IDisposable
             .UseSetting("Auth:AllowedUsers", "github:1, github:2")
             .UseSetting("Auth:FakeLogin:Enabled", "true")
             .UseSetting("Storage:DataRoot", root)
-            .ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings))));
+            .ConfigureServices(services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
+                services.AddSingleton<IOutputTypeRepository>(types);
+            }));
 
     public void Dispose()
     {
@@ -361,6 +366,38 @@ public class UploadTests : IDisposable
 
         var recording = Assert.Single(recordings.Items.Values);
         Assert.Equal(recording.UploadedAt, recording.RecordedAt);
+    }
+
+    private async Task<Recording> UploadOne(string userId)
+    {
+        var client = await SignedIn(this, userId);
+        var data = Bytes(10);
+        await Patch(client, await Create(client, data.Length, "call.m4a"), data, 0, data.Length);
+        return recordings.Items.Values.Single(r => r.Tenant.UserId == userId);
+    }
+
+    [Fact]
+    public async Task An_upload_gets_the_only_type_of_the_tenant_and_ignores_types_of_others()
+    {
+        await types.Add(new TenantId("github", "2"), "Other", "x", default);
+        var mine = await types.Add(new TenantId("github", "1"), "Notes", "x", default);
+        Assert.Equal(mine.Id, (await UploadOne("1")).TypeId);
+    }
+
+    [Fact]
+    public async Task An_upload_with_two_types_has_no_type()
+    {
+        await types.Add(new TenantId("github", "1"), "A", "x", default);
+        await types.Add(new TenantId("github", "1"), "B", "x", default);
+        Assert.Null((await UploadOne("1")).TypeId);
+    }
+
+    [Fact]
+    public async Task An_upload_for_a_tenant_without_types_seeds_Meeting_and_uses_it()
+    {
+        var recording = await UploadOne("1");
+        Assert.Equal("Meeting", (await types.List(new TenantId("github", "1"), default)).Single().Name);
+        Assert.NotNull(recording.TypeId);
     }
 
     [Fact]
