@@ -409,7 +409,11 @@ function renderBar(shown = shownNow) {
   document.body.classList.toggle('selecting', selecting);
   $('bulkCount').textContent = `${selected.size} selected`;
   $('bulkAdd').disabled = selected.size === 0;
+  $('bulkDownload').disabled = withOutput().length === 0;
 }
+// The list does not carry an "has output" flag, so a Done row stands for one.
+const withOutput = () => shownNow.filter((r) => selected.has(r.id) && r.state === 'Done');
+const MAX_ZIP_IDS = 100;
 function endSelect() {
   selecting = false;
   selected = new Set();
@@ -426,6 +430,15 @@ $('bulkAdd').addEventListener('click', () => {
   bulkChips.set({});
   $('bulkSubmit').textContent = `Add to ${plural(selected.size)}`;
   $('bulkDialog').showModal();
+});
+$('bulkDownload').addEventListener('click', () => {
+  const ids = withOutput().map((r) => r.id);
+  if (ids.length > MAX_ZIP_IDS) { toast('Select at most 100.'); return; }
+  const left = selected.size - ids.length;
+  const a = document.createElement('a');
+  a.href = ids.length === 1 ? `/api/recordings/${encodeURIComponent(ids[0])}/artifacts/output.md` : '/api/recordings/outputs.zip?' + ids.map((id) => 'id=' + encodeURIComponent(id)).join('&');
+  a.click(); // a plain GET: the browser streams the file to disk. The selection stays.
+  toast(`Downloading ${ids.length} output${ids.length === 1 ? '' : 's'}.` + (left ? ` ${left} ${left === 1 ? 'has' : 'have'} no output yet.` : ''));
 });
 $('bulkCancel').addEventListener('click', () => $('bulkDialog').close());
 const api = {
