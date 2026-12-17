@@ -251,7 +251,9 @@ public static class TatlRecordings
             if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             if (recording.State != RecordingState.AwaitingAnswers) return Results.Conflict();
             var (questions, transcript) = await ReadQuestions(recording, artifacts, ct);
-            var kept = AnswerPairs.Load(await ReadOptional(recording, FinalizeStep.AnswersArtifact, artifacts, ct)).Count(p => !OutputText.IsUnknownAnswer(p.Answer));
+            // The line is true only when the present draft was made with the pairs.
+            var kept = await OutputStep.DraftPairsKey(new StepContext(recording, artifacts, ct)) is { Length: > 0 }
+                ? AnswerPairs.Load(await ReadOptional(recording, FinalizeStep.AnswersArtifact, artifacts, ct)).Count(p => !OutputText.IsUnknownAnswer(p.Answer)) : 0;
             return Results.Ok(new
             {
                 keptAnswers = kept,
@@ -600,9 +602,10 @@ public static class TatlRecordings
         if (recording.State != RecordingState.Done || steps is null || settings is null || recording.TypeId is not { } typeId || types is null
             || await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Output, ct) is not { } stored
             || await types.Get(recording.Tenant, typeId, ct) is not { } type) return false;
-        var (name, bytes) = await TranscriptChain.Latest(new StepContext(recording, artifacts, ct), settings);
+        var ctx = new StepContext(recording, artifacts, ct);
+        var (name, bytes) = await TranscriptChain.Latest(ctx, settings);
         var model = (await settings.Get(recording.Tenant, PipelineSteps.Output, ct)).Model;
-        return OutputStep.ComputeFingerprint(name, bytes, model, type.Instructions) != stored.Fingerprint;
+        return OutputStep.ComputeFingerprint(name, bytes, model, type.Instructions, await OutputStep.PairsKey(ctx, name, bytes, model, type.Instructions)) != stored.Fingerprint;
     }
 
     /// <summary>True when the recording is Done and its stored Transcribe fingerprint differs from the current one (for example after a locale change).</summary>

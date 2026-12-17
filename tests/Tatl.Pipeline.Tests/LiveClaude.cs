@@ -139,6 +139,30 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeFact]
+    public async Task An_answered_question_does_not_come_back_in_other_words()
+    {
+        var raw = "[Sanne]: Ik stuur de offerte aan Hendriks morgen.\n[Piet]: Nee, ik stuur de offerte aan Hendriks vrijdag.\n[Sanne]: Dan zien we wel wie het doet.\n";
+        var store = new Store(raw);
+        store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
+        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", OutputPrompts.MeetingType, DateTimeOffset.UtcNow);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
+        var settings = new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, "haiku");
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var step = new OutputStep(new Connection(Token()), claude, Options.Create(new PipelineOptions()), new LiveTypes(type), settings);
+        var ctx = new StepContext(rec, store, default);
+
+        await step.Run(ctx);
+        var asked = OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact]));
+        Assert.NotEmpty(asked); // the transcript has a clear conflict about who sends the offer
+
+        store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile("old", [],
+            asked.Select(q => new AnswerItem(q.Question, "Piet sends the offer on Friday.")).ToList()));
+        store.Files.Remove(OutputStep.StateArtifact); // the same input with new pairs would keep the draft: this run asks for a fresh one
+        await step.Run(ctx);
+        Assert.Empty(OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact])));
+    }
+
+    [LiveClaudeFact]
     public async Task Html_handler_makes_a_page_that_passes_prepare()
     {
         var md = Encoding.UTF8.GetBytes("# Weekly sync\n\n## Decisions\n\n- Ship on Friday.\n\n## Action Items\n\n- Ann sends the offer.\n");
