@@ -28,6 +28,7 @@ export const SHELL_FILES = [
   '/lib/chip-editor.js',
   '/lib/chips.js',
   '/lib/clip-player.js',
+  '/css/index.css',
   '/lib/claude-expiry.js',
   '/lib/date-groups.js',
   '/lib/index-boot.js',

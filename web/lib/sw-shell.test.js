@@ -11,7 +11,7 @@ test('every SHELL_FILES entry exists under web/', () => {
   for (const f of shell) assert.ok(existsSync(new URL(f === '/' ? 'index.html' : f.slice(1), root)), f);
 });
 
-test('SHELL_FILES lists every page, lib module, icon, the stylesheet, manifest and tus', () => {
+test('SHELL_FILES lists every page, lib module, icon, the stylesheets, manifest and tus', () => {
   const expected = [
     '/', '/app.css', '/manifest.webmanifest', '/vendor/tus.min.js',
     ...ls('', (f) => f.endsWith('.html')),

@@ -259,7 +259,10 @@ function renderFacets() {
   fillFacet($('tagFacet'), tags, query.tags, (tags) => setQuery({ ...query, tags }));
   fillFacet($('attendeeFacet'), attendees, query.attendees, (attendees) => setQuery({ ...query, attendees }));
 }
-const activeCount = (q) => q.status.length + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1) + (q.period ? 1 : 0);
+// A lone pill value is not a drawer filter: the pills show it.
+const PILLS = { open: [], needs: ['needs'], processed: ['processed'], all: ['all'] };
+const pillOf = (q) => (q.status.length === 0 || (q.status.length === 1 && q.status[0] === 'open') ? 'open' : Object.keys(PILLS).find((k) => q.status.length === 1 && q.status[0] === PILLS[k][0]));
+const activeCount = (q) => (pillOf(q) ? 0 : q.status.length) + q.tags.length + q.attendees.length + (q.sort === 'recorded' ? 0 : 1) + (q.period ? 1 : 0);
 // The picked kind lives here while no period is set, so the input type follows the buttons.
 let periodKind = 'week';
 function renderPeriod() {
@@ -314,12 +317,19 @@ function render() {
   renderBar(shown);
   for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
   $('empty').hidden = records.length > 0;
-  $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
+  const none = records.length > 0 && shown.length === 0;
+  const allTold = none && pillOf(query) === 'open' && !query.text && activeCount(query) === 0; // nothing left in Open, no search, no drawer filter
+  $('noMatch').hidden = !none || allTold;
+  $('allTold').hidden = !allTold;
   $('sort').value = query.sort;
   renderNeeds();
   renderPeriod();
   const active = activeCount(query);
-  $('filterButton').textContent = active ? `Filter · ${active}` : 'Filter';
+  $('filterButton').textContent = 'More filters';
+  if (active) { const badge = el('span', 'badge', String(active)); badge.setAttribute('aria-label', `${active} on`); $('filterButton').append(badge); }
+  for (const b of $('pills').children) b.setAttribute('aria-pressed', String(b.dataset.pill === pillOf(query)));
+  if ($('q').value.trim() !== query.text) $('q').value = query.text; // a reload or a clear sets the box; typing keeps its spaces
+  $('paneEmpty').textContent = records.length > 0 && records.every(isProcessed) ? 'All told. Nothing left to read.' : 'Pick a finished recording. I read it to you here.';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
 }
 // Draw again when the local date changes, so Today moves to This week without a reload.
@@ -335,6 +345,8 @@ function setQuery(next) {
   syncUrl();
   render();
 }
+$('q').addEventListener('input', (e) => setQuery({ ...query, text: e.target.value.trim() }));
+$('pills').addEventListener('click', (e) => { const k = e.target.closest('button')?.dataset.pill; if (k) setQuery({ ...query, status: PILLS[k] }); });
 $('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
 for (const b of document.querySelectorAll('#periodSet .seg button')) {
   b.addEventListener('click', () => {
@@ -360,13 +372,7 @@ $('filters').addEventListener('change', (e) => {
 for (const link of document.querySelectorAll('#clearFilters, .clear-link')) {
   link.addEventListener('click', (e) => { e.preventDefault(); setQuery(parseQuery('')); });
 }
-$('filtersToggle').addEventListener('click', () => {
-  const collapsed = $('filters').classList.toggle('collapsed');
-  $('filtersToggle').setAttribute('aria-expanded', String(!collapsed));
-  try { localStorage.setItem('tatl.filters.collapsed', collapsed ? '1' : '0'); } catch { /* private mode: not kept */ }
-});
-try { if (localStorage.getItem('tatl.filters.collapsed') === '1') $('filtersToggle').click(); } catch { /* not kept */ }
-// Below 900 px the panel is a drawer. CSS hides the button and the drawer controls on wide screens.
+// The filter panel is a drawer at every width.
 function openDrawer() { $('filters').classList.add('open'); $('filtersClose').focus(); }
 function closeDrawer() {
   if (!$('filters').classList.contains('open')) return;

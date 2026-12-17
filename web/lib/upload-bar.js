@@ -40,7 +40,8 @@ export async function startUploadBar() {
   bar.className = 'upload-bar';
   bar.hidden = true;
   bar.innerHTML = '<details><summary><span class="ub-text"></span><progress max="100"></progress></summary><ul></ul></details><p class="ub-act"></p><span class="vh" role="status"></span>';
-  header.after(bar);
+  const slot = header.querySelector('[data-upload-slot]'); // the home page keeps the bar inside the top bar
+  if (slot) slot.replaceWith(bar); else header.after(bar);
   const $ = (s) => bar.querySelector(s);
   let announced = '';
 

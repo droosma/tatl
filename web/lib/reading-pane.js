@@ -1,5 +1,5 @@
 /** Wide screens only: CSS hides the pane below this width, and the list works as before. */
-export const WIDE = '(min-width: 1280px)';
+export const WIDE = '(min-width: 1024px)';
 
 const enc = encodeURIComponent;
 

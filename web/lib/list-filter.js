@@ -1,7 +1,8 @@
 import { isoWeek, listDate } from './date-groups.js';
 
 const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth', 'BlockedQuota'];
-const GROUPS = ['needs', 'working', 'done', 'processed', 'failed'];
+// 'open' (everything not processed) and 'all' are pills, not record groups. No status means open.
+const GROUPS = ['needs', 'working', 'done', 'processed', 'failed', 'open', 'all'];
 const SORTS = ['recorded', 'recorded-asc', 'uploaded', 'title'];
 
 /** 'Done' -> 'done', Done with processedAt -> 'processed'; unknown -> 'working'. */
@@ -13,8 +14,8 @@ export function statusGroup({ state, processedAt }) {
 }
 
 /** @typedef {{ kind: 'day'|'week'|'month', value: string }} Period */
-/** @typedef {{ status: string[], tags: string[], attendees: string[], sort: 'recorded'|'recorded-asc'|'uploaded'|'title', period: Period|null }} ListQuery */
-export const EMPTY_QUERY = { status: [], tags: [], attendees: [], sort: 'recorded', period: null };
+/** @typedef {{ status: string[], tags: string[], attendees: string[], sort: 'recorded'|'recorded-asc'|'uploaded'|'title', period: Period|null, text: string }} ListQuery */
+export const EMPTY_QUERY = { status: [], tags: [], attendees: [], sort: 'recorded', period: null, text: '' };
 
 const pad = (n) => String(n).padStart(2, '0');
 const mondayOfWeek = (year, week) => {
@@ -90,6 +91,7 @@ export function parseQuery(search) {
     attendees: all('attendee'),
     sort: SORTS.includes(sort) ? sort : EMPTY_QUERY.sort,
     period: parsePeriod(p.get('period')),
+    text: (p.get('q') ?? '').trim(),
   };
 }
 
@@ -101,12 +103,13 @@ export function toSearch(query) {
   for (const a of query.attendees) p.append('attendee', a);
   if (query.sort !== EMPTY_QUERY.sort) p.set('sort', query.sort);
   if (query.period) p.set('period', query.period.value);
+  if (query.text) p.set('q', query.text);
   const text = p.toString();
   return text ? `?${text}` : '';
 }
 
 export function isEmpty(query) {
-  return !query.status.length && !query.tags.length && !query.attendees.length && query.sort === EMPTY_QUERY.sort && !query.period;
+  return !query.status.length && !query.tags.length && !query.attendees.length && query.sort === EMPTY_QUERY.sort && !query.period && !query.text;
 }
 
 const hasAll = (wanted, have = []) => {
@@ -121,10 +124,22 @@ const SORTERS = {
   title: (a, b) => (a.title ?? '').localeCompare(b.title ?? '', undefined, { sensitivity: 'base' }),
 };
 
-/** Filtered and sorted copy. Status is any-of; tags and attendees must all match. */
+// Text match without case and accents, on title, attendees and tags.
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const matchesText = (r, text) => {
+  const needle = fold(text);
+  return [r.title ?? '', ...(r.attendees ?? []), ...(r.tags ?? [])].some((v) => fold(v).includes(needle));
+};
+const inStatus = (r, status) => {
+  const wanted = status.length ? status : ['open'];
+  const group = statusGroup(r);
+  return wanted.includes('all') || wanted.includes(group) || (wanted.includes('open') && group !== 'processed');
+};
+
+/** Filtered and sorted copy. Status is any-of (none means open); tags and attendees must all match. */
 export function applyQuery(records, query) {
   return records
-    .filter((r) => (!query.status.length || query.status.includes(statusGroup(r)))
+    .filter((r) => inStatus(r, query.status) && (!query.text || matchesText(r, query.text))
       && hasAll(query.tags, r.tags) && hasAll(query.attendees, r.attendees)
       && (!query.period || inPeriod(listDate(r, query.sort === 'uploaded' ? 'uploaded' : 'recorded'), query.period)))
     .sort(SORTERS[query.sort] ?? SORTERS.recorded);

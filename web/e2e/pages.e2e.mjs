@@ -57,7 +57,7 @@ test('the mark button shows on hover for a Done row only, toggles the chip, and 
     server[0].processedAt = route.request().postDataJSON().processed ? '2026-12-17T10:00:00Z' : null;
     return route.fulfill({ json: server[0] });
   });
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/?status=all`); // Open hides a processed row
   await page.locator('#recordings li').first().waitFor();
   assert.equal(await page.getByRole('button', { name: /^Mark Busy one/ }).count(), 0, 'only Done rows have it');
   const row = page.locator('#recordings li', { hasText: 'Done one' });
@@ -117,6 +117,7 @@ test('mark button: touch swipe shows the buttons at 44 px, and the proof shots',
   await page.mouse.move(700, 600);
   await sleep(500);
   await page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-1280-light.png` });
+  await page.locator('#filterButton').click();
   await page.locator('#st-processed').check();
   await page.mouse.move(0, 0);
   await sleep(500);
@@ -1221,11 +1222,13 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   await list(page, FILTER_ROWS);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
   await page.getByLabel('Failed').check();
   assert.deepEqual(await titles(page), ['Alpha']);
   assert.equal(new URL(page.url()).search, '?status=failed');
   await page.reload();
   await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
   assert.deepEqual(await titles(page), ['Alpha']);
   assert.equal(await page.getByLabel('Failed').isChecked(), true);
   await shot(page, 'filters-open');
@@ -1268,6 +1271,7 @@ test('the filter panel lists tags and attendees with counts and filters with AND
   await list(page, FACET_ROWS);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
   assert.deepEqual(await page.locator('#tagFacet label').allInnerTexts(), ['vertimart (2)', '<b>x</b> (1)', 'sales (1)', 'weekly (1)']);
   assert.equal(await page.locator('#tagFacet b').count(), 0);
   assert.deepEqual(await page.locator('#attendeeFacet label').allInnerTexts(), ['ann (2)', 'Bob (1)']);
@@ -1290,6 +1294,7 @@ test('a facet with more than 8 entries shows 8 and Show all', async () => {
   await list(page, [{ id: 't1', title: 'Many', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z', tags: Array.from({ length: 10 }, (_, i) => `tag${i}`) }]);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
   assert.equal(await page.locator('#tagFacet label').count(), 8);
   await page.getByRole('button', { name: 'Show all' }).click();
   assert.equal(await page.locator('#tagFacet label').count(), 10);
@@ -1297,29 +1302,14 @@ test('a facet with more than 8 entries shows 8 and Show all', async () => {
   await context.close();
 });
 
-test('the filter panel collapses and remembers it', async () => {
-  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
-  await list(page, FILTER_ROWS);
-  await page.goto(`${base}/`);
-  await page.locator('#recordings li').first().waitFor();
-  await page.getByRole('button', { name: 'Filters' }).click();
-  assert.equal(await page.locator('#filtersBody').isVisible(), false);
-  assert.equal(await page.getByRole('button', { name: 'Filters' }).getAttribute('aria-expanded'), 'false');
-  await shot(page, 'filters-collapsed');
-  await page.reload();
-  await page.locator('#recordings li').first().waitFor();
-  assert.equal(await page.locator('#filtersBody').isVisible(), false);
-  await context.close();
-});
-
-test('on a phone the filter panel is a drawer behind a Filter button', async () => {
+test('the filter panel is a drawer behind a More filters button, with a badge', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
   await list(page, FILTER_ROWS);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   const button = page.locator('#filterButton');
   await page.locator('#filters').waitFor({ state: 'hidden' });
-  assert.equal(await button.textContent(), 'Filter');
+  assert.equal(await button.textContent(), 'More filters');
   await shot(page, 'filter-drawer-closed');
   await button.click();
   await page.locator('#filters').waitFor({ state: 'visible' });
@@ -1329,7 +1319,7 @@ test('on a phone the filter panel is a drawer behind a Filter button', async () 
   await page.keyboard.press('Escape');
   await page.locator('#filters').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => document.activeElement.id), 'filterButton');
-  assert.equal(await button.textContent(), 'Filter · 1');
+  assert.equal(await button.textContent(), 'More filters1');
   await button.click();
   await page.mouse.click(380, 400);
   await page.locator('#filters').waitFor({ state: 'hidden' });
@@ -1339,13 +1329,14 @@ test('on a phone the filter panel is a drawer behind a Filter button', async () 
   await context.close();
 });
 
-test('on a wide screen the Filter button is hidden and the side panel shows', async () => {
+test('on a wide screen the drawer is closed, and the list and the work area sit side by side', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
   await list(page, FILTER_ROWS);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  assert.equal(await page.locator('#filterButton').isVisible(), false);
-  assert.equal(await page.locator('#filters').isVisible(), true);
+  assert.equal(await page.locator('#filterButton').isVisible(), true);
+  assert.equal(await page.locator('#filters').isVisible(), false);
+  assert.equal(await page.locator('#pane').isVisible(), true);
   await context.close();
 });
 
@@ -1355,6 +1346,7 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   const send = await liveSocket(page);
   await page.goto(`${base}/?status=done`);
   await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
   await page.getByLabel('Done').uncheck();
   await page.getByLabel('Needs you', { exact: true }).check();
   assert.deepEqual(await titles(page), ['Bravo']);
@@ -1362,6 +1354,7 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   await page.getByText('No recordings match these filters.').waitFor();
   assert.equal(await page.locator('#recordings li').count(), 0);
   assert.equal(await page.locator('#empty').isVisible(), false);
+  await page.keyboard.press('Escape');
   await page.locator('#noMatch').getByRole('link', { name: 'Clear filters' }).click();
   assert.equal(await page.locator('#recordings li').count(), 3);
   await context.close();
@@ -1911,7 +1904,7 @@ test('Download: one Done row gives the .md file; only a Queued row disables the 
 });
 
 test('a press on a row in selection mode does not navigate; after Done it does', async () => {
-  const { context, page } = await signedIn({ viewport: { width: 1100, height: 800 } }); // a wide screen opens the pane instead
+  const { context, page } = await signedIn({ viewport: { width: 1000, height: 800 } }); // a wide screen opens the pane instead
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();

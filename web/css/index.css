@@ -1,0 +1,71 @@
+/* Home page: top bar, list column, work area, filter drawer. Shared shapes live in app.css. */
+body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); } /* flat: the sticky list head can be opaque without a visible box */
+.top { flex-wrap: wrap; }
+.top .brand, .top .btn { flex: none; white-space: nowrap; }
+.list-head { justify-content: flex-end; margin: 0; padding: var(--s2) 0; background: var(--bg); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
+.row[aria-current="true"] { background: var(--info-bg); border-radius: 14px; }
+.top label.btn { margin: 0; }
+.top .search { flex: 1 1 10rem; max-width: 32.5rem; display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); margin: 0; padding: 0 var(--s4); background: var(--surface); border: 1px solid var(--border); border-radius: 22px; font-weight: 400; }
+.top .search:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.top .search svg { flex: none; width: 18px; height: 18px; }
+.top .search input { flex: 1; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.top .search input:focus-visible { outline: 0; }
+.top .search input::-webkit-search-cancel-button { margin-left: var(--s2); }
+.top .spacer { flex: 1 1 0; }
+.top .upload-bar { position: relative; display: flex; align-items: center; gap: var(--s2); margin: 0; padding: 0 var(--s3); border-radius: 22px; }
+.top .upload-bar summary { min-height: var(--touch); align-content: center; grid-template-columns: auto 72px; align-items: center; gap: var(--s2); }
+.top .upload-bar progress { width: 72px; }
+.top .upload-bar .ub-act { margin: 0; }
+.top .upload-bar .ub-act button { white-space: nowrap; }
+.top .upload-bar details[open] > ul { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 12; box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); max-height: 60vh; overflow-y: auto; margin: 0; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.top .upload-bar li { grid-template-columns: 1fr auto; }
+
+.home-list { min-width: 0; }
+.pills { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }
+.pills button { padding: 0 var(--s3); font-size: var(--fs-small); border-color: transparent; background: var(--surface-2); }
+.pills button[aria-pressed=true] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+#filterButton .badge { min-width: 22px; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--primary); color: var(--on-primary); font-size: var(--fs-xs); line-height: 22px; text-align: center; }
+#noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
+
+/* Filter drawer, at every width */
+#filters { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(20rem, 85vw); overflow-y: auto; padding: var(--s3); border: 1px solid var(--border); background: var(--surface); font-size: var(--fs-small); transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
+#filters.open { transform: none; visibility: visible; transition: transform .2s ease; }
+#filtersBackdrop { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .5); }
+#filters:not(.open) + #filtersBackdrop { display: none; }
+#filters label { display: inline-flex; gap: var(--s2); align-items: center; min-height: var(--touch); margin: 0; }
+#filters fieldset { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; margin: var(--s3) 0; padding: 0; border: 0; }
+#filters legend { grid-column: 1 / -1; padding: 0; font-weight: 600; }
+#filters label:has(select) { display: flex; flex-direction: column; align-items: stretch; gap: var(--s1); }
+#filters input[type=checkbox] { min-width: 0; min-height: 0; }
+#filters select { flex: 1; min-width: 0; }
+#filters .facet { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; }
+#filters .facet button { grid-column: 1 / -1; justify-self: start; }
+@media (prefers-reduced-motion: reduce) { #filters, #filters.open { transition: none; } }
+
+/* One column below 1024 px: search, pills, list. The work area waits for the wide layout. */
+.pane { display: none; }
+@media (max-width: 1023px) {
+  .top .upload-bar { order: 4; flex: 1 1 100%; }
+  .top .search { order: 5; flex-basis: 100%; max-width: none; }
+}
+@media (min-width: 1024px) {
+  body.home { padding-inline: 28px; }
+  .home-grid { display: grid; grid-template-columns: 25rem minmax(0, 1fr); gap: var(--s5); align-items: start; }
+  .pane { display: block; position: sticky; top: var(--s2); min-height: 30rem; max-height: calc(100vh - 2 * var(--s2)); overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
+  .pane-head, .pane-body { display: none; }
+  .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
+  .pane[data-open] .pane-empty { display: none; }
+  .pane-empty { margin: var(--s7) 0; text-align: center; }
+  .pane-head h2 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; }
+  .pane-head p { margin: var(--s1) 0 var(--s3); }
+  .pane-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
+  .pane-body table, .pane-body td:nth-child(n), .pane-body th { font: inherit; color: inherit; white-space: normal; }
+  .pane-body th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+  .pane-body a { display: inline; min-width: 0; min-height: 0; }
+  .pane-body ul, .pane-body ol { margin: var(--s2) 0; padding-left: 1.5rem; }
+  .pane-body ul { list-style: disc; }
+  .pane-body ol { list-style: decimal; }
+  .pane-body table { border-collapse: collapse; display: block; overflow-x: auto; }
+  .pane-body th, .pane-body td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
+}

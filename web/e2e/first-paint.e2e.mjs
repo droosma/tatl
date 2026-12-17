@@ -15,7 +15,7 @@ const PARTS = { d1: { corrections: CORRECTIONS }, a1: { questions: QUESTIONS, 'a
 
 // Every API answer is delayed by its own time between 50 and 400 ms. `slow` sets one part to another time.
 async function open(id, { delays = {}, log = [] } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1000, height: 800 } }); // below the 1024 px work area: a click goes to the recording page
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.addInitScript(() => {
@@ -126,7 +126,7 @@ test('the placeholder shows after 150 ms and keeps the space', { skip: !process.
 // The list keeps titles for the way back. They belong to one user and never show before /.auth/me names that user.
 const MANY = Array.from({ length: 40 }, (_, n) => ({ ...DONE, id: `m${n}`, title: `Invented talk ${n}`, uploadedAt: `2026-11-${String(28 - (n % 28)).padStart(2, '0')}T10:00:00Z`, recordedAt: null }));
 async function openList(delayList = 0) {
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings', async (route) => {

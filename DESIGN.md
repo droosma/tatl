@@ -195,7 +195,8 @@ Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home lis
 - Sort: `recorded` (newest first, default), `recorded-asc`, `uploaded` and `title`.
 - URL format: `/?status=needs&status=failed&tag=vertimart&attendee=Ann&sort=title`. Each filter value repeats its key. The default sort is not written. An unknown status or sort is dropped. The page updates the URL with `history.replaceState`, so a reload or a shared link keeps the filters.
 - Live updates: a state message changes the row in memory and draws the list again with the same query, so a row can enter or leave the filtered list.
-- Layout: a panel on wide screens (collapsible, remembered in `localStorage`) and a drawer behind a Filter button on phones.
+- Decided (owner, 2026-12-17; #445): four pills stand above the list: Open, Needs you, Processed, All. No `status` means Open (everything that is not processed). The pill All writes `status=all`. `status=open` also works. All older status values keep their meaning, so old links do not break. The search box in the top bar writes `q=<text>` and filters while the owner types, on title, attendees and tags, without case or accents. It works together with the pills and the filters. The text rules live in `list-filter.js` too.
+- Layout (replaces the panel, owner, 2026-12-17): the filter panel is a drawer at every width, behind a "More filters" button with a badge that counts the drawer filters. From 1024 px (`WIDE` in `reading-pane.js`) the list column (about 400 px) and the work area stand side by side. Below 1024 px there is one column: search, pills, list.
 - Decided (#414): the Select button starts a selection mode with one action, Add labels (tags and attendees added to every selected recording, nothing removed). The selection is a set of ids that survives a redraw. `keepShown` drops ids the filter hides. After a partial failure only the failed recordings stay selected. Code: `web/lib/bulk.js`.
 
 ## Home list date groups
