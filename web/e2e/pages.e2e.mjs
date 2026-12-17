@@ -1603,3 +1603,108 @@ test('Make HTML page: POST, pending, then Download HTML; failed shows the reason
   await page.waitForFunction(() => document.getElementById('makeHtml').hidden);
   await context.close();
 });
+
+// --- selection mode: add tags and attendees to many recordings (#414) ---
+const bulkPage = async (page) => {
+  const at = '2026-12-01T10:05:00Z';
+  const db = {
+    a: { id: 'a', title: 'Alpha', state: 'Done', uploadedAt: at, tags: ['old'], attendees: ['Jan'], locales: 'nl-NL' },
+    b: { id: 'b', title: 'Beta', state: 'Done', uploadedAt: at, tags: [], attendees: [], locales: 'nl-NL' },
+    c: { id: 'c', title: 'Gamma', state: 'Done', uploadedAt: at, tags: [], attendees: [], locales: 'nl-NL' },
+  };
+  const patches = [];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: Object.values(db) }));
+  await page.route('**/api/recordings/*', (route) => {
+    const id = route.request().url().split('/').pop();
+    if (route.request().method() === 'PATCH') { patches.push(id); Object.assign(db[id], route.request().postDataJSON()); return route.fulfill({ json: db[id] }); }
+    return route.fulfill({ json: db[id] });
+  });
+  await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [] } }));
+  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [] } }));
+  return { db, patches };
+};
+
+test('select two rows, add a tag and an attendee in one dialog; old labels stay, the third is untouched', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
+  const { db } = await bulkPage(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  assert.equal(await page.locator('#bulkAdd').isDisabled(), true);
+  await page.getByText('Alpha').click();
+  await page.getByText('Beta').click();
+  assert.equal(await page.locator('#bulkCount').innerText(), '2 selected');
+  await page.locator('#bulkAdd').click();
+  await page.locator('#bulk-tags').fill('project');
+  await page.locator('#bulk-attendees').fill('jan, Piet');
+  await page.getByRole('button', { name: 'Add to 2 recordings' }).click();
+  await page.getByText('Added to 2 recordings.').waitFor();
+  assert.deepEqual(db.a.tags, ['old', 'project']);
+  assert.deepEqual(db.a.attendees, ['Jan', 'Piet']);
+  assert.deepEqual(db.b.attendees, ['jan', 'Piet']);
+  assert.deepEqual(db.c.tags, []);
+  assert.equal(await page.locator('#bulkCount').innerText(), '2 selected', 'the selection stays');
+  await shot(page, 'bulk-phone');
+  await context.close();
+});
+
+test('a press on a row in selection mode does not navigate; after Done it does', async () => {
+  const { context, page } = await signedIn();
+  await bulkPage(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.getByText('Alpha').click();
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.locator('#bulkDone').click();
+  assert.equal(await page.locator('#bulkBar').isHidden(), true);
+  await page.getByRole('link', { name: 'Alpha' }).click();
+  await page.waitForURL('**/recording.html?id=a');
+  await context.close();
+});
+
+test('a live state message keeps the checkboxes checked', async () => {
+  const { context, page } = await signedIn();
+  await bulkPage(page);
+  const send = await liveSocket(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.getByText('Beta').click();
+  await send({ type: 'state', id: 'a', state: 'Failed', step: 1 });
+  await page.getByText('Failed', { exact: true }).waitFor();
+  assert.equal(await page.locator('li[data-id=b] input').isChecked(), true);
+  assert.equal(await page.locator('#bulkCount').innerText(), '1 selected');
+  await context.close();
+});
+
+test('keyboard: Space selects, the first Escape closes the dialog, the second ends the mode', async () => {
+  const { context, page } = await signedIn();
+  await bulkPage(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.locator('li[data-id=a] input').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('li[data-id=a] input').isChecked(), true);
+  await page.locator('#bulkAdd').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#bulkDialog').evaluate((d) => d.open), false);
+  assert.equal(await page.locator('#bulkBar').isVisible(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#bulkBar').isHidden(), true);
+  await context.close();
+});
+
+test('selection mode at 1280 px, dark: All, then the dialog', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+  await bulkPage(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.locator('#bulkAll').click();
+  assert.equal(await page.locator('#bulkCount').innerText(), '3 selected');
+  await page.locator('#bulkAdd').click();
+  await shot(page, 'bulk-dialog');
+  await context.close();
+});
