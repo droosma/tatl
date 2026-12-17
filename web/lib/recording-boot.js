@@ -16,5 +16,20 @@ if (await guard()) {
     document.body.classList.add('peeked');
   }
   import('/lib/upload-bar.js').then((m) => m.startUploadBar());
-  await import('/lib/recording-page.js');
+  await import('/lib/sync-boot.js');
+  const { mountRecording } = await import('/lib/recording-view.js');
+  mountRecording(document.getElementById('recording'), {
+    id,
+    localId: new URLSearchParams(location.search).get('local'),
+    onTitle(title, when) {
+      document.getElementById('heading').textContent = title;
+      document.title = `${title} · Tatl`;
+      document.getElementById('when').textContent = when;
+    },
+    onReady: () => document.body.classList.remove('booting'),
+    onDeleted({ title }) {
+      sessionStorage.setItem('tatl.deleted', title);
+      location.href = '/';
+    },
+  });
 }

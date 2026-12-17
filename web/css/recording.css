@@ -1,0 +1,2 @@
+/* The recording view: its wrappers add no box, so the cards lay out as direct children of the host. */
+.rec-view, .rec-details { display: contents; }

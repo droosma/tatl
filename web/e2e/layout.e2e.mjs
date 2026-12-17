@@ -72,7 +72,7 @@ for (const scheme of ['light', 'dark']) {
       await page.goto(base + path);
       if (name === 'types') await page.getByRole('button', { name: 'Edit' }).first().click();
       if (name === 'recording-confirm-delete') await page.getByRole('button', { name: 'Delete recording' }).click();
-      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (document.getElementById('state')?.textContent ?? 'x') !== '' && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
+      await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 
       if (name === 'recording-questions') {

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl recording</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="modulepreload" href="/lib/recording-page.js"><link rel="modulepreload" href="/lib/status.js"><link rel="modulepreload" href="/lib/recording-form.js"><link rel="modulepreload" href="/lib/questions.js"><link rel="modulepreload" href="/lib/speakers.js"><link rel="modulepreload" href="/lib/chip-editor.js"><link rel="modulepreload" href="/lib/clip-player.js"><link rel="modulepreload" href="/lib/fairy.js"><link rel="modulepreload" href="/lib/sync-boot.js"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/recording.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="modulepreload" href="/lib/recording-view.js"><link rel="modulepreload" href="/lib/recording/status.js"><link rel="modulepreload" href="/lib/recording/questions.js"><link rel="modulepreload" href="/lib/recording/speakers.js"><link rel="modulepreload" href="/lib/recording/files.js"><link rel="modulepreload" href="/lib/recording/corrections.js"><link rel="modulepreload" href="/lib/recording/details.js"><link rel="modulepreload" href="/lib/recording/dom.js"><link rel="modulepreload" href="/lib/recording/playback.js"><link rel="modulepreload" href="/lib/status.js"><link rel="modulepreload" href="/lib/recording-form.js"><link rel="modulepreload" href="/lib/questions.js"><link rel="modulepreload" href="/lib/speakers.js"><link rel="modulepreload" href="/lib/chip-editor.js"><link rel="modulepreload" href="/lib/clip-player.js"><link rel="modulepreload" href="/lib/fairy.js"><link rel="modulepreload" href="/lib/sync-boot.js"></head>
 <body hidden class="booting">
 <header class="top">
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
@@ -11,84 +11,7 @@
 <h1 id="heading">Recording</h1>
 <p id="when" class="meta"></p>
 <section id="skeleton" class="card skeleton" aria-hidden="true"><p class="status-label"><strong id="peekState"></strong></p><span class="bar"></span><span class="bar"></span><span class="bar short"></span></section>
-<section id="pipeline" class="card status" aria-live="polite">
-  <span id="fairyHost" class="fairy-host"></span>
-  <div><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p></div>
-  <ol id="steps" class="steps" role="list" aria-label="" hidden><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li></ol>
-  <p id="upload" class="wide" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
-  <p id="startRow" class="wide" hidden><label for="startType">Type</label> <select id="startType"></select> <button id="start" class="primary" type="button">Start</button></p>
-  <p id="reason" class="wide reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
-  <div class="wide actions"><button id="retry" class="primary" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept anyway</button></div>
-</section>
-<section id="questions" class="card" hidden>
-  <div class="label-row"><h2>Questions <span class="count" id="questionCount"></span></h2><button type="button" class="info" aria-label="About Questions" popovertarget="tip-questions"><span aria-hidden="true">i</span></button></div>
-  <p id="keptAnswers" class="muted" hidden></p>
-  <form id="answersForm">
-    <div class="carousel-head"><strong id="slideLabel"></strong><span id="dots" class="dots" aria-hidden="true"></span></div>
-    <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
-    <div id="questionList" class="carousel"></div>
-    <p class="tip" id="tip-questions" popover>Leave a field empty, or type unknown, to keep a question open.</p>
-    <p class="keys"><kbd>Ctrl+Enter</kbd> next question, saves on the last one</p>
-    <div class="actions"><button type="button" id="backSlide">Back</button><button type="button" id="nextSlide" class="primary">Next</button><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
-  </form>
-  <p id="answersStatus" role="alert"></p>
-</section>
-<section id="speakers" class="card" hidden>
-  <h2>Speakers</h2>
-  <div class="carousel-head"><strong id="labelTitle"></strong><span id="labelDots" class="dots" aria-hidden="true"></span></div>
-  <p id="labelLive" class="vh" role="status" aria-live="polite"></p>
-  <div id="labelList" class="carousel"></div>
-  <p class="keys"><kbd>Ctrl+Enter</kbd> next speaker, saves on the last one</p>
-  <div class="actions"><button type="button" id="backLabel">Back</button><button type="button" id="nextLabel" class="primary">Next</button><button type="button" id="saveNames" class="primary">Save names and finish</button><button type="button" id="skipNames">Skip</button></div>
-  <p id="speakersStatus" role="status"></p>
-</section>
-<section id="files" class="card" hidden>
-  <h2 id="filesHeading">Files</h2>
-  <div class="actions"><button id="copyOutput" class="primary" type="button" hidden>Copy output</button></div>
-  <p id="copyStatus" class="meta" role="status"></p>
-  <div class="actions"><button id="makeHtml" type="button" hidden></button></div>
-  <p id="htmlReason" class="meta" role="status" hidden></p>
-  <p id="outdated" class="meta" role="status" hidden>The output is outdated. Use Write output again to refresh it.</p>
-  <div class="actions"><button id="reopenSpeakers" type="button" hidden>Match speakers again</button></div>
-  <p id="typeDeleted" class="meta" hidden>Type deleted, the output keeps its text.</p>
-  <ul class="files">
-    <li><a id="downloadOutput" hidden><span class="n" aria-hidden="true"></span><span class="glyph g-download" aria-hidden="true"></span>Download output</a></li>
-    <li><a id="downloadHtml" hidden><span class="n" aria-hidden="true"></span><span class="glyph g-download" aria-hidden="true"></span>Download HTML</a></li>
-    <li><a id="downloadNamed" hidden><span class="n" aria-hidden="true"></span><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript with names</a></li>
-    <li><a id="downloadCorrected" hidden><span class="n" aria-hidden="true"></span><span class="glyph g-download" aria-hidden="true"></span>Download corrected transcript</a></li>
-    <li><a id="download" hidden><span class="n" aria-hidden="true"></span><span class="glyph g-download" aria-hidden="true"></span>Download raw transcript</a></li>
-  </ul>
-</section>
-<section id="corrections" class="card" hidden>
-  <details id="correctionsBox">
-    <summary><span id="correctionCount"></span></summary>
-    <p id="gaps" class="meta" role="status" hidden></p>
-    <p id="noCorrections" hidden>No corrections. The machine heard it right.</p>
-    <p id="correctionNote" class="meta" role="status" hidden><span id="correctionNoteText"></span> <button id="rewrite" type="button" hidden>Write output again</button></p>
-    <p id="clipError" class="meta" role="alert"></p>
-    <table id="correctionTable" hidden><thead><tr><th>Line</th><th>Before</th><th>After</th><th><span class="vh">Edit</span></th></tr></thead><tbody></tbody></table>
-  </details>
-</section>
-<form id="form" class="card">
-  <h2>Details</h2>
-  <p><label for="recordedAt">Recorded at</label><input id="recordedAt" type="datetime-local" step="1"></p>
-  <p><label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></p>
-  <p id="typeRow"><label for="type">Output type</label><select id="type"></select> <span id="e-typeid" role="alert"></span></p>
-  <div id="attendees-slot"></div><p><span id="e-attendees" role="alert"></span></p>
-  <div id="tags-slot"></div><p><span id="e-tags" role="alert"></span></p>
-  <div class="label-row"><label for="locales">Language</label><button type="button" class="info" aria-label="About Language" popovertarget="tip-locales"><span aria-hidden="true">i</span></button></div>
-  <p><select id="locales"></select> <span id="e-locales" role="alert"></span></p>
-  <p class="tip" id="tip-locales" popover>Auto-detect lets Azure pick the language from the list. Pick one language when you know it.</p>
-  <div class="actions"><button class="primary" type="submit">Save</button></div>
-</form>
-<p id="status" role="status"></p>
-<section id="remove" class="card" hidden>
-  <div class="actions"><button id="deleteRecording" class="danger" type="button">Delete recording</button></div>
-  <div id="confirmDelete" hidden>
-    <p id="confirmText" role="alert"></p>
-    <div class="actions"><button id="confirmYes" class="danger" type="button">Delete</button><button id="confirmNo" type="button">Cancel</button></div>
-  </div>
-</section>
+<div id="recording"></div>
 <template id="fairy-tpl"><svg class="fairy" xmlns="http://www.w3.org/2000/svg" viewBox="16 -8 480 480" aria-hidden="true" focusable="false">
 <defs><radialGradient id="fairy-orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFFDF2"/><stop offset=".5" stop-color="#FFE9A6"/><stop offset="1" stop-color="#FFC43D"/></radialGradient><linearGradient id="fairy-wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#B9B3F5"/></linearGradient></defs>
 <g class="wing-up" fill="url(#fairy-wing)" stroke="#7C74D6" stroke-width="5" stroke-linejoin="round"><path d="M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z"/><path d="M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z"/></g>
