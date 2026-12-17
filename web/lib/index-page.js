@@ -6,6 +6,7 @@ import { initProfileMenu } from '/lib/profile-menu.js';
 import { addToAll, keepShown } from '/lib/bulk.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
+import { createReadingPane, isPlainClick, WIDE } from '/lib/reading-pane.js';
 import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
@@ -47,6 +48,13 @@ function rowFor(r, dateText = when(r)) {
   const track = el('div', 'track');
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
+  if (pane.id === r.id) a.setAttribute('aria-current', 'true');
+  // A Done row opens in the pane on a wide screen. Other clicks and other rows follow the link.
+  if (r.state === 'Done') a.addEventListener('click', (e) => {
+    if (!matchMedia(WIDE).matches || !isPlainClick(e)) return;
+    e.preventDefault();
+    openInPane(r, true);
+  });
   const orb = el('span', `orb tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
   orb.append(el('span', `glyph g-${view.glyph}`));
   orb.firstChild.setAttribute('aria-hidden', 'true');
@@ -137,10 +145,40 @@ async function deleteRecording(record) {
   if (!res || (!res.ok && res.status !== 404)) { toast('Delete failed.'); return false; }
   await removeForRecording(record.id);
   records = records.filter((r) => r.id !== record.id);
+  if (pane.id === record.id) pane.clear();
   render();
   toast(`Deleted "${record.title}".`);
   return true;
 }
+
+const pane = createReadingPane(
+  { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), download: $('paneDownload'), copy: $('paneCopy'), body: $('paneBody') },
+  { onChange: (id) => { syncUrl(); markCurrent(id); } },
+);
+function openInPane(record, focus) {
+  const done = pane.show(record, when(record));
+  if (focus) $('paneTitle').focus();
+  return done;
+}
+function markCurrent(id) {
+  for (const a of $('recordings').querySelectorAll('a.row')) {
+    if (a.closest('li').dataset.id === id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+  }
+}
+// The choice sits in the URL next to the filter values.
+function syncUrl() {
+  const filters = toSearch(query);
+  const open = pane.id ? `${filters ? '&' : '?'}open=${encodeURIComponent(pane.id)}` : '';
+  history.replaceState(null, '', location.pathname + filters + open);
+}
+let restoreOpen = new URLSearchParams(location.search).get('open');
+// Escape empties the pane and gives the focus back to its row.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !pane.id || selecting || $('bulkDialog').open) return;
+  const id = pane.id;
+  pane.clear();
+  $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] a.row`)?.focus();
+});
 
 let groupSeq = 0;
 function groupFor(group) {
@@ -294,7 +332,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function setQuery(next) {
   query = next;
-  history.replaceState(null, '', location.pathname + toSearch(query));
+  syncUrl();
   render();
 }
 $('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
@@ -350,7 +388,13 @@ async function loadList() {
   if (!list?.ok) { $('loadError').hidden = false; return false; }
   $('loadError').hidden = true;
   records = await list.json();
+  if (pane.id && !records.some((r) => r.id === pane.id)) pane.clear(); // deleted elsewhere
   render();
+  if (restoreOpen) {
+    const record = records.find((r) => r.id === restoreOpen && r.state === 'Done');
+    restoreOpen = null;
+    if (record && matchMedia(WIDE).matches) openInPane(record, false);
+  }
   return true;
 }
 
@@ -379,6 +423,7 @@ async function onLive(m) {
     known.state = m.state;
     if (m.state === 'Done') known.processedAt = null; // a run again gives a new output
     render();
+    if (known.id === pane.id) { if (m.state === 'Done') pane.refresh(); else pane.clear(); }
   } else {
     await reload();
   }

@@ -37,6 +37,7 @@ export const SHELL_FILES = [
   '/lib/outbox.js',
   '/lib/profile-menu.js',
   '/lib/questions.js',
+  '/lib/reading-pane.js',
   '/lib/speakers.js',
   '/lib/recording-boot.js',
   '/lib/reporter.js',

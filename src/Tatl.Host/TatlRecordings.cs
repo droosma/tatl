@@ -187,6 +187,19 @@ public static class TatlRecordings
             return Results.Empty;
         });
 
+        // The reading pane. Same read as the download: output.md, then the legacy summary.md. No Claude call.
+        group.MapGet("/{id:guid}/output-view", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            byte[] bytes;
+            try { bytes = await ReadAll(recording, FinalizeStep.OutputArtifact, artifacts, ct, FinalizeStep.LegacyOutputArtifact); }
+            catch (FileNotFoundException) { return Results.NotFound(); }
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.Content(OutputMarkdown.Render(Encoding.UTF8.GetString(bytes)), "text/html; charset=utf-8");
+        });
+
         group.MapPost("/{id:guid}/output-html", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
             [FromServices] IArtifactStore artifacts, [FromServices] ISideRequestQueue? queue) =>
         {

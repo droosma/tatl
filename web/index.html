@@ -48,6 +48,15 @@
   <p>Bring me a recording. I listen, then I tell you who said what.</p>
 </section>
 </div>
+<section id="pane" class="pane" aria-labelledby="paneTitle">
+  <div class="pane-head" id="paneHead">
+    <h2 id="paneTitle" tabindex="-1"></h2>
+    <p id="paneDate" class="meta"></p>
+    <div class="pane-actions"><a id="paneOpen" class="btn" href="/">Open</a><button id="paneCopy" class="btn" type="button">Copy</button><a id="paneDownload" class="btn" href="/" download>Download</a></div>
+  </div>
+  <div id="paneBody" class="pane-body"></div>
+  <p class="pane-empty tattle">Pick a finished recording. I read it to you here.</p>
+</section>
 </div>
 <div id="bulkBar" class="bulk-bar" hidden>
   <span id="bulkCount" role="status"></span>
