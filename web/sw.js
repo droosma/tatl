@@ -5,6 +5,7 @@ import { withLock } from '/lib/lock.js';
 import { fromShareSheet } from '/lib/share-origin.js';
 const { addToOutbox } = outbox;
 
+const channel = new BroadcastChannel('tatl-upload'); // the open pages show this progress in their upload bar
 const VERSION = '__TATL_VERSION__';
 const CACHE = `tatl-${VERSION}`;
 // sw-shell.test.js keeps this list equal to the files under web/.
@@ -52,6 +53,7 @@ export const SHELL_FILES = [
   '/lib/types-page.js',
   '/lib/types-ui.js',
   '/lib/sync-boot.js',
+  '/lib/upload-bar.js',
   '/lib/tus-fetch.js',
   '/lib/lock.js',
   '/lib/update-check.js',
@@ -162,7 +164,10 @@ const upload = ({ localId }) => withLock(localId, async () => {
   if (!file) return null; // the page uploaded it meanwhile
   const metadata = await uploadMetadata(record, outbox);
   if (!metadata) return null; // a part waits for its lead
-  const sent = await tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url) });
+  const sent = await tusUpload({
+    file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url),
+    onProgress: (done, total) => channel.postMessage({ localId, sent: done, total }),
+  }).catch((e) => { channel.postMessage({ localId, failed: true }); throw e; });
   // Inside the lock: once it is free the page checks the file, and a file that is still there is uploaded twice.
   await outbox.markUploaded(localId, sent.recordingId);
   return sent;

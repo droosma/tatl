@@ -50,4 +50,9 @@ if ('serviceWorker' in navigator) {
 }
 
 /** Starts the outbox upload (on load and on "online"). Needs vendor/tus.min.js loaded first. */
-export const sync = (onProgress, onError) => startSync({ tus: window.tus, outbox, onProgress, onError });
+const channel = new BroadcastChannel('tatl-upload'); // every open page shows this progress in its upload bar
+export const sync = (onProgress, onError) => startSync({
+  tus: window.tus, outbox,
+  onProgress: (localId, sent, total) => { channel.postMessage({ localId, sent, total }); onProgress?.(localId, sent, total); },
+  onError: (localId) => { channel.postMessage({ localId, failed: true }); onError?.(localId); },
+});

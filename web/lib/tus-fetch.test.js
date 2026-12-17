@@ -78,3 +78,10 @@ test('a resume that finds the upload finished takes the recording id and sends n
   assert.equal(sent.recordingId, 'R1');
   assert.deepEqual(calls, ['HEAD https://h/api/uploads/abc', 'GET /api/upload-result/abc']);
 });
+
+test('onProgress gets the start offset first, then each chunk, and ends at the total', async () => {
+  const { fetchFn } = server({ headOffset: 10 });
+  const seen = [];
+  await tusUpload({ file, endpoint: '/api/uploads', metadata, uploadUrl: '/api/uploads/u1', fetchFn, chunkSize: 10, onProgress: (sent, total) => seen.push([sent, total]) });
+  assert.deepEqual(seen, [[10, 25], [20, 25], [25, 25]]);
+});
