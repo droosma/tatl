@@ -92,12 +92,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var combined = string.Join("\n\n---\n\n", state.Ledgers.Select((l, i) => $"## Fact Ledger {i + 1}\n\n{l}"));
         if (state.Draft is null)
         {
-            var reply = await Ask(draftPrompt, DraftRequest, subject +
-                "Produce the final meeting summary from these exhaustive fact ledgers. " +
-                "Write it in the same language as the source transcript, represented by the ledgers; " +
-                "if their language is mixed, use the dominant language. " +
-                "Treat line-labelled evidence as authoritative internally, but do not reproduce " +
-                $"transcript coordinates in the durable summary.\n\n{combined}{owner}");
+            var reply = await Ask(draftPrompt, DraftRequest, DraftInput(subject, combined, owner));
             // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
             if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The draft summary reply was cut off.");
             state = state with { Draft = reply.Text };
@@ -126,7 +121,15 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         $"**Date**: {(rec.RecordedAt ?? rec.UploadedAt).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}\n\n"
         + (string.IsNullOrEmpty(rec.Title) ? "" : $"**Subject/Agenda**: {rec.Title}\n\n");
 
-    private static async Task<string> ExtractLedger(IReadOnlyList<string> chunk, string subject, Func<string, string, string, Task<ModelReply>> ask)
+    /// <summary>The stdin of the draft call. The trial of an output type (<see cref="TypeTryHandler"/>) sends the same text.</summary>
+    internal static string DraftInput(string subject, string combinedLedgers, string owner) => subject +
+        "Produce the final meeting summary from these exhaustive fact ledgers. " +
+        "Write it in the same language as the source transcript, represented by the ledgers; " +
+        "if their language is mixed, use the dominant language. " +
+        "Treat line-labelled evidence as authoritative internally, but do not reproduce " +
+        $"transcript coordinates in the durable summary.\n\n{combinedLedgers}{owner}";
+
+    internal static async Task<string> ExtractLedger(IReadOnlyList<string> chunk, string subject, Func<string, string, string, Task<ModelReply>> ask)
     {
         var reply = await ask(OutputPrompts.FactExtraction, LedgerRequest, $"{subject}## Transcript chunk\n\n{string.Join("\n", chunk)}");
         if (!reply.Truncated) return reply.Text;

@@ -40,6 +40,7 @@ public static class WorkerServices
         builder.Services.AddScoped<IPipelineStep, OutputStep>();
         builder.Services.AddScoped<IPipelineStep, FinalizeStep>();
         builder.Services.AddScoped<ISideRequestHandler, HtmlOutputHandler>();
+        builder.Services.AddScoped<ISideRequestHandler, TypeTryHandler>();
         builder.Services.AddHostedService<FfmpegCheck>();
         builder.Services.AddHostedService<ClaudeCheck>();
         builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
