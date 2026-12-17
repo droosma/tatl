@@ -138,6 +138,19 @@ public static partial class OutputText
     public static string RemoveQuestionsSection(string output) =>
         RemoveSectionRx().Replace(Lf(output), "").TrimEnd();
 
+    /// <summary>Removes the question items that <paramref name="drop"/> accepts. The section goes when no item is left.</summary>
+    public static string RemoveQuestions(string output, Func<QuestionItem, bool> drop)
+    {
+        var text = Lf(output);
+        var match = SectionRx().Match(text);
+        if (!match.Success) return output;
+        var body = match.Groups[1];
+        var items = ItemRx().Matches(body.Value.Trim()).Select(m => (m.Value, drop(ParseItem(m.Groups["kind"].Value.ToLowerInvariant(), m.Groups["text"].Value.Trim())))).ToList();
+        if (!items.Any(i => i.Item2)) return output;
+        if (items.All(i => i.Item2)) return RemoveQuestionsSection(text);
+        return text[..body.Index] + "\n" + string.Concat(items.Where(i => !i.Item2).Select(i => i.Value)) + text[(body.Index + body.Length)..];
+    }
+
     public static IReadOnlyList<ContextLine> QuestionContext(string question, string transcript, int radius = 1)
     {
         var lines = Lf(transcript).Split('\n');

@@ -190,6 +190,24 @@ public class QuestionsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Post_merges_with_the_earlier_pairs_and_the_questions_say_how_many_were_kept()
+    {
+        var old = "{\"DraftSha256\":\"other\",\"Items\":[{\"Question\":\"Old?\",\"Answer\":\"yes\"},{\"Question\":\"Who owns X?\",\"Answer\":\"Anna\"}]}";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", Draft), ("transcript.corrected.txt", Transcript), ("answers.json", old));
+        var client = await SignedIn("1");
+        var kept = JsonDocument.Parse(await (await client.GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(2, kept.GetProperty("keptAnswers").GetInt32());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/answers", Json("Piet", "weet ik niet"))).StatusCode);
+        var file = JsonDocument.Parse(await File.ReadAllTextAsync(AnswersPath(r))).RootElement;
+        var pairs = file.GetProperty("Pairs").EnumerateArray().Select(p => (p.GetProperty("Question").GetString(), p.GetProperty("Answer").GetString())).ToList();
+        Assert.Equal(("Old?", "yes"), pairs[0]);
+        Assert.Contains(("Who owns X (L0002)?", "Piet"), pairs);
+        Assert.Equal(3, pairs.Count);
+        Assert.Equal("weet ik niet", pairs[^1].Item2);
+        Assert.Equal(1, file.GetProperty("Items").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Post_skip_all_writes_no_items()
     {
         var r = await Awaiting();

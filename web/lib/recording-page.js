@@ -318,7 +318,9 @@ const showQuestions = async (on) => {
   if (!on || questionCount) return;
   const res = await fetch(url() + '/questions');
   if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
-  const { questions } = await res.json();
+  const { questions, keptAnswers = 0 } = await res.json();
+  $('keptAnswers').hidden = !(keptAnswers > 0 && questions.length);
+  $('keptAnswers').textContent = `I kept your ${keptAnswers} earlier answer${keptAnswers === 1 ? '' : 's'}.`;
   if (transcriptLines === undefined) {
     transcriptLines = null;
     try {

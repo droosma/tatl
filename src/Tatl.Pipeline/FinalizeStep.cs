@@ -9,8 +9,9 @@ namespace Tatl.Pipeline;
 
 public sealed record AnswerItem(string Question, string Answer);
 
-/// <summary>The contract with the host: the owner's answers to one draft. <paramref name="DraftSha256"/> is the hex SHA-256 of that draft.</summary>
-public sealed record AnswersFile(string DraftSha256, IReadOnlyList<AnswerItem> Items);
+/// <summary>The contract with the host: the owner's answers to one draft. <paramref name="DraftSha256"/> is the hex SHA-256 of that draft.
+/// <paramref name="Pairs"/> is the durable list of every pair of the recording, unknown answers too. A file without it counts <paramref name="Items"/>.</summary>
+public sealed record AnswersFile(string DraftSha256, IReadOnlyList<AnswerItem> Items, IReadOnlyList<AnswerItem>? Pairs = null);
 
 /// <summary>Ports step 3 and the save of cli.py _run: wait for answers, integrate them, strip coordinates, write output.md.</summary>
 public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IStepSettingsStore settings) : IPipelineStep
@@ -57,7 +58,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         if (questions.Count == 0) final = OutputText.RemoveQuestionsSection(draft);
         else
         {
-            // shortcut: answers belong to one draft; a new draft (new transcript, model or prompt) asks again.
+            // Integration uses the answers of this draft only; earlier pairs reach a new draft through the Output step.
             var answers = await LoadAnswers(ctx, DraftHash(draftBytes));
             if (answers is null) return new StepResult(OutputStep.DraftArtifact, RecordingState.AwaitingAnswers);
             final = answers.Items.Count == 0 ? draft : await Integrate(ctx, draft, answers.Items);
