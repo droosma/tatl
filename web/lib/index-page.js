@@ -69,7 +69,7 @@ function rowFor(r, dateText = when(r)) {
 }
 
 function markButton(r) {
-  const mark = el('button', 'mark');
+  const mark = el('button', 'mark-btn');
   mark.type = 'button';
   mark.setAttribute('aria-label', `Mark ${r.title} as ${isProcessed(r) ? 'not ' : ''}processed`);
   mark.append(el('span', 'glyph g-check'));
@@ -83,7 +83,7 @@ async function setProcessed(record, processed) {
   const before = record.processedAt;
   record.processedAt = processed ? new Date().toISOString() : null;
   render();
-  $('recordings').querySelector(`li[data-id="${CSS.escape(record.id)}"] .mark`)?.focus(); // a redraw must not drop the keyboard position
+  $('recordings').querySelector(`li[data-id="${CSS.escape(record.id)}"] .mark-btn`)?.focus(); // a redraw must not drop the keyboard position
   toast(processed ? 'Marked as processed.' : 'Marked as not processed.');
   const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed }),

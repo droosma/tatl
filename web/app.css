@@ -217,10 +217,10 @@ button:disabled { opacity: .6; cursor: default; }
 .swipe .track::-webkit-scrollbar { display: none; }
 .swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
 .actions { flex: none; display: flex; gap: var(--s2); margin: 0 var(--s2); scroll-snap-align: end; }
-.del, .mark { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-control); color: var(--surface); }
+.del, .mark-btn { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-control); color: var(--surface); }
 .del { background: var(--danger); }
-.mark { background: var(--ok); }
-.del .glyph, .mark .glyph, .yes .glyph { width: 20px; height: 20px; }
+.mark-btn { background: var(--ok); }
+.del .glyph, .mark-btn .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
   .swipe .track { position: relative; overflow: hidden; } /* the absolute .actions is clipped only when the track is its containing block */
   .swipe .actions { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }

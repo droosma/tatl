@@ -62,9 +62,9 @@ test('the mark button shows on hover for a Done row only, toggles the chip, and 
   assert.equal(await page.getByRole('button', { name: /^Mark Busy one/ }).count(), 0, 'only Done rows have it');
   const row = page.locator('#recordings li', { hasText: 'Done one' });
   const mark = page.getByRole('button', { name: 'Mark Done one as processed' });
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark').parentElement).opacity === '0'); // the list redraws on load, so poll
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark-btn').parentElement).opacity === '0'); // the list redraws on load, so poll
   await row.hover();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark').parentElement).opacity === '1');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark-btn').parentElement).opacity === '1');
   await mark.click();
   await page.getByText('Marked as processed.').waitFor();
   assert.equal(await row.locator('.chip').innerText(), 'Processed');
@@ -75,6 +75,52 @@ test('the mark button shows on hover for a Done row only, toggles the chip, and 
   await page.keyboard.press('Enter');
   await page.getByText('Marked as not processed.').waitFor();
   assert.equal(await row.locator('.chip').innerText(), 'Done');
+  await context.close();
+});
+
+test('mark button: touch swipe shows the buttons at 44 px, and the proof shots', async () => {
+  const at = '2026-12-01T10:05:00Z';
+  const rows = [
+    { id: 'd', title: 'Kozijnen oplevering', state: 'Done', uploadedAt: at, processedAt: null },
+    { id: 'p', title: 'Weekly sync', state: 'Done', uploadedAt: '2026-12-02T10:05:00Z', processedAt: '2026-12-17T10:00:00Z' },
+    { id: 'w', title: 'Busy one', state: 'Writing', uploadedAt: '2026-12-03T10:05:00Z' },
+  ];
+  const wire = async (page) => {
+    await page.route('**/api/recordings', (route) => route.fulfill({ json: rows }));
+    await page.route('**/api/recordings/d', (route) => {
+      rows[0].processedAt = route.request().postDataJSON().processed ? '2026-12-17T11:00:00Z' : null;
+      return route.fulfill({ json: rows[0] });
+    });
+  };
+  const phone = await signedIn({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+  await wire(phone.page);
+  await phone.page.goto(`${base}/`);
+  await phone.page.locator('.mark-btn').first().waitFor({ state: 'attached' });
+  const track = phone.page.locator('.track', { hasText: 'Kozijnen oplevering' });
+  // A live reload can swap the track just after the first scroll; scroll the current one until it holds.
+  await phone.page.waitForFunction(() => { const t = [...document.querySelectorAll('.track')].find((e) => e.textContent.includes('Kozijnen')); t.scrollLeft = t.scrollWidth; return t.scrollLeft > 0; });
+  await sleep(300); // let the scroll-snap settle
+  const boxes = await track.locator('.mark-btn, .del').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right <= innerWidth]; }));
+  assert.deepEqual(boxes, [[44, 44, true], [44, 44, true]]);
+  if (process.env.E2E_SHOTS) await phone.page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-phone-dark.png` });
+  await phone.context.close();
+  if (!process.env.E2E_SHOTS) return;
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await wire(page);
+  await page.goto(`${base}/`);
+  const row = page.locator('#recordings li', { hasText: 'Kozijnen oplevering' });
+  await row.waitFor();
+  await sleep(800);
+  await row.hover();
+  await page.getByRole('button', { name: 'Mark Kozijnen oplevering as processed' }).click();
+  await page.getByText('Marked as processed.').waitFor();
+  await page.mouse.move(700, 600);
+  await sleep(500);
+  await page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-1280-light.png` });
+  await page.locator('#st-processed').check();
+  await page.mouse.move(0, 0);
+  await sleep(500);
+  await page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-filter.png` });
   await context.close();
 });
 
