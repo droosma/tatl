@@ -408,35 +408,6 @@ test('AwaitingAnswers says how many earlier answers were kept, only with new que
   await context.close();
 });
 
-test('AwaitingAnswers shows only the questions as text and sends one POST with 2 answers', async () => {
-  const { context, page } = await signedIn();
-  await page.setViewportSize({ width: 390, height: 800 });
-  const posts = [];
-  let current = ASKED;
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
-  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
-  await page.route('**/api/recordings/q1/answers', (route) => {
-    posts.push(route.request().postDataJSON());
-    current = { ...ASKED, state: 'Finalizing' };
-    route.fulfill({ status: 200, body: '' });
-  });
-  await page.goto(`${base}/recording.html?id=q1`);
-  await page.locator('#answer1').waitFor({ state: 'attached' }); // the list fills after the heading shows
-  assert.equal(await page.locator('textarea').count(), 2);
-  assert.equal(await page.getByLabel('What is the budget?').count(), 1);
-  assert.equal(await page.locator('#form').isVisible(), false);
-  assert.equal(await page.locator('#questionList img').count(), 0);
-  await page.locator('.ctx-line', { hasText: 'L0002' }).getByText('world').waitFor();
-  await page.getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor();
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-1-questions.png`, fullPage: true });
-  await page.locator('textarea').first().fill('Ann');
-  await page.getByRole('button', { name: 'Next' }).click();
-  await page.getByRole('button', { name: 'Save answers and finish' }).click();
-  await page.getByText('Writing it up').first().waitFor();
-  assert.deepEqual(posts, [{ answers: ['Ann', null] }]);
-  await context.close();
-});
-
 test('the Language and Questions help sits in an info popover that opens on click and closes on Escape', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
@@ -456,147 +427,7 @@ test('the Language and Questions help sits in an info popover that opens on clic
     assert.equal(await tip.isVisible(), false, `${name} help closed by Escape`);
   };
   await check('/recording.html?id=r1', 'About Language', /Auto-detect lets Azure pick/);
-  await check('/recording.html?id=q1', 'About Questions', /Leave a field empty/);
-  await context.close();
-});
-
-const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
-const THREE = { questions: [[5], [8, 9], [12]].map((lines, i) => ({ text: `Question about L${lines[0]}?`, kind: 'material', changes: 'owner', why: 'It matters.', lines, context: [{ line: 1, text: 'fallback: from questions' }] })) };
-
-const carousel = async (transcriptStatus, rec = ASKED) => {
-  const { context, page } = await signedIn();
-  await page.setViewportSize({ width: 390, height: 800 });
-  const posts = [];
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: rec }));
-  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: THREE }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.named.txt', (route) => route.fulfill({ body: TRANSCRIPT.replace(/Sanne/g, 'Ann'), contentType: 'text/plain' }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrected.txt', (route) => (transcriptStatus === 200
-    ? route.fulfill({ body: TRANSCRIPT, contentType: 'text/plain' }) : route.fulfill({ status: transcriptStatus, body: '' })));
-  await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 200, body: '' }); });
-  await page.goto(`${base}/recording.html?id=q1`);
-  await page.locator('#slideLabel', { hasText: 'Question 1 of 3' }).waitFor();
-  return { context, page, posts };
-};
-const labels = (page) => page.locator('.slide:not([hidden]) .ctx-line > span').allTextContents();
-
-test('carousel: Next and Back keep typed text, the last slide saves 3 answers in order', async () => {
-  const { context, page, posts } = await carousel(200);
-  assert.equal(await page.getByRole('button', { name: 'Back' }).isDisabled(), true);
-  assert.equal(await page.getByRole('button', { name: 'Save answers and finish' }).isVisible(), false);
-  assert.equal(await page.locator('.dots .dot').count(), 3);
-  await page.locator('#answer0').fill('one');
-  await page.getByRole('button', { name: 'Next' }).click();
-  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
-  assert.equal(await page.locator('#slideLive').textContent(), 'Question 2 of 3');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1'); // Next focuses the answer
-  assert.equal(await page.locator('.dot.done').count(), 1);
-  await page.keyboard.type('x');
-  assert.equal(await page.inputValue('#answer1'), 'x');
-  await page.locator('#answer1').fill('two');
-  await page.getByRole('button', { name: 'Back' }).click();
-  assert.equal(await page.inputValue('#answer0'), 'one');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer0');
-  await page.locator('#answer0').blur();
-  await page.keyboard.press('ArrowRight'); // focus is on the label, not the textarea
-  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
-  await page.getByRole('button', { name: 'Next' }).click();
-  assert.equal(await page.getByRole('button', { name: 'Next' }).isVisible(), false);
-  assert.equal(await page.getByRole('button', { name: 'Skip all' }).isVisible(), true);
-  await page.locator('#answer2').fill('three');
-  await page.getByRole('button', { name: 'Save answers and finish' }).click();
-  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
-  await page.waitForTimeout(200);
-  assert.deepEqual(posts, [{ answers: ['one', 'two', 'three'] }]);
-  await context.close();
-});
-
-test('carousel: context shows the named transcript when speakers are named, else the corrected one', async () => {
-  const named = await carousel(200, { ...ASKED, namedTranscript: true });
-  const speakers = (page) => page.locator('.slide:not([hidden]) .ctx-line .speaker').allTextContents();
-  assert.ok((await speakers(named.page)).some((t) => t.includes('Ann')));
-  if (process.env.E2E_SHOTS) { await named.page.emulateMedia({ colorScheme: 'dark' }); await named.page.screenshot({ path: `${process.env.E2E_SHOTS}/named-context.png`, fullPage: true }); }
-  await named.context.close();
-  const plain = await carousel(200);
-  const got = (await speakers(plain.page)).join();
-  assert.ok(got.includes('Sanne') && !got.includes('Ann'));
-  await plain.context.close();
-});
-
-test('carousel: swipe moves, arrow keys in the textarea do not', async () => {
-  const { context, page } = await carousel(200);
-  const box = await page.locator('.slide:not([hidden]) label').boundingBox();
-  await page.mouse.move(box.x + 200, box.y + 5);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 100, box.y + 5, { steps: 4 });
-  await page.mouse.up();
-  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
-  await page.locator('#answer1').focus();
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.textContent('#slideLabel'), 'Question 2 of 3');
-  await context.close();
-});
-
-test('carousel: one snippet per cited line, More around widens it, text stays text', async () => {
-  const { context, page } = await carousel(200);
-  assert.deepEqual(await labels(page), ['L0004', 'L0005', 'L0006']);
-  assert.equal(await page.locator('.slide:not([hidden]) .ctx-line.ref').count(), 1);
-  assert.equal(await page.locator('.slide:not([hidden]) .speaker').first().textContent(), 'Ruben');
-  assert.equal(await page.locator('.slide:not([hidden]) .q-kind').textContent(), 'Changes the owner');
-  assert.equal(await page.locator('.slide:not([hidden]) .q-why').textContent(), 'Psst. It matters.');
-  assert.equal(await page.locator('.slide:not([hidden]) .ctx-box').getAttribute('aria-label'), 'Transcript lines');
-  assert.ok(await page.locator('.slide:not([hidden]) .ctx-box').evaluate((el) => parseFloat(getComputedStyle(el).maxHeight) > 0));
-  await page.getByRole('button', { name: 'More around L0005' }).click();
-  assert.equal((await labels(page)).length, 9);
-  await context.close();
-});
-
-test('carousel: Ctrl+Enter goes to the next question and saves on the last', async () => {
-  const { context, page, posts } = await carousel(200);
-  await page.locator('#answer0').fill('one');
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'answer1');
-  if (process.env.E2E_SHOTS) { await page.emulateMedia({ colorScheme: 'dark' }); await page.screenshot({ path: `${process.env.E2E_SHOTS}/q2-focus-390-dark.png` }); await page.emulateMedia({ colorScheme: 'light' }); }
-  await page.keyboard.type('hi');
-  assert.equal(await page.inputValue('#answer1'), 'hi');
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#slideLabel', { hasText: 'Question 3 of 3' }).waitFor();
-  await page.locator('#answer2').focus();
-  await page.keyboard.press('Control+Enter');
-  await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
-  while (!posts.length) await page.waitForTimeout(50);
-  assert.deepEqual(posts, [{ answers: ['one', 'hi', null] }]);
-  await context.close();
-});
-
-test('carousel: ArrowRight moves only after the textarea loses focus', async () => {
-  const { context, page } = await carousel(200);
-  await page.locator('#answer0').focus();
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.textContent('#slideLabel'), 'Question 1 of 3');
-  await page.locator('#answer0').blur();
-  await page.keyboard.press('ArrowRight');
-  await page.locator('#slideLabel', { hasText: 'Question 2 of 3' }).waitFor();
-  await context.close();
-});
-
-test('carousel: a failed transcript fetch still shows the context, without More around', async () => {
-  const { context, page } = await carousel(500);
-  await page.locator('.slide:not([hidden]) .ctx-line').getByText('from questions').waitFor();
-  assert.equal(await page.getByRole('button', { name: /More around/ }).count(), 0);
-  await context.close();
-});
-
-test('Skip all sends only nulls', async () => {
-  const { context, page } = await signedIn();
-  const posts = [];
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
-  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
-  await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 500, body: '' }); });
-  await page.goto(`${base}/recording.html?id=q1`);
-  await page.getByRole('button', { name: 'Skip all' }).click();
-  await page.getByText('The answers were not saved. Try again.').waitFor();
-  assert.deepEqual(posts, [{ answers: [null, null] }]);
+  await check('/recording.html?id=q1', 'About Questions', /stays open in the text/);
   await context.close();
 });
 
@@ -648,12 +479,10 @@ test('status card: Transcribing', async () => {
 
 test('status card: AwaitingAnswers', async () => {
   const { context, page } = await view({});
-  await page.locator('#answer1').waitFor({ state: 'attached' }); // the list fills after the heading shows
+  await page.locator('.q-item').nth(1).waitFor({ state: 'attached' }); // the list fills after the heading shows
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-attn') && !c.includes('is-busy'));
-  await page.locator('.slide').nth(1).waitFor({ state: 'attached' });
-  assert.equal(await page.textContent('#questionCount'), '2');
-  assert.equal(await page.locator('.slide').count(), 2);
+  assert.equal(await page.textContent('#questionsTitle'), '2 questions for you');
   assert.equal(await page.locator('#form').isVisible(), false);
   await context.close();
 });
