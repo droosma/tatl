@@ -22,6 +22,7 @@ export const SHELL_FILES = [
   '/lib/flight.js',
   '/lib/add-page.js',
   '/lib/add-run.js',
+  '/lib/bulk.js',
   '/lib/chip-editor.js',
   '/lib/chips.js',
   '/lib/clip-player.js',

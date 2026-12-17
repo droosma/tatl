@@ -3,6 +3,9 @@ import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js'
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu } from '/lib/profile-menu.js';
+import { addToAll, keepShown } from '/lib/bulk.js';
+import { formEditors } from '/lib/chip-editor.js';
+import { loadSuggestions } from '/lib/chips.js';
 import { applyQuery, facets, isEmpty, needsOrder, nextNeeds, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
@@ -14,8 +17,28 @@ const el = (tag, className, text) => {
 };
 const $ = (id) => document.getElementById(id);
 
+// Selection mode: the Set of ids lives outside the DOM, so a redraw keeps it.
+let selecting = false;
+let selected = new Set();
+
+function selectRowFor(r, dateText, view) {
+  const li = el('li', 'swipe');
+  li.dataset.id = r.id;
+  const row = el('label', 'row select-row');
+  const box = el('input', '');
+  box.type = 'checkbox';
+  box.checked = selected.has(r.id);
+  box.addEventListener('change', () => { if (box.checked) selected.add(r.id); else selected.delete(r.id); renderBar(); });
+  const main = el('span', 'row-main');
+  main.append(el('span', 'row-title', r.title), el('span', 'row-meta', dateText));
+  row.append(box, main, el('span', `chip tone-${view.tone}`, view.chip));
+  li.append(row);
+  return li;
+}
+
 function rowFor(r, dateText = when(r)) {
   const view = stateView(r.state);
+  if (selecting) return selectRowFor(r, dateText, view);
   const li = el('li', 'swipe');
   const track = el('div', 'track');
   const a = el('a', 'row');
@@ -211,7 +234,13 @@ function render() {
   $('recordings').classList.toggle('groups', !flat(query));
   // A redraw (live message, reload) must not close a row the owner has swiped open.
   const swiped = [...$('recordings').querySelectorAll('.track')].filter((t) => t.scrollLeft > 0).map((t) => [t.closest('li').dataset.id, t.scrollLeft]);
+  if (selecting && records.length === 0) selecting = false;
+  if (selecting) selected = keepShown(selected, shown);
+  const focusId = selecting ? document.activeElement?.closest?.('li[data-id]')?.dataset.id : null;
   $('recordings').replaceChildren(...listNodes(shown, query, drawn));
+  if (focusId) $('recordings').querySelector(`li[data-id="${CSS.escape(focusId)}"] input`)?.focus(); // a redraw must not drop the keyboard position
+  $('selectButton').hidden = records.length === 0 || selecting;
+  renderBar(shown);
   for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
   $('empty').hidden = records.length > 0;
   $('noMatch').hidden = !(records.length > 0 && shown.length === 0);
@@ -276,7 +305,11 @@ function closeDrawer() {
 $('filterButton').addEventListener('click', openDrawer);
 $('filtersClose').addEventListener('click', closeDrawer);
 $('filtersBackdrop').addEventListener('click', closeDrawer);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || $('bulkDialog').open) return; // the dialog closes itself first
+  closeDrawer();
+  if (selecting) endSelect();
+});
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
@@ -332,4 +365,55 @@ fetch('/.auth/me').then(async (response) => {
     reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
     connectLive(onLive, { onOpen: reload });
   }
+});
+
+// --- selection mode: add tags and attendees to many recordings ---
+let shownNow = [];
+function renderBar(shown = shownNow) {
+  shownNow = shown;
+  $('bulkBar').hidden = !selecting;
+  document.body.classList.toggle('selecting', selecting);
+  $('bulkCount').textContent = `${selected.size} selected`;
+  $('bulkAdd').disabled = selected.size === 0;
+}
+function endSelect() {
+  selecting = false;
+  selected = new Set();
+  render();
+  $('selectButton').focus();
+}
+$('selectButton').addEventListener('click', () => { selecting = true; render(); });
+$('bulkDone').addEventListener('click', endSelect);
+$('bulkAll').addEventListener('click', () => { selected = new Set(shownNow.map((r) => r.id)); render(); });
+
+const bulkChips = formEditors({ attendees: $('bulk-attendees-slot'), tags: $('bulk-tags-slot') }, loadSuggestions, 'bulk-');
+const plural = (n) => `${n} recording${n === 1 ? '' : 's'}`;
+$('bulkAdd').addEventListener('click', () => {
+  bulkChips.set({});
+  $('bulkSubmit').textContent = `Add to ${plural(selected.size)}`;
+  $('bulkDialog').showModal();
+});
+$('bulkCancel').addEventListener('click', () => $('bulkDialog').close());
+const api = {
+  get: async (id) => {
+    const res = await fetch('/api/recordings/' + encodeURIComponent(id));
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  },
+  patch: async (id, body) => {
+    const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(String(res.status));
+  },
+};
+$('bulkForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('bulkSubmit').disabled = true;
+  try {
+    const { done, failed } = await addToAll([...selected], { added: bulkChips.get(), api });
+    $('bulkDialog').close();
+    if (failed.length) selected = new Set(failed);
+    toast(failed.length ? `Added to ${plural(done.length)}. ${failed.length} failed.` : `Added to ${plural(done.length)}.`);
+    render();
+    reload(); // the filter counts follow the new labels
+  } finally { $('bulkSubmit').disabled = false; }
 });

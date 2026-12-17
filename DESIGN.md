@@ -188,6 +188,7 @@ Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home lis
 - URL format: `/?status=needs&status=failed&tag=vertimart&attendee=Ann&sort=title`. Each filter value repeats its key. The default sort is not written. An unknown status or sort is dropped. The page updates the URL with `history.replaceState`, so a reload or a shared link keeps the filters.
 - Live updates: a state message changes the row in memory and draws the list again with the same query, so a row can enter or leave the filtered list.
 - Layout: a panel on wide screens (collapsible, remembered in `localStorage`) and a drawer behind a Filter button on phones.
+- Decided (#414): the Select button starts a selection mode with one action, Add labels (tags and attendees added to every selected recording, nothing removed). The selection is a set of ids that survives a redraw. `keepShown` drops ids the filter hides. After a partial failure only the failed recordings stay selected. Code: `web/lib/bulk.js`.
 
 ## Home list date groups
 

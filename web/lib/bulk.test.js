@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addLabels, addToAll, exact, ignoreCase, keepShown } from './bulk.js';
+
+test('addLabels appends new values and returns null when nothing changes', () => {
+  assert.deepEqual(addLabels(['a'], ['b'], exact), ['a', 'b']);
+  assert.equal(addLabels(['a'], ['a'], exact), null);
+});
+
+test('attendees match without case and the existing spelling wins', () => {
+  assert.deepEqual(addLabels(['Jan'], ['jan', 'Piet'], ignoreCase), ['Jan', 'Piet']);
+});
+
+const fake = (recs, failOn = []) => {
+  const patches = [];
+  return {
+    patches,
+    get: async (id) => recs[id],
+    patch: async (id, body) => { patches.push([id, body]); if (failOn.includes(id)) throw new Error('x'); },
+  };
+};
+
+test('addToAll keeps going after a failed PATCH', async () => {
+  const api = fake({ 1: { tags: [] }, 2: { tags: [] }, 3: { tags: [] } }, [2]);
+  const out = await addToAll([1, 2, 3], { added: { tags: ['t'], attendees: [] }, api });
+  assert.deepEqual(out, { done: [1, 3], failed: [2] });
+  assert.equal(api.patches.length, 3);
+});
+
+test('addToAll sends no PATCH when the recording has every label, and only changed fields', async () => {
+  const api = fake({ 1: { tags: ['t'], attendees: ['Jan'] }, 2: { tags: ['t'], attendees: [] } });
+  const out = await addToAll([1, 2], { added: { tags: ['t'], attendees: ['jan'] }, api });
+  assert.deepEqual(out.done, [1, 2]);
+  assert.deepEqual(api.patches, [[2, { attendees: ['jan'] }]]);
+});
+
+test('addToAll counts a failed read as failed', async () => {
+  const api = { get: async () => { throw new Error('404'); }, patch: async () => {} };
+  assert.deepEqual(await addToAll([1], { added: { tags: ['t'] }, api }), { done: [], failed: [1] });
+});
+
+test('keepShown drops a hidden id', () => {
+  assert.deepEqual([...keepShown(new Set(['a', 'b']), [{ id: 'a' }, { id: 'c' }])], ['a']);
+});

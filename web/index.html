@@ -14,7 +14,7 @@
   <p><strong>Add a recording</strong>Share audio to Tatl from your phone, or choose a file.</p>
   <input class="vh" type="file" id="pick" multiple accept=".m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm"><label class="btn primary" for="pick"><span class="glyph g-upload" aria-hidden="true"></span>Choose file</label>
 </section>
-<div class="list-head"><h1>Recordings</h1><button id="needs" class="needs" type="button" title="Next that needs you" hidden><img src="/icons/fairy.svg" alt=""><span id="needsText"></span></button><button id="filterButton" type="button" aria-controls="filters">Filter</button></div>
+<div class="list-head"><h1>Recordings</h1><button id="needs" class="needs" type="button" title="Next that needs you" hidden><img src="/icons/fairy.svg" alt=""><span id="needsText"></span></button><button id="selectButton" type="button" hidden>Select</button><button id="filterButton" type="button" aria-controls="filters">Filter</button></div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <div class="home-grid">
 <aside id="filters" aria-label="Filters">
@@ -48,6 +48,20 @@
 </section>
 </div>
 </div>
+<div id="bulkBar" class="bulk-bar" hidden>
+  <span id="bulkCount" role="status"></span>
+  <button id="bulkAll" type="button">All</button>
+  <button id="bulkAdd" type="button" class="primary">Add labels</button>
+  <button id="bulkDone" type="button">Done</button>
+</div>
+<dialog id="bulkDialog" aria-labelledby="bulkTitle">
+  <form id="bulkForm" method="dialog">
+    <h2 id="bulkTitle">Add labels</h2>
+    <div id="bulk-tags-slot"></div>
+    <div id="bulk-attendees-slot"></div>
+    <div class="bulk-actions"><button id="bulkCancel" type="button">Cancel</button><button id="bulkSubmit" type="submit" class="primary"></button></div>
+  </form>
+</dialog>
 <p id="user" class="meta"></p>
 <script src="/vendor/tus.min.js"></script>
 <script type="module" src="/lib/index-boot.js"></script>
