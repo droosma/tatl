@@ -9,7 +9,13 @@ public class SideRequestWorker(IServiceScopeFactory scopes, ILogger<SideRequestW
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Three equal loops: a trial can take minutes, and a press on Play must not wait for it. The queue leases with SKIP LOCKED, and each request has its own scope.
+    public const int Loops = 3;
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(Enumerable.Range(0, Loops).Select(_ => Loop(stoppingToken)));
+
+    private async Task Loop(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {

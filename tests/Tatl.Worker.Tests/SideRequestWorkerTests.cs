@@ -14,20 +14,22 @@ public class SideRequestWorkerTests
         public readonly Queue<SideRequest> Waiting = new();
         public readonly List<(string Outcome, string? Reason)> Finished = [];
         public Task<bool> Enqueue(TenantId t, Guid r, string k, string key, CancellationToken ct) => Task.FromResult(true);
-        public Task<SideRequest?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult(Waiting.TryDequeue(out var r) ? r : null);
-        public Task Complete(SideRequest r, CancellationToken ct) { Finished.Add(("done", null)); return Task.CompletedTask; }
+        public Task<SideRequest?> Lease(TimeSpan d, CancellationToken ct) => Task.FromResult(Lock(() => Waiting.TryDequeue(out var r) ? r : null));
+        private T Lock<T>(Func<T> f) { lock (Waiting) return f(); }
+        public Task Complete(SideRequest r, CancellationToken ct) { Lock(() => { Finished.Add(("done", null)); return 0; }); return Task.CompletedTask; }
         public Task Fail(SideRequest r, string reason, CancellationToken ct) { Finished.Add(("failed", reason)); return Task.CompletedTask; }
         public Task<SideRequestState?> Latest(TenantId t, Guid r, string k, string key, CancellationToken ct) => Task.FromResult<SideRequestState?>(null);
     }
 
-    private sealed class Handler(string kind, Exception? throws = null) : ISideRequestHandler
+    private sealed class Handler(string kind, Exception? throws = null, Task? gate = null) : ISideRequestHandler
     {
         public string Kind => kind;
         public int Calls;
-        public Task Handle(SideRequest request, Recording recording, CancellationToken ct)
+        public async Task Handle(SideRequest request, Recording recording, CancellationToken ct)
         {
             Calls++;
-            return throws is null ? Task.CompletedTask : throw throws;
+            if (gate is not null) await gate;
+            if (throws is not null) throw throws;
         }
     }
 
@@ -100,5 +102,27 @@ public class SideRequestWorkerTests
         Assert.True(await worker.ProcessOne(default));
         Assert.True(await worker.ProcessOne(default));
         Assert.Equal([("failed", (string?)FailureCode.ClaudeFailed.ToReason()), ("failed", "internal")], queue.Finished);
+    }
+
+    [Fact]
+    public async Task A_blocked_handler_does_not_delay_a_clip_request()
+    {
+        var recording = NewRecording();
+        var release = new TaskCompletionSource();
+        var (worker, queue, _) = Setup(recording, new Handler("type-try", gate: release.Task), new Handler("clip"));
+        queue.Waiting.Enqueue(new SideRequest(Guid.NewGuid(), Tenant, recording.Id, "type-try", "k"));
+        queue.Waiting.Enqueue(new SideRequest(Guid.NewGuid(), Tenant, recording.Id, "clip", "k"));
+        await worker.StartAsync(default);
+        try
+        {
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (queue.Finished.Count == 0 && DateTime.UtcNow < until) await Task.Delay(20);
+            Assert.Single(queue.Finished); // the clip is done while the trial still waits
+        }
+        finally
+        {
+            release.SetResult();
+            await worker.StopAsync(default);
+        }
     }
 }
