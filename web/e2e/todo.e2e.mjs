@@ -1,0 +1,165 @@
+// Run: npm run e2e --prefix web. The list as a to-do list: tick, direct selection, tags, Start card.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, browser } from './harness.mjs';
+
+const signedIn = async (options) => {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  return { context, page };
+};
+const at = (day) => `2026-12-${day}T10:05:00Z`;
+const rows = () => [
+  { id: 'a', title: 'Kozijnen oplevering', state: 'Done', uploadedAt: at('01'), processedAt: null, attendees: ['Mila'], tags: [] },
+  { id: 'b', title: 'Weekly sync', state: 'Done', uploadedAt: at('02'), processedAt: null, attendees: ['Noor', 'Sam'], tags: ['acme', 'plan'] },
+  { id: 'c', title: 'Budget talk', state: 'Done', uploadedAt: at('03'), processedAt: null, attendees: ['Mila'], tags: ['a', 'b', 'c', 'd', 'e'] },
+  { id: 'n1', title: 'Who spoke', state: 'AwaitingSpeakers', uploadedAt: at('04') },
+  { id: 'n2', title: 'Questions here', state: 'AwaitingAnswers', uploadedAt: at('05'), questionCount: 3 },
+  { id: 'w', title: 'Busy one', state: 'Writing', uploadedAt: at('06') },
+];
+const wire = async (page, data, patches, fail = false) => {
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: data }));
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => {
+    const req = route.request();
+    if (req.method() !== 'PATCH') return route.fulfill({ json: data.find((r) => req.url().endsWith(r.id)) ?? {} });
+    patches.push([req.url().split('/').pop(), req.postDataJSON()]);
+    if (fail) return route.fulfill({ status: 500, body: '' });
+    const r = data.find((x) => req.url().endsWith(x.id));
+    if ('processed' in req.postDataJSON()) r.processedAt = req.postDataJSON().processed ? at('10') : null;
+    return route.fulfill({ json: r });
+  });
+};
+
+test('tick marks a row processed, toast Undo puts it back, server has no mark', async () => {
+  const { context, page } = await signedIn();
+  const data = rows(); const patches = [];
+  await wire(page, data, patches);
+  await page.goto(`${base}/`);
+  const row = page.locator('#recordings li', { hasText: 'Kozijnen oplevering' });
+  await row.waitFor();
+  await row.getByRole('button', { name: 'Mark Kozijnen oplevering as processed' }).click();
+  await page.getByText('Kozijnen oplevering is processed.').waitFor();
+  assert.equal(await row.count(), 0, 'left the Open list');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await row.waitFor();
+  await page.waitForFunction(() => document.querySelector('li[data-id=a] .tick[aria-pressed=false]'));
+  assert.deepEqual(patches.map(([, b]) => b.processed), [true, false]);
+  assert.equal(data[0].processedAt, null);
+  await page.getByRole('button', { name: 'Processed', exact: true }).click();
+  assert.equal(await page.locator('.tick').count(), 0, 'none processed now');
+  await context.close();
+});
+
+test('in All the tick is filled and a press removes the mark', async () => {
+  const { context, page } = await signedIn();
+  const data = rows(); data[0].processedAt = at('09'); const patches = [];
+  await wire(page, data, patches);
+  await page.goto(`${base}/?status=all`);
+  const tick = page.getByRole('button', { name: 'Mark Kozijnen oplevering as not processed' });
+  assert.equal(await tick.getAttribute('aria-pressed'), 'true');
+  await tick.click();
+  await page.getByText('Back in your list.').waitFor();
+  assert.deepEqual(patches, [['a', { processed: false }]]);
+  await context.close();
+});
+
+test('a failed PATCH puts the row back and says so', async () => {
+  const { context, page } = await signedIn();
+  await wire(page, rows(), [], true);
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Mark Weekly sync as processed' }).click();
+  await page.getByText('Update failed.').waitFor();
+  await page.locator('#recordings li', { hasText: 'Weekly sync' }).waitFor();
+  await context.close();
+});
+
+test('icons select, Shift click selects a range, Add labels patches each, Escape and Clear empty it', async () => {
+  const { context, page } = await signedIn();
+  const data = rows(); const patches = [];
+  await wire(page, data, patches);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Select', exact: false }).filter({ hasText: 'Select' }).count(), 0, 'no Select button');
+  await page.getByRole('button', { name: 'Select Budget talk' }).click(); // newest in the list is on top
+  await page.getByRole('button', { name: 'Select Kozijnen oplevering' }).click({ modifiers: ['Shift'] });
+  assert.equal(await page.locator('#bulkCount').innerText(), '3 selected', 'range from the anchor, rows between included');
+  await page.keyboard.press('Escape');
+  await page.locator('#bulkBar').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Select Budget talk' }).click();
+  await page.getByRole('button', { name: 'Select Weekly sync' }).click();
+  await page.getByRole('button', { name: 'Select Kozijnen oplevering' }).click({ modifiers: ['Shift'] });
+  assert.equal(await page.locator('#bulkCount').innerText(), '3 selected');
+  assert.equal(await page.locator('#bulkDone').innerText(), 'Clear');
+  await page.locator('#bulkAdd').click();
+  await page.locator('#bulk-tags-slot input').fill('x');
+  await page.keyboard.press('Enter');
+  await page.locator('#bulkSubmit').click();
+  await page.getByText('Added to 3 recordings.').waitFor();
+  assert.equal(patches.filter(([, b]) => b.tags).length, 3);
+  await page.locator('#bulkDone').click();
+  await page.locator('#bulkBar').waitFor({ state: 'hidden' });
+  await context.close();
+});
+
+test('tags: none, two, five with +3; long title; nothing overlaps at 400 and 390', async () => {
+  for (const width of [400, 390]) {
+    const { context, page } = await signedIn({ viewport: { width, height: 800 } });
+    const data = rows(); data[0].title = 'A very long title that goes on and on and on and on and on'; data[0].attendees = ['Mila with a very long name', 'Another long name here'];
+    await wire(page, data, []);
+    await page.goto(`${base}/`);
+    await page.locator('#recordings li').first().waitFor();
+    assert.deepEqual(await page.locator('li[data-id=c] .tag').allInnerTexts(), ['a', 'b', '+3']);
+    assert.deepEqual(await page.locator('li[data-id=b] .tag').allInnerTexts(), ['acme', 'plan']);
+    assert.equal(await page.locator('li[data-id=a] .tag').count(), 0);
+    const bad = await page.evaluate(() => {
+      const out = [];
+      for (const li of document.querySelectorAll('#recordings li')) {
+        const line = li.querySelector('.rowx').getBoundingClientRect();
+        const boxes = [...li.querySelectorAll('.pick, .row, .tick')].map((e) => e.getBoundingClientRect());
+        for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 0.5) out.push(li.dataset.id + ' overlap');
+        for (const t of li.querySelectorAll('.row-meta > *')) if (t.getBoundingClientRect().right > li.querySelector('.row').getBoundingClientRect().right + 0.5) out.push(li.dataset.id + ' spill ' + t.className + ' ' + t.getBoundingClientRect().right + ' ' + li.querySelector('.row').getBoundingClientRect().right);
+        if (line.right > innerWidth) out.push(li.dataset.id + ' wide');
+        for (const e of li.querySelectorAll('.pick, .tick, .row')) { const r = e.getBoundingClientRect(); if (r.width < 44 || r.height < 44) out.push(li.dataset.id + ' small ' + e.className); }
+      }
+      return out;
+    });
+    assert.deepEqual(bad, [], `at ${width}`);
+    await context.close();
+  }
+});
+
+test('Start card opens the newest recording that needs you; with none the line is calm', async () => {
+  const { context, page } = await signedIn();
+  const data = rows();
+  await wire(page, data, []);
+  await page.goto(`${base}/`);
+  await page.getByText('2 recordings need you').waitFor();
+  assert.equal(await page.locator('.start-card img').evaluate((e) => getComputedStyle(e).pointerEvents), 'none');
+  assert.deepEqual(await page.locator('#recordings .meta-text.tone-attn').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Tell me who is who']);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForURL('**/recording.html?id=n2');
+  await page.goto(`${base}/`); // fresh page, no needs
+  await context.close();
+  const calm = await signedIn();
+  await wire(calm.page, rows().filter((r) => !r.state.startsWith('Awaiting')), []);
+  await calm.page.goto(`${base}/`);
+  await calm.page.getByText('Nobody needs you. I have it from here.').waitFor();
+  assert.equal(await calm.page.locator('#startCard').isHidden(), true);
+  await calm.context.close();
+});
+
+test('delete still asks, by keyboard; at 390 px row, tick and icon are 44 px', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
+  await wire(page, rows(), []);
+  await page.goto(`${base}/`);
+  await page.locator('li[data-id=a]').waitFor();
+  await page.getByRole('button', { name: 'Delete Kozijnen oplevering' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByText('Delete for good?').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Delete Kozijnen oplevering' }).waitFor({ state: 'attached' });
+  assert.equal(await page.getByRole('button', { name: /^Mark .* as (not )?processed$/ }).count(), 3);
+  assert.equal(await page.locator('.mark-btn').count(), 0, 'the check button is gone');
+  await context.close();
+});

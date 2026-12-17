@@ -69,3 +69,36 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
   .pane-body table { border-collapse: collapse; display: block; overflow-x: auto; }
   .pane-body th, .pane-body td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
 }
+
+/* To-do list: pick icon at the left, tick at the right, Start card above. */
+.rowx { flex: 0 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; padding: 6px; border-radius: 14px; scroll-snap-align: start; }
+.swipe.picked .rowx { background: var(--surface-2); }
+.rowx:has(.row[aria-current="true"]) { background: var(--info-bg); }
+.rowx .row { flex: 1; width: auto; min-width: 0; min-height: 48px; padding: 2px 4px; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
+.rowx .row[aria-current="true"] { background: none; }
+.rowx .row:hover { background: none; }
+.rowx .pick { width: var(--touch); height: var(--touch); padding: 0; border: 0; cursor: pointer; }
+.rowx .pick[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); }
+.rowx .row-title, .rowx .meta-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rowx .row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rowx .meta-text { flex: 0 1 auto; min-width: 0; }
+.rowx .meta-text.tone-attn { color: var(--attn); }
+.rowx .meta-text.tone-bad { color: var(--danger); }
+.rowx .tag { flex: none; max-width: 5.5rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 7px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 18px; }
+.tick { flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; background: none; cursor: pointer; }
+.tick .ring { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--muted); color: transparent; }
+.tick .ring .glyph { width: 14px; height: 14px; }
+.tick[aria-pressed="true"] .ring { border-color: var(--ok); background: var(--ok); color: var(--surface); }
+.tick:focus-visible, .pick:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) {
+  .swipe .actions { right: calc(var(--touch) + var(--s3)); background: var(--surface-2); border-radius: var(--r-control); }
+}
+
+.start-card { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0; padding: 10px 12px 10px 14px; border-radius: 16px; background: var(--attn-bg); color: var(--attn); }
+.start-card img { flex: none; pointer-events: none; }
+.start-text { flex: 1; min-width: 0; }
+.start-text strong { display: block; font-size: 17px; line-height: 1.25; }
+.start-text span { font-size: var(--fs-small); }
+.start-card button { flex: none; padding: 0 18px; border: 0; border-radius: 22px; background: var(--text); color: var(--bg); font-weight: 600; cursor: pointer; }
+.calm { margin: 0; padding: var(--s3) var(--s1); font: italic 18px/1.4 ui-serif, Georgia, serif; }
+.start-card[hidden], .calm[hidden] { display: none; }

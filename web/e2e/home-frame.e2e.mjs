@@ -119,9 +119,9 @@ test('the open recording is marked in the list; the list head has no box of its 
   await page.getByRole('link', { name: /Roadmap review/ }).click();
   await page.locator('#paneBody h3').waitFor();
   const bg = (sel) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor);
-  const current = await bg('.row[aria-current="true"]');
-  assert.notEqual(current, await bg('.row:not([aria-current="true"])'));
-  assert.equal(await page.locator('.row[aria-current="true"]').evaluate((e) => getComputedStyle(e).borderRadius), '14px');
+  const current = await bg('.rowx:has(.row[aria-current="true"])'); // the mark sits on the whole line since #449
+  assert.notEqual(current, await bg('.rowx:not(:has(.row[aria-current="true"]))'));
+  assert.equal(await page.locator('.rowx:has(.row[aria-current="true"])').evaluate((e) => getComputedStyle(e).borderRadius), '14px');
   const head = await page.locator('.list-head').evaluate((e) => { const c = getComputedStyle(e); return [c.marginLeft, c.marginRight, c.backgroundColor, getComputedStyle(document.body).backgroundColor]; });
   assert.deepEqual(head.slice(0, 2), ['0px', '0px']);
   assert.equal(head[2], head[3]); // opaque, the page color: nothing shows at the edge

@@ -31,7 +31,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   assert.equal(await page.locator('p#user').innerText(), '', 'no Signed in as meta line');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
-  assert.equal(await page.locator('.chip').innerText(), 'Queued');
+  assert.equal(await page.locator('.meta-text').innerText().then((t) => t.split(' · ').pop()), 'In line');
   await context.close();
 });
 
@@ -43,42 +43,12 @@ test('chips and orbs follow the state tone', async () => {
   await list(page, [{ id: 'a', title: 'A', state: 'AwaitingAnswers', uploadedAt: at }, { id: 'b', title: 'B', state: 'Writing', uploadedAt: at }, { id: 'c', title: 'C', state: 'Failed', uploadedAt: at }]);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  assert.deepEqual(await page.locator('.chip').allInnerTexts(), ['Needs you', 'Tattling', 'Failed']);
-  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb tone-attn needs-you', 'orb tone-work', 'orb tone-bad']);
+  assert.deepEqual(await page.locator('.meta-text').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop())), ['I have questions', 'Writing it up', 'That did not go well']);
+  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb pick tone-attn needs-you', 'orb pick tone-work', 'orb pick tone-bad']);
   await context.close();
 });
 
-test('the mark button shows on hover for a Done row only, toggles the chip, and a reload keeps it', async () => {
-  const { context, page } = await signedIn();
-  const at = '2026-12-01T10:05:00Z';
-  const server = [{ id: 'd', title: 'Done one', state: 'Done', uploadedAt: at, processedAt: null }, { id: 'w', title: 'Busy one', state: 'Writing', uploadedAt: at }];
-  await page.route('**/api/recordings', (route) => route.fulfill({ json: server }));
-  await page.route('**/api/recordings/d', (route) => {
-    server[0].processedAt = route.request().postDataJSON().processed ? '2026-12-17T10:00:00Z' : null;
-    return route.fulfill({ json: server[0] });
-  });
-  await page.goto(`${base}/?status=all`); // Open hides a processed row
-  await page.locator('#recordings li').first().waitFor();
-  assert.equal(await page.getByRole('button', { name: /^Mark Busy one/ }).count(), 0, 'only Done rows have it');
-  const row = page.locator('#recordings li', { hasText: 'Done one' });
-  const mark = page.getByRole('button', { name: 'Mark Done one as processed' });
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark-btn').parentElement).opacity === '0'); // the list redraws on load, so poll
-  await row.hover();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark-btn').parentElement).opacity === '1');
-  await mark.click();
-  await page.getByText('Marked as processed.').waitFor();
-  assert.equal(await row.locator('.chip').innerText(), 'Processed');
-  await page.reload();
-  await page.locator('.chip', { hasText: 'Processed' }).waitFor();
-  const unmark = page.getByRole('button', { name: 'Mark Done one as not processed' });
-  await unmark.focus(); // the keyboard works: focus shows the button, Enter presses it
-  await page.keyboard.press('Enter');
-  await page.getByText('Marked as not processed.').waitFor();
-  assert.equal(await row.locator('.chip').innerText(), 'Done');
-  await context.close();
-});
-
-test('mark button: touch swipe shows the buttons at 44 px, and the proof shots', async () => {
+test('touch swipe shows the trash at 44 px, and the proof shots', async () => {
   const at = '2026-12-01T10:05:00Z';
   const rows = [
     { id: 'd', title: 'Kozijnen oplevering', state: 'Done', uploadedAt: at, processedAt: null },
@@ -95,13 +65,13 @@ test('mark button: touch swipe shows the buttons at 44 px, and the proof shots',
   const phone = await signedIn({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
   await wire(phone.page);
   await phone.page.goto(`${base}/`);
-  await phone.page.locator('.mark-btn').first().waitFor({ state: 'attached' });
+  await phone.page.locator('.tick').first().waitFor({ state: 'attached' });
   const track = phone.page.locator('.track', { hasText: 'Kozijnen oplevering' });
   // A live reload can swap the track just after the first scroll; scroll the current one until it holds.
   await phone.page.waitForFunction(() => { const t = [...document.querySelectorAll('.track')].find((e) => e.textContent.includes('Kozijnen')); t.scrollLeft = t.scrollWidth; return t.scrollLeft > 0; });
   await sleep(300); // let the scroll-snap settle
-  const boxes = await track.locator('.mark-btn, .del').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right <= innerWidth]; }));
-  assert.deepEqual(boxes, [[44, 44, true], [44, 44, true]]);
+  const boxes = await track.locator('.del').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height, r.right <= innerWidth]; }));
+  assert.deepEqual(boxes, [[44, 44, true]]);
   if (process.env.E2E_SHOTS) await phone.page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-phone-dark.png` });
   await phone.context.close();
   if (!process.env.E2E_SHOTS) return;
@@ -113,7 +83,7 @@ test('mark button: touch swipe shows the buttons at 44 px, and the proof shots',
   await sleep(800);
   await row.hover();
   await page.getByRole('button', { name: 'Mark Kozijnen oplevering as processed' }).click();
-  await page.getByText('Marked as processed.').waitFor();
+  await page.getByText('Kozijnen oplevering is processed.').waitFor();
   await page.mouse.move(700, 600);
   await sleep(500);
   await page.screenshot({ path: `${process.env.E2E_SHOTS}/processed-1280-light.png` });
@@ -830,11 +800,11 @@ test('the home row changes in place, and an unknown id reloads the list', async 
   await page.route('**/api/recordings', (route) => { loads++; return route.fulfill({ json: rows }); });
   const send = await liveSocket(page);
   await page.goto(`${base}/`);
-  await page.getByText('Transcribing', { exact: true }).waitFor();
+  await page.getByText('Listening to every word').waitFor();
   await sleep(500); // let the first list requests settle: a request can reach page.route more than once
   const first = loads;
   await send({ type: 'state', id: 'h1', state: 'Correcting', step: 3 });
-  await page.getByText('Correcting', { exact: true }).waitFor();
+  await page.getByText('Fixing the names').waitFor();
   assert.equal(loads, first);
   rows.push({ id: 'h2', title: 'Two', state: 'Queued', uploadedAt: at });
   await send({ type: 'state', id: 'h2', state: 'Queued', step: 1 });
@@ -1298,47 +1268,6 @@ const NEEDS_ROWS = [
 // Old rows below the last needs-you row, so the page can scroll that row to the top.
 const FILLER = Array.from({ length: 14 }, (_, i) => ({ id: `f${i}`, title: `Old ${i}`, state: 'Done', uploadedAt: `2025-0${1 + (i % 9)}-10T10:00:00Z` }));
 
-test('the needs-you button clears the filters and cycles through the recordings that need you', async () => {
-  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-  await list(page, [...NEEDS_ROWS, ...FILLER]);
-  await page.goto(`${base}/?tag=x`);
-  const button = page.locator('#needs');
-  await button.waitFor();
-  assert.equal(await button.innerText(), '3');
-  assert.equal(await button.getAttribute('aria-label'), 'Go to the next recording that needs you. 3 need you.');
-  const box = await button.boundingBox();
-  assert.ok(box.width >= 44 && box.height >= 44, `${box.width}x${box.height}`);
-  await page.goto(`${base}/?tag=x`);
-  await button.waitFor();
-  assert.deepEqual(await titles(page), ['Done two', 'Done one', 'Need two', 'Need one']);
-  const seen = [];
-  for (const expected of ['Need three', 'Need two', 'Need one', 'Need three']) {
-    await button.click();
-    seen.push(await button.innerText());
-    assert.equal(new URL(page.url()).search, '');
-    assert.equal(await page.evaluate(() => document.activeElement.querySelector('.row-title').textContent), expected);
-    await page.waitForFunction(() => document.querySelector('.row.flash'));
-    await sleep(150);
-    const gap = await page.evaluate(() => {
-      const row = document.activeElement.getBoundingClientRect();
-      const head = document.activeElement.closest('.group').querySelector('.day-head').getBoundingClientRect();
-      return row.top - head.bottom;
-    });
-    assert.ok(Math.abs(gap) <= 4, `${expected} is ${gap} px under its label`);
-  }
-  assert.deepEqual(seen, ['1/3', '2/3', '3/3', '1/3']);
-  await context.close();
-});
-
-test('the needs-you button is hidden without a recording that needs you', async () => {
-  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
-  await list(page, NEEDS_ROWS.filter((r) => r.state === 'Done'));
-  await page.goto(`${base}/`);
-  await page.locator('#recordings li').first().waitFor();
-  assert.equal(await page.locator('#needs').isVisible(), false);
-  await context.close();
-});
-
 test('the period filter shows one week as a flat list with a chip, keeps it in the URL and clears', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 800 }, colorScheme: 'dark' });
   await list(page, [
@@ -1511,10 +1440,8 @@ test('select two rows, add a tag and an attendee in one dialog; old labels stay,
   const { db } = await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  assert.equal(await page.locator('#bulkAdd').isDisabled(), true);
-  await page.getByText('Alpha').click();
-  await page.getByText('Beta').click();
+  await page.getByRole('button', { name: 'Select Alpha' }).click();
+  await page.getByRole('button', { name: 'Select Beta' }).click();
   assert.equal(await page.locator('#bulkCount').innerText(), '2 selected');
   await page.locator('#bulkAdd').click();
   await page.locator('#bulk-tags').fill('project');
@@ -1544,8 +1471,7 @@ test('Download: two Done rows and a Queued row give one zip, and the toast names
   await downloadRoutes(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  for (const t of ['Alpha', 'Beta', 'Queued one']) await page.getByText(t).click();
+  for (const t of ['Alpha', 'Beta', 'Queued one']) await page.getByRole('button', { name: `Select ${t}` }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
   assert.equal(download.suggestedFilename(), 'Tatl outputs 2026-12-17.zip');
   assert.deepEqual(new URL(download.url()).searchParams.getAll('id').sort(), ['a', 'b']);
@@ -1560,11 +1486,10 @@ test('Download: one Done row gives the .md file; only a Queued row disables the 
   await downloadRoutes(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.getByText('Queued one').click();
+  await page.getByRole('button', { name: 'Select Queued one' }).click();
   assert.equal(await page.locator('#bulkDownload').isDisabled(), true);
-  await page.getByText('Queued one').click();
-  await page.getByText('Alpha').click();
+  await page.getByRole('button', { name: 'Select Queued one' }).click();
+  await page.getByRole('button', { name: 'Select Alpha' }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
   assert.equal(download.suggestedFilename(), 'x.md');
   await page.getByText('Downloading 1 output.').waitFor();
@@ -1580,8 +1505,7 @@ test('a press on a row in selection mode does not navigate; after Done it does',
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.getByText('Alpha').click();
+  await page.getByRole('button', { name: 'Select Alpha' }).click();
   assert.equal(new URL(page.url()).pathname, '/');
   await page.locator('#bulkDone').click();
   assert.equal(await page.locator('#bulkBar').isHidden(), true);
@@ -1595,8 +1519,7 @@ test('a press on a Done row in selection mode does not open the pane on a wide s
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.getByText('Alpha').click();
+  await page.getByRole('button', { name: 'Select Alpha' }).click();
   assert.equal(new URL(page.url()).search, '');
   assert.equal(await page.locator('#pane[data-open]').count(), 0);
   await context.close();
@@ -1609,9 +1532,8 @@ test('bulk add on two Done recordings with unknown speakers: the dialog says so 
   const send = await liveSocket(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.locator('li[data-id=b] input').check();
-  await page.locator('li[data-id=c] input').check();
+  await page.locator('li[data-id=b] .pick').click();
+  await page.locator('li[data-id=c] .pick').click();
   await page.locator('#bulkAdd').click();
   await page.getByText('I will ask who is who in finished recordings with unknown speakers.').waitFor();
   await shot(page, 'bulk-ask-dialog');
@@ -1620,7 +1542,7 @@ test('bulk add on two Done recordings with unknown speakers: the dialog says so 
   await page.locator('#bulkSubmit').click();
   await page.waitForFunction(() => !document.getElementById('bulkDialog').open);
   for (const id of ['b', 'c']) { db[id].state = 'AwaitingSpeakers'; await send({ type: 'state', id, state: 'AwaitingSpeakers', step: 4 }); }
-  await page.waitForFunction(() => document.querySelectorAll('#recordings .chip').length && [...document.querySelectorAll('li[data-id=b] .chip, li[data-id=c] .chip')].every((c) => c.textContent === 'Needs you'));
+  await page.waitForFunction(() => [...document.querySelectorAll('li[data-id=b] .meta-text, li[data-id=c] .meta-text')].filter((c) => c.textContent.endsWith('Tell me who is who')).length === 2);
   await context.close();
 });
 
@@ -1630,8 +1552,7 @@ test('the bulk dialog has no who-is-who line when no selected recording has unkn
   await page.route('**/api/recordings/speakers-unknown', (route) => route.fulfill({ json: { count: 0 } }));
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.locator('li[data-id=b] input').check();
+  await page.locator('li[data-id=b] .pick').click();
   await page.locator('#bulkAdd').click();
   await sleep(300);
   assert.equal(await page.locator('#bulkAsk').isHidden(), true);
@@ -1644,24 +1565,22 @@ test('a live state message keeps the checkboxes checked', async () => {
   const send = await liveSocket(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.getByText('Beta').click();
+  await page.getByRole('button', { name: 'Select Beta' }).click();
   await send({ type: 'state', id: 'a', state: 'Failed', step: 1 });
-  await page.locator('#recordings .chip', { hasText: 'Failed' }).waitFor();
-  assert.equal(await page.locator('li[data-id=b] input').isChecked(), true);
+  await page.locator('#recordings .meta-text', { hasText: 'That did not go well' }).waitFor();
+  assert.equal(await page.locator('li[data-id=b] .pick').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#bulkCount').innerText(), '1 selected');
   await context.close();
 });
 
-test('keyboard: Space selects, the first Escape closes the dialog, the second ends the mode', async () => {
+test('keyboard: Space selects, the first Escape closes the dialog, the second clears the selection', async () => {
   const { context, page } = await signedIn();
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
-  await page.locator('li[data-id=a] input').focus();
+  await page.locator('li[data-id=a] .pick').focus();
   await page.keyboard.press('Space');
-  assert.equal(await page.locator('li[data-id=a] input').isChecked(), true);
+  assert.equal(await page.locator('li[data-id=a] .pick').getAttribute('aria-pressed'), 'true');
   await page.locator('#bulkAdd').click();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#bulkDialog').evaluate((d) => d.open), false);
@@ -1676,7 +1595,7 @@ test('selection mode at 1280 px, dark: All, then the dialog', async () => {
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  await page.locator('#selectButton').click();
+  await page.getByRole('button', { name: 'Select Alpha' }).click();
   await page.locator('#bulkAll').click();
   assert.equal(await page.locator('#bulkCount').innerText(), '3 selected');
   await page.locator('#bulkAdd').click();
