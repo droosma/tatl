@@ -16,7 +16,7 @@ public static class TatlTypes
             builder.Services.AddScoped<IOutputTypeRepository, PostgresOutputTypeRepository>();
     }
 
-    private const string MeetingStatusLine = "Summarizing";
+    internal const string MeetingStatusLine = "Summarizing";
 
     private static string? StatusOf(TypeBody b) => b.StatusLine?.Trim() is { Length: > 0 } s ? s : null;
 

@@ -35,6 +35,7 @@ Sources: the plan files in `.factory/plans/`, the mockups `docs/design/mockup-da
   - Done recordings keep their old files. Readers try `output.md` first, then `summary.md`. No file is renamed on disk (#218).
 - Output types are prompt layers. See [Pipeline as a state machine](../DESIGN.md#pipeline-as-a-state-machine) ("Output types"). The owner can add, edit, copy and delete a type. Every tenant gets "Meeting" first. Owner, 2026-12-04 (#159, #161, #163).
   - Out of scope: a default type, a type per tag, an automatic rerun when a type changes, sharing types, and an editable base layer (#159).
+  - The only type is used without asking: when the owner has exactly one type, a new recording gets it at upload and the add page selects it. With two or more types Tatl still asks, and there is still no default among several. Owner, 2026-12-17 (#418).
 
 ## Questions
 
