@@ -13,16 +13,25 @@ public sealed class ClipHandler(IArtifactStore artifacts) : ISideRequestHandler
     {
         if (!ClipKeys.TryParse(request.Key, out var purpose, out var line))
             throw new PipelineFailure(FailureCode.Internal, $"Bad clip key '{request.Key}'.");
+        await Cut(artifacts, recording.Tenant, recording.Id, purpose, line, ct);
+    }
+
+    /// <summary>Cuts one line into <see cref="ClipKeys.Artifact"/>. Writes nothing when the clip exists. Pass <paramref name="spans"/> to skip reading the response.</summary>
+    public static async Task Cut(IArtifactStore artifacts, TenantId tenant, Guid id, string purpose, int line, CancellationToken ct, IReadOnlyList<ClipSpan>? spans = null)
+    {
         var name = ClipKeys.Artifact(purpose, line);
-        var (tenant, id) = (recording.Tenant, recording.Id);
         await using (var existing = await artifacts.OpenRead(tenant, id, name, ct))
             if (existing is not null) return;
 
-        await using var response = await artifacts.OpenRead(tenant, id, TranscribeStep.ResponseArtifact, ct);
         await using var wav = await artifacts.OpenRead(tenant, id, ArtifactNames.Wav, ct);
-        if (response is null || wav is null) throw new PipelineFailure(FailureCode.OriginalMissing, "audio.wav or speech.response.json is missing.");
-        using var reader = new StreamReader(response, Encoding.UTF8);
-        var spans = AudioClips.LineSpans(TranscriptFormatter.ParseResponse(await reader.ReadToEndAsync(ct)));
+        if (spans is null)
+        {
+            await using var response = await artifacts.OpenRead(tenant, id, TranscribeStep.ResponseArtifact, ct);
+            if (response is null || wav is null) throw new PipelineFailure(FailureCode.OriginalMissing, "audio.wav or speech.response.json is missing.");
+            using var reader = new StreamReader(response, Encoding.UTF8);
+            spans = AudioClips.LineSpans(TranscriptFormatter.ParseResponse(await reader.ReadToEndAsync(ct)));
+        }
+        else if (wav is null) throw new PipelineFailure(FailureCode.OriginalMissing, "audio.wav is missing.");
         if (line > spans.Count) throw new PipelineFailure(FailureCode.Internal, $"Line {line} is past the end ({spans.Count} lines).");
 
         // The cut needs a seekable source, so a file under TempPath is the sink and the source.

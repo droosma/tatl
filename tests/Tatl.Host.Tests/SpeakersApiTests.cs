@@ -93,6 +93,33 @@ public class SpeakersApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Get_returns_the_sample_line_and_null_without_the_response_file()
+    {
+        var r = await Add(RecordingState.AwaitingSpeakers);
+        var client = await SignedIn("1");
+        var url = $"/api/recordings/{r.Id}/speakers";
+        var without = await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(JsonValueKind.Null, without.GetProperty("labels")[0].GetProperty("sample").ValueKind);
+
+        // 8 lines of 4 s: Guest-1 has lines 1-7, the longest text is line 7. Guest-2 has line 8.
+        var phrases = Enumerable.Range(1, 8).Select(i => new { speaker = i == 8 ? 2 : 1, offsetMilliseconds = i * 4000, durationMilliseconds = 4000, text = "x" });
+        await Write(r, "speech.response.json", JsonSerializer.Serialize(new { phrases }));
+        var with = await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(7, with.GetProperty("labels")[0].GetProperty("sample").GetProperty("line").GetInt32());
+        Assert.Equal(8, with.GetProperty("labels")[1].GetProperty("sample").GetProperty("line").GetInt32());
+    }
+
+    [Fact]
+    public async Task Saving_the_names_deletes_the_sample_clips()
+    {
+        var r = await Add(RecordingState.AwaitingSpeakers);
+        await Write(r, "clip.speakers.7.wav", "wav");
+        var body = Body(new Dictionary<string, object> { ["names"] = new Dictionary<string, string?> { ["Guest-1"] = "Ann", ["Guest-2"] = null } });
+        Assert.Equal(HttpStatusCode.Accepted, (await (await SignedIn("1")).PostAsync($"/api/recordings/{r.Id}/speakers", body)).StatusCode);
+        Assert.False(File.Exists(store.LocalPath(r.Tenant, r.Id, "clip.speakers.7.wav")));
+    }
+
+    [Fact]
     public async Task Excerpts_skip_5_gives_the_last_page()
     {
         var r = await Add(RecordingState.AwaitingSpeakers);

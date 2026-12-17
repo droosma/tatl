@@ -391,9 +391,14 @@ const iconButton = (name, label, onclick, text = '') => {
 const audio = new Audio();
 const player = clipPlayer({ fetch: (...a) => fetch(...a), audio, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
 let playing = null; // the play button that waits or plays
-const rest = (b) => { b.removeAttribute('aria-busy'); b.className = 'play'; b.replaceChildren(glyph('play')); b.setAttribute('aria-label', 'Play line ' + b.dataset.line); };
+const rest = (b) => {
+  b.removeAttribute('aria-busy');
+  b.className = b.dataset.voice ? 'play voice' : 'play';
+  b.replaceChildren(glyph('play'), ...(b.dataset.voice ? ['Play voice'] : []));
+  b.setAttribute('aria-label', b.dataset.voice ? 'Play voice of ' + b.dataset.voice : 'Play line ' + b.dataset.line);
+};
 audio.addEventListener('ended', () => playing && rest(playing));
-const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = $('speakersStatus')) => {
+const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = $('speakersStatus'), voice = '') => {
   const b = button('', async () => {
     if (playing === b) { player.stop(); rest(b); playing = null; return; }
     if (playing) rest(playing);
@@ -408,6 +413,7 @@ const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = 
     if (result === 'unavailable') scope.classList.add('no-clips'); else status.textContent = 'The clip did not play. Try again.';
   }, 'play');
   b.dataset.line = line;
+  if (voice) b.dataset.voice = voice;
   rest(b);
   return b;
 };
@@ -445,6 +451,7 @@ const setAsking = (ask) => {
 };
 const labelSlide = (l, attendees, n) => {
   const div = speakerEl('div', '', 'slide');
+  if (l.sample) div.appendChild(playButton(l.sample.line, 'speakers', $('speakers'), $('speakersStatus'), l.label));
   const box = div.appendChild(speakerEl('div', '', 'ctx-window'));
   if (l.excerpts.length) { excerptAt[l.label] ??= 0; drawExcerpt(l, box); }
   const id = 'who-' + l.label.replace(/\W/g, '_');
