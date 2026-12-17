@@ -7,7 +7,7 @@ using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
-public sealed record OutputState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited);
+public sealed record OutputState(string Fingerprint, List<string> Ledgers, string? Draft, string? Audited, string? PairsKey = null);
 
 /// <summary>Ports summarize() from the CLI without the correction part: ledgers, draft, audit. Each finished stage is kept in output.state.json, so a rerun never pays twice.</summary>
 public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IOutputTypeReader types, IStepSettingsStore settings) : IPipelineStep
@@ -32,15 +32,25 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
     {
         var (name, bytes) = await TranscriptChain.Latest(ctx, settings);
         var model = (await settings.Get(ctx.Recording.Tenant, PipelineSteps.Output, ctx.Ct)).Model;
-        return ComputeFingerprint(name, bytes, model, (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "");
+        var typeText = (await ReadType(ctx.Recording, ctx.Ct))?.Instructions ?? "";
+        return ComputeFingerprint(name, bytes, model, typeText, await PairsKey(ctx, name, bytes, model, typeText, await AnswerPairs.Read(ctx)));
+    }
+
+    /// <summary>Pairs change the fingerprint only for a new transcript, type or model. A saved state of the same input keeps its key, so answers to its draft do not rerun the step.</summary>
+    private static async Task<string> PairsKey(StepContext ctx, string name, byte[] bytes, string model, string typeText, List<AnswerItem> pairs)
+    {
+        var state = await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null);
+        return state is not null && state.Fingerprint == ComputeFingerprint(name, bytes, model, typeText, state.PairsKey ?? "")
+            ? state.PairsKey ?? "" : AnswerPairs.Hash(pairs);
     }
 
     /// <summary>The one hash of type text: the fingerprint and the host's outputOutdated both use it, on the UTF-8 bytes.</summary>
     public static string TypeHash(byte[] typeBytes) => Convert.ToHexString(SHA256.HashData(typeBytes));
 
     // The title is not part of it: the owner edits the title while the pipeline runs.
-    public static string ComputeFingerprint(string inputName, byte[] input, string model, string typeText) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{inputName}|{Convert.ToHexString(SHA256.HashData(input))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
+    public static string ComputeFingerprint(string inputName, byte[] input, string model, string typeText, string pairsKey = "") => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        $"{inputName}|{Convert.ToHexString(SHA256.HashData(input))}|{model}|{TypeHash(Encoding.UTF8.GetBytes(typeText))}|{PromptVersion}|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}"
+        + (pairsKey.Length == 0 ? "" : $"|{pairsKey}"))));
 
     public async Task<StepResult> Run(StepContext ctx)
     {
@@ -53,13 +63,16 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         var timeout = options.Value.OutputTimeout;
 
         var (inputName, correctedBytes) = await TranscriptChain.Latest(ctx, settings);
-        var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions);
+        var pairs = await AnswerPairs.Read(ctx);
+        var pairsKey = await PairsKey(ctx, inputName, correctedBytes, model, type.Instructions, pairs);
+        var fingerprint = ComputeFingerprint(inputName, correctedBytes, model, type.Instructions, pairsKey);
+        var owner = pairs.Count == 0 ? "" : AnswerPairs.Section(pairs);
         var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(correctedBytes)),
             OutputText.ExtractionChunkChars, OutputText.ChunkOverlapLines);
         // The snapshot is stored before the first Claude call.
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, TypeArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(type.Instructions)), ctx.Ct);
         var draftPrompt = OutputPrompts.Compose(OutputPrompts.Base, type.Instructions);
-        var state = await LoadState(ctx, fingerprint, chunks.Count);
+        var state = await LoadState(ctx, fingerprint, chunks.Count, pairsKey);
         var subject = Header(rec);
 
         Task<ModelReply> Ask(string system, string request, string stdin) => claude.Ask(PipelineSteps.Output, system, request, model, stdin, token, timeout, ctx.Ct);
@@ -78,7 +91,7 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
                 "Write it in the same language as the source transcript, represented by the ledgers; " +
                 "if their language is mixed, use the dominant language. " +
                 "Treat line-labelled evidence as authoritative internally, but do not reproduce " +
-                $"transcript coordinates in the durable summary.\n\n{combined}");
+                $"transcript coordinates in the durable summary.\n\n{combined}{owner}");
             // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
             if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The draft summary reply was cut off.");
             state = state with { Draft = reply.Text };
@@ -88,15 +101,17 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         if (state.Audited is null)
         {
             var reply = await Ask(OutputPrompts.Audit, AuditRequest,
-                $"{subject}## Output type instructions\n\n{type.Instructions}\n\n## Draft summary\n\n{state.Draft}\n\n## Source fact ledgers\n\n{combined}");
+                $"{subject}## Output type instructions\n\n{type.Instructions}\n\n## Draft summary\n\n{state.Draft}\n\n## Source fact ledgers\n\n{combined}{owner}");
             // shortcut: no continuation of a truncated reply, port _request_completion continue_on_length when a real meeting hits it
             if (reply.Truncated) throw new PipelineFailure(FailureCode.ClaudeFailed, "The audit reply was cut off.");
             state = state with { Audited = reply.Text };
             await Write(ctx, state);
         }
 
-        await ctx.Artifacts.Write(rec.Tenant, rec.Id, DraftArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(state.Audited!)), ctx.Ct);
-        foreach (var q in OutputText.ExtractQuestionItems(state.Audited!)) UsageMetrics.Count(UsageMetrics.QuestionsAsked, "kind", q.Kind);
+        // The model may ask an answered question in other words; equal text is dropped here.
+        var audited = pairs.Count == 0 ? state.Audited! : AnswerPairs.DropAnswered(state.Audited!, pairs);
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, DraftArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(audited)), ctx.Ct);
+        foreach (var q in OutputText.ExtractQuestionItems(audited)) UsageMetrics.Count(UsageMetrics.QuestionsAsked, "kind", q.Kind);
         return new StepResult(DraftArtifact);
     }
 
@@ -116,9 +131,9 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
         return $"### Sub-ledger 1\n\n{first}\n\n### Sub-ledger 2\n\n{second}";
     }
 
-    private static async Task<OutputState> LoadState(StepContext ctx, string fingerprint, int chunkCount) =>
+    private static async Task<OutputState> LoadState(StepContext ctx, string fingerprint, int chunkCount, string pairsKey) =>
         await StepArtifacts.LoadState<OutputState>(ctx, StateArtifact, s => s.Ledgers is not null && s.Fingerprint == fingerprint && s.Ledgers.Count <= chunkCount)
-        ?? new OutputState(fingerprint, [], null, null);
+        ?? new OutputState(fingerprint, [], null, null, pairsKey);
 
     private static Task Write(StepContext ctx, OutputState state) => StepArtifacts.WriteJson(ctx, StateArtifact, state);
 }

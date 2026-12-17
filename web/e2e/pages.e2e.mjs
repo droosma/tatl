@@ -397,6 +397,16 @@ const QUESTIONS = { questions: [
   { text: 'What is the budget?', context: [{ line: 5, text: 'money' }] },
 ] };
 
+test('AwaitingAnswers says how many earlier answers were kept, only with new questions', async () => {
+  const { context, page } = await signedIn();
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: { ...QUESTIONS, keptAnswers: 4 } }));
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByText('I kept your 4 earlier answers.').waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/p438-kept-answers.png`, fullPage: true });
+  await context.close();
+});
+
 test('AwaitingAnswers shows only the questions as text and sends one POST with 2 answers', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });

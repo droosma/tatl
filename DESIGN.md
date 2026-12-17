@@ -152,7 +152,7 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | `clip.corrections.<line>.wav` | Side request `clip` (`ClipHandler`), on an owner press | Same as the speaker clip, for a correction line. Deleted when the recording reaches `Done`. |
 | `output.state.json` | Writing | Holds the finished stages (ledgers, draft, audit). Valid for the same fingerprint: corrected transcript hash and output model. A rerun after a stop or a usage limit skips the finished stages. |
 | `output.draft.md` | Writing | The audited draft, with its Clarification Questions section and line coordinates. Same fingerprint rule. Written last, so its presence means the step is done. |
-| `answers.json` | The host, on the answers post | Owner input. It holds the SHA-256 of the one draft that it answers. A new draft makes the file invalid, so Tatl asks again. A rerun of the same draft never discards it. |
+| `answers.json` | The host, on the answers post | Owner input. It holds the SHA-256 of the one draft that `Items` answers, and `Pairs`: the durable, merged list of every question and answer of the recording, unknown answers too (newest wins; skipped questions never enter). Finalize integrates `Items` of the present draft only. The Output step gives `Pairs` to the draft and audit calls as owner-confirmed data and drops equal questions. A file without `Pairs` counts its `Items`. A rerun never discards the file. |
 | `output.md` | Finalizing | The final output, in the CLI format, without line coordinates. Valid for the same draft, answers and output model. The last artifact of the recording pipeline. |
 
 Notes:
@@ -237,7 +237,7 @@ How Tatl reads the vault is open:
 - Each question has fixed lines in the draft: `Changes:` (material only), `Question:`, `Why:`, `Lines:`. `GET /questions` returns `text`, `why`, `kind`, `changes`, `lines` and `context` (one line around each cited line). An old free-text item returns the whole item as `text`, `why` null and the L-numbers as `lines`. Answers and Finalize still use the raw item text.
 - You can answer some, all or none. An empty answer or "unknown" keeps the question open, as in the CLI.
 - "Skip all" sends no answers. Finalize then keeps the draft as it is.
-- Answers belong to one draft (see `answers.json` in the artifact table).
+- Finalize integrates the answers of one draft. Earlier pairs go to a new draft through the Output step (see `answers.json` in the artifact table).
 - Proposed: a Web Push notification when questions are ready. Not in the first version.
 
 ## Output

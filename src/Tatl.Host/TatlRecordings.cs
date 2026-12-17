@@ -251,8 +251,10 @@ public static class TatlRecordings
             if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             if (recording.State != RecordingState.AwaitingAnswers) return Results.Conflict();
             var (questions, transcript) = await ReadQuestions(recording, artifacts, ct);
+            var kept = AnswerPairs.Load(await ReadOptional(recording, FinalizeStep.AnswersArtifact, artifacts, ct)).Count(p => !OutputText.IsUnknownAnswer(p.Answer));
             return Results.Ok(new
             {
+                keptAnswers = kept,
                 questions = questions.Select(q => new
                 {
                     text = q.Question, why = q.Why, kind = q.Kind, changes = q.Changes, lines = q.Lines,
@@ -277,8 +279,12 @@ public static class TatlRecordings
             var items = questions.Zip(answers)
                 .Where(p => !string.IsNullOrWhiteSpace(p.Second) && !OutputText.IsUnknownAnswer(p.Second))
                 .Select(p => new AnswerItem(WithContext(p.First, transcript), p.Second!.Trim())).ToList();
+            // The durable list keeps every earlier pair, unknown answers too; a skipped question is not an answer.
+            var given = questions.Zip(answers).Where(p => !string.IsNullOrWhiteSpace(p.Second))
+                .Select(p => new AnswerItem(OutputText.ExtractQuestionItems(p.First).FirstOrDefault()?.Question ?? p.First, p.Second!.Trim()));
+            var pairs = AnswerPairs.Merge(AnswerPairs.Load(await ReadOptional(recording, FinalizeStep.AnswersArtifact, artifacts, ct)), given);
             await artifacts.Write(tenant, id, FinalizeStep.AnswersArtifact,
-                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items))), ct);
+                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items, pairs))), ct);
             var unknown = answers.Count(a => !string.IsNullOrWhiteSpace(a) && OutputText.IsUnknownAnswer(a));
             UsageMetrics.Count(UsageMetrics.QuestionsAnswered, "result", "answered", items.Count);
             UsageMetrics.Count(UsageMetrics.QuestionsAnswered, "result", "unknown", unknown);
@@ -691,6 +697,12 @@ public static class TatlRecordings
         using var buffer = new MemoryStream();
         await stream.CopyToAsync(buffer, ct);
         return buffer.ToArray();
+    }
+
+    private static async Task<byte[]?> ReadOptional(Recording recording, string name, IArtifactStore artifacts, CancellationToken ct)
+    {
+        try { return await ReadAll(recording, name, artifacts, ct); }
+        catch (FileNotFoundException) { return null; }
     }
 
     private static async Task<byte[]> ReadLatestTranscript(Recording recording, IArtifactStore artifacts, CancellationToken ct)
