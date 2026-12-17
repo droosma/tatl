@@ -308,7 +308,7 @@ button:disabled { opacity: .6; cursor: default; }
 
 /* --- recording: fairy status card --- */
 .status { position: relative; display: grid; grid-template-columns: 64px 1fr; gap: var(--s2) var(--s3); align-items: center; border-color: var(--tone, var(--hairline)); }
-.status .fairy-host { position: relative; z-index: 1; }
+.status .fairy-host { position: relative; z-index: 1; pointer-events: none; }
 .status .dust { position: absolute; inset: 0; pointer-events: none; }
 .status .fairy-host, .status .fairy { display: block; width: 64px; height: 64px; }
 .status .fairy { filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }

@@ -96,3 +96,25 @@ test('under reduced motion no reaction class runs an animation', async () => {
   assert.deepEqual(Object.values(names), ['none', 'none', 'none', 'none', 'none']);
   await context.close();
 });
+
+// The fairy has no press action: a press on a control under her must reach the control.
+test('presses go through the fairy to Start and the type select', async () => {
+  const { context, page } = await open('AwaitingType');
+  const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/recordings/r1'));
+  await page.route('**/api/recordings/r1', (route) => route.request().method() === 'PATCH' ? route.fulfill({ json: { ...REC, state: 'AwaitingType' } }) : route.fallback());
+  for (const id of ['start', 'startType']) {
+    const hit = await page.evaluate((sel) => {
+      const el = document.getElementById(sel), r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const host = document.getElementById('fairyHost');
+      const h = host.getBoundingClientRect();
+      host.style.transform = `translate(${x - h.left - h.width / 2}px, ${y - h.top - h.height / 2}px)`;
+      return document.elementFromPoint(x, y) === el;
+    }, id);
+    assert.equal(hit, true, `${id} is under the fairy`);
+  }
+  const box = await page.locator('#start').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.ok(JSON.stringify((await patch).postDataJSON()).includes('"t"'));
+  await context.close();
+});
