@@ -284,7 +284,7 @@ test('the recording page stops polling and disables the form on 404', async () =
   const { context, page } = await signedIn();
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ status: 404 }));
   await page.goto(`${base}/recording.html?id=r1`);
-  await page.waitForFunction(() => document.getElementById('title').disabled);
+  await page.waitForFunction(() => document.getElementById('title')?.disabled);
   assert.equal(await page.locator('#retry').isVisible(), false);
   await context.close();
 });
@@ -628,7 +628,7 @@ const view = async (rec, extra = {}) => {
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
   await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.waitForFunction(() => document.getElementById('state').textContent !== '');
+  await page.waitForFunction(() => (document.getElementById('state')?.textContent ?? '') !== '');
   return { context, page };
 };
 const cls = (page, id) => page.getAttribute('#' + id, 'class');
@@ -702,7 +702,7 @@ test('status card: Failed and BlockedAuth', async () => {
   await page.unroute('**/api/recordings/q1');
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'BlockedAuth', failureReason: 'claude-auth' } }));
   await page.reload();
-  await page.waitForFunction(() => document.getElementById('state').textContent === 'Waiting for a Claude token');
+  await page.waitForFunction(() => document.getElementById('state')?.textContent === 'Waiting for a Claude token');
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-attn') && c.includes('is-blocked'));
   await context.close();
@@ -987,7 +987,7 @@ test('the recording page follows a socket message without waiting for the poll',
   state = 'Correcting';
   await send({ type: 'state', id: 'other', state: 'Done', step: 5 });
   await send({ type: 'state', id: 'live1', state: 'Correcting', step: 3 });
-  await page.waitForFunction(() => document.getElementById('state').textContent === 'Correcting', null, { timeout: 3000 });
+  await page.waitForFunction(() => document.getElementById('state')?.textContent === 'Correcting', null, { timeout: 3000 });
   await shot(page, 'live-2-after');
   await context.close();
 });
@@ -1151,7 +1151,7 @@ test('Row delete answered with 500 restores the row and says Delete failed.', as
 });
 
 const toastText = (page) => page.locator('#status').textContent();
-const toastGone = (page) => page.waitForFunction(() => document.getElementById('status').textContent === '', null, { timeout: 7000 });
+const toastGone = (page) => page.waitForFunction(() => document.getElementById('status')?.textContent === '', null, { timeout: 7000 });
 
 test('Home delete message is a bottom toast that hides after 4 seconds and a new one replaces it', async () => {
   const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
@@ -1817,7 +1817,7 @@ test('Make HTML page: POST, pending, then Download HTML; failed shows the reason
   await page.getByText('The Claude token was rejected').waitFor();
   conflict = true;
   await page.getByRole('button', { name: 'Make HTML page again' }).click();
-  await page.waitForFunction(() => document.getElementById('makeHtml').hidden);
+  await page.waitForFunction(() => document.getElementById('makeHtml')?.hidden);
   await context.close();
 });
 
