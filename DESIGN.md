@@ -71,6 +71,7 @@ Built (#237 audit): speaker naming.
 The later group and profile flow can replace Output and Finalize.
 
 Decided (#158 audit, matches the code): the add screen (`web/add.html`) takes a file from the file picker or the share sheet, and stores it in the outbox. The service worker or the page then uploads it in the background. The owner may type the title, type, attendees, tags and languages while the upload runs, and press Save.
+Decided (#412): every page shows an upload bar after the header while the outbox holds a file that is not uploaded. It shows the number of files left, one percentage weighted by bytes and a row per file. Both uploaders (the page and the service worker) publish progress on the `tatl-upload` BroadcastChannel. When uploads stop it says why: offline, sign in needed, or not uploaded with a Try again button. The home list reloads each time a file lands.
 `AwaitingDetails` is a state after Convert and before Transcribe. The job waits there until `POST /api/recordings/{id}/confirm` sets `DetailsConfirmed`. Save in the add screen sends PATCH, then confirm.
 The 10-minute rule: when the owner does not confirm within 10 minutes of the upload (`UploadSweeper.StaleAfter`), the sweeper confirms the recording and the pipeline goes on with the details it has.
 Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.

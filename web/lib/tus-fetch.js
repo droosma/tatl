@@ -24,8 +24,8 @@ export async function finishedRecording(uploadUrl, fetchFn = fetch) {
 const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const encode = (metadata) => Object.entries(metadata).map(([k, v]) => `${k} ${b64(String(v))}`).join(',');
 
-/** Uploads file in chunks; resumes at uploadUrl when given. Returns { recordingId, uploadUrl }. */
-export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn = fetch, chunkSize = 5 * 1024 * 1024, onUrl }) {
+/** Uploads file in chunks; resumes at uploadUrl when given. onProgress(sent, total) runs at the start offset and after each chunk. Returns { recordingId, uploadUrl }. */
+export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn = fetch, chunkSize = 5 * 1024 * 1024, onUrl, onProgress }) {
   const send = async (url, init) => {
     let response;
     try {
@@ -56,6 +56,7 @@ export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn =
   }
 
   let recordingId = null;
+  onProgress?.(offset, file.size);
   while (offset < file.size) {
     const body = file.slice(offset, offset + chunkSize);
     const response = check(await send(uploadUrl, {
@@ -63,6 +64,7 @@ export async function tusUpload({ file, endpoint, metadata, uploadUrl, fetchFn =
     }));
     offset = Number(response.headers.get('Upload-Offset'));
     recordingId = response.headers.get('X-Tatl-Recording');
+    onProgress?.(offset, file.size);
   }
   if (!recordingId) throw new UploadError('retry', 'no recording id');
   return { recordingId, uploadUrl };

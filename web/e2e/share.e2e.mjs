@@ -221,3 +221,33 @@ test('Join into one recording: ordered list, Move up, Save sends PUT /parts, PAT
   assert.match(sent[2], /^POST \/api\/recordings\/:id\/confirm/);
   await context.close();
 });
+
+test('the upload bar shows progress on the home and settings pages and hides at the end', async () => {
+  const { context, page } = await newPage();
+  await context.route('**/api/uploads/*', async (route) => { await sleep(1000); await route.continue(); });
+  await shareMany(page, ['Bar1.m4a', 'Bar2.m4a', 'Bar3.m4a']);
+  await page.goto(`${base}/`);
+  const bar = page.locator('.upload-bar');
+  await bar.waitFor({ state: 'visible', timeout: 30000 });
+  assert.match(await bar.locator('.ub-text').innerText(), /Uploading \d files? · \d+%/);
+  await shot(page, 'bar-home');
+  await page.goto(`${base}/settings.html`);
+  await bar.waitFor({ state: 'visible', timeout: 30000 });
+  await shot(page, 'bar-settings');
+  await uploaded(page);
+  await bar.waitFor({ state: 'hidden', timeout: 15000 });
+  await context.close();
+});
+
+test('offline, the upload bar says that files wait for a connection', async () => {
+  const { context, page } = await newPage();
+  await context.setOffline(true);
+  await shareMany(page, ['Off1.m4a', 'Off2.m4a', 'Off3.m4a']);
+  await page.goto(`${base}/`).catch(() => {});
+  await page.locator('.upload-bar .ub-text').filter({ hasText: 'wait for a connection.' }).waitFor({ timeout: 15000 });
+  await shot(page, 'bar-offline');
+  await context.setOffline(false);
+  await uploaded(page);
+  await page.locator('.upload-bar').waitFor({ state: 'hidden', timeout: 30000 });
+  await context.close();
+});
