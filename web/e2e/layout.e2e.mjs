@@ -181,14 +181,15 @@ test('install: the manifest loads and every icon answers 200 image/png', async (
   await context.close();
 });
 
-test('index with the filter panel open passes axe at 1280 px', async () => {
+test('index with the filter drawer open passes axe at 1280 px', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED, { ...FAILED, id: 's1', state: 'Done', title: 'Recording Done' }] }));
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
-  assert.equal(await page.locator('#filtersBody').isVisible(), true);
+  await page.locator('#filterButton').click();
+  await page.locator('#filtersBody').waitFor({ state: 'visible' });
   const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact));
   assert.deepEqual(bad.map((v) => v.id), []);
   await context.close();
@@ -217,7 +218,7 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
     await page.route('**/api/recordings', (route) => route.fulfill({ json: [FAILED] }));
     await page.goto(`${base}/`);
     await page.locator('#recordings li').first().waitFor();
-    if (drawer) await page.locator('#filterButton').click();
+    await page.locator('#filterButton').click(); // the panel is a drawer at every width
     const rows = await page.$$eval('#periodSet .seg button', (els) => els.map((e) => ({ t: e.textContent.trim(), clipped: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height })));
     assert.deepEqual(rows.map((r) => r.t), ['Day', 'Week', 'Month']);
     for (const r of rows) assert.ok(!r.clipped && r.h === 44, `${r.t} clipped=${r.clipped} h=${r.h}`);

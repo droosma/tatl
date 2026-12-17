@@ -155,3 +155,35 @@ test('sort compares instants, not ISO text, so offsets do not reorder rows', () 
   assert.deepEqual(titles(applyQuery(rs, q({ sort: 'recorded' }))), ['later', 'earlier']);
   assert.deepEqual(needsOrder(rs.map((r) => ({ ...r, state: 'BlockedAuth', id: r.title }))), ['later', 'earlier']);
 });
+
+const mix = ['Done', 'Failed', 'Writing', 'BlockedAuth'].map((state) => ({ title: state, state })).concat({ title: 'used', state: 'Done', processedAt: '2026-12-17T10:00:00Z' });
+
+test('no status means Open: processed rows hide, failed rows stay', () => {
+  assert.deepEqual(titles(applyQuery(mix, q({}))).sort(), ['BlockedAuth', 'Done', 'Failed', 'Writing']);
+  assert.deepEqual(titles(applyQuery(mix, q({ status: ['open'] }))).sort(), titles(applyQuery(mix, q({}))).sort());
+});
+
+test('the All pill shows every row; an old status link gives the rows it gave before', () => {
+  assert.equal(applyQuery(mix, q({ status: ['all'] })).length, 5);
+  assert.deepEqual(titles(applyQuery(mix, parseQuery('?status=processed'))), ['used']);
+  assert.deepEqual(titles(applyQuery(mix, parseQuery('?status=needs&status=failed'))).sort(), ['BlockedAuth', 'Failed']);
+});
+
+test('text matches title, attendee and tag without case or accents, and works with the pills', () => {
+  const rs = [
+    { title: 'Café plan', state: 'Done' },
+    { title: 'two', state: 'Done', attendees: ['Zoë Jansen'] },
+    { title: 'three', state: 'Done', tags: ['Vertimart'] },
+    { title: 'cafe done', state: 'Done', processedAt: '2026-12-17T10:00:00Z' },
+  ];
+  assert.deepEqual(titles(applyQuery(rs, q({ text: 'CAFE' }))), ['Café plan']);
+  assert.deepEqual(titles(applyQuery(rs, q({ text: 'zoe' }))), ['two']);
+  assert.deepEqual(titles(applyQuery(rs, q({ text: 'vertimart' }))), ['three']);
+  assert.deepEqual(titles(applyQuery(rs, q({ text: 'cafe', status: ['all'] }))).sort(), ['Café plan', 'cafe done']);
+});
+
+test('the text round-trips through q and counts as a filter', () => {
+  assert.equal(toSearch(q({ text: 'ann' })), '?q=ann');
+  assert.equal(parseQuery('?q=%20ann%20').text, 'ann');
+  assert.equal(isEmpty(q({ text: 'ann' })), false);
+});

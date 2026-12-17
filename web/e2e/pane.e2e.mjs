@@ -79,8 +79,8 @@ test('Escape empties the pane and focuses the row', async () => {
   await context.close();
 });
 
-test('at 1100 px a click opens the recording page and there is no pane', async () => {
-  const { context, page } = await open({ width: 1100, height: 900 });
+test('at 1000 px a click opens the recording page and there is no pane', async () => {
+  const { context, page } = await open({ width: 1000, height: 900 });
   assert.equal(await page.locator('#pane').isVisible(), false);
   await page.getByRole('link', { name: /Weekly sync/ }).click();
   await page.waitForURL(/recording\.html\?id=d1/);
