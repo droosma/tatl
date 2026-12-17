@@ -435,6 +435,7 @@ const rest = (b) => {
   b.setAttribute('aria-label', b.dataset.voice ? 'Play voice of ' + b.dataset.voice : 'Play line ' + b.dataset.line);
 };
 audio.addEventListener('ended', () => playing && rest(playing));
+const stopSample = () => { player.stop(); if (playing) { rest(playing); playing = null; } };
 const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = $('speakersStatus'), voice = '') => {
   const b = button('', async () => {
     if (playing === b) { player.stop(); rest(b); playing = null; return; }
@@ -521,6 +522,7 @@ const labelSlide = (l, attendees, n) => {
 };
 const markSet = () => [...$('labelDots').children].forEach((d, n) => d.classList.toggle('done', speakerData.labels[n].label in setByYou || !!speakerData.labels[n].saved));
 const showLabel = (i, focus) => {
+  stopSample();
   const labels = speakerData.labels;
   labelIndex = Math.max(0, Math.min(labels.length - 1, i));
   const st = slideState(labelIndex, labels.length, 'Speaker');
@@ -555,6 +557,7 @@ $('backLabel').addEventListener('click', () => showLabel(labelIndex - 1, 'input'
 $('nextLabel').addEventListener('click', () => nextLabel());
 swipeable($('labelList'), (d) => (d > 0 ? nextLabel('label') : showLabel(labelIndex - 1, 'label')));
 const sendNames = async (path, body) => {
+  stopSample();
   $('saveNames').disabled = $('skipNames').disabled = true;
   try {
     const res = await sendJson(path, body);

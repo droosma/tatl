@@ -1378,7 +1378,7 @@ const clipPage = async (postStatus) => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   const posts = [];
-  await page.addInitScript(() => { HTMLMediaElement.prototype.play = function () { window.__played = this.src; return Promise.resolve(); }; HTMLMediaElement.prototype.pause = () => {}; });
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = function () { window.__played = this.src; return Promise.resolve(); }; HTMLMediaElement.prototype.pause = () => { window.__pauses = (window.__pauses || 0) + 1; }; });
   await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
   await page.route('**/api/recordings/s1/speakers', (route) => route.fulfill({ json: SPEAKERS }));
   await page.route('**/api/recordings/s1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: postStatus, body: '' }); });
@@ -1420,6 +1420,72 @@ test('Play voice is the first control, plays a cut sample at once and is hidden 
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
   assert.equal(await page.getByRole('button', { name: /Play voice/ }).count(), 0);
+  await context.close();
+});
+
+const sampleStops = async (leave, postStatus = 200) => {
+  const { context, page } = await clipPage(postStatus);
+  const voice = page.getByRole('button', { name: 'Play voice of Guest-1' });
+  await voice.click();
+  if (postStatus === 200) await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
+  const before = await page.evaluate(() => window.__pauses);
+  await leave(page);
+  assert.ok(await page.evaluate(() => window.__pauses) > before, 'the audio is paused');
+  return { context, page, voice };
+};
+
+for (const [name, leave] of [
+  ['Next', (page) => page.getByRole('button', { name: 'Next', exact: true }).click()],
+  ['Ctrl+Enter', async (page) => { await page.locator('.slide:not([hidden]) select').focus(); await page.keyboard.press('Control+Enter'); }],
+]) {
+  test(`the voice sample stops and rests on ${name}`, async () => {
+    const { context, page, voice } = await sampleStops(leave);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    assert.equal(await voice.innerText(), 'Play voice');
+    assert.equal(await voice.getAttribute('aria-busy'), null);
+    await context.close();
+  });
+}
+
+test('the voice sample stops on Skip and Save before the request goes out', async () => {
+  for (const label of ['Skip', 'Save names and finish']) {
+    const { context, page } = await clipPage(200);
+    let paused = null;
+    await page.route('**/api/recordings/s1/speakers/**', (route) => { page.evaluate(() => window.__pauses).then((n) => { paused = n; route.abort(); }); });
+    await page.route('**/api/recordings/s1/speakers', (route) => (route.request().method() === 'GET' ? route.fallback() : page.evaluate(() => window.__pauses).then((n) => { paused = n; route.abort(); })));
+    await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
+    await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
+    const before = await page.evaluate(() => window.__pauses);
+    if (label !== 'Skip') await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const mid = await page.evaluate(() => window.__pauses);
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await page.getByText('The names were not saved.').waitFor();
+    assert.ok(paused > (label === 'Skip' ? before : mid - 1), `${label}: paused before the request`);
+    await context.close();
+  }
+});
+
+test('a sample that still loads does not start after Next', async () => {
+  const { context, page } = await clipPage(202);
+  await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.locator('.play[aria-busy="true"]').waitFor();
+  await page.evaluate(() => { window.__played = null; });
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.waitForTimeout(1800);
+  assert.equal(await page.evaluate(() => window.__played), null);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Play voice of Guest-1' }).innerText(), 'Play voice');
+  await context.close();
+});
+
+test('changing the attendee does not stop the voice sample', async () => {
+  const { context, page } = await clipPage(200);
+  await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
+  const before = await page.evaluate(() => window.__pauses);
+  await page.locator('.slide:not([hidden]) select').selectOption('Bob');
+  assert.equal(await page.evaluate(() => window.__pauses), before);
+  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
   await context.close();
 });
 
