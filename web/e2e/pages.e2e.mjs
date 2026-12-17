@@ -1429,18 +1429,22 @@ const sampleStops = async (leave, postStatus = 200) => {
   await voice.click();
   if (postStatus === 200) await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
   const before = await page.evaluate(() => window.__pauses);
+  const shot = (n) => process.env.E2E_SHOTS && leave.name === 'next' && page.screenshot({ path: `${process.env.E2E_SHOTS}/p439-${n}.png` });
+  await shot(1);
   await leave(page);
+  await shot(2);
   assert.ok(await page.evaluate(() => window.__pauses) > before, 'the audio is paused');
   return { context, page, voice };
 };
 
 for (const [name, leave] of [
-  ['Next', (page) => page.getByRole('button', { name: 'Next', exact: true }).click()],
+  ['Next', function next(page) { return page.getByRole('button', { name: 'Next', exact: true }).click(); }],
   ['Ctrl+Enter', async (page) => { await page.locator('.slide:not([hidden]) select').focus(); await page.keyboard.press('Control+Enter'); }],
 ]) {
   test(`the voice sample stops and rests on ${name}`, async () => {
     const { context, page, voice } = await sampleStops(leave);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
+    if (process.env.E2E_SHOTS && name === 'Next') await page.screenshot({ path: `${process.env.E2E_SHOTS}/p439-3.png` });
     assert.equal(await voice.innerText(), 'Play voice');
     assert.equal(await voice.getAttribute('aria-busy'), null);
     await context.close();
