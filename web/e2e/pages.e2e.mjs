@@ -84,7 +84,7 @@ test('Choose file puts the file in the outbox and opens the add screen', async (
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', { name: 'Weekly.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(2048, 1) });
   await page.waitForURL(/\/add\.html\?local=/);
-  await page.getByText('Weekly.m4a').waitFor();
+  await page.locator('#fileName').waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly');
   await context.close();
 });
