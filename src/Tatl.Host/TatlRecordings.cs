@@ -314,6 +314,7 @@ public static class TatlRecordings
             var edits = await ReadEdits(recording, artifacts, ct);
             return Results.Json(new
             {
+                canEdit = EditableStates.Contains(recording.State),
                 changes = CorrectedText.Rows(raw, corrections.Changes, edits),
                 skipped = corrections.Skipped,
                 doubts = CorrectedText.DoubtRows(raw, await ReadDoubts(recording, artifacts, ct), edits),
