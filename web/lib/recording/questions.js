@@ -96,7 +96,7 @@ export const questions = (ctx) => {
       const b = chips.appendChild(document.createElement('button'));
       const v = label === "I don’t know" ? UNKNOWN : label;
       b.type = 'button'; b.className = 'q-chip'; b.textContent = label;
-      b.setAttribute('aria-pressed', String(answers[i] === v));
+      b.setAttribute('aria-pressed', String(answers[i] === v)); b.dataset.v = v;
       b.addEventListener('click', () => answer(i, v));
     }
     const form = body.appendChild(document.createElement('form'));
@@ -106,7 +106,8 @@ export const questions = (ctx) => {
     const lab = form.insertBefore(document.createElement('label'), input);
     lab.className = 'vh'; lab.htmlFor = input.id; lab.textContent = 'Your answer to: ' + q.text;
     input.value = drafts[i] ?? '';
-    input.addEventListener('input', () => { drafts[i] = input.value; answers[i] = input.value.trim() || null; status(); });
+    input.addEventListener('input', () => { drafts[i] = input.value; answers[i] = input.value.trim() || null; status();
+      for (const c of chips.children) c.setAttribute('aria-pressed', String(answers[i] === c.dataset.v)); });
     const go = form.appendChild(document.createElement('button'));
     go.type = 'submit'; go.textContent = 'Answer';
     form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(i, input.value.trim()); });
