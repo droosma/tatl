@@ -50,7 +50,11 @@ public class TranscribeTests
     private sealed class Store : IArtifactStore, IStepStore, IRecordingRepository
     {
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
-        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct)
+        {
+            foreach (var k in Files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) Files.Remove(k);
+            return Task.CompletedTask;
+        }
         public Task<bool> Delete(TenantId t, Guid id, CancellationToken ct) => Task.FromResult(false);
         public Task<PartOutcome> AddPart(TenantId t, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct) => throw new NotSupportedException();
         public Task CompletePart(TenantId t, Guid id, int number, CancellationToken ct) => throw new NotSupportedException();
@@ -212,6 +216,17 @@ public class TranscribeTests
         await runner.Run(store.Rec with { State = RecordingState.Queued }, default);
         Assert.Equal(1, handler.Calls);
         Assert.Equal(RecordingState.Done, store.Rec.State);
+    }
+
+    [Fact]
+    public async Task A_new_transcript_removes_the_transcript_clips()
+    {
+        var (step, _, store, rec) = Setup(new Handler((HttpStatusCode.OK, Good)));
+        store.Files["clip.transcript.1.wav"] = [1];
+        store.Files["clip.speakers.1.wav"] = [1];
+        await Runner(step, store).Run(rec, default);
+        Assert.False(store.Files.ContainsKey("clip.transcript.1.wav"));
+        Assert.True(store.Files.ContainsKey("clip.speakers.1.wav"));
     }
 
     [Fact]

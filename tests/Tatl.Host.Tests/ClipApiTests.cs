@@ -116,6 +116,23 @@ public class ClipApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Transcript_clip_is_served_in_Done_and_hidden_from_another_tenant()
+    {
+        var r = await Add(RecordingState.Done);
+        var client = await SignedIn("1");
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/clips", Body("transcript", 2))).StatusCode);
+        Assert.Equal(["clip/transcript:2"], queue.Enqueued);
+        await Write(r, "clip.transcript.2.wav", "RIFF");
+        var got = await client.GetAsync($"/api/recordings/{r.Id}/clips/transcript/2");
+        Assert.Equal(HttpStatusCode.OK, got.StatusCode);
+        Assert.Equal("audio/wav", got.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("no-store", got.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).GetAsync($"/api/recordings/{r.Id}/clips/transcript/2")).StatusCode);
+        var noAudio = await Add(RecordingState.Done, audio: false);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{noAudio.Id}/clips", Body("transcript", 1))).StatusCode);
+    }
+
+    [Fact]
     public async Task Get_returns_the_clip_or_the_request_status()
     {
         var r = await Add(RecordingState.Done);

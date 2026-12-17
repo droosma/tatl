@@ -54,8 +54,12 @@ public sealed class TranscribeStep(ISpeechConnectionStore connections, IFastTran
         return new StepResult(TranscriptArtifact);
     }
 
-    public static Task WriteTranscript(IArtifactStore artifacts, Recording rec, IReadOnlyList<Phrase> phrases, CancellationToken ct) =>
-        artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ct);
+    public static async Task WriteTranscript(IArtifactStore artifacts, Recording rec, IReadOnlyList<Phrase> phrases, CancellationToken ct)
+    {
+        // The line numbers can change with a new transcript, so no transcript clip may outlive the old one.
+        await artifacts.DeletePrefix(rec.Tenant, rec.Id, ClipKeys.TranscriptPrefix, ct);
+        await artifacts.Write(rec.Tenant, rec.Id, TranscriptArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(TranscriptFormatter.Format(phrases))), ct);
+    }
 
     private static string[] Locales(string locales) => locales.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 

@@ -47,5 +47,15 @@ public sealed class ClipHandler(IArtifactStore artifacts) : ISideRequestHandler
         {
             File.Delete(temp);
         }
+        if (purpose == "transcript") PruneTranscriptClips(Path.GetDirectoryName(artifacts.LocalPath(tenant, id, name)));
+    }
+
+    /// <summary>Transcript clips are a cache: keep the newest <see cref="ClipKeys.TranscriptKeep"/>.</summary>
+    private static void PruneTranscriptClips(string? dir)
+    {
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+        foreach (var old in Directory.EnumerateFiles(dir, ClipKeys.TranscriptPrefix + "*.wav")
+                     .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).Skip(ClipKeys.TranscriptKeep))
+            File.Delete(old);
     }
 }
