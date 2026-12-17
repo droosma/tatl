@@ -79,6 +79,7 @@ Every clarification question must be answerable without opening the transcript. 
 - `Question:` one short question, at most about 20 words, with no line labels.
 - `Why:` one sentence with the exact ambiguous word or short quote and enough context to explain the conflict or the gap.
 - `Lines:` the 1 to 3 transcript lines that show the problem, for example L0042, L0108.
+- `Options:` optional, after `Lines:`. Two or three short answers, at most about 6 words each, split by ` | `, in the transcript language. Each is a complete answer that the transcript supports. Do not write "I don't know" or "other". If there are no good options, leave the line out.
 
 `[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines` only. Keep the field names in English. Write the field values in the transcript language.
 
@@ -111,11 +112,13 @@ Changes: owner
 Question: Who sends the offer to Hendriks, Sanne or Piet, and when?
 Why: Sanne said she sends it tomorrow, but later Piet said he sends it on Friday.
 Lines: L0042, L0108
+Options: Sanne sends it tomorrow | Piet sends it on Friday
 
 [TERM]
 Question: Is the company name Contoso or Kontoso?
 Why: The name is spelled both ways and appears in the summary.
 Lines: L0012
+Options: Contoso | Kontoso
 
 [IDENTITY]
 Question: Are Kees and Koos the same person?

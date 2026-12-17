@@ -52,7 +52,7 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
     {
         var rec = ctx.Recording;
         var draftBytes = await StepArtifacts.TryReadFirst(ctx, OutputStep.DraftArtifact, OutputStep.LegacyDraftArtifact) ?? throw new PipelineFailure(FailureCode.Internal, $"{OutputStep.DraftArtifact} is missing.");
-        var draft = Encoding.UTF8.GetString(draftBytes);
+        var draft = OutputText.RemoveOptions(Encoding.UTF8.GetString(draftBytes));
         var questions = OutputText.ExtractQuestions(draft);
         string final;
         if (questions.Count == 0) final = OutputText.RemoveQuestionsSection(draft);

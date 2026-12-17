@@ -138,6 +138,17 @@ public class FinalizeStepTests
     }
 
     [Fact]
+    public async Task Options_never_reach_the_model_or_the_output()
+    {
+        var draft = "# Summary\n\n## Clarification Questions\n\n[MATERIAL]\nChanges: owner\nQuestion: Who owns X?\nWhy: Two.\nLines: L0010\nOptions: Anna | Bram\n";
+        var (step, ctx, store, cli) = Setup(draft, items: 1, reply: () => Ok("# Summary\n\nAnna owns X.\n"));
+        await step.Run(ctx);
+        Assert.DoesNotContain("Options:", Assert.Single(cli.Stdins));
+        Assert.DoesNotContain("Options:", Output(store));
+        Assert.Contains("Anna owns X", Output(store));
+    }
+
+    [Fact]
     public async Task One_answer_makes_one_call_and_cleans_the_reply()
     {
         var (step, ctx, store, cli) = Setup(Material, items: 1,

@@ -253,4 +253,45 @@ public sealed class OutputTextTests
         Assert.Equal("# S\n\n## Next\n\nx", OutputText.RemoveQualitySection("# S\n\n## Transcript Quality Review\n\nHeard: a\n\n## Next\n\nx\n"));
         Assert.Equal("# S\n\ntext", OutputText.RemoveQualitySection("# S\n\ntext\n\n## Transcript Quality Review\n\n1. a\n"));
     }
+
+    private static QuestionItem One(string block) =>
+        Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n\n" + block + "\n"));
+
+    [Theory]
+    [InlineData("A | B", new[] { "A", "B" })]
+    [InlineData("A | B | C | D | E", new[] { "A", "B", "C" })]
+    [InlineData(" A |  | B | | ", new[] { "A", "B" })]
+    [InlineData("A | a | B", new[] { "A", "B" })]
+    public void Options_are_trimmed_deduplicated_and_cut_to_three(string line, string[] expected)
+    {
+        var q = One($"[TERM]\nQuestion: Is it A or B?\nWhy: Both.\nLines: L0001\nOptions: {line}");
+        Assert.Equal(expected, q.Options);
+        Assert.Equal("Both.", q.Why);
+        Assert.Equal([1], q.Lines);
+        Assert.DoesNotContain("Options", q.Raw);
+    }
+
+    [Theory]
+    [InlineData("[MATERIAL]\nChanges: owner\n")]
+    [InlineData("[TERM]\n")]
+    [InlineData("[IDENTITY]\n")]
+    public void Options_are_read_in_every_kind(string head)
+    {
+        var q = One(head + "Question: Who?\nWhy: Two.\nLines: L0001\nOptions: Anna | Bram");
+        Assert.Equal(["Anna", "Bram"], q.Options);
+    }
+
+    [Fact]
+    public void A_block_without_the_line_has_no_options()
+    {
+        Assert.Empty(One("[TERM]\nQuestion: Who?\nWhy: Two.\nLines: L0001").Options);
+        Assert.Empty(One("[TERM]\nQuestion: Who?\nOptions:\n").Options);
+    }
+
+    [Fact]
+    public void Removing_a_kept_question_ignores_its_options()
+    {
+        var draft = "# S\n\n## Clarification Questions\n\n[TERM]\nQuestion: Is it A or B?\nWhy: x\nLines: L0001\nOptions: A | B\n";
+        Assert.DoesNotContain("Clarification", AnswerPairs.DropAnswered(draft, [new AnswerItem("Is it A or B?", "A")]));
+    }
 }

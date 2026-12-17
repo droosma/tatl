@@ -303,6 +303,15 @@ public class OutputStepTests
     }
 
     [Fact]
+    public void Fingerprint_ignores_the_prompt_text_so_finished_recordings_stay_current()
+    {
+        var bytes = Encoding.UTF8.GetBytes("a\n");
+        var before = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|{OutputStep.TypeHash([])}|2|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
+        Assert.Equal(before, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
+    }
+
+    [Fact]
     public void Fingerprint_depends_on_the_prompt_version()
     {
         var bytes = Encoding.UTF8.GetBytes("a\n");

@@ -154,6 +154,7 @@ public sealed class LiveClaudeTests
         await step.Run(ctx);
         var asked = OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact]));
         Assert.NotEmpty(asked); // the transcript has a clear conflict about who sends the offer
+        Assert.All(asked, q => Assert.True(q.Options.Count is 0 or (>= 2 and <= 3), $"Options: {string.Join(" | ", q.Options)}"));
 
         store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile("old", [],
             asked.Select(q => new AnswerItem(q.Question, "Piet sends the offer on Friday.")).ToList()));

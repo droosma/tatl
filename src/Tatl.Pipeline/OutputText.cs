@@ -5,7 +5,7 @@ namespace Tatl.Pipeline;
 public sealed record ContextLine(int Line, string Text);
 
 /// <summary>One clarification question. Raw is the whole item text, as the answers and finalize steps use it.</summary>
-public sealed record QuestionItem(string Kind, string? Changes, string Question, string? Why, IReadOnlyList<int> Lines, string Raw);
+public sealed record QuestionItem(string Kind, string? Changes, string Question, string? Why, IReadOnlyList<int> Lines, string Raw, IReadOnlyList<string> Options);
 
 /// <summary>One possible transcription error. Likely is empty for legacy list items.</summary>
 public sealed record TranscriptDoubt(string Heard, string Likely, IReadOnlyList<int> Lines);
@@ -28,7 +28,7 @@ public static partial class OutputText
     [GeneratedRegex(@"(?:^|\n)##\s*Clarification Questions\s*\n.*?(?=\n##\s|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex RemoveSectionRx();
 
-    [GeneratedRegex(@"^(Changes|Question|Why|Lines):[ \t]*(.*?)(?=^(?:Changes|Question|Why|Lines):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(Changes|Question|Why|Lines|Options):[ \t]*(.*?)(?=^(?:Changes|Question|Why|Lines|Options):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex FieldRx();
 
     private static readonly HashSet<string> ChangeValues = ["decision", "action", "owner", "deadline", "dependency", "risk"];
@@ -56,6 +56,15 @@ public static partial class OutputText
     [GeneratedRegex(@"^\s*\d+[.)]\s*(.+?)(?=^\s*\d+[.)]\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex NumberedRx();
 
+    [GeneratedRegex(@"^Options:.*(?:\n|\z)", RegexOptions.Multiline)]
+    private static partial Regex OptionsLineRx();
+
+    /// <summary>The draft text without its Options lines. The options are for the page only.</summary>
+    public static string RemoveOptions(string text) => OptionsLineRx().Replace(Lf(text), "");
+
+    private static IReadOnlyList<string> ParseOptions(string? value) =>
+        (value ?? "").Split('|').Select(o => o.Trim()).Where(o => o.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
+
     private static string Lf(string s) => s.Replace("\r\n", "\n");
 
     public static IReadOnlyList<string> ExtractQuestions(string output) =>
@@ -70,8 +79,9 @@ public static partial class OutputText
         return ItemRx().Matches(section).Select(m => ParseItem(m.Groups["kind"].Value.ToLowerInvariant(), m.Groups["text"].Value.Trim())).ToList();
     }
 
-    private static QuestionItem ParseItem(string kind, string raw)
+    private static QuestionItem ParseItem(string kind, string rawWithOptions)
     {
+        var raw = RemoveOptions(rawWithOptions).Trim();
         var fields = FieldRx().Matches(raw).GroupBy(f => f.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value.Trim());
         if (!fields.TryGetValue("Question", out var question) || question.Length == 0)
         {
@@ -88,15 +98,16 @@ public static partial class OutputText
                 var legacyQuestion = DashLabelRx().Replace(QuotedLabelRx().Replace(ParenLabelRx().Replace(head, ""), ""), "").Trim();
                 var legacyWhy = raw[(legacy.Index + legacy.Length)..].Trim();
                 if (legacyQuestion.Length > 0)
-                    return new QuestionItem(kind, null, legacyQuestion, legacyWhy.Length == 0 ? null : legacyWhy, LineNumbers(raw), raw);
+                    return new QuestionItem(kind, null, legacyQuestion, legacyWhy.Length == 0 ? null : legacyWhy, LineNumbers(raw), raw, []);
             }
-            return new QuestionItem(kind, null, raw, null, LineNumbers(raw), raw);
+            return new QuestionItem(kind, null, raw, null, LineNumbers(raw), raw, []);
         }
         var changes = fields.GetValueOrDefault("Changes")?.ToLowerInvariant();
         var why = fields.GetValueOrDefault("Why");
+        var options = FieldRx().Matches(rawWithOptions).FirstOrDefault(f => f.Groups[1].Value == "Options")?.Groups[2].Value;
         var lines = LineNumbers(fields.GetValueOrDefault("Lines") ?? question);
         return new QuestionItem(kind, changes is not null && ChangeValues.Contains(changes) ? changes : null, question,
-            string.IsNullOrEmpty(why) ? null : why, lines, raw);
+            string.IsNullOrEmpty(why) ? null : why, lines, raw, ParseOptions(options));
     }
 
     private static IReadOnlyList<int> LineNumbers(string text) =>
