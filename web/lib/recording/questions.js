@@ -1,29 +1,29 @@
-// The questions card: a carousel of the questions Claude asks, each with its transcript lines and an answer field.
+// The questions card: one column, one open question; a press on a ready answer opens the next.
 import { viewModel, contextTranscript } from '/lib/status.js';
-import { answersPayload, contextLabel, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
+import { answersPayload, contextLabel, kindLabel, snippets, widen } from '/lib/questions.js';
 import { celebrate } from '/lib/fairy.js';
-import { html, ctxLine, swipeable } from '/lib/recording/dom.js';
+import { html, ctxLine } from '/lib/recording/dom.js';
 
-const MARKUP = `<section id="questions" class="card" hidden>
-  <div class="label-row"><h2>Questions <span class="count" id="questionCount"></span></h2><button type="button" class="info" aria-label="About Questions" popovertarget="tip-questions"><span aria-hidden="true">i</span></button></div>
+const MARKUP = `<section id="questions" class="card q-card" hidden>
+  <div class="label-row"><h2 id="questionsTitle" tabindex="-1"></h2><button type="button" class="info" aria-label="About Questions" popovertarget="tip-questions"><span aria-hidden="true">i</span></button></div>
   <p id="keptAnswers" class="muted" hidden></p>
-  <form id="answersForm">
-    <div class="carousel-head"><strong id="slideLabel"></strong><span id="dots" class="dots" aria-hidden="true"></span></div>
-    <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
-    <div id="questionList" class="carousel"></div>
-    <p class="tip" id="tip-questions" popover>Leave a field empty, or type unknown, to keep a question open.</p>
-    <p class="keys"><kbd>Ctrl+Enter</kbd> next question, saves on the last one</p>
-    <div class="actions"><button type="button" id="backSlide">Back</button><button type="button" id="nextSlide" class="primary">Next</button><button class="primary" type="submit" id="saveAnswers">Save answers and finish</button><button type="button" id="skipAnswers">Skip all</button></div>
-  </form>
+  <p class="tip" id="tip-questions" popover>Leave a question open, or press I don't know, and it stays open in the text.</p>
+  <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
+  <div id="questionList" class="q-list"></div>
+  <div class="actions q-write"><button type="button" class="primary" id="saveAnswers">Write the final version</button><span id="openText" class="muted"></span></div>
   <p id="answersStatus" role="alert"></p>
 </section>`;
+
+const UNKNOWN = 'unknown';
+const title = (left) => (left === 0 ? 'That is all I wanted to know' : left === 1 ? 'One question left' : left + ' questions for you');
+const stays = (n) => (n === 0 ? '' : n === 1 ? 'One question stays open.' : n + ' questions stay open.');
 
 export const questions = (ctx) => {
   const el = html(MARKUP);
   const $ = (id) => el.querySelector('#' + id);
   const { signal } = ctx;
   // Question and context text come from the model and the transcript: textContent only.
-  let questionCount = 0, slide = 0, current = {};
+  let list = [], answers = [], drafts = [], open = 0, current = {};
   let transcriptLines; // undefined: not fetched yet; null: the fetch failed
 
   const ctxWindow = (q) => {
@@ -35,7 +35,7 @@ export const questions = (ctx) => {
     const total = transcriptLines?.length ?? 0;
     const snips = snippets(q.lines ?? [], total);
     if (!snips.length) { // old-format draft or no transcript: the lines from /questions, fixed
-      box.append(...q.context.map((c) => ctxLine(c.line, c.text, (q.lines ?? []).includes(c.line))));
+      box.append(...(q.context ?? []).map((c) => ctxLine(c.line, c.text, (q.lines ?? []).includes(c.line))));
       return box;
     }
     for (const first of snips) {
@@ -52,28 +52,76 @@ export const questions = (ctx) => {
     }
     return box;
   };
-  const showSlide = (i, focus) => { // focus: 'input' (answer field), 'label' (arrows, swipe) or falsy
-    const count = questionCount;
-    slide = Math.max(0, Math.min(count - 1, i));
-    const st = slideState(slide, count);
-    [...$('questionList').children].forEach((q, n) => { q.hidden = n !== slide; });
-    $('slideLabel').textContent = st.label;
-    $('backSlide').disabled = !st.canBack;
-    $('nextSlide').hidden = st.isLast;
-    $('saveAnswers').hidden = !st.isLast;
-    [...$('dots').children].forEach((d, n) => { d.classList.toggle('now', n === slide); });
-    if (focus) {
-      $('slideLive').textContent = st.label;
-      if (focus === 'input') { const a = $('answer' + slide); a.focus(); a.setSelectionRange(a.value.length, a.value.length); }
-      else $('questionList').children[slide].querySelector('label').focus();
-    }
+  const value = (i) => answers[i] ?? (drafts[i]?.trim() || null); // a typed text that was not sent still counts on Write
+  const nextOpen = (from) => [...list.keys()].map((n) => (from + 1 + n) % list.length).find((n) => answers[n] == null) ?? -1;
+  const answer = (i, text) => {
+    answers[i] = text;
+    if (text !== UNKNOWN) drafts[i] = text;
+    open = nextOpen(i);
+    render(open >= 0 ? 'open' : 'write');
   };
-  const markAnswered = () => [...$('dots').children].forEach((d, n) => d.classList.toggle('done', $('answer' + n).value.trim() !== ''));
+  const row = (q, i) => {
+    const isOpen = open === i;
+    const sec = document.createElement('section');
+    sec.className = 'q-item' + (isOpen ? ' open' : '');
+    const head = sec.appendChild(document.createElement('button'));
+    head.type = 'button'; head.className = 'q-head';
+    head.setAttribute('aria-expanded', String(isOpen));
+    head.addEventListener('click', () => { open = isOpen ? -1 : i; render(isOpen ? '' : 'open'); });
+    head.appendChild(document.createElement('span')).textContent = q.text;
+    const given = head.appendChild(document.createElement('span'));
+    given.className = 'q-given';
+    if (!isOpen && answers[i] != null) given.textContent = answers[i] === UNKNOWN ? 'I don’t know' : answers[i];
+    if (!isOpen) return sec;
+    const body = sec.appendChild(document.createElement('div'));
+    body.className = 'q-body';
+    body.appendChild(document.createElement('span')).className = 'q-kind-text muted';
+    body.lastChild.textContent = kindLabel(q.kind, q.changes);
+    if (q.why) body.appendChild(document.createElement('p')).className = 'q-why-text muted';
+    if (q.why) body.lastChild.textContent = q.why;
+    const lines = body.appendChild(document.createElement('div'));
+    lines.className = 'q-lines';
+    const line = (q.lines ?? [])[0];
+    if (line) lines.appendChild(ctx.player.playButton(line, lines, $('answersStatus'), '', 'transcript'));
+    lines.appendChild(ctxWindow(q));
+    const chips = body.appendChild(document.createElement('div'));
+    chips.className = 'q-chips';
+    for (const label of [...(q.options ?? []), "I don’t know"]) {
+      const b = chips.appendChild(document.createElement('button'));
+      const v = label === "I don’t know" ? UNKNOWN : label;
+      b.type = 'button'; b.className = 'q-chip'; b.textContent = label;
+      b.setAttribute('aria-pressed', String(answers[i] === v));
+      b.addEventListener('click', () => answer(i, v));
+    }
+    const form = body.appendChild(document.createElement('form'));
+    form.className = 'q-own';
+    const input = form.appendChild(document.createElement('input'));
+    input.id = 'answer' + i; input.type = 'text'; input.placeholder = 'Or say it in your own words';
+    const lab = form.insertBefore(document.createElement('label'), input);
+    lab.className = 'vh'; lab.htmlFor = input.id; lab.textContent = 'Your answer to: ' + q.text;
+    input.value = drafts[i] ?? '';
+    input.addEventListener('input', () => { drafts[i] = input.value; });
+    const go = form.appendChild(document.createElement('button'));
+    go.type = 'submit'; go.textContent = 'Answer';
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(i, input.value.trim()); });
+    return sec;
+  };
+  const render = (focus) => { // focus: 'open' (the open question), 'write' or falsy
+    ctx.player.reset();
+    const left = answers.filter((a) => a == null).length;
+    $('questionsTitle').textContent = title(left);
+    $('openText').textContent = stays(answers.filter((a) => a == null || a === UNKNOWN).length);
+    $('questionList').replaceChildren(...list.map(row));
+    if (!focus) return;
+    $('slideLive').textContent = $('questionsTitle').textContent;
+    if (focus === 'write') $('saveAnswers').focus();
+    else el.querySelector('.q-item.open .q-chip, .q-item.open input')?.focus();
+  };
   const fill = async () => {
     const res = await ctx.get(ctx.url() + '/questions');
     if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
-    const { questions: list, keptAnswers = 0 } = await res.json();
-    $('keptAnswers').hidden = !(keptAnswers > 0 && list.length);
+    const { questions: got, keptAnswers = 0 } = await res.json();
+    $('keptAnswers').hidden = !(keptAnswers > 0 && got.length);
     $('keptAnswers').textContent = `I kept your ${keptAnswers} earlier answer${keptAnswers === 1 ? '' : 's'}.`;
     if (transcriptLines === undefined) {
       transcriptLines = null;
@@ -84,71 +132,30 @@ export const questions = (ctx) => {
         }
       } catch { transcriptLines = null; }
     }
-    questionCount = list.length;
-    $('questionCount').textContent = questionCount;
-    $('questionList').replaceChildren(...list.map((q, i) => {
-      const div = document.createElement('div');
-      div.className = 'slide';
-      const kind = div.appendChild(document.createElement('span'));
-      kind.className = 'chip tone-attn q-kind';
-      kind.textContent = kindLabel(q.kind, q.changes);
-      const label = div.appendChild(document.createElement('label'));
-      label.className = 'q-text';
-      label.htmlFor = 'answer' + i;
-      label.tabIndex = -1;
-      label.textContent = q.text;
-      if (q.why) {
-        const why = div.appendChild(document.createElement('p'));
-        why.className = 'tattle q-why';
-        why.textContent = 'Psst. ' + q.why;
-      }
-      div.appendChild(ctxWindow(q));
-      const area = div.appendChild(document.createElement('textarea'));
-      area.id = 'answer' + i;
-      area.addEventListener('input', markAnswered);
-      return div;
-    }));
-    $('dots').replaceChildren(...list.map(() => Object.assign(document.createElement('span'), { className: 'dot' })));
-    showSlide(0, false);
+    list = got; answers = got.map(() => null); drafts = got.map(() => ''); open = got.length ? 0 : -1;
+    render();
   };
   const update = async (r) => {
     current = r;
     const on = viewModel(r).showQuestions;
     el.hidden = !on;
-    if (!on || questionCount) return;
+    if (!on || list.length) return; // a live update never closes the open question or clears a text
     el.classList.add('pending'); // reserve the space for a late answer
     try { await fill(); } finally { el.classList.remove('pending'); }
   };
 
-  const send = async (answers) => {
-    $('saveAnswers').disabled = $('skipAnswers').disabled = true;
+  $('saveAnswers').addEventListener('click', async () => {
+    const btn = $('saveAnswers');
+    btn.disabled = true;
     try {
-      const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
+      const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => value(i) ?? ''))) });
       $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-      if (res.ok) { celebrate('saved', $('saveAnswers')); questionCount = 0; transcriptLines = undefined; await ctx.poll(); }
+      if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); }
     } catch {
       $('answersStatus').textContent = 'The answers were not saved. Try again.';
     } finally {
-      $('saveAnswers').disabled = $('skipAnswers').disabled = false;
+      btn.disabled = false;
     }
-  };
-  $('backSlide').addEventListener('click', () => showSlide(slide - 1, 'input'), { signal });
-  $('nextSlide').addEventListener('click', () => showSlide(slide + 1, 'input'), { signal });
-  $('answersForm').addEventListener('submit', (event) => {
-    event.preventDefault();
-    send(answersPayload([...el.querySelectorAll('#questionList textarea')].map((t) => t.value)).answers);
   }, { signal });
-  $('skipAnswers').addEventListener('click', () => send(Array(questionCount).fill(null)), { signal });
-  document.addEventListener('keydown', (e) => {
-    if (el.hidden || !questionCount) return;
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.closest?.('#questions')) {
-      e.preventDefault();
-      if (slide < questionCount - 1) showSlide(slide + 1, 'input'); else $('answersForm').requestSubmit();
-      return;
-    }
-    if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target.closest('textarea, input, select')) return;
-    showSlide(slide + (e.key === 'ArrowRight' ? 1 : -1), 'label');
-  }, { signal });
-  swipeable($('questionList'), (d) => showSlide(slide + d, 'label'), signal);
   return { el, update, destroy() {} };
 };

@@ -20,6 +20,7 @@ export const SHELL_FILES = [
   '/css/recording.css',
   '/css/who.css',
   '/lib/wave.js',
+  '/css/questions.css',
   '/manifest.webmanifest',
   '/lib/add-boot.js',
   '/lib/fairy.js',

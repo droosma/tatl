@@ -1,0 +1,25 @@
+/* The questions card: one column, one open question, the others one line with their answer. */
+.q-list { display: flex; flex-direction: column; gap: var(--s3); max-width: 760px; }
+.q-item { border: 2px solid transparent; border-radius: 20px; background: var(--surface-2); padding: var(--s1) var(--s4); }
+.q-item.open { background: var(--attn-bg); border-color: var(--bar); color: var(--attn); }
+.q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s4); width: 100%; min-height: 52px; padding: var(--s2) 0; border: 0; background: none; color: var(--text); text-align: left; font-size: var(--fs-lead); font-weight: 600; line-height: 1.35; }
+.q-head > :first-child { flex: 1 1 260px; }
+.q-given { color: var(--ok); font-size: var(--fs-body); }
+.q-body { display: flex; flex-direction: column; gap: var(--s3); padding: 2px 0 var(--s3); color: var(--text); }
+.q-body > * { margin: 0; }
+.q-kind-text { font-size: var(--fs-xs); }
+.q-lines { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s3) var(--s2) var(--s1); border-radius: 14px; background: var(--surface); }
+.q-lines .play { float: none; flex: none; margin: 0; color: var(--link); background: none; border: 0; }
+.q-lines .ctx-box { flex: 1; min-width: 0; border: 0; background: none; }
+.q-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.q-chip { min-height: var(--touch); padding: 0 18px; border-radius: 22px; font-weight: 600; background: var(--surface); }
+.q-chip[aria-pressed="true"] { border-color: var(--bar); box-shadow: inset 0 0 0 1px var(--bar); }
+.q-own { display: flex; gap: var(--s2); }
+.q-own input { flex: 1; min-width: 0; min-height: var(--touch); box-sizing: border-box; padding: 0 var(--s4); border-radius: 22px; margin: 0; }
+.q-own button { min-height: var(--touch); padding: 0 18px; border-radius: 22px; font-weight: 600; }
+.q-write { align-items: center; gap: var(--s3); margin-top: var(--s4); }
+.q-write .primary { min-height: 52px; padding: 0 26px; border-radius: 26px; font-size: 1.0625rem; }
+@media (max-width: 600px) {
+  .q-write { position: sticky; bottom: 0; padding: var(--s3) 0; background: var(--surface); }
+  .q-item { padding: var(--s1) var(--s3); }
+}
