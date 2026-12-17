@@ -1063,7 +1063,7 @@ test('Row delete ignores a Delete tap in the first 400 ms and Escape restores th
 test('Row delete on desktop: hover and Tab focus show the trash button', async () => {
   const { context, page } = await delPage({ hasTouch: false, viewport: { width: 1000, height: 800 } });
   const trash = page.getByRole('button', { name: 'Delete Weekly sync' });
-  const opacity = () => trash.evaluate((e) => getComputedStyle(e).opacity);
+  const opacity = () => trash.evaluate((e) => getComputedStyle(e.parentElement).opacity);
   await sleep(300);
   assert.equal(await opacity(), '0');
   await page.locator('li[data-id=x1] .row').hover();
@@ -1073,7 +1073,7 @@ test('Row delete on desktop: hover and Tab focus show the trash button', async (
   await page.mouse.move(0, 0);
   await page.getByRole('link', { name: 'Running one' }).focus();
   await sleep(300);
-  assert.equal(await page.getByRole('button', { name: 'Delete Running one' }).evaluate((e) => getComputedStyle(e).opacity), '1');
+  assert.equal(await page.getByRole('button', { name: 'Delete Running one' }).evaluate((e) => getComputedStyle(e.parentElement).opacity), '1');
   await context.close();
 });
 
