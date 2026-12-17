@@ -28,7 +28,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
   assert.equal(await page.getByText('Signed in as').count(), 1, 'only inside the menu');
-  assert.equal(await page.locator('p.meta').innerText(), '', 'no Signed in as meta line');
+  assert.equal(await page.locator('p#user').innerText(), '', 'no Signed in as meta line');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.chip').innerText(), 'Queued');
@@ -1747,7 +1747,7 @@ test('select two rows, add a tag and an attendee in one dialog; old labels stay,
 });
 
 test('a press on a row in selection mode does not navigate; after Done it does', async () => {
-  const { context, page } = await signedIn();
+  const { context, page } = await signedIn({ viewport: { width: 1100, height: 800 } }); // a wide screen opens the pane instead
   await bulkPage(page);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
@@ -1758,6 +1758,18 @@ test('a press on a row in selection mode does not navigate; after Done it does',
   assert.equal(await page.locator('#bulkBar').isHidden(), true);
   await page.getByRole('link', { name: 'Alpha' }).click();
   await page.waitForURL('**/recording.html?id=a');
+  await context.close();
+});
+
+test('a press on a Done row in selection mode does not open the pane on a wide screen', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  await bulkPage(page);
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#selectButton').click();
+  await page.getByText('Alpha').click();
+  assert.equal(new URL(page.url()).search, '');
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
   await context.close();
 });
 

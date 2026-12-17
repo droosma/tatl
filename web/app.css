@@ -302,6 +302,10 @@ button:disabled { opacity: .6; cursor: default; }
   .pane-head p { margin: var(--s1) 0 var(--s3); }
   .pane-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
+  /* the global td, th and a rules are made for the tables and links of the pages: keep the output as plain text */
+  .pane-body table, .pane-body td:nth-child(n), .pane-body th { font: inherit; color: inherit; white-space: normal; }
+  .pane-body th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+  .pane-body a { display: inline; min-width: 0; min-height: 0; }
   .pane-body ul, .pane-body ol { margin: var(--s2) 0; padding-left: 1.5rem; }
   .pane-body ul { list-style: disc; }
   .pane-body ol { list-style: decimal; }
