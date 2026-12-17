@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from './speakers.js';
+import { excerptState, namesPayload, suggestChoices, nextVoice, NOT_ATTENDEE } from './speakers.js';
 
 test('namesPayload maps "Not an attendee" to null', () => {
   assert.deepEqual(namesPayload({ 'Guest-1': 'Ann', 'Guest-2': NOT_ATTENDEE }), { names: { 'Guest-1': 'Ann', 'Guest-2': null } });
@@ -23,4 +23,11 @@ test('suggestChoices', () => {
   assert.deepEqual(suggestChoices([L('G1', null, 'A'), L('G2')], AB, {}), { G1: 'A', G2: 'B' });
   assert.deepEqual(suggestChoices([L('G1'), L('G2')], AB, { G1: NOT_ATTENDEE }), { G1: NOT_ATTENDEE, G2: 'A' });
   assert.deepEqual(suggestChoices([L('G1', 'A'), L('G2', 'B'), L('G3', 'A')], AB, { G1: 'A', G2: 'B' }), { G1: 'A', G2: 'B', G3: 'A' });
+});
+
+test('nextVoice: the next voice without your choice; none after the last', () => {
+  const labels = [{ label: 'G1' }, { label: 'G2', saved: 'Bob' }, { label: 'G3' }];
+  assert.equal(nextVoice(labels, {}, 0), 2, 'skips a saved name');
+  assert.equal(nextVoice(labels, { G3: 'Ann' }, 0), -1);
+  assert.equal(nextVoice(labels, {}, 2), -1);
 });

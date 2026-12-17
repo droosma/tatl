@@ -9,7 +9,7 @@ export function playback(ctx) {
   const rest = (b) => {
     b.removeAttribute('aria-busy');
     b.className = b.dataset.voice ? 'play voice' : 'play';
-    b.replaceChildren(glyph('play'), ...(b.dataset.voice ? ['Play voice'] : []));
+    b.replaceChildren(glyph('play'));
     b.setAttribute('aria-label', b.dataset.voice ? 'Play voice of ' + b.dataset.voice : 'Play line ' + b.dataset.line);
   };
   audio.addEventListener('ended', () => playing && rest(playing), { signal: ctx.signal });
@@ -17,7 +17,7 @@ export function playback(ctx) {
   // The buttons were replaced: stop the sound and forget the button.
   const reset = () => { playing = null; player.stop(); };
   ctx.signal.addEventListener('abort', () => { player.stop(); audio.removeAttribute('src'); audio.load(); }, { once: true });
-  const playButton = (line, scope, status, voice = '', purpose = 'speakers') => {
+  const playButton = (line, scope, status, voice = '', purpose = 'speakers', onPlaying = () => {}) => {
     const b = button('', async () => {
       if (playing === b) { player.stop(); rest(b); playing = null; return; }
       if (playing) rest(playing);
@@ -27,7 +27,7 @@ export function playback(ctx) {
       status.textContent = '';
       const result = await player.play({ recordingId: ctx.id(), purpose, line });
       if (result === 'stopped') return;
-      if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); return; }
+      if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); onPlaying(); return; }
       rest(b); playing = null;
       if (result === 'unavailable') scope.classList.add('no-clips'); else status.textContent = 'The clip did not play. Try again.';
     }, 'play');

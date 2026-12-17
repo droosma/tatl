@@ -1377,12 +1377,13 @@ const clipPage = async (postStatus) => {
   await page.route('**/api/recordings/s1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: postStatus, body: '' }); });
   await page.route('**/api/recordings/s1/clips/speakers/*', (route) => new Promise((r) => setTimeout(r, 700)).then(() => route.fulfill({ status: 200, contentType: 'audio/wav', body: 'x' })));
   await page.goto(`${base}/recording.html?id=s1`);
-  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 2' }).waitFor();
+  await page.locator('.who-card.active').waitFor();
   return { context, page, posts };
 };
 
 test('speaker excerpt play button requests the clip, waits, then plays', async () => {
   const { context, page, posts } = await clipPage(202);
+  await page.getByText('Other parts').first().click();
   const btn = page.getByRole('button', { name: 'Play line 2' });
   const box = await btn.boundingBox();
   assert.deepEqual([box.width, box.height], [44, 44]);
@@ -1394,58 +1395,8 @@ test('speaker excerpt play button requests the clip, waits, then plays', async (
   await context.close();
 });
 
-test('Play voice is the first control, plays a cut sample at once and is hidden without a sample', async () => {
-  const { context, page, posts } = await clipPage(200);
-  const voice = page.getByRole('button', { name: 'Play voice of Guest-1' });
-  assert.equal(await voice.innerText(), 'Play voice');
-  assert.equal(await page.locator('.slide:not([hidden]) button, .slide:not([hidden]) select').first().getAttribute('aria-label'), 'Play voice of Guest-1');
-  if (process.env.E2E_SHOTS) {
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.screenshot({ path: `${process.env.E2E_SHOTS}/voice-phone-dark.png`, fullPage: true });
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.screenshot({ path: `${process.env.E2E_SHOTS}/voice-1280-light.png`, fullPage: true });
-  }
-  await voice.click();
-  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
-  assert.deepEqual(posts, [{ purpose: 'speakers', line: 3 }]);
-  assert.match(await page.evaluate(() => window.__played), /\/clips\/speakers\/3$/);
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: /Play voice/ }).count(), 0);
-  await context.close();
-});
-
-const sampleStops = async (leave, postStatus = 200) => {
-  const { context, page } = await clipPage(postStatus);
-  const voice = page.getByRole('button', { name: 'Play voice of Guest-1' });
-  await voice.click();
-  if (postStatus === 200) await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
-  const before = await page.evaluate(() => window.__pauses);
-  const shot = (n) => process.env.E2E_SHOTS && leave.name === 'next' && page.screenshot({ path: `${process.env.E2E_SHOTS}/p439-${n}.png` });
-  await shot(1);
-  await leave(page);
-  await shot(2);
-  assert.ok(await page.evaluate(() => window.__pauses) > before, 'the audio is paused');
-  return { context, page, voice };
-};
-
-for (const [name, leave] of [
-  ['Next', function next(page) { return page.getByRole('button', { name: 'Next', exact: true }).click(); }],
-  ['Ctrl+Enter', async (page) => { await page.locator('.slide:not([hidden]) select').focus(); await page.keyboard.press('Control+Enter'); }],
-]) {
-  test(`the voice sample stops and rests on ${name}`, async () => {
-    const { context, page, voice } = await sampleStops(leave);
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    if (process.env.E2E_SHOTS && name === 'Next') await page.screenshot({ path: `${process.env.E2E_SHOTS}/p439-3.png` });
-    assert.equal(await voice.innerText(), 'Play voice');
-    assert.equal(await voice.getAttribute('aria-busy'), null);
-    await context.close();
-  });
-}
-
 test('the voice sample stops on Skip and Save before the request goes out', async () => {
-  for (const label of ['Skip', 'Save names and finish']) {
+  for (const label of ['Go on without names', 'Save 2 names']) {
     const { context, page } = await clipPage(200);
     let paused = null;
     await page.route('**/api/recordings/s1/speakers/**', (route) => { page.evaluate(() => window.__pauses).then((n) => { paused = n; route.abort(); }); });
@@ -1453,126 +1404,18 @@ test('the voice sample stops on Skip and Save before the request goes out', asyn
     await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
     await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
     const before = await page.evaluate(() => window.__pauses);
-    if (label !== 'Skip') await page.getByRole('button', { name: 'Next', exact: true }).click();
-    const mid = await page.evaluate(() => window.__pauses);
     await page.getByRole('button', { name: label, exact: true }).click();
     await page.getByText('The names were not saved.').waitFor();
-    assert.ok(paused > (label === 'Skip' ? before : mid - 1), `${label}: paused before the request`);
+    assert.ok(paused > before, `${label}: paused before the request`);
     await context.close();
   }
 });
 
-test('a sample that still loads does not start after Next', async () => {
-  const { context, page } = await clipPage(202);
-  await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
-  await page.locator('.play[aria-busy="true"]').waitFor();
-  await page.evaluate(() => { window.__played = null; });
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.waitForTimeout(1800);
-  assert.equal(await page.evaluate(() => window.__played), null);
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Play voice of Guest-1' }).innerText(), 'Play voice');
-  await context.close();
-});
-
-test('changing the attendee does not stop the voice sample', async () => {
-  const { context, page } = await clipPage(200);
-  await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
-  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
-  const before = await page.evaluate(() => window.__pauses);
-  await page.locator('.slide:not([hidden]) select').selectOption('Bob');
-  assert.equal(await page.evaluate(() => window.__pauses), before);
-  await page.getByRole('button', { name: 'Stop line 3' }).waitFor();
-  await context.close();
-});
-
 test('a 409 on the clip request hides the play buttons', async () => {
   const { context, page } = await clipPage(409);
-  await page.getByRole('button', { name: 'Play line 2' }).click();
+  await page.getByRole('button', { name: 'Play voice of Guest-1' }).click();
   await page.locator('.play').first().waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.play:visible').count(), 0);
-  await context.close();
-});
-
-test('AwaitingSpeakers shows the carousel and calls the speakers API', async () => {
-  const { context, page } = await signedIn();
-  await page.setViewportSize({ width: 390, height: 800 });
-  const posts = [];
-  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
-  await page.route('**/api/recordings/s1/speakers', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: SPEAKERS });
-    posts.push(['names', route.request().postDataJSON()]);
-    route.fulfill({ status: 200, body: '' });
-  });
-  await page.route('**/api/recordings/s1/speakers/excerpts?**', (route) => route.fulfill({ json: { excerpts: [ex(9)], hasMore: false } }));
-  await page.route('**/api/recordings/s1/speakers/ask', (route) => { posts.push(['ask', route.request().postDataJSON()]); route.fulfill({ status: 202, body: '' }); });
-  await page.route('**/api/recordings/s1/speakers/skip', (route) => { posts.push(['skip']); route.fulfill({ status: 200, body: '' }); });
-  await page.goto(`${base}/recording.html?id=s1`);
-  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 2' }).waitFor();
-  assert.equal(await page.locator('#labelDots .dot').count(), 2);
-  assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Ann');
-  assert.equal(await page.getByText('Greets the team').isVisible(), false, 'reason hidden until the info button opens it');
-  await page.getByRole('button', { name: 'Why Claude chose this name for Guest-1' }).click();
-  await page.getByText('Greets the team').waitFor();
-  const [ib, tb] = await Promise.all([page.locator('.slide:not([hidden]) .info').boundingBox(), page.locator('#tip-who-0').boundingBox()]);
-  assert.ok(Math.abs(tb.y - (ib.y + ib.height)) < 40 && tb.x < ib.x + 300, 'popover next to its button');
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#labelList b').count(), 0, 'text only');
-  assert.equal(await page.locator('.ctx-line.ref').first().innerText().then((t) => t.includes('said <b>2</b>')), true);
-  await page.getByText('Excerpt 1 of 2').waitFor();
-  await page.getByRole('button', { name: 'Next excerpt' }).click();
-  await page.getByText('Excerpt 2 of 2').waitFor();
-  assert.equal(await page.locator('.slide:not([hidden]) .pager .count').innerText(), '2 / 2');
-  await page.getByRole('button', { name: 'More excerpts' }).click();
-  await page.getByText('Excerpt 2 of 3').waitFor();
-  assert.equal(await page.locator('.slide:not([hidden]) .pager .count').innerText(), '2 / 3', 'total grows after More');
-  const [sel, askBox] = await Promise.all([page.locator('.slide:not([hidden]) select').boundingBox(), page.getByRole('button', { name: 'Ask Claude again' }).boundingBox()]);
-  assert.ok(Math.abs(sel.y - askBox.y) < 8 && askBox.width === 44 && askBox.height === 44, 'select and Ask share one row');
-  await page.getByRole('button', { name: 'Ask Claude again' }).click();
-  await page.getByRole('button', { name: 'Asking Claude…' }).waitFor();
-  assert.equal(await page.locator('#speakersStatus').innerText(), 'Asking Claude…');
-  assert.equal(await page.evaluate(() => { const s = document.querySelector('.slide:not([hidden])'); const w = s.getBoundingClientRect().width; return [...s.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > w + 1).length; }), 0, 'nothing wider than the card');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 2' }).waitFor();
-  assert.equal(await page.locator('#labelDots .dot.done').count(), 2, 'Next confirms speaker 1; speaker 2 is saved');
-  assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
-  assert.equal(posts.filter((p) => p[0] === 'names').length, 0, 'nothing sent before the last slide');
-  await page.getByRole('button', { name: 'Save names and finish' }).click();
-  await page.getByRole('button', { name: 'Skip' }).click();
-  await page.waitForFunction(() => document.getElementById('skipNames') && !document.getElementById('skipNames').disabled);
-  assert.deepEqual(posts, [['ask', { label: 'Guest-1', lines: [2, 5, 9] }], ['names', { names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob' } }], ['skip']]);
-  await context.close();
-});
-
-test('Speakers: choosing A on slide 1 pre-selects B on slide 2; keys and Ctrl+Enter', async () => {
-  const { context, page } = await signedIn();
-  const posts = [];
-  const labels = ['Guest-1', 'Guest-2', 'Guest-3'].map((label) => ({ label, proposal: { attendee: 'Ann', reason: 'r ' + label }, saved: null, excerpts: [], hasMore: false }));
-  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
-  await page.route('**/api/recordings/s1/speakers', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { attendees: ['Ann', 'Bob'], asking: null, labels } });
-    posts.push(route.request().postDataJSON());
-    route.fulfill({ status: 200, body: '' });
-  });
-  await page.goto(`${base}/recording.html?id=s1`);
-  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
-  await page.getByLabel('Who is Guest-1?').focus();
-  await page.keyboard.press('ArrowRight'); // the select takes the key: it picks Bob, the slide stays
-  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 3' }).waitFor();
-  assert.equal(await page.getByLabel('Who is Guest-1?').inputValue(), 'Bob');
-  await page.getByLabel('Who is Guest-1?').selectOption('Ann');
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#labelTitle', { hasText: 'Speaker 2 of 3' }).waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.id), await page.getByLabel('Who is Guest-2?').getAttribute('id'));
-  assert.equal(await page.getByLabel('Who is Guest-2?').inputValue(), 'Bob');
-  assert.equal(await page.getByLabel('Who is Guest-3?', { includeHidden: true }).inputValue(), 'Ann');
-  await page.keyboard.press('Control+Enter');
-  await page.locator('#labelTitle', { hasText: 'Speaker 3 of 3' }).waitFor();
-  await page.getByRole('button', { name: 'Save names and finish' }).waitFor();
-  await page.keyboard.press('Control+Enter');
-  await page.waitForFunction(() => document.getElementById('saveNames'));
-  await page.waitForTimeout(300);
-  assert.deepEqual(posts, [{ names: { 'Guest-1': 'Ann', 'Guest-2': 'Bob', 'Guest-3': 'Ann' } }]);
   await context.close();
 });
 

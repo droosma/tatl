@@ -24,3 +24,6 @@ export function suggestChoices(labels, attendees, setByYou) {
   }
   return out;
 }
+
+/** The next voice after `from` that you did not name yet (a saved name counts as named), or -1. */
+export const nextVoice = (labels, setByYou, from) => labels.findIndex((l, i) => i > from && !(l.label in setByYou) && !l.saved);
