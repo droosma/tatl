@@ -17,11 +17,24 @@ public static class TypeTry
 /// <summary>Writes the draft of a finished recording with the type text of the request. Skips the audit and the questions. Never touches the output, the state or the step records.</summary>
 public sealed class TypeTryHandler(ClaudeCall claude, IClaudeConnectionStore tokens, IStepSettingsStore settings, IArtifactStore artifacts, IRecordingRepository recordings) : ISideRequestHandler
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(4); // under the 5 minute lease of SideRequestWorker
+    // One limit for the whole trial, under the 5 minute lease of SideRequestWorker: a second loop must not lease a request that still runs.
+    public TimeSpan Limit { get; init; } = TimeSpan.FromMinutes(4);
 
     public string Kind => TypeTry.Kind;
 
     public async Task Handle(SideRequest request, Recording recording, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Limit);
+        try { await Run(request, recording, limit.Token); }
+        // The worker stops: ct is cancelled and the exception goes on. Else the limit ended the trial.
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new PipelineFailure(FailureCode.ClaudeUnavailable, "The trial took longer than its time limit.");
+        }
+    }
+
+    private async Task Run(SideRequest request, Recording recording, CancellationToken ct)
     {
         var tenant = recording.Tenant;
         var ctx = new StepContext(recording, artifacts, ct);
@@ -31,18 +44,19 @@ public sealed class TypeTryHandler(ClaudeCall claude, IClaudeConnectionStore tok
         var token = await tokens.Get(tenant, ct) is null ? null : await tokens.UnprotectToken(tenant, ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
         var model = (await settings.Get(tenant, PipelineSteps.Output, ct)).Model;
-        Task<ModelReply> Ask(string system, string req, string stdin) => claude.Ask("type-try", system, req, model, stdin, token, Timeout, ct);
-
-        var (inputName, bytes) = await TranscriptChain.Latest(ctx, settings);
-        var chunks = TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(bytes)), OutputText.ExtractionChunkChars, OutputText.ChunkOverlapLines);
+        Task<ModelReply> Ask(string system, string req, string stdin) => claude.Ask("type-try", system, req, model, stdin, token, Limit, ct);
         var subject = OutputStep.Header(recording);
 
-        // The stored ledgers are valid when the fingerprint of the stored type text, model and transcript still matches. Else they are made again and kept in memory only.
-        var state = await StepArtifacts.LoadState<OutputState>(ctx, OutputStep.StateArtifact, s => s.Ledgers is not null && s.Ledgers.Count == chunks.Count);
-        var storedType = Encoding.UTF8.GetString(await StepArtifacts.TryRead(ctx, OutputStep.TypeArtifact) ?? []);
-        List<string> ledgers = state is not null && state.Fingerprint == OutputStep.ComputeFingerprint(inputName, bytes, model, storedType, state.PairsKey ?? "")
-            ? [.. state.Ledgers] : [];
-        for (var i = ledgers.Count; i < chunks.Count; i++) ledgers.Add(await OutputStep.ExtractLedger(chunks[i], subject, Ask));
+        // Stored ledgers are used as they are, whatever their fingerprint: a trial shows the form of the text, and a small edit of the transcript does not matter.
+        // Without ledgers they are made in memory and not stored.
+        var ledgers = (await StepArtifacts.LoadState<OutputState>(ctx, OutputStep.StateArtifact, s => s.Ledgers is { Count: > 0 }))?.Ledgers;
+        if (ledgers is null)
+        {
+            var (_, bytes) = await TranscriptChain.Latest(ctx, settings);
+            ledgers = [];
+            foreach (var chunk in TranscriptCorrection.Split(TranscriptCorrection.Number(Encoding.UTF8.GetString(bytes)), OutputText.ExtractionChunkChars, OutputText.ChunkOverlapLines))
+                ledgers.Add(await OutputStep.ExtractLedger(chunk, subject, Ask));
+        }
 
         var pairs = await AnswerPairs.Read(ctx);
         var combined = string.Join("\n\n---\n\n", ledgers.Select((l, i) => $"## Fact Ledger {i + 1}\n\n{l}"));
