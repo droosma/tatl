@@ -247,6 +247,7 @@ How Tatl reads the vault is open:
 - Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while the state is `Writing`. Without one it reads `Writing <type name>`. The seeded `Meeting` type has "Summarizing".
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
 - Transcript with names: built as `transcript.named.txt` (the corrected transcript with `Guest-N` labels mapped to names, #237 audit). The file name `transcript.md` is not used. The task page offers it first as "Download corrected transcript", then `transcript.corrected.txt` as "Download without names", else the raw and corrected files.
+- **Decided (owner, 2026-12-17):** reading pane. At 1280 px and wider the home page shows the output of one Done recording as formatted text, next to the list (`web/lib/reading-pane.js`, `?open=<id>` in the URL). The server renders it: `GET /api/recordings/{id}/output-view` returns an HTML fragment (`no-store`, 404 without an output). Markdig with raw HTML off, pipe tables and task lists, no Claude call. Links allow `http`, `https` and `mailto` only, open in a new tab with `noopener noreferrer`. Images show as their alt text. Headings start at `h3`. The page puts the fragment in one element with `innerHTML`, and the CSP stays `default-src 'self'`. Below 1280 px nothing changes.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
 
 ## Identity, tenancy and Azure access

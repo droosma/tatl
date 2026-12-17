@@ -106,6 +106,24 @@ public class OutputHtmlTests : IDisposable
     }
 
     [Fact]
+    public async Task Output_view_is_html_for_output_and_legacy_summary_and_404_otherwise()
+    {
+        var r = Add();
+        var client = await SignedIn("1");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/recordings/{r.Id}/output-view")).StatusCode);
+        await Put(r, "summary.md", "# Legacy");
+        var response = await client.GetAsync($"/api/recordings/{r.Id}/output-view");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
+        Assert.Contains("<h3>Legacy</h3>", await response.Content.ReadAsStringAsync());
+        await Put(r, "output.md", "# New");
+        Assert.Contains("<h3>New</h3>", await (await client.GetAsync($"/api/recordings/{r.Id}/output-view")).Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).GetAsync($"/api/recordings/{r.Id}/output-view")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/recordings/{Guid.NewGuid()}/output-view")).StatusCode);
+    }
+
+    [Fact]
     public async Task View_reports_the_five_statuses()
     {
         var r = Add();
