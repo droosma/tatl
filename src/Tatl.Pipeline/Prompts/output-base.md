@@ -81,7 +81,7 @@ Every clarification question must be answerable without opening the transcript. 
 - `Lines:` the 1 to 3 transcript lines that show the problem, for example L0042, L0108.
 - `Options:` optional, after `Lines:`. Two or three short answers, at most about 6 words each, split by ` | `, in the transcript language. Each is a complete answer that the transcript supports. Do not write "I don't know" or "other". If there are no good options, leave the line out.
 
-`[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines` only. Keep the field names in English. Write the field values in the transcript language.
+`[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines`, and may also have `Options`. Keep the field names in English. Write the field values in the transcript language.
 
 Never ask a context-free question such as "What does X refer to (L0067)?"
 
