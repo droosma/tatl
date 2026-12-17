@@ -145,6 +145,95 @@ test('Save sends the text after the label, shows Edited and the outdated notice'
   await context.close();
 });
 
+// One line, a PUT that answers as the test says, and a recording whose state the test can change.
+const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 }, live = false) => {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const s = { state, outdated: false, edited: false, puts: 0, retries: 0 };
+  if (live) await page.routeWebSocket('**/api/live', (ws) => { s.live = ws; });
+  await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, state: s.state, outputOutdated: s.outdated } }));
+  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: {
+    canEdit: !['Queued', 'Finalizing'].includes(s.state), skipped: [],
+    changes: [{ line: 1, before: 'Tatle', after: s.edited ? 'Tatl is great' : 'Tatl', claudeAfter: 'Tatl', edit: s.edited ? 'edited' : null }] } }));
+  await page.route('**/api/recordings/t1/corrections/1', async (route) => {
+    s.puts++;
+    await new Promise((r) => setTimeout(r, 150));
+    if (put === 'abort') return route.abort();
+    if (put === 200 || put === 204) { s.edited = true; s.outdated = true; }
+    await route.fulfill({ status: put });
+  });
+  await page.route('**/api/recordings/t1/retry', (route) => { s.retries++; return route.fulfill({ status: 204 }); });
+  await page.goto(`${base}/recording.html?id=t1`);
+  await page.locator('#corrections summary').click();
+  return { context, page, s };
+};
+const typeAndSave = async (page, text) => {
+  await page.getByRole('button', { name: 'Edit line 1' }).click();
+  await page.getByRole('textbox', { name: 'Line 1 after text' }).fill(text);
+  await page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true }).click();
+};
+
+test('A save that works says Saved. in the row and offers Write output again at the table', async () => {
+  const { context, page, s } = await saving(204);
+  await typeAndSave(page, 'Tatl is great');
+  const row = page.locator('#correctionTable tbody tr').first();
+  await row.getByText('Saved.').waitFor();
+  assert.equal(await row.locator('.mark').count(), 1);
+  assert.equal(await page.locator('#correctionNoteText').textContent(), 'The transcript is updated. The output still has the old text.');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/saved-phone.png` });
+  await page.locator('#rewrite').click();
+  await page.waitForTimeout(200);
+  assert.equal(s.retries, 1);
+  await context.close();
+});
+
+test('A refused save keeps the form and the text and gives the reason in the row', async () => {
+  const { context, page } = await saving(409);
+  await typeAndSave(page, 'My fix');
+  const msg = page.locator('#correctionTable [role=alert]');
+  await msg.waitFor();
+  assert.equal(await msg.textContent(), 'Not saved. I am working on this recording. Try again when I am done.');
+  assert.equal(await page.getByRole('textbox', { name: 'Line 1 after text' }).inputValue(), 'My fix');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/refused-phone.png` });
+  await context.close();
+});
+
+test('A failed request without a response says Try again', async () => {
+  const { context, page } = await saving('abort');
+  await typeAndSave(page, 'My fix');
+  await page.locator('#correctionTable [role=alert]').waitFor();
+  assert.equal(await page.locator('#correctionTable [role=alert]').textContent(), 'Not saved. Try again.');
+  assert.equal(await page.getByRole('textbox', { name: 'Line 1 after text' }).inputValue(), 'My fix');
+  assert.equal(await page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true }).isEnabled(), true);
+  await context.close();
+});
+
+test('Two fast presses on Save send one request', async () => {
+  const { context, page, s } = await saving(204);
+  await page.getByRole('button', { name: 'Edit line 1' }).click();
+  await page.getByRole('textbox', { name: 'Line 1 after text' }).fill('Fast');
+  const save = page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true });
+  await save.evaluate((b) => { b.click(); b.click(); });
+  await page.getByText('Saved.').waitFor();
+  assert.equal(s.puts, 1);
+  await context.close();
+});
+
+test('While Tatl works the pencils are disabled with a reason, and enable when the state changes', async () => {
+  const { context, page, s } = await saving(204, 'Queued', undefined, true);
+  const pencil = page.getByRole('button', { name: 'Edit line 1' });
+  assert.equal(await pencil.isDisabled(), true);
+  assert.equal(await page.locator('#correctionNoteText').textContent(), 'I am working on this recording. You can edit when I am done.');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/queued-phone.png` });
+  s.state = 'Done';
+  s.live.send(JSON.stringify({ type: 'state', id: 't1' })); // the server pushes a state change
+  await pencil.waitFor();
+  await page.waitForFunction(() => !document.querySelector('.edit-btn').disabled, null, { timeout: 15000 });
+  assert.equal(await page.locator('#correctionNote').isHidden(), true);
+  await context.close();
+});
+
 test('Use original sends revert, Undo my edit sends DELETE, Escape sends nothing', async () => {
   const { context, page, calls } = await editable({ width: 390, height: 844 });
   await page.locator('#corrections summary').click();

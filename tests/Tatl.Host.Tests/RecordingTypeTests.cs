@@ -298,6 +298,18 @@ public class RecordingTypeTests : IDisposable
         Assert.False(files.ContainsKey("transcript.edits.json"));
     }
 
+    [Theory]
+    [InlineData(RecordingState.Queued, false)]
+    [InlineData(RecordingState.Finalizing, false)]
+    [InlineData(RecordingState.Done, true)]
+    [InlineData(RecordingState.AwaitingAnswers, true)]
+    public async Task Get_corrections_says_if_the_recording_can_be_edited(RecordingState state, bool canEdit)
+    {
+        var r = AddCorrected(state);
+        var client = await SignedIn();
+        Assert.Equal(canEdit, (await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}/corrections")).GetProperty("canEdit").GetBoolean());
+    }
+
     private const string Draft = "# Notes\n\n## Transcript Quality Review\n\nHeard: helo\nLikely: hello\nLines: L0002\n\nHeard: byee\nLikely: bye\nLines: L0003\n";
 
     [Fact]

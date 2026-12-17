@@ -134,7 +134,7 @@ const renderStatus = (r) => {
   }
   $('reopenSpeakers').hidden = !(r.state === 'Done' && r.speakersDone);
   $('outdated').hidden = !(r.state === 'Done' && r.outputOutdated);
-  showCorrections(vm.showCorrectedDownload);
+  showCorrections(vm.showCorrectedDownload, r);
   $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
   const html = htmlOutputView(r);
@@ -163,40 +163,71 @@ const renderStatus = (r) => {
 // Cells use textContent only: the text comes from the model.
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
 const actionBtn = (text, onClick, cls) => Object.assign(el('button', text, cls), { type: 'button', onclick: onClick });
-const saveEdit = async (r, method, body, btn) => {
-  $('correctionError').textContent = '';
+let canEditNow = true, saving = false, saved = null;
+const setEditable = () => {
+  for (const b of $('correctionTable').querySelectorAll('[data-needs-edit]')) b.disabled = !canEditNow;
+};
+const needsEdit = (b) => { b.dataset.needsEdit = '1'; return b; };
+const rowMsg = (td, text, cls) => {
+  td.querySelector('.edit-msg')?.remove();
+  if (text) td.append(Object.assign(el('span', text, `edit-msg ${cls}`), cls === 'err' ? { role: 'alert' } : { role: 'status' }));
+};
+const saveEdit = async (r, method, body, btn, td) => {
+  if (saving) return; // a second press must not send a second request
+  saving = true; saved = null;
+  rowMsg(td, '');
+  btn?.setAttribute('aria-busy', 'true');
+  if (btn) btn.disabled = true;
   const path = `${url()}/corrections/${r.line}${method === 'DELETE' ? '/edit' : ''}`;
-  const res = await fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  if (!res.ok) { $('correctionError').textContent = 'The edit was not saved.'; return; }
-  if (btn) celebrate('saved', btn);
-  $('correctionTable').querySelector('.edit-form')?.remove();
-  await poll(); // refreshes the table and the outdated-output notice; no Claude call
+  try {
+    const res = await fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    if (!res.ok) { rowMsg(td, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
+    if (btn) celebrate('saved', btn);
+    saved = { line: r.line, doubt: !!r.doubt };
+    $('correctionTable').querySelector('.edit-form')?.remove();
+    await poll(); // refreshes the table and the outdated-output notice; no Claude call
+  } catch {
+    rowMsg(td, 'Not saved. Try again.', 'err');
+  } finally {
+    saving = false;
+    btn?.removeAttribute('aria-busy');
+    if (btn) btn.disabled = !canEditNow;
+  }
 };
 const editCell = (td, r) => {
   const { text } = splitLine(r.after);
   const input = Object.assign(document.createElement('input'), { value: text, ariaLabel: `Line ${r.line} after text` });
-  const save = () => { const v = input.value.trim(); if (v) saveEdit(r, 'PUT', { after: joinLine(r.after, v) }, saveBtn); };
+  const save = () => { const v = input.value.trim(); if (v) saveEdit(r, 'PUT', { after: joinLine(r.after, v) }, saveBtn, td); };
   const cancel = () => renderCells(td, r);
-  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') cancel(); };
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (canEditNow) save(); } else if (e.key === 'Escape') cancel(); };
   const form = el('div', '', 'edit-form');
-  const saveBtn = actionBtn('Save', save, 'primary');
+  const saveBtn = needsEdit(actionBtn('Save', save, 'primary'));
   form.append(input, saveBtn, actionBtn('Cancel', cancel));
-  if (!r.doubt) form.append(actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true }))); // a doubt has no Claude change to go back to
-  if (r.edit) form.append(actionBtn('Undo my edit', () => saveEdit(r, 'DELETE')));
+  if (!r.doubt) form.append(needsEdit(actionBtn('Use original', () => saveEdit(r, 'PUT', { revert: true }, null, td)))); // a doubt has no Claude change to go back to
+  if (r.edit) form.append(needsEdit(actionBtn('Undo my edit', () => saveEdit(r, 'DELETE', null, null, td))));
   td.replaceChildren(form);
+  setEditable();
   input.focus();
 };
 const renderCells = (td, r) => {
   td.replaceChildren(r.note ?? r.after);
   if (r.mark) td.append(el('span', r.mark, 'mark'));
-  if (r.doubt && r.edit) td.append(actionBtn('Undo', () => saveEdit(r, 'DELETE')));
+  if (r.doubt && r.edit) td.append(needsEdit(actionBtn('Undo', () => saveEdit(r, 'DELETE', null, null, td))));
+  if (saved && saved.line === r.line && saved.doubt === !!r.doubt) rowMsg(td, 'Saved.', 'ok');
 };
-const showCorrections = async (available) => {
+const showCorrections = async (available, rec) => {
   $('corrections').hidden = !available;
-  if (!available || $('correctionTable').querySelector('.edit-form')) return; // a refresh must not wipe an open edit
+  if (!available) return;
   const res = await fetch(url() + '/corrections');
   if (!res.ok) return;
   const file = await res.json();
+  canEditNow = file.canEdit !== false;
+  const outdated = rec?.state === 'Done' && rec.outputOutdated === true;
+  $('correctionNote').hidden = canEditNow && !outdated;
+  $('correctionNoteText').textContent = !canEditNow ? 'I am working on this recording. You can edit when I am done.' : outdated ? 'The transcript is updated. The output still has the old text.' : '';
+  $('rewrite').hidden = !(canEditNow && outdated);
+  setEditable();
+  if ($('correctionTable').querySelector('.edit-form')) return; // a refresh must not wipe an open edit
   const { rows: changes, gapsText } = correctionRows(file);
   const doubts = doubtRows(file.doubts).map((d) => ({
     ...d, doubt: true, edit: d.state === 'fixed' ? 'edited' : null, mark: d.state === 'fixed' ? 'Fixed by you' : 'Not fixed',
@@ -213,13 +244,14 @@ const showCorrections = async (available) => {
     tr.append(el('td', r.line ?? ''), el('td', r.before));
     const after = tr.appendChild(document.createElement('td'));
     renderCells(after, r);
-    const pencil = actionBtn('', () => editCell(after, r), 'edit-btn');
+    const pencil = needsEdit(actionBtn('', () => editCell(after, r), 'edit-btn'));
     pencil.ariaLabel = `Edit line ${r.line}`;
     pencil.append(el('span', '', 'glyph g-edit'));
     pencil.firstChild.setAttribute('aria-hidden', 'true');
-    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.line == null ? [] : [playButton(r.line, 'corrections', $('corrections'), $('correctionError'))]), ...(r.canEdit === false ? [] : [pencil]));
+    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.line == null ? [] : [playButton(r.line, 'corrections', $('corrections'), $('clipError'))]), ...(r.canEdit === false ? [] : [pencil]));
     return tr;
   }));
+  setEditable();
 };
 // Question and context text come from the model and the transcript: textContent only.
 let questionCount = 0;
@@ -586,6 +618,7 @@ $('accept').addEventListener('click', async () => {
     $('accept').disabled = false;
   }
 });
+$('rewrite').addEventListener('click', () => $('retry').click()); // same handler and confirm as Retry
 $('retry').addEventListener('click', async () => {
   if (retryConfirm && !confirm(retryConfirm)) return;
   $('retry').disabled = true;

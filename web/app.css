@@ -495,6 +495,8 @@ td:nth-child(3) { color: var(--text); }
 .edit-cell .play { float: none; margin: 0; }
 .edit-form { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .edit-form input { flex: 1 1 100%; min-width: 0; }
+.edit-msg { display: block; font-size: var(--fs-small); }
+.edit-msg.ok { color: var(--ok); }
 @media (hover: hover) and (pointer: fine) {
   .edit-btn { opacity: 0; }
   tr:is(:hover, :focus-within) .edit-btn { opacity: 1; }
