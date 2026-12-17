@@ -302,6 +302,9 @@ button:disabled { opacity: .6; cursor: default; }
   .pane-head p { margin: var(--s1) 0 var(--s3); }
   .pane-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
+  .pane-body ul, .pane-body ol { margin: var(--s2) 0; padding-left: 1.5rem; }
+  .pane-body ul { list-style: disc; }
+  .pane-body ol { list-style: decimal; }
   .pane-body table { border-collapse: collapse; display: block; overflow-x: auto; }
   .pane-body th, .pane-body td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
   .row[aria-current="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--tone, currentColor); }
