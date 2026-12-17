@@ -157,6 +157,7 @@ button:disabled { opacity: .6; cursor: default; }
 .tone-attn, .tone-you { --tone: var(--attn); --tone-bg: var(--attn-bg); }
 .tone-ok   { --tone: var(--ok); --tone-bg: var(--ok-bg); }
 .tone-bad  { --tone: var(--danger); --tone-bg: var(--danger-bg); }
+.tone-muted { --tone: var(--muted); --tone-bg: var(--surface-2); }
 .chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--tone); background: var(--tone-bg); white-space: nowrap; }
 .orb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone); background: var(--tone-bg); }
 
@@ -187,6 +188,7 @@ button:disabled { opacity: .6; cursor: default; }
 .g-settings { mask-image: url(/icons/glyph-settings.svg); }
 .g-signout { mask-image: url(/icons/glyph-signout.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
+.g-check { mask-image: url(/icons/glyph-check.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
 .g-plus { mask-image: url(/icons/glyph-plus.svg); }
@@ -214,12 +216,15 @@ button:disabled { opacity: .6; cursor: default; }
 .swipe .track { display: flex; align-items: center; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .swipe .track::-webkit-scrollbar { display: none; }
 .swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
-.del { flex: none; width: 44px; height: 44px; margin: 0 var(--s2); padding: 0; scroll-snap-align: end; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
-.del .glyph, .yes .glyph { width: 20px; height: 20px; }
+.actions { flex: none; display: flex; gap: var(--s2); margin: 0 var(--s2); scroll-snap-align: end; }
+.del, .mark { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-control); color: var(--surface); }
+.del { background: var(--danger); }
+.mark { background: var(--ok); }
+.del .glyph, .mark .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
-  .swipe .track { position: relative; overflow: hidden; } /* the absolute .del is clipped only when the track is its containing block */
-  .swipe .del { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
-  .swipe:is(:hover, :focus-within) .del { opacity: 1; transform: translate(0, -50%); }
+  .swipe .track { position: relative; overflow: hidden; } /* the absolute .actions is clipped only when the track is its containing block */
+  .swipe .actions { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
+  .swipe:is(:hover, :focus-within) .actions { opacity: 1; transform: translate(0, -50%); }
   .swipe .chip { transition: opacity var(--t-fast) var(--ease); }
   .swipe:is(:hover, :focus-within) .chip { opacity: 0; }
 }

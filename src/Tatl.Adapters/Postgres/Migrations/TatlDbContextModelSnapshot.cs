@@ -263,6 +263,10 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("locales");
 
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasColumnType("text")

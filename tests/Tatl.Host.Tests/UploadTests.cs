@@ -36,13 +36,14 @@ public sealed class MemoryRecordings : IRecordingRepository
         {
             RecordedAt = p.ClearRecordedAt ? null : p.RecordedAt ?? r.RecordedAt, Title = p.Title ?? r.Title, Attendees = p.Attendees ?? r.Attendees,
             Tags = p.Tags ?? r.Tags, Locales = p.Locales ?? r.Locales, TypeId = p.ClearTypeId ? null : p.TypeId ?? r.TypeId,
+            ProcessedAt = p.Processed is { } m ? (m ? DateTimeOffset.UtcNow : null) : r.ProcessedAt,
         };
         return Task.FromResult(true);
     }
     public Task<bool> SetState(Guid id, RecordingState state, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
     {
         if (!Items.TryGetValue(id, out var r) || (expected is { } e && r.State != e)) return Task.FromResult(false);
-        Items[id] = r with { State = state, FailureReason = reason, FailureDetail = detail };
+        Items[id] = r with { State = state, FailureReason = reason, FailureDetail = detail, ProcessedAt = state == RecordingState.Done ? null : r.ProcessedAt };
         return Task.FromResult(true);
     }
     public Task<int> RenameLabel(TenantId tenant, LabelKind kind, string from, string to, CancellationToken ct) => Change(tenant, kind, from, to);

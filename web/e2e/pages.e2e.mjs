@@ -48,6 +48,36 @@ test('chips and orbs follow the state tone', async () => {
   await context.close();
 });
 
+test('the mark button shows on hover for a Done row only, toggles the chip, and a reload keeps it', async () => {
+  const { context, page } = await signedIn();
+  const at = '2026-12-01T10:05:00Z';
+  const server = [{ id: 'd', title: 'Done one', state: 'Done', uploadedAt: at, processedAt: null }, { id: 'w', title: 'Busy one', state: 'Writing', uploadedAt: at }];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: server }));
+  await page.route('**/api/recordings/d', (route) => {
+    server[0].processedAt = route.request().postDataJSON().processed ? '2026-12-17T10:00:00Z' : null;
+    return route.fulfill({ json: server[0] });
+  });
+  await page.goto(`${base}/`);
+  await page.locator('#recordings li').first().waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Mark Busy one/ }).count(), 0, 'only Done rows have it');
+  const row = page.locator('#recordings li', { hasText: 'Done one' });
+  const mark = page.getByRole('button', { name: 'Mark Done one as processed' });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark').parentElement).opacity === '0'); // the list redraws on load, so poll
+  await row.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.mark').parentElement).opacity === '1');
+  await mark.click();
+  await page.getByText('Marked as processed.').waitFor();
+  assert.equal(await row.locator('.chip').innerText(), 'Processed');
+  await page.reload();
+  await page.locator('.chip', { hasText: 'Processed' }).waitFor();
+  const unmark = page.getByRole('button', { name: 'Mark Done one as not processed' });
+  await unmark.focus(); // the keyboard works: focus shows the button, Enter presses it
+  await page.keyboard.press('Enter');
+  await page.getByText('Marked as not processed.').waitFor();
+  assert.equal(await row.locator('.chip').innerText(), 'Done');
+  await context.close();
+});
+
 test('an empty list shows the empty state and the add card', async () => {
   const { context, page } = await signedIn();
   await list(page, []);

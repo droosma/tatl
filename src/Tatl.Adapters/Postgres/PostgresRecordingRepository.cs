@@ -25,17 +25,18 @@ public sealed class RecordingRow
     public bool DetailsConfirmed { get; set; } = true;
     public Guid? TypeId { get; set; } // no foreign key: a deleted type leaves the id
     public DateTimeOffset StateChangedAt { get; set; }
+    public DateTimeOffset? ProcessedAt { get; set; }
 
     public static RecordingRow From(Recording r) => new()
     {
         Id = r.Id, Provider = r.Tenant.Provider, UserId = r.Tenant.UserId, FileName = r.FileName, ContentType = r.ContentType,
         SizeBytes = r.SizeBytes, UploadedAt = r.UploadedAt.ToUniversalTime(), RecordedAt = r.RecordedAt?.ToUniversalTime(), Title = r.Title,
-        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail, DetailsConfirmed = r.DetailsConfirmed, TypeId = r.TypeId,
+        Attendees = [.. r.Attendees], Tags = [.. r.Tags], Locales = r.Locales, State = r.State.ToString(), FailureReason = r.FailureReason, FailureDetail = r.FailureDetail, DetailsConfirmed = r.DetailsConfirmed, TypeId = r.TypeId, ProcessedAt = r.ProcessedAt,
         StateChangedAt = r.UploadedAt.ToUniversalTime(),
     };
 
     public Recording ToRecording() => new(Id, new TenantId(Provider, UserId), FileName, ContentType, SizeBytes, UploadedAt,
-        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail, DetailsConfirmed, TypeId);
+        RecordedAt, Title, Attendees, Tags, Locales, Enum.Parse<RecordingState>(State), FailureReason, FailureDetail, DetailsConfirmed, TypeId, ProcessedAt);
 }
 
 /// <summary>One part of a recording. A recording with no rows has a single file.</summary>
@@ -87,7 +88,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
         var row = db.Recordings.Where(r => r.Id == id && r.Provider == tenant.Provider && r.UserId == tenant.UserId);
         // An empty patch has nothing to SET, so only check that the recording exists.
         if (!patch.ClearRecordedAt && patch.RecordedAt is null && patch.Title is null && patch.Attendees is null && patch.Tags is null && patch.Locales is null
-            && !patch.ClearTypeId && patch.TypeId is null)
+            && !patch.ClearTypeId && patch.TypeId is null && patch.Processed is null)
             return await row.AnyAsync(ct);
         return await row.ExecuteUpdateAsync(s =>
         {
@@ -99,6 +100,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
             if (patch.Locales is { } locales) s.SetProperty(r => r.Locales, locales);
             if (patch.ClearTypeId) s.SetProperty(r => r.TypeId, (Guid?)null);
             else if (patch.TypeId is { } typeId) s.SetProperty(r => r.TypeId, (Guid?)typeId);
+            if (patch.Processed is { } processed) s.SetProperty(r => r.ProcessedAt, processed ? (DateTimeOffset?)time.GetUtcNow() : null);
         }, ct) > 0;
     }
 
@@ -111,7 +113,8 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
         var left = await db.Database.SqlQuery<Left>($"""
             WITH old AS (SELECT id, state, state_changed_at, uploaded_at, type_id FROM recordings
                          WHERE id = {id} AND ({expectedName}::text IS NULL OR state = {expectedName}) FOR UPDATE)
-            UPDATE recordings r SET state = {name}, failure_reason = {reason}, failure_detail = {detail}, state_changed_at = {now}
+            UPDATE recordings r SET state = {name}, failure_reason = {reason}, failure_detail = {detail}, state_changed_at = {now},
+                   processed_at = CASE WHEN {name} = 'Done' THEN NULL ELSE r.processed_at END
             FROM old WHERE r.id = old.id
             RETURNING old.state AS state, old.state_changed_at AS state_changed_at, old.uploaded_at AS uploaded_at, old.type_id AS type_id
             """).ToListAsync(ct);

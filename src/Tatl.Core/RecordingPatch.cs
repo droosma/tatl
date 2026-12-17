@@ -2,9 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace Tatl.Core;
 
-/// <summary>A partial edit. A null member leaves the stored value unchanged. <c>ClearRecordedAt</c> sets RecordedAt to null. <c>ClearTypeId</c> sets TypeId to null.</summary>
+/// <summary>A partial edit. A null member leaves the stored value unchanged. <c>ClearRecordedAt</c> sets RecordedAt to null. <c>ClearTypeId</c> sets TypeId to null. <c>Processed</c> sets or clears the owner's processed mark.</summary>
 public sealed record RecordingPatch(DateTimeOffset? RecordedAt, bool ClearRecordedAt, string? Title, IReadOnlyList<string>? Attendees,
-    IReadOnlyList<string>? Tags, string? Locales, Guid? TypeId = null, bool ClearTypeId = false);
+    IReadOnlyList<string>? Tags, string? Locales, Guid? TypeId = null, bool ClearTypeId = false, bool? Processed = null);
 
 public static partial class RecordingValidator
 {

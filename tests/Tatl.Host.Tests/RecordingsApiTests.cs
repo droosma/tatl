@@ -104,6 +104,30 @@ public class RecordingsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Patch_processed_marks_and_unmarks_a_done_recording_and_a_title_patch_keeps_the_mark()
+    {
+        var id = Add("1", "t", T0).Id;
+        recordings.Items[id] = recordings.Items[id] with { State = RecordingState.Done };
+        var client = await SignedIn("1");
+        var marked = await (await client.PatchAsJsonAsync($"/api/recordings/{id}", new { processed = true })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(JsonValueKind.Null, marked.GetProperty("processedAt").ValueKind);
+        await client.PatchAsJsonAsync($"/api/recordings/{id}", new { title = "new" });
+        Assert.NotNull(recordings.Items[id].ProcessedAt);
+        var cleared = await (await client.PatchAsJsonAsync($"/api/recordings/{id}", new { processed = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("processedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task Patch_processed_returns_409_when_not_done_and_404_for_another_tenant()
+    {
+        var id = Add("1", "t", T0).Id;
+        recordings.Items[id] = recordings.Items[id] with { State = RecordingState.Writing };
+        Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn("1")).PatchAsJsonAsync($"/api/recordings/{id}", new { processed = true, title = "x" })).StatusCode);
+        Assert.Equal("t", recordings.Items[id].Title);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn("2")).PatchAsJsonAsync($"/api/recordings/{id}", new { processed = true })).StatusCode);
+    }
+
+    [Fact]
     public async Task Patch_normalizes_locales_and_clears_recorded_at()
     {
         var client = await SignedIn("1");
