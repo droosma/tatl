@@ -53,6 +53,7 @@ public sealed class LiveClaudeTests
     private sealed class Store(string raw) : IArtifactStore
     {
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
         public readonly Dictionary<string, byte[]> Files = new() { ["transcript.raw.txt"] = Encoding.UTF8.GetBytes(raw) };
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); return Task.CompletedTask; }
         public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) => Task.FromResult<Stream?>(Files.TryGetValue(name, out var b) ? new MemoryStream(b) : null);
@@ -135,6 +136,26 @@ public sealed class LiveClaudeTests
         Directory.CreateDirectory(dir);
         await File.WriteAllTextAsync(Path.Combine(dir, "output.md"), output);
         await File.WriteAllTextAsync(Path.Combine(dir, "questions.txt"), OutputText.ExtractQuestions(draftText).Count.ToString());
+    }
+
+    [LiveClaudeFact]
+    public async Task Html_handler_makes_a_page_that_passes_prepare()
+    {
+        var md = Encoding.UTF8.GetBytes("# Weekly sync\n\n## Decisions\n\n- Ship on Friday.\n\n## Action Items\n\n- Ann sends the offer.\n");
+        var store = new Store("");
+        store.Files[FinalizeStep.OutputArtifact] = md;
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Done, null);
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var handler = new HtmlOutputHandler(claude, new Connection(Token()), new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, Model), store);
+
+        await handler.Handle(new SideRequest(Guid.NewGuid(), Tenant, rec.Id, HtmlOutput.Kind, HtmlOutput.SourceHash(md)), rec, default);
+
+        var html = Encoding.UTF8.GetString(store.Files[HtmlOutput.Artifact]);
+        Assert.Contains(HtmlOutput.Csp, html);
+        Assert.Contains("Action Items", html);
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "TestResults", "claude-live");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllTextAsync(Path.Combine(dir, "output.html"), html);
     }
 
     [LiveClaudeFact]

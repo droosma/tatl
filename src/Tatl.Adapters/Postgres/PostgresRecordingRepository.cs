@@ -292,6 +292,7 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
         await db.Database.ExecuteSqlAsync($"DELETE FROM step_records WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM recording_parts WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM pipeline_jobs WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM side_requests WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND recording_id = {id}", ct);
         await tx.CommitAsync(ct);
         return true;
     }

@@ -124,6 +124,9 @@ public interface IArtifactStore
 
     /// <summary>Deletes every artifact of the recording. No error when the folder does not exist.</summary>
     Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct);
+
+    /// <summary>Deletes the artifacts of the recording whose name starts with the prefix. No error when there are none.</summary>
+    Task DeletePrefix(TenantId tenant, Guid recordingId, string prefix, CancellationToken ct);
 }
 
 public interface IRecordingEvents

@@ -1,6 +1,7 @@
-import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou } from '/lib/status.js';
+import { viewModel, stateView, fileLinks, contextTranscript, loadError, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, formatWhen, pose, reaction, needsYou, htmlOutputView } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from '/lib/questions.js';
+import { clipPlayer } from '/lib/clip-player.js';
 import { excerptState, namesPayload, suggestChoices, NOT_ATTENDEE } from '/lib/speakers.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -137,6 +138,14 @@ const renderStatus = (r) => {
   showCorrections(vm.showCorrectedDownload);
   $('copyOutput').hidden = !vm.showOutput;
   $('copyStatus').textContent = '';
+  const html = htmlOutputView(r);
+  $('makeHtml').hidden = !['make', 'remake', 'wait'].includes(html.action) || htmlHidden;
+  $('makeHtml').textContent = html.label;
+  $('makeHtml').disabled = html.action === 'wait';
+  $('htmlReason').hidden = !html.reason;
+  $('htmlReason').textContent = html.reason ?? '';
+  $('downloadHtml').hidden = html.action !== 'download';
+  $('downloadHtml').href = `${url()}/artifacts/output.html`;
   $('typeDeleted').hidden = !(r.state === 'Done' && r.typeDeleted);
   $('startRow').hidden = r.state !== 'AwaitingType';
   $('typeRow').hidden = !$('startRow').hidden; // the status card already asks for the type
@@ -150,7 +159,7 @@ const renderStatus = (r) => {
   showSpeakers(r.state === 'AwaitingSpeakers');
   showQuestions(vm.showQuestions);
   clearTimeout(timer);
-  if (vm.poll) timer = setTimeout(poll, pollDelay(live.isOpen()));
+  if (vm.poll || html.action === 'wait') timer = setTimeout(poll, pollDelay(live.isOpen()));
 };
 // Cells use textContent only: the text comes from the model.
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
@@ -209,7 +218,7 @@ const showCorrections = async (available) => {
     pencil.ariaLabel = `Edit line ${r.line}`;
     pencil.append(el('span', '', 'glyph g-edit'));
     pencil.firstChild.setAttribute('aria-hidden', 'true');
-    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.canEdit === false ? [] : [pencil]));
+    tr.appendChild(el('td', '', 'edit-cell')).append(...(r.line == null ? [] : [playButton(r.line, 'corrections', $('corrections'), $('correctionError'))]), ...(r.canEdit === false ? [] : [pencil]));
     return tr;
   }));
 };
@@ -386,6 +395,29 @@ const iconButton = (name, label, onclick, text = '') => {
   b.setAttribute('aria-label', label);
   return b;
 };
+const audio = new Audio();
+const player = clipPlayer({ fetch: (...a) => fetch(...a), audio, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+let playing = null; // the play button that waits or plays
+const rest = (b) => { b.removeAttribute('aria-busy'); b.className = 'play'; b.replaceChildren(glyph('play')); b.setAttribute('aria-label', 'Play line ' + b.dataset.line); };
+audio.addEventListener('ended', () => playing && rest(playing));
+const playButton = (line, purpose = 'speakers', scope = $('speakers'), status = $('speakersStatus')) => {
+  const b = button('', async () => {
+    if (playing === b) { player.stop(); rest(b); playing = null; return; }
+    if (playing) rest(playing);
+    playing = b;
+    b.setAttribute('aria-busy', 'true');
+    b.setAttribute('aria-label', 'Loading line ' + line);
+    status.textContent = '';
+    const result = await player.play({ recordingId, purpose, line });
+    if (result === 'stopped') return;
+    if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); return; }
+    rest(b); playing = null;
+    if (result === 'unavailable') scope.classList.add('no-clips'); else status.textContent = 'The clip did not play. Try again.';
+  }, 'play');
+  b.dataset.line = line;
+  rest(b);
+  return b;
+};
 const drawExcerpt = (l, box) => {
   const st = excerptState(l.excerpts, excerptAt[l.label]);
   const ex = l.excerpts[excerptAt[l.label]];
@@ -408,7 +440,9 @@ const drawExcerpt = (l, box) => {
     foot.lastChild.className = 'more';
   }
   foot.append(pager);
-  box.replaceChildren(...ex.context.map((c) => ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line)), foot);
+  playing = null;
+  player.stop();
+  box.replaceChildren(...ex.context.map((c) => { const p = ctxLine(c.line, `${c.label}: ${c.text}`, c.line === ex.line); p.prepend(playButton(c.line)); return p; }), foot);
 };
 const setAsking = (ask) => {
   ask.classList.add('asking');
@@ -506,6 +540,14 @@ $('copyOutput').addEventListener('click', async () => {
   } catch {
     $('copyStatus').textContent = 'Copy failed. Use the download.';
   }
+});
+let htmlHidden = false; // 409: the recording has no output to make a page from
+$('makeHtml').addEventListener('click', async () => {
+  $('makeHtml').disabled = true;
+  const res = await fetch(url() + '/output-html', { method: 'POST' });
+  if (res.status === 409) { htmlHidden = true; $('makeHtml').hidden = true; return; }
+  if (res.ok) await poll(); // 202: the view says pending; 200: ready
+  else { $('makeHtml').disabled = false; $('htmlReason').hidden = false; $('htmlReason').textContent = 'The HTML page was not requested. Try again.'; }
 });
 const poll = async () => {
   const res = await fetch(url());

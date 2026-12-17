@@ -13,6 +13,24 @@ public class DiskArtifactStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task DeletePrefix_deletes_only_matching_names_of_that_recording()
+    {
+        var store = new DiskArtifactStore(root);
+        var (id, other) = (Guid.NewGuid(), Guid.NewGuid());
+        foreach (var name in new[] { "clip.corrections.1.wav", "clip.speakers.1.wav", "audio.wav" })
+            await store.Write(tenant, id, name, new MemoryStream([1]), default);
+        await store.Write(tenant, other, "clip.corrections.1.wav", new MemoryStream([1]), default);
+
+        await store.DeletePrefix(tenant, id, "clip.corrections.", default);
+
+        Assert.Null(await store.OpenRead(tenant, id, "clip.corrections.1.wav", default));
+        Assert.NotNull(await store.OpenRead(tenant, id, "clip.speakers.1.wav", default));
+        Assert.NotNull(await store.OpenRead(tenant, id, "audio.wav", default));
+        Assert.NotNull(await store.OpenRead(tenant, other, "clip.corrections.1.wav", default));
+        await store.DeletePrefix(tenant, Guid.NewGuid(), "clip.corrections.", default); // no folder: no error
+    }
+
+    [Fact]
     public async Task Write_then_read_back_per_tenant()
     {
         var store = new DiskArtifactStore(root);

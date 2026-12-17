@@ -1265,6 +1265,41 @@ const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [
   { label: 'Guest-2', proposal: { attendee: null, reason: 'Unclear' }, saved: 'Bob', excerpts: [{ ...ex(8), label: 'Guest-2' }], hasMore: false },
 ] };
 
+const clipPage = async (postStatus) => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  const posts = [];
+  await page.addInitScript(() => { HTMLMediaElement.prototype.play = function () { window.__played = this.src; return Promise.resolve(); }; HTMLMediaElement.prototype.pause = () => {}; });
+  await page.route('**/api/recordings/s1', (route) => route.fulfill({ json: SPEAKING }));
+  await page.route('**/api/recordings/s1/speakers', (route) => route.fulfill({ json: SPEAKERS }));
+  await page.route('**/api/recordings/s1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: postStatus, body: '' }); });
+  await page.route('**/api/recordings/s1/clips/speakers/*', (route) => new Promise((r) => setTimeout(r, 700)).then(() => route.fulfill({ status: 200, contentType: 'audio/wav', body: 'x' })));
+  await page.goto(`${base}/recording.html?id=s1`);
+  await page.locator('#labelTitle', { hasText: 'Speaker 1 of 2' }).waitFor();
+  return { context, page, posts };
+};
+
+test('speaker excerpt play button requests the clip, waits, then plays', async () => {
+  const { context, page, posts } = await clipPage(202);
+  const btn = page.getByRole('button', { name: 'Play line 2' });
+  const box = await btn.boundingBox();
+  assert.deepEqual([box.width, box.height], [44, 44]);
+  await btn.click();
+  await page.locator('.play[aria-busy="true"]').waitFor();
+  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  assert.deepEqual(posts, [{ purpose: 'speakers', line: 2 }]);
+  assert.match(await page.evaluate(() => window.__played), /\/api\/recordings\/s1\/clips\/speakers\/2$/);
+  await context.close();
+});
+
+test('a 409 on the clip request hides the play buttons', async () => {
+  const { context, page } = await clipPage(409);
+  await page.getByRole('button', { name: 'Play line 2' }).click();
+  await page.locator('.play').first().waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.play:visible').count(), 0);
+  await context.close();
+});
+
 test('AwaitingSpeakers shows the carousel and calls the speakers API', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
@@ -1553,5 +1588,39 @@ test('pages load with no CSP violation and report the page start', async () => {
   await sleep(1500);
   assert.deepEqual(seen, []);
   assert.equal(reports.filter((r) => r.kind === 'start').length, 1);
+  await context.close();
+});
+
+test('Make HTML page: POST, pending, then Download HTML; failed shows the reason; 409 hides the button', async () => {
+  const { context, page } = await signedIn();
+  await page.setViewportSize({ width: 390, height: 800 });
+  let current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: true }, outputHtml: 'none' };
+  let posts = 0;
+  let conflict = false;
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/recordings/q1/output-html', (route) => {
+    posts++;
+    if (conflict) return route.fulfill({ status: 409 });
+    current = { ...current, outputHtml: 'pending' };
+    route.fulfill({ status: 202 });
+  });
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByRole('button', { name: 'Make HTML page', exact: true }).click();
+  const wait = page.getByRole('button', { name: 'Making the HTML page…' });
+  await wait.waitFor();
+  assert.equal(await wait.isDisabled(), true);
+  assert.equal(posts, 1);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/html-pending.png`, fullPage: true });
+  current = { ...current, outputHtml: 'ready' };
+  const link = page.getByRole('link', { name: 'Download HTML' });
+  await link.waitFor({ timeout: 40000 }); // the poll (30 s while the live socket is open) picks the change up
+  assert.match(await link.getAttribute('href'), /\/artifacts\/output\.html$/);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/html-ready.png`, fullPage: true });
+  current = { ...current, outputHtml: 'failed', outputHtmlReason: 'claude-auth' };
+  await page.goto(`${base}/recording.html?id=q1`);
+  await page.getByText('The Claude token was rejected').waitFor();
+  conflict = true;
+  await page.getByRole('button', { name: 'Make HTML page again' }).click();
+  await page.waitForFunction(() => document.getElementById('makeHtml').hidden);
   await context.close();
 });

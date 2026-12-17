@@ -36,6 +36,7 @@ public class CorrectStepTests
     private sealed class Artifacts : IArtifactStore
     {
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
         public readonly Dictionary<string, byte[]> Files = [];
         public readonly List<string> Order = [];
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[name] = m.ToArray(); Order.Add(name); return Task.CompletedTask; }

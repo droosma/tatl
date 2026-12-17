@@ -148,6 +148,7 @@ public sealed class PipelineRunner(IEnumerable<IPipelineStep> steps, IStepStore 
                 }
             }
 
+            await artifacts.DeletePrefix(recording.Tenant, recording.Id, ClipKeys.CorrectionsPrefix, ct);
             await SetState(recording, RecordingState.Done, null, null, ct);
         }
         catch (PipelineBlocked b)

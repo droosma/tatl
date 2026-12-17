@@ -4,13 +4,14 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, step_records, recording_parts.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, step_records, recording_parts.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<RecordingRow> Recordings => Set<RecordingRow>();
 
     public DbSet<PipelineJobRow> PipelineJobs => Set<PipelineJobRow>();
+    public DbSet<SideRequestRow> SideRequests => Set<SideRequestRow>();
     public DbSet<StepRecordRow> StepRecords => Set<StepRecordRow>();
     public DbSet<RecordingPartRow> RecordingParts => Set<RecordingPartRow>();
 
@@ -37,6 +38,13 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
             e.HasKey(r => r.Id);
             e.HasIndex(r => new { r.Status, r.EnqueuedAt });
             e.HasIndex(r => r.RecordingId).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
+        });
+        modelBuilder.Entity<SideRequestRow>(e =>
+        {
+            e.ToTable("side_requests");
+            e.HasKey(r => r.Id);
+            e.HasIndex(r => new { r.Status, r.EnqueuedAt });
+            e.HasIndex(r => new { r.RecordingId, r.Kind, r.Key }).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
         });
         modelBuilder.Entity<RecordingPartRow>().ToTable("recording_parts").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Number });
         modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Step });

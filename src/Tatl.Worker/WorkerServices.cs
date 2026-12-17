@@ -20,6 +20,7 @@ public static class WorkerServices
         builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
         builder.Services.AddScoped<IOutputTypeReader, PostgresOutputTypeRepository>();
         builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
+        builder.Services.AddScoped<ISideRequestQueue, SideRequestQueue>();
         builder.Services.AddScoped<IStepStore, PostgresStepStore>();
         builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
         builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
@@ -38,12 +39,15 @@ public static class WorkerServices
         builder.Services.AddScoped<IPipelineStep, SpeakersStep>();
         builder.Services.AddScoped<IPipelineStep, OutputStep>();
         builder.Services.AddScoped<IPipelineStep, FinalizeStep>();
+        builder.Services.AddScoped<ISideRequestHandler, HtmlOutputHandler>();
         builder.Services.AddHostedService<FfmpegCheck>();
         builder.Services.AddHostedService<ClaudeCheck>();
         builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
         builder.Services.AddHostedService<HeartbeatService>();
         builder.Services.AddHostedService<PipelineGauges>();
         builder.Services.AddHostedService<Worker>();
+        builder.Services.AddScoped<ISideRequestHandler, ClipHandler>();
+        builder.Services.AddHostedService<SideRequestWorker>();
         return builder;
     }
 }

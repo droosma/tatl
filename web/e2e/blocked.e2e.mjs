@@ -201,3 +201,25 @@ test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo r
   }
   await context.close();
 });
+
+test('A Not fixed row has a play button that requests its line; a 409 hides the buttons', async () => {
+  const doubts = [{ heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] }];
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { hasTouch: true }, doubts);
+  const posts = [];
+  await page.route('**/api/recordings/t1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 409, body: '' }); });
+  await page.locator('#corrections summary').click();
+  const play = page.getByRole('button', { name: 'Play line 7' });
+  const box = await play.boundingBox();
+  assert.deepEqual([box.width, box.height], [44, 44]);
+  assert.equal(await page.locator('#correctionTable .play').count(), 3); // the no-line doubt has none
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.E2E_SHOTS) await page.locator('#correctionTable').screenshot({ path: `${process.env.E2E_SHOTS}/corrections-play-390.png` });
+  await play.click();
+  await page.locator('#correctionTable .play').first().waitFor({ state: 'hidden' });
+  assert.deepEqual(posts, [{ purpose: 'corrections', line: 7 }]);
+  assert.equal(await page.locator('#correctionTable .play:visible').count(), 0);
+  await page.getByRole('button', { name: 'Edit line 7' }).click(); // the pencil still works
+  assert.equal(await page.getByRole('textbox', { name: 'Line 7 after text' }).count(), 1);
+  assert.deepEqual(calls, []);
+  await context.close();
+});

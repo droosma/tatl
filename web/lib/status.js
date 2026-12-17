@@ -114,6 +114,21 @@ export function viewModel(recording) {
   };
 }
 
+const HTML_VIEWS = {
+  none: { action: 'make', label: 'Make HTML page' },
+  outdated: { action: 'remake', label: 'Make HTML page again' },
+  pending: { action: 'wait', label: 'Making the HTML page…' },
+  ready: { action: 'download', label: 'Download HTML' },
+  failed: { action: 'make', label: 'Make HTML page again' },
+};
+
+/** What the HTML page control shows: { action: 'make'|'remake'|'wait'|'download'|null, label, reason }. No output gives action null. */
+export function htmlOutputView(recording) {
+  const view = recording.artifacts?.output === true ? HTML_VIEWS[recording.outputHtml] : null;
+  if (!view) return { action: null, label: '', reason: null };
+  return { ...view, reason: recording.outputHtml === 'failed' ? reasonView(recording.outputHtmlReason).text : null };
+}
+
 /** Rows for the Corrections table and the gaps text (null when no line was skipped). `edit` is "edited", "reverted" or null. */
 export function correctionRows(file) {
   const rows = (file?.changes ?? file?.Changes ?? []).map((c) => ({

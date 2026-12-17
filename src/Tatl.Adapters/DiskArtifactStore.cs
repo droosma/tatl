@@ -44,6 +44,14 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
         return Task.CompletedTask;
     }
 
+    public Task DeletePrefix(TenantId tenant, Guid recordingId, string prefix, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(LocalPath(tenant, recordingId, "x"))!;
+        if (Directory.Exists(dir))
+            foreach (var file in Directory.EnumerateFiles(dir, Segment(prefix) + "*")) File.Delete(file);
+        return Task.CompletedTask;
+    }
+
     private static string Root(string root) => Path.GetFullPath(root);
 
     /// <summary>Rejects an empty segment, "." and "..", and any path separator.</summary>

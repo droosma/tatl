@@ -7,6 +7,8 @@ public static class OutputPrompts
 
     public static string MeetingType { get; } = Read("type-meeting.md");
 
+    public static string Html { get; } = Read("output-html.md");
+
     public static string Compose(string baseLayer, string typeLayer) => $"{baseLayer}\n\n## Output type\n\n{typeLayer.Trim()}\n";
 
     private static string Read(string name)
