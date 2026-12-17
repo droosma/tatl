@@ -72,7 +72,7 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
   page.on('response', async (r) => seen.push(`${Date.now() % 100000} ${r.status()} ${r.url()}${r.url().endsWith('/api/recordings') ? ` ${await r.text().catch((e) => e.message)}` : ''}`));
   await share(page, 'Weekly 2026-12-01 10-00.m4a', 12 * MB);
-  await page.getByText('Weekly 2026-12-01 10-00.m4a').waitFor();
+  await page.locator('[id$="fileName"]', { hasText: 'Weekly 2026-12-01 10-00.m4a' }).waitFor();
   assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
   // Leaving the page before the last answer aborts the final request, and the home page uploads the file again.
   await uploaded(page);
@@ -230,10 +230,16 @@ test('the upload bar shows progress on the home and settings pages and hides at 
   const bar = page.locator('.upload-bar');
   await bar.waitFor({ state: 'visible', timeout: 30000 });
   assert.match(await bar.locator('.ub-text').innerText(), /Uploading \d files? · \d+%/);
-  await shot(page, 'bar-home');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await bar.locator('summary').click();
+  await shot(page, 'bar-home-rows');
+  await bar.locator('summary').click();
   await page.goto(`${base}/settings.html`);
   await bar.waitFor({ state: 'visible', timeout: 30000 });
   await shot(page, 'bar-settings');
+  const percentOf = async () => Number((await bar.locator('.ub-text').innerText()).match(/(\d+)%/)?.[1] ?? -1);
+  const first = await percentOf();
+  await page.waitForFunction((n) => Number(document.querySelector('.upload-bar progress')?.value) > n, first, { timeout: 30000 });
   await uploaded(page);
   await bar.waitFor({ state: 'hidden', timeout: 15000 });
   await context.close();
@@ -249,5 +255,32 @@ test('offline, the upload bar says that files wait for a connection', async () =
   await context.setOffline(false);
   await uploaded(page);
   await page.locator('.upload-bar').waitFor({ state: 'hidden', timeout: 30000 });
+  await context.close();
+});
+
+// The page uploader is gone once the add page is left, so the service worker takes the file: its progress and stops reach the bar.
+async function stoppedBar(status, shotName) {
+  const { context, page } = await newPage();
+  await context.route('**/api/uploads', (route) => (route.request().method() === 'POST' ? route.fulfill({ status, body: 'no' }) : route.continue()));
+  await share(page, `Stop${status}.m4a`, 1 * MB);
+  await page.goto(`${base}/settings.html`);
+  return { context, page, bar: page.locator('.upload-bar'), shot: () => shot(page, shotName) };
+}
+
+test('a refused upload shows "not uploaded yet" and Try again uploads it', async () => {
+  const { context, page, bar, shot: take } = await stoppedBar(400, 'bar-failed');
+  await bar.locator('.ub-text').filter({ hasText: '1 file is not uploaded yet.' }).waitFor({ timeout: 30000 });
+  await take();
+  await context.unroute('**/api/uploads');
+  await bar.getByRole('button', { name: 'Try again' }).click();
+  await bar.waitFor({ state: 'hidden', timeout: 30000 });
+  await context.close();
+});
+
+test('a sign-in failure shows the sign-in text with a login link', async () => {
+  const { context, bar, shot: take } = await stoppedBar(401, 'bar-signin');
+  await bar.locator('.ub-text').filter({ hasText: 'Sign in to continue the upload.' }).waitFor({ timeout: 30000 });
+  assert.match(await bar.locator('a').getAttribute('href'), /^\/\.auth\/login\/github/);
+  await take();
   await context.close();
 });
