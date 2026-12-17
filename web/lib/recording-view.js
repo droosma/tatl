@@ -1,0 +1,172 @@
+// The recording as a view: mount it in any element for one recording id, unmount it completely.
+import { viewModel, htmlOutputView, stateView, loadError, contextTranscript, formatWhen } from '/lib/status.js';
+import * as outbox from '/lib/outbox.js';
+import { connectLive, pollDelay } from '/lib/live.js';
+import { sendJoin, recordingApi } from '/lib/sync.js';
+import { status } from '/lib/recording/status.js';
+import { questions } from '/lib/recording/questions.js';
+import { speakers } from '/lib/recording/speakers.js';
+import { files } from '/lib/recording/files.js';
+import { corrections } from '/lib/recording/corrections.js';
+import { details } from '/lib/recording/details.js';
+import { playback } from '/lib/recording/playback.js';
+
+const SLOW = 800; // the first paint waits at most this long for the parts
+const BODY = ['json', 'text', 'arrayBuffer', 'blob'];
+const never = () => new Promise(() => {}); // the answer of an unmounted view: nothing follows
+
+/**
+ * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
+ * onDeleted({ title }), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
+ * Returns { refresh(), unmount() }. One AbortController stops the fetches and the listeners; every timer is cleared.
+ */
+export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
+  const ac = new AbortController();
+  const { signal } = ac;
+  const timers = new Set();
+  let recordingId = id, timer, unmounted = false;
+  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
+  const cancel = (t) => { clearTimeout(t); timers.delete(t); };
+  const wait = (ms) => new Promise((r) => later(r, ms));
+  const quiet = (p) => p.catch((e) => (signal.aborted ? never() : Promise.reject(e)));
+  const request = async (path, init) => {
+    const res = await quiet(fetch(path, { ...init, signal }));
+    if (signal.aborted) return never();
+    for (const m of BODY) { const read = res[m].bind(res); res[m] = () => quiet(read()); }
+    return res;
+  };
+  // Requests started early for the first paint. get() hands one over once; a later poll fetches fresh.
+  const early = new Map();
+  const get = (path) => { const p = early.get(path); early.delete(path); return p ?? request(path); };
+
+  const wrapper = Object.assign(document.createElement('div'), { className: 'rec-view' });
+  const $ = (name) => wrapper.querySelector('#' + name);
+  const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
+  const patch = (body) => request(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const ctx = {
+    $, url, get, patch, wait, later, signal, localId, fetch: request,
+    id: () => recordingId,
+    toast: (text) => { $('status').textContent = text; },
+    poll: () => poll(),
+    apply: (r, o) => apply(r, o),
+    deleted: (title) => { if (!unmounted) onDeleted({ title }); },
+  };
+  ctx.player = playback(ctx);
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), files: files(ctx), corrections: corrections(ctx), details: details(ctx) };
+  const order = ['status', 'questions', 'speakers', 'files', 'corrections', 'details'];
+  wrapper.append(...order.map((k) => sections[k].el));
+  root.replaceChildren(wrapper);
+
+  let liveConn, unsubscribe;
+  const onLive = (m) => { if (m.type === 'state' && recordingId && m.id === recordingId) poll(); };
+  if (hostLive) { unsubscribe = hostLive.subscribe(onLive); liveConn = hostLive; } else liveConn = connectLive(onLive);
+
+  const schedule = (r) => {
+    cancel(timer);
+    if (viewModel(r).poll || htmlOutputView(r).action === 'wait') timer = later(poll, pollDelay(liveConn.isOpen()));
+  };
+  // fill: put the recording's values into the form too (the first show and a save). A poll leaves the form alone.
+  function apply(r, { fill = false } = {}) {
+    if (fill) onTitle(r.title || 'Recording', formatWhen(r.recordedAt ?? r.uploadedAt));
+    const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
+    schedule(r);
+    onState(r.state);
+    return parts;
+  }
+  async function poll() {
+    const res = await request(url());
+    if (res.ok) apply(await res.json());
+    else if (res.status === 401 || res.status === 404) { ctx.toast(loadError(res.status)); sections.details.setEnabled(false); }
+    else timer = later(poll, pollDelay(liveConn.isOpen()));
+  }
+
+  // The one place for the first paint. It starts every request the state needs together and waits for them,
+  // at most 800 ms. A slower part fills its reserved space later. Polls skip this and keep their own behavior.
+  async function firstPaint(r) {
+    const vm = viewModel(r), paths = [];
+    if (vm.showCorrectedDownload) paths.push('/corrections');
+    if (vm.showQuestions) paths.push('/questions', ...contextTranscript(r).slice(0, 1).map((n) => '/artifacts/' + n));
+    if (r.state === 'AwaitingSpeakers') paths.push('/speakers');
+    if (r.state === 'AwaitingType') paths.push('/api/types');
+    const fullOf = (p) => (p.startsWith('/api/') ? p : url() + p);
+    const started = paths.map((p) => { early.set(fullOf(p), request(fullOf(p))); return early.get(fullOf(p)); });
+    // An unused answer must not serve a later poll.
+    later(() => paths.forEach((p) => early.delete(fullOf(p))), 10000);
+    // Wait for the bodies too: the sections then fill in the same frame that shows them.
+    const bodies = started.map((p) => p.then((res) => res.clone().arrayBuffer()));
+    await Promise.race([Promise.allSettled(bodies), wait(SLOW)]);
+  }
+
+  async function load() {
+    try {
+      const mine = globalThis.tatlEarly?.id === recordingId ? globalThis.tatlEarly.response : null;
+      delete globalThis.tatlEarly;
+      const response = (await mine) ?? await request(url());
+      if (signal.aborted) return;
+      if (response.ok) {
+        const r = await response.json();
+        await firstPaint(r);
+        const fills = apply(r, { fill: true });
+        await Promise.race([Promise.allSettled(fills), wait(50)]); // the page shows with its data; a part still out keeps its space
+      } else { ctx.toast(loadError(response.status)); sections.details.setEnabled(false); }
+    } finally { if (!signal.aborted) onReady(); }
+  }
+
+  // The recording exists: send the metadata typed during the upload, then show the saved recording.
+  async function uploaded(newId) {
+    recordingId = newId;
+    $('upload').hidden = true;
+    const record = await outbox.get(localId);
+    if (signal.aborted) return;
+    // A joined file: the details go out with the order once every part is uploaded.
+    if (record?.join) await sendJoin(record.join.lead, outbox, recordingApi((method, path, body) => request(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); }))).catch(() => {});
+    const typed = record?.join ? null : record?.metadata;
+    if (typed && Object.keys(typed).length) {
+      const res = await patch(typed);
+      if (res.ok) { await outbox.remove(localId); ctx.toast('Saved.'); apply(await res.json(), { fill: true }); return; }
+    }
+    await load();
+  }
+
+  async function start() {
+    if (!localId) return load();
+    onReady();
+    $('upload').hidden = false;
+    const up = stateView('Uploading');
+    $('state').textContent = up.label;
+    $('tattle').textContent = up.tattle;
+    const record = await outbox.get(localId);
+    if (signal.aborted) return;
+    if (record?.recordingId) await uploaded(record.recordingId);
+    const { sync } = await import('/lib/sync-boot.js');
+    const watch = async () => {
+      await sync((syncId, sent, total) => {
+        if (signal.aborted || syncId !== localId) return;
+        $('progress').value = Math.round((sent / total) * 100);
+        $('uploadText').textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+      });
+      const done = await outbox.get(localId);
+      if (!signal.aborted && done?.recordingId && !recordingId) await uploaded(done.recordingId);
+    };
+    watch();
+    addEventListener('online', watch, { signal });
+  }
+  start();
+
+  return {
+    refresh: () => poll(),
+    unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      ac.abort();
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+      for (const k of order) sections[k].destroy();
+      unsubscribe?.();
+      if (!hostLive) liveConn.close();
+      early.clear();
+      wrapper.remove();
+    },
+  };
+}

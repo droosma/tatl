@@ -596,7 +596,7 @@ body.booting .skeleton { display: block; min-height: 24rem; }
 body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: skel-in 0s linear 150ms forwards; }
 .skeleton .bar { display: block; height: 1rem; margin: var(--s3) 0; border-radius: var(--r-control); background: var(--hairline); }
 .skeleton .bar.short { width: 60%; }
-body.booting > .card:not(.skeleton) { display: none; }
+body.booting > .card:not(.skeleton), body.booting .rec-view .card { display: none; }
 .card.pending { min-height: 12rem; }
 .card.pending > * { visibility: hidden; }
 @keyframes skel-in { to { opacity: 1; } }

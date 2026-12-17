@@ -16,13 +16,15 @@ test('SHELL_FILES lists every page, lib module, icon, the stylesheet, manifest a
     '/', '/app.css', '/manifest.webmanifest', '/vendor/tus.min.js',
     ...ls('', (f) => f.endsWith('.html')),
     ...ls('lib/', (f) => f.endsWith('.js') && !f.endsWith('.test.js')),
+    ...ls('lib/recording/', (f) => f.endsWith('.js') && !f.endsWith('.test.js')),
+    ...ls('css/', (f) => f.endsWith('.css')),
     ...ls('icons/', () => true),
   ];
   assert.deepEqual([...shell].sort(), expected.sort());
 });
 
 test('every module a page or lib imports is in SHELL_FILES', () => {
-  const sources = [...ls('', (f) => f.endsWith('.html')), ...ls('lib/', (f) => f.endsWith('.js') && !f.endsWith('.test.js'))];
+  const sources = [...ls('', (f) => f.endsWith('.html')), ...ls('lib/', (f) => f.endsWith('.js') && !f.endsWith('.test.js')), ...ls('lib/recording/', (f) => f.endsWith('.js') && !f.endsWith('.test.js'))];
   for (const s of sources) {
     const text = readFileSync(new URL(s.slice(1), root), 'utf8');
     for (const m of text.matchAll(/(?:src="|from '|import\(')(\/[^"']+\.js)/g)) assert.ok(shell.includes(m[1]), `${s} loads ${m[1]}`);
