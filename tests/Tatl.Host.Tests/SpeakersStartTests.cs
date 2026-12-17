@@ -236,4 +236,17 @@ public class SpeakersStartTests : IDisposable
         res = await client.PostAsJsonAsync("/api/recordings/speakers-unknown", new { ids = new[] { named.Id } });
         Assert.Equal(0, (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32());
     }
+
+    [Theory]
+    [InlineData(null)] // "Not an attendee"
+    [InlineData("Eva")]
+    public async Task A_label_of_a_replaced_attendee_is_a_change_when_the_owner_saves_it(string? chosen)
+    {
+        var r = await Add(RecordingState.AwaitingSpeakers, ["Eva"], """{"Guest-1":"Ann"}""");
+        var res = await (await SignedIn()).PostAsJsonAsync($"/api/recordings/{r.Id}/speakers", new { names = new Dictionary<string, string?> { ["Guest-1"] = chosen } });
+        Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
+        var file = await File.ReadAllTextAsync(store.LocalPath(r.Tenant, r.Id, "speakers.json"));
+        Assert.DoesNotContain("Ann", file);
+        Assert.Equal(chosen is null ? """{"Guest-1":null}""" : """{"Guest-1":"Eva"}""", file);
+    }
 }

@@ -647,8 +647,10 @@ public static class TatlRecordings
         if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
         // A skip, or a save that changes no name, keeps the earlier map: its names stay.
         var earlier = await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct);
-        var chosen = SpeakerStart.Effective(names, recording.Attendees);
-        if (earlier is null || (!skip && !chosen.OrderBy(p => p.Key).SequenceEqual(SpeakerStart.Effective(earlier, recording.Attendees).OrderBy(p => p.Key))))
+        // The earlier names count as stored, also those of an attendee who is gone: "Not an attendee" for such a label is a change.
+        var chosen = names.Where(p => !string.IsNullOrWhiteSpace(p.Value));
+        var stored = earlier?.Where(p => !string.IsNullOrWhiteSpace(p.Value));
+        if (earlier is null || (!skip && !chosen.OrderBy(p => p.Key).SequenceEqual(stored!.OrderBy(p => p.Key))))
             await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
         await artifacts.DeletePrefix(recording.Tenant, recording.Id, ClipKeys.SpeakersPrefix, ct);
         var proposals = await ReadJson<List<SpeakerProposal>>(recording, SpeakersStep.ProposalArtifact, artifacts, ct) ?? [];
