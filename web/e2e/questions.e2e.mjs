@@ -11,19 +11,27 @@ const THREE = { questions: [
   { text: 'How is the name spelled? <img src=x onerror=alert(1)>', kind: 'term', why: 'It sounded two ways.', lines: [12] },
 ] };
 
-const open = async ({ viewport = { width: 1440, height: 900 }, colorScheme, questions = THREE, answers = 200, clip = 409 } = {}) => {
+const open = async ({ viewport = { width: 1440, height: 900 }, colorScheme, questions = THREE, answers = 200, clip = 409, rec = {}, transcript = 200, delay = 0, wait = true } = {}) => {
   const context = await browser.newContext({ viewport, colorScheme });
   const page = await context.newPage();
-  const posts = [];
+  const posts = [], fetched = [];
+  let ws;
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
+  await page.routeWebSocket('**/api/live', (route) => { ws = route; });
+  await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, ...rec } }));
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: questions }));
-  await page.route('**/api/recordings/q1/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: TRANSCRIPT, contentType: 'text/plain' }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.named.txt', (route) => route.fulfill({ body: TRANSCRIPT.replace(/Sanne/g, 'Ann'), contentType: 'text/plain' }));
+  await page.route('**/api/recordings/q1/artifacts/transcript.corrected.txt', async (route) => {
+    fetched.push(1);
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    return transcript === 200 ? route.fulfill({ body: TRANSCRIPT, contentType: 'text/plain' }) : route.fulfill({ status: transcript, body: '' });
+  });
   await page.route('**/api/recordings/q1/clips', (route) => route.fulfill({ status: clip, body: '' }));
   await page.route('**/api/recordings/q1/answers', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: answers, body: '' }); });
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.locator('.q-item').nth(questions.questions.length - 1).waitFor();
-  return { context, page, posts };
+  if (wait) await page.locator('.q-item').nth(questions.questions.length - 1).waitFor();
+  const live = () => ws.send(JSON.stringify({ type: 'state', id: 'q1', state: 'AwaitingAnswers' }));
+  return { context, page, posts, fetched, live };
 };
 const write = (page) => page.getByRole('button', { name: 'Write the final version' });
 
@@ -40,7 +48,7 @@ test('a chip answers and opens the next question; typing and Enter answers; one 
   assert.equal(await page.textContent('#questionsTitle'), 'One question left');
   assert.equal(await page.locator('.q-item.open .q-chip').count(), 1, 'no ready answers: only I don’t know');
   await page.getByLabel('Your answer to: How is the name').fill('Sjoerd');
-  assert.equal(await page.textContent('#openText'), 'One question stays open.');
+  assert.equal(await page.textContent('#openText'), '', 'typed text counts as an answer');
   await write(page).click(); // typed, not sent: it still counts
   await page.waitForFunction(() => document.getElementById('answersStatus') !== null);
   assert.deepEqual(posts, [{ answers: ['Sanne', 'Friday', 'Sjoerd'] }]);
@@ -158,3 +166,126 @@ for (const [width, height] of [[1440, 900], [820, 1000], [390, 800], [360, 740]]
     await context.close();
   });
 }
+
+const sent = async (page) => { await page.waitForFunction(() => document.getElementById('answersStatus') !== null); await page.waitForTimeout(150); };
+
+test('the text typed last wins on Write, after a chip and after I don’t know; the count agrees', async () => {
+  const { context, page, posts } = await open();
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  await page.getByRole('button', { name: 'I don’t know' }).click(); // question 2 is open
+  await page.locator('.q-item:nth-child(1) .q-head').click();
+  await page.getByLabel('Your answer to: Who owns').fill('Mara');
+  assert.equal(await page.textContent('#questionsTitle'), 'One question left');
+  await page.locator('.q-item:nth-child(2) .q-head').click();
+  await page.getByLabel('Your answer to: When is it due').fill('Tuesday');
+  assert.equal(await page.textContent('#openText'), 'One question stays open.');
+  await write(page).click();
+  await sent(page);
+  assert.deepEqual(posts, [{ answers: ['Mara', 'Tuesday', null] }]);
+  await context.close();
+});
+
+test('clearing the field of an answered question leaves it open', async () => {
+  const { context, page, posts } = await open();
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  await page.locator('.q-item:nth-child(1) .q-head').click();
+  await page.getByLabel('Your answer to: Who owns').fill('x');
+  await page.getByLabel('Your answer to: Who owns').fill('');
+  assert.equal(await page.textContent('#openText'), '3 questions stay open.');
+  await write(page).click();
+  await sent(page);
+  assert.deepEqual(posts, [{ answers: [null, null, null] }]);
+  await context.close();
+});
+
+test('a live update during a slow load starts no second load and keeps the answer', async () => {
+  const { context, page, live, fetched, posts } = await open({ delay: 2500, wait: false });
+  await page.waitForFunction(() => document.getElementById('questions') && !document.getElementById('questions').hidden);
+  await page.waitForTimeout(200);
+  live(); live();
+  await page.locator('.q-item').nth(2).waitFor();
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  live();
+  await page.waitForTimeout(400);
+  assert.equal(fetched.length, 1, 'the transcript loaded once');
+  assert.equal(await page.textContent('.q-item:nth-child(1) .q-given'), 'Sanne');
+  await write(page).click();
+  await sent(page);
+  assert.deepEqual(posts, [{ answers: ['Sanne', null, null] }]);
+  await context.close();
+});
+
+test('a normal live update keeps the open question and the typed text', async () => {
+  const { context, page, live } = await open();
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click(); // question 2 is open
+  await page.getByLabel('Your answer to: When is it due').fill('Tue');
+  live();
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('.q-item.open .q-head').textContent(), 'When is it due?');
+  assert.equal(await page.inputValue('#answer1'), 'Tue');
+  await context.close();
+});
+
+test('Ctrl+Enter: next question, keeps typed text, leaves an empty one open, writes on the last', async () => {
+  const { context, page, posts } = await open();
+  assert.equal(await page.locator('#questions .keys').textContent(), 'Ctrl+Enter next question, writes on the last one');
+  await page.getByLabel('Your answer to: Who owns').fill('Mara');
+  await page.keyboard.press('Control+Enter');
+  assert.equal(await page.locator('.q-item.open .q-head').textContent(), 'When is it due?');
+  await page.keyboard.press('Control+Enter'); // no answer: it stays open
+  assert.equal(await page.locator('.q-item.open .q-head').textContent(), 'How is the name spelled? <img src=x onerror=alert(1)>');
+  await page.getByLabel('Your answer to: How is the name').fill('Sjors');
+  await page.keyboard.press('Control+Enter');
+  await sent(page);
+  assert.deepEqual(posts, [{ answers: ['Mara', null, 'Sjors'] }]);
+  await context.close();
+});
+
+const refs = (page) => page.locator('.q-item.open .ctx-line > span').allTextContents();
+
+test('context: one snippet per cited line, kind and why as text, More around widens', async () => {
+  const { context, page } = await open();
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click(); // question 2 opens: lines 8 and 9 make one snippet
+  assert.deepEqual(await refs(page), ['L0007', 'L0008', 'L0009', 'L0010']);
+  assert.equal(await page.locator('.q-item.open .ctx-line.ref').count(), 2);
+  assert.equal(await page.locator('.q-item.open .snip').count(), 1);
+  assert.equal(await page.locator('.q-item.open .speaker').first().textContent(), 'Sanne');
+  assert.equal(await page.locator('.q-item.open .q-why-text').textContent(), 'Two dates came up.');
+  assert.equal(await page.locator('.q-item.open .ctx-box').getAttribute('aria-label'), 'Transcript lines');
+  await context.close();
+  const two = await open({ questions: { questions: [{ text: 'Both?', lines: [2, 9] }] } });
+  assert.equal(await two.page.locator('.q-item.open .snip').count(), 2, 'far lines stay apart');
+  await two.context.close();
+});
+
+test('context shows the named transcript when speakers are named, else the corrected one', async () => {
+  const named = await open({ rec: { namedTranscript: true } });
+  assert.ok((await named.page.locator('.q-item.open .speaker').allTextContents()).some((t) => t.includes('Ann')));
+  await named.context.close();
+  const plain = await open();
+  const got = (await plain.page.locator('.q-item.open .speaker').allTextContents()).join();
+  assert.ok(got.includes('Ruben') && !got.includes('Ann'));
+  await plain.context.close();
+});
+
+test('a failed transcript fetch still shows the context, without More around', async () => {
+  const { context, page } = await open({ transcript: 500, questions: { questions: [{ text: 'Who?', lines: [1], context: [{ line: 1, text: 'fallback: from questions' }] }] } });
+  await page.locator('.q-item.open .ctx-line').getByText('from questions').waitFor();
+  assert.equal(await page.getByRole('button', { name: /More around/ }).count(), 0);
+  await context.close();
+});
+
+test('phone 390 px: the Write bar spans the card, and a focused control is not behind it', async () => {
+  const { context, page } = await open({ viewport: { width: 390, height: 640 } });
+  const geo = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: r('.q-write'), card: r('#questions') }; });
+  assert.ok(geo.bar.left <= geo.card.left + 2 && geo.bar.right >= geo.card.right - 2, 'bar as wide as the card');
+  assert.ok(geo.bar.height <= 64, 'bar is low: ' + geo.bar.height);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const sel of ['.q-item.open .q-own input', '.q-item.open .q-chip:last-of-type']) {
+    await page.locator(sel).focus();
+    const box = await page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { bottom: b.bottom, bar: document.querySelector('.q-write').getBoundingClientRect().top }; }, sel);
+    assert.ok(box.bottom <= box.bar + 1, `${sel} bottom ${box.bottom} under the bar top ${box.bar}`);
+  }
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q452-phone-bar.png` });
+  await context.close();
+});

@@ -11,6 +11,7 @@ const MARKUP = `<section id="questions" class="card q-card" hidden>
   <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
   <div id="questionList" class="q-list"></div>
   <div class="actions q-write"><button type="button" class="primary" id="saveAnswers">Write the final version</button><span id="openText" class="muted"></span></div>
+  <p class="keys"><kbd>Ctrl+Enter</kbd> next question, writes on the last one</p>
   <p id="answersStatus" role="alert"></p>
 </section>`;
 
@@ -23,7 +24,7 @@ export const questions = (ctx) => {
   const $ = (id) => el.querySelector('#' + id);
   const { signal } = ctx;
   // Question and context text come from the model and the transcript: textContent only.
-  let list = [], answers = [], drafts = [], open = 0, current = {};
+  let list = [], answers = [], drafts = [], open = 0, current = {}, filling = null;
   let transcriptLines; // undefined: not fetched yet; null: the fetch failed
 
   const ctxWindow = (q) => {
@@ -52,11 +53,16 @@ export const questions = (ctx) => {
     }
     return box;
   };
-  const value = (i) => answers[i] ?? (drafts[i]?.trim() || null); // a typed text that was not sent still counts on Write
+  // The last thing the owner did wins: a chip, Enter, or any typing sets answers[i]. Writing sends answers as they are.
+  const status = () => {
+    const left = answers.filter((a) => a == null).length;
+    $('questionsTitle').textContent = title(left);
+    $('openText').textContent = stays(answers.filter((a) => a == null || a === UNKNOWN).length);
+  };
   const nextOpen = (from) => [...list.keys()].map((n) => (from + 1 + n) % list.length).find((n) => answers[n] == null) ?? -1;
   const answer = (i, text) => {
     answers[i] = text;
-    if (text !== UNKNOWN) drafts[i] = text;
+    drafts[i] = text === UNKNOWN ? '' : text;
     open = nextOpen(i);
     render(open >= 0 ? 'open' : 'write');
   };
@@ -100,7 +106,7 @@ export const questions = (ctx) => {
     const lab = form.insertBefore(document.createElement('label'), input);
     lab.className = 'vh'; lab.htmlFor = input.id; lab.textContent = 'Your answer to: ' + q.text;
     input.value = drafts[i] ?? '';
-    input.addEventListener('input', () => { drafts[i] = input.value; });
+    input.addEventListener('input', () => { drafts[i] = input.value; answers[i] = input.value.trim() || null; status(); });
     const go = form.appendChild(document.createElement('button'));
     go.type = 'submit'; go.textContent = 'Answer';
     form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(i, input.value.trim()); });
@@ -108,9 +114,7 @@ export const questions = (ctx) => {
   };
   const render = (focus) => { // focus: 'open' (the open question), 'write' or falsy
     ctx.player.reset();
-    const left = answers.filter((a) => a == null).length;
-    $('questionsTitle').textContent = title(left);
-    $('openText').textContent = stays(answers.filter((a) => a == null || a === UNKNOWN).length);
+    status();
     $('questionList').replaceChildren(...list.map(row));
     if (!focus) return;
     $('slideLive').textContent = $('questionsTitle').textContent;
@@ -140,15 +144,17 @@ export const questions = (ctx) => {
     const on = viewModel(r).showQuestions;
     el.hidden = !on;
     if (!on || list.length) return; // a live update never closes the open question or clears a text
+    if (filling) return filling; // a slow first load: do not start a second one
     el.classList.add('pending'); // reserve the space for a late answer
-    try { await fill(); } finally { el.classList.remove('pending'); }
+    filling = fill().finally(() => { filling = null; el.classList.remove('pending'); });
+    return filling;
   };
 
   $('saveAnswers').addEventListener('click', async () => {
     const btn = $('saveAnswers');
     btn.disabled = true;
     try {
-      const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => value(i) ?? ''))) });
+      const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => answers[i] ?? ''))) });
       $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
       if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); }
     } catch {
@@ -156,6 +162,13 @@ export const questions = (ctx) => {
     } finally {
       btn.disabled = false;
     }
+  }, { signal });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || !list.length) return;
+    e.preventDefault();
+    if (open < 0 || open === list.length - 1) { $('saveAnswers').click(); return; }
+    open += 1; // the typed text or present answer stays as it is; an empty one stays open
+    render('open');
   }, { signal });
   return { el, update, destroy() {} };
 };
