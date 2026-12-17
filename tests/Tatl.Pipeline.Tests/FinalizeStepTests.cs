@@ -148,6 +148,29 @@ public class FinalizeStepTests
         Assert.Contains("Anna owns X", Output(store));
     }
 
+    private const string Normal = "# Summary\n\n## Notes\n\nOptions: rent or buy\n\n";
+    private const string Asked = "## Clarification Questions\n\n[MATERIAL]\nChanges: owner\nQuestion: Who owns X?\nWhy: Two.\nLines: L0010\nOptions: Anna | Bram\n";
+
+    [Fact]
+    public async Task A_normal_options_line_stays_in_the_prompt_and_the_output()
+    {
+        var (step, ctx, store, cli) = Setup(Normal + Asked, items: 1, reply: () => Ok("# Summary\n\n## Notes\n\nOptions: rent or buy\n"));
+        await step.Run(ctx);
+        var stdin = Assert.Single(cli.Stdins);
+        Assert.Contains("Options: rent or buy", stdin);
+        Assert.DoesNotContain("Anna | Bram", stdin);
+        Assert.Contains("Options: rent or buy", Output(store));
+
+        (step, ctx, store, cli) = Setup(Normal + Asked, items: 0);
+        await step.Run(ctx);
+        Assert.Contains("Options: rent or buy", Output(store));
+        Assert.DoesNotContain("Anna | Bram", Output(store));
+
+        (step, ctx, store, cli) = Setup(Normal);
+        await step.Run(ctx);
+        Assert.Contains("Options: rent or buy", Output(store));
+    }
+
     [Fact]
     public async Task One_answer_makes_one_call_and_cleans_the_reply()
     {

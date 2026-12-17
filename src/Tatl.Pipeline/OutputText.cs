@@ -59,8 +59,13 @@ public static partial class OutputText
     [GeneratedRegex(@"^Options:.*(?:\n|\z)", RegexOptions.Multiline)]
     private static partial Regex OptionsLineRx();
 
-    /// <summary>The draft text without its Options lines. The options are for the page only.</summary>
-    public static string RemoveOptions(string text) => OptionsLineRx().Replace(Lf(text), "");
+    /// <summary>The text without Options lines inside the Clarification Questions section. A write-up line "Options:" elsewhere stays.</summary>
+    public static string RemoveOptions(string text)
+    {
+        text = Lf(text);
+        var body = SectionRx().Match(text).Groups[1];
+        return body.Success ? text[..body.Index] + OptionsLineRx().Replace(body.Value, "") + text[(body.Index + body.Length)..] : text;
+    }
 
     private static IReadOnlyList<string> ParseOptions(string? value) =>
         (value ?? "").Split('|').Select(o => o.Trim()).Where(o => o.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
@@ -81,7 +86,7 @@ public static partial class OutputText
 
     private static QuestionItem ParseItem(string kind, string rawWithOptions)
     {
-        var raw = RemoveOptions(rawWithOptions).Trim();
+        var raw = OptionsLineRx().Replace(Lf(rawWithOptions), "").Trim();
         var fields = FieldRx().Matches(raw).GroupBy(f => f.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value.Trim());
         if (!fields.TryGetValue("Question", out var question) || question.Length == 0)
         {
