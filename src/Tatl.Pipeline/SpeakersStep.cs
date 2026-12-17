@@ -77,18 +77,26 @@ Rules:
             return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
         }
 
+        var saved = await StepArtifacts.TryRead(ctx, MapArtifact) is { } mapBytes ? Deserialize<Dictionary<string, string?>>(mapBytes) : null;
         if (await LoadProposals(ctx) is null)
         {
-            var excerpts = Speakers.GuestLabels(input).Select(label =>
+            // Labels that already have a name keep it: ask only for the others.
+            var open = Speakers.GuestLabels(input).Intersect(SpeakerStart.Unnamed(Speakers.GuestLabels(input), saved ?? [], rec.Attendees)).ToList();
+            var excerpts = open.Select(label =>
                 $"## {label}\n" + string.Join("\n---\n", Speakers.Pick(input, label, 0, 5).Select(e => string.Join("\n", e.Context.Select(l => $"[{l.Label}]: {l.Text}")))));
-            await StepArtifacts.WriteJson(ctx, ProposalArtifact, await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}"));
+            await StepArtifacts.WriteJson(ctx, ProposalArtifact, open.Count == 0 ? [] : await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}"));
             await CutSamples(ctx, input);
             return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
         }
 
-        if (await StepArtifacts.TryRead(ctx, MapArtifact) is not { } mapBytes) return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
-        var named = Speakers.ApplyNames(input, new SpeakerMap(Deserialize<Dictionary<string, string?>>(mapBytes)));
-        await ctx.Artifacts.Write(rec.Tenant, rec.Id, NamedArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(named)), ctx.Ct);
+        if (saved is null) return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
+        var named = Speakers.ApplyNames(input, new SpeakerMap(saved));
+        var bytes = new UTF8Encoding(false).GetBytes(named);
+        var existing = await StepArtifacts.TryRead(ctx, NamedArtifact);
+        // A first named file without a name would change the input of Output for nothing, and so would a rewrite with the same bytes.
+        if (existing is null && named == input) return new StepResult((await TranscriptChain.Input(ctx, settings)).Name, Unchanged: true);
+        if (existing is not null && existing.AsSpan().SequenceEqual(bytes)) return new StepResult(NamedArtifact, Unchanged: true);
+        await ctx.Artifacts.Write(rec.Tenant, rec.Id, NamedArtifact, new MemoryStream(bytes), ctx.Ct);
         return new StepResult(NamedArtifact);
     }
 

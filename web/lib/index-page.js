@@ -474,8 +474,17 @@ const plural = (n) => `${n} recording${n === 1 ? '' : 's'}`;
 $('bulkAdd').addEventListener('click', () => {
   bulkChips.set({});
   $('bulkSubmit').textContent = `Add to ${plural(selected.size)}`;
+  $('bulkAsk').hidden = true;
   $('bulkDialog').showModal();
+  askPreview();
 });
+// The line shows when a finished recording of the selection has a label without a name. The server counts: the list carries no transcript.
+async function askPreview() {
+  const ids = [...selected].filter((id) => shownNow.some((r) => r.id === id && r.state === 'Done'));
+  if (!ids.length || ids.length > 100) return;
+  const res = await fetch('/api/recordings/speakers-unknown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).catch(() => null);
+  if (res?.ok && $('bulkDialog').open) $('bulkAsk').hidden = !((await res.json()).count > 0);
+}
 $('bulkDownload').addEventListener('click', () => {
   const ids = withOutput().map((r) => r.id);
   if (ids.length > MAX_ZIP_IDS) { toast('Select at most 100.'); return; }

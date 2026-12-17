@@ -24,7 +24,8 @@ public class PipelineTests
         public Task<IReadOnlyList<Recording>> List(TenantId t, CancellationToken ct) => Task.FromResult<IReadOnlyList<Recording>>([.. Items.Values]);
         public Task<IReadOnlyList<(TenantId Tenant, Guid Id, RecordingState State)>> ListStates(IReadOnlyCollection<TenantId> tenants, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<(TenantId, Guid, RecordingState)>>([.. Items.Values.Where(r => tenants.Contains(r.Tenant)).Select(r => (r.Tenant, r.Id, r.State))]);
-        public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) => Task.FromResult(true);
+        public readonly List<RecordingPatch> Patches = [];
+        public Task<bool> UpdateMetadata(TenantId t, Guid id, RecordingPatch p, CancellationToken ct) { Patches.Add(p); return Task.FromResult(true); }
         public Task<bool> SetState(Guid id, RecordingState s, string? reason, double? detail, RecordingState? expected, CancellationToken ct)
         {
             if (expected is { } e && Items[id].State != e) return Task.FromResult(false);
@@ -68,6 +69,7 @@ public class PipelineTests
         public Exception? Throw;
         public Action? OnRun;
         public RecordingState? WaitIn;
+        public bool Unchanged;
         public string? SeenLocales;
         public bool Applicable = true;
         public int FingerprintCalls;
@@ -82,7 +84,7 @@ public class PipelineTests
             OnRun?.Invoke();
             if (Throw is not null) throw Throw;
             await artifacts.Write(ctx.Recording.Tenant, ctx.Recording.Id, name + ".txt", Stream.Null, ctx.Ct);
-            return new StepResult(name + ".txt", WaitIn);
+            return new StepResult(name + ".txt", WaitIn, Unchanged);
         }
     }
 
@@ -102,6 +104,34 @@ public class PipelineTests
     }
 
     private Task Run() => new PipelineRunner([a, b], store, artifacts, repo).Run(repo.Items[recording.Id], default);
+
+    [Fact]
+    public async Task A_step_with_an_unchanged_result_does_not_force_the_later_steps_to_run()
+    {
+        await Run();
+        a.Fingerprint1 = "v2";
+        a.Unchanged = true;
+        calls.Clear();
+        await Run();
+        Assert.Equal(["a"], calls); // b is still valid
+        a.Fingerprint1 = "v3";
+        a.Unchanged = false;
+        calls.Clear();
+        await Run();
+        Assert.Equal(["a", "b"], calls);
+    }
+
+    [Fact]
+    public async Task The_Processed_mark_comes_back_unless_the_output_step_ran()
+    {
+        repo.Items[recording.Id] = recording with { ProcessedAt = DateTimeOffset.UtcNow };
+        await Run();
+        Assert.Equal(true, Assert.Single(repo.Patches).Processed);
+        repo.Patches.Clear();
+        var output = new Step(PipelineSteps.Output, RecordingState.Writing, artifacts, calls);
+        await new PipelineRunner([output], store, artifacts, repo).Run(repo.Items[recording.Id], default);
+        Assert.Empty(repo.Patches);
+    }
 
     [Fact]
     public async Task Every_step_run_is_measured_with_outcome_and_reason()

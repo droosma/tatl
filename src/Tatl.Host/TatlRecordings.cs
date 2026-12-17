@@ -223,7 +223,7 @@ public static class TatlRecordings
         });
 
         group.MapPatch("/{id:guid}", async (Guid id, RecordingPatch patch, HttpContext context, [FromServices] IRecordingRepository repository,
-            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
+            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types, [FromServices] IStepSettingsStore? settings) =>
         {
             var ct = context.RequestAborted;
             if (await repository.Get(Tenant(context), id, ct) is not { } current) return Results.NotFound();
@@ -241,7 +241,10 @@ public static class TatlRecordings
             // Choosing a type is the Start button: it queues a recording that waits in AwaitingType.
             if (patch.TypeId is not null && updated?.State == RecordingState.AwaitingType && await repository.TryMarkQueuedForRetry(tenant, id, ct))
                 updated = await repository.Get(tenant, id, ct);
-            return updated is not null ? await View(context, updated, artifacts, steps, types, context.RequestServices.GetService<IStepSettingsStore>()) : Results.NotFound();
+            // The attendees are stored first. A start that fails or races never fails the save.
+            if (patch.Attendees is not null && updated?.State == RecordingState.Done && await StartSpeakersOnSave(current.Attendees, updated, repository, artifacts, settings, ct))
+                updated = await repository.Get(tenant, id, ct);
+            return updated is not null ? await View(context, updated, artifacts, steps, types, settings) : Results.NotFound();
         });
 
         group.MapGet("/{id:guid}/questions", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
@@ -486,7 +489,7 @@ public static class TatlRecordings
                     {
                         label,
                         proposal = p is null ? null : new { attendee = p.Attendee, reason = p.Reason },
-                        saved = saved.GetValueOrDefault(label),
+                        saved = SpeakerStart.Effective(saved, recording.Attendees).GetValueOrDefault(label),
                         sample = spans is null || AudioClips.SampleLine(parsed, spans, label) is not { } sl ? null : new { line = sl },
                         excerpts = page.Take(ExcerptPage),
                         hasMore = page.Count > ExcerptPage,
@@ -531,7 +534,7 @@ public static class TatlRecordings
 
         group.MapPost("/{id:guid}/speakers/skip", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
             await repository.Get(Tenant(context), id, context.RequestAborted) is { } recording
-                ? await SaveMap(recording, [], (await ReadTranscript(recording, artifacts, context.RequestAborted))?.Labels ?? [], repository, artifacts, context.RequestAborted) : Results.NotFound());
+                ? await SaveMap(recording, [], (await ReadTranscript(recording, artifacts, context.RequestAborted))?.Labels ?? [], repository, artifacts, context.RequestAborted, skip: true) : Results.NotFound());
 
         // The step ran before (a record exists). Its saved map and proposals stay, so the owner edits them.
         group.MapPost("/{id:guid}/speakers/reopen", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IStepStore? steps) =>
@@ -542,7 +545,67 @@ public static class TatlRecordings
             if (recording.State != RecordingState.Done || steps is null || await steps.Get(tenant, id, PipelineSteps.Speakers, ct) is null) return Results.Conflict();
             return await repository.SetState(id, RecordingState.AwaitingSpeakers, null, null, RecordingState.Done, ct) ? Results.Accepted() : Results.Conflict();
         });
+
+        // The step never ran: the same start as a save of new attendees.
+        group.MapPost("/{id:guid}/speakers/start", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+            [FromServices] IStepStore? steps, [FromServices] IStepSettingsStore? settings) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            return await SpeakersCanStart(recording, artifacts, steps, settings, ct) && await QueueSpeakers(recording, repository, artifacts, ct) ? Results.Accepted() : Results.Conflict();
+        });
+
+        // For the "Add labels" dialog: how many of the selected recordings are finished with a label without a name. Reads a transcript only for a selected Done recording.
+        group.MapPost("/speakers-unknown", async (SpeakersPreviewPost post, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+            [FromServices] IStepSettingsStore? settings) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            if (post?.Ids is not { Count: <= MaxZipIds } ids) return Results.BadRequest();
+            if (!await SpeakersEnabled(settings, tenant, ct)) return Results.Json(new { count = 0 }, WebJson);
+            var count = 0;
+            foreach (var recording in await repository.List(tenant, ct))
+                if (ids.Contains(recording.Id) && recording.State == RecordingState.Done && await ReadTranscript(recording, artifacts, ct) is var (_, labels)
+                    && SpeakerStart.Unnamed(labels, await SavedMap(recording, artifacts, ct), recording.Attendees).Count > 0) count++;
+            return Results.Json(new { count }, WebJson);
+        });
     }
+
+    private static async Task<bool> SpeakersEnabled(IStepSettingsStore? settings, TenantId tenant, CancellationToken ct) =>
+        settings is not null && (await settings.Get(tenant, PipelineSteps.Speakers, ct)).Enabled;
+
+    private static async Task<Dictionary<string, string?>> SavedMap(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) ?? [];
+
+    /// <summary>Queues the Speakers step for a Done recording. The old proposals are for the old attendees, so they go first.</summary>
+    private static async Task<bool> QueueSpeakers(Recording recording, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
+    {
+        try
+        {
+            await artifacts.DeletePrefix(recording.Tenant, recording.Id, SpeakersStep.ProposalArtifact, ct);
+            return await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return false; }
+    }
+
+    private static async Task<bool> StartSpeakersOnSave(IReadOnlyList<string> before, Recording after, IRecordingRepository repository, IArtifactStore artifacts, IStepSettingsStore? settings, CancellationToken ct)
+    {
+        try
+        {
+            if (after.Attendees.Count == 0 || !await SpeakersEnabled(settings, after.Tenant, ct) || await ReadTranscript(after, artifacts, ct) is not var (_, labels)) return false;
+            return SpeakerStart.OnSave(before, after.Attendees, labels, await SavedMap(after, artifacts, ct)) && await QueueSpeakers(after, repository, artifacts, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return false; }
+    }
+
+    /// <summary>True for a Done recording whose Speakers step never ran and that a start would ask about.</summary>
+    private static async Task<bool> SpeakersCanStart(Recording recording, IArtifactStore artifacts, IStepStore? steps, IStepSettingsStore? settings, CancellationToken ct) =>
+        recording.State == RecordingState.Done && recording.Attendees.Count > 0 && steps is not null
+        && await SpeakersEnabled(settings, recording.Tenant, ct)
+        && await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Speakers, ct) is null
+        && await ReadTranscript(recording, artifacts, ct) is var (_, labels) && SpeakerStart.NeverAsked(recording.Attendees, labels, await SavedMap(recording, artifacts, ct));
+
+    public sealed record SpeakersPreviewPost(List<Guid>? Ids);
 
     private static void MapClips(RouteGroupBuilder group)
     {
@@ -579,10 +642,14 @@ public static class TatlRecordings
         });
     }
 
-    private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IReadOnlyCollection<string> labels, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct)
+    private static async Task<IResult> SaveMap(Recording recording, Dictionary<string, string?> names, IReadOnlyCollection<string> labels, IRecordingRepository repository, IArtifactStore artifacts, CancellationToken ct, bool skip = false)
     {
         if (recording.State != RecordingState.AwaitingSpeakers) return Results.Conflict();
-        await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
+        // A skip, or a save that changes no name, keeps the earlier map: its names stay.
+        var earlier = await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct);
+        var chosen = SpeakerStart.Effective(names, recording.Attendees);
+        if (earlier is null || (!skip && !chosen.OrderBy(p => p.Key).SequenceEqual(SpeakerStart.Effective(earlier, recording.Attendees).OrderBy(p => p.Key))))
+            await WriteJson(recording, SpeakersStep.MapArtifact, names, artifacts, ct);
         await artifacts.DeletePrefix(recording.Tenant, recording.Id, ClipKeys.SpeakersPrefix, ct);
         var proposals = await ReadJson<List<SpeakerProposal>>(recording, SpeakersStep.ProposalArtifact, artifacts, ct) ?? [];
         if (!await repository.TryMarkQueuedForRetry(recording.Tenant, recording.Id, ct)) return Results.Conflict();
@@ -674,6 +741,7 @@ public static class TatlRecordings
         node["namedTranscript"] = await Exists(recording, artifacts, context.RequestAborted, SpeakersStep.NamedArtifact);
         node["speakersDone"] = recording.State == RecordingState.Done && steps is not null
             && await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Speakers, context.RequestAborted) is not null;
+        node["speakersCanStart"] = await SpeakersCanStart(recording, artifacts, steps, settings, context.RequestAborted);
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),
