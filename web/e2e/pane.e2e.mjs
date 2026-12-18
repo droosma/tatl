@@ -133,6 +133,8 @@ test('at 1440x900 the page does not scroll; the list and the work area scroll on
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/recording.html?id=d1`);
   await page.locator('.output-text h3').waitFor();
-  await shot('recording-1440', true);
+  const w = await page.evaluate(() => { const t = document.querySelector('.output-text').getBoundingClientRect(), d = document.querySelector('.read-side').getBoundingClientRect(); return { sideLeft: d.left, textRight: t.right, side: d.width, top: Math.abs(d.top - t.top) }; });
+  assert.ok(w.sideLeft >= w.textRight && w.side <= 240 && w.top < 200, JSON.stringify(w));
+  await shot('recording-1440');
   await context.close();
 });

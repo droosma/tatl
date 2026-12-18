@@ -760,13 +760,13 @@ let who = null;
 function keepForNext(r) {
   if (!who) return;
   sessionStorage.setItem('tatl.peek', JSON.stringify({ user: who, id: r.id, title: r.title, at: r.recordedAt ?? r.uploadedAt, state: r.state }));
-  sessionStorage.setItem('tatl.list', JSON.stringify({ user: who, records, y: scrollY }));
+  sessionStorage.setItem('tatl.list', JSON.stringify({ user: who, records, y: scrollY || document.querySelector('.home-list').scrollTop })); // wide screens: the list column scrolls, not the page
 }
 // Back from a recording: draw the kept list at the same scroll position, but only after /.auth/me named the same user.
 function restoreKept() {
   try {
     const kept = JSON.parse(sessionStorage.getItem('tatl.list'));
     sessionStorage.removeItem('tatl.list');
-    if (kept?.user === who && Array.isArray(kept.records)) { records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
+    if (kept?.user === who && Array.isArray(kept.records)) { records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); document.querySelector('.home-list').scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
   } catch { /* no kept list */ }
 }

@@ -275,7 +275,7 @@ for (const [w, h] of [[1440, 900], [1024, 768], [390, 760], [360, 700]]) {
     await page.locator('#bulkTag').click();
     await page.locator('#bulkPart').waitFor();
     if (w === 1440) await shot(page, 'bulk-tag-1440');
-    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); const l = document.querySelector('.home-list'); l.scrollTop = l.scrollHeight; }); // wide screens: the list column scrolls, not the page
     const { rowBottom, panelTop, panelRight, panelWidth } = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#recordings li')];
       const p = document.getElementById('bulkBar').getBoundingClientRect();
