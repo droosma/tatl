@@ -675,7 +675,7 @@ function confirmDelete() {
   change({
     ids,
     text: `${plural(ids.length)} deleted.`,
-    apply: () => { records = records.filter((r) => !ids.includes(r.id)); if (ids.includes(pane.id)) pane.clear(); },
+    apply: () => { records = records.filter((r) => !ids.includes(r.id)); if (ids.includes(pane.id)) closeWork(); },
     revert: () => { records = [...records, ...gone.filter((g) => !records.some((r) => r.id === g.id))]; },
     send: async ({ keepalive } = {}) => {
       const failed = [];
