@@ -10,7 +10,7 @@ const signedIn = async (options) => {
   return { context, page };
 };
 const at = (day) => `2026-12-${day}T10:05:00Z`;
-const rec = (id, title, day, extra = {}) => ({ id, title, state: 'Done', uploadedAt: at(day), processedAt: null, attendees: [], tags: [], ...extra });
+const rec = (id, title, day, extra = {}) => ({ id, title, state: 'Done', uploadedAt: at(day), processedAt: null, attendees: [], tags: [], artifacts: { raw: true, corrected: true, output: true }, ...extra });
 const rows = () => [
   rec('a', 'Alpha', '01', { attendees: ['Mila'], tags: ['finance'] }),
   rec('b', 'Beta', '02', { attendees: ['Sam'] }),
