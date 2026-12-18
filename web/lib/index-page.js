@@ -3,8 +3,9 @@ import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js'
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu, forgetKept, userKey } from '/lib/profile-menu.js';
-import { addToAll, keepShown } from '/lib/bulk.js';
-import { formEditors } from '/lib/chip-editor.js';
+import { addLabels, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js';
+import { defer, flushPending } from '/lib/defer.js';
+import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
 import { loadSuggestions } from '/lib/chips.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createReadingPane, isPlainClick, WIDE } from '/lib/reading-pane.js';
@@ -163,17 +164,27 @@ function askDelete(li, record) {
 }
 
 let toastTimer;
-function toast(text, undo) {
+let toastOwner = null; // the waiting change that this toast belongs to
+// Focus or the pointer on the toast stops its clock, so a keyboard user can reach Undo.
+for (const [type, act] of [['pointerenter', 'pause'], ['focusin', 'pause'], ['pointerleave', 'resume'], ['focusout', 'resume']]) $('status').addEventListener(type, () => toastOwner?.[act]());
+function endToast(owner) {
+  if (toastOwner !== owner) return;
+  toastOwner = null;
+  $('status').textContent = '';
+}
+// owner: a waiting change.
+function toast(text, undo, owner = null) {
   const box = $('status');
+  toastOwner = owner;
   box.textContent = text;
   if (undo) {
     const b = el('button', 'btn quiet', 'Undo');
     b.type = 'button';
-    b.addEventListener('click', () => { box.textContent = ''; undo(); });
+    b.addEventListener('click', (e) => { box.textContent = ''; undo(e.detail === 0); });
     box.append(b);
   }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.textContent = ''; }, undo ? 8000 : 4000);
+  if (!owner) toastTimer = setTimeout(() => { box.textContent = ''; }, undo ? 8000 : 4000); // a waiting change ends the toast itself
 }
 
 // true when the recording is gone and the list is drawn again.
@@ -259,7 +270,7 @@ let restoreOpen = new URLSearchParams(location.search).get('open');
 // Escape empties the pane and gives the focus back to its row.
 $('paneOpen').addEventListener('click', (e) => { if (isPlainClick(e) && !mayLeave()) e.preventDefault(); });
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !pane.id || selected.size || $('bulkDialog').open || e.target.closest?.('input, textarea, select')) return;
+  if (e.key !== 'Escape' || !pane.id || selected.size || e.target.closest?.('input, textarea, select')) return;
   if (!mayLeave()) return;
   const id = pane.id;
   closeWork();
@@ -457,9 +468,9 @@ $('filterButton').addEventListener('click', openDrawer);
 $('filtersClose').addEventListener('click', closeDrawer);
 $('filtersBackdrop').addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || $('bulkDialog').open) return; // the dialog closes itself first
+  if (e.key !== 'Escape') return;
   closeDrawer();
-  if (selected.size) clearSelection();
+  if (mode) { const open = PARTS[mode]; openPart(''); $(open).focus(); } else if (selected.size) clearSelection(); // the open part closes first
 });
 // Draws the list. false when it did not load.
 async function loadList() {
@@ -468,6 +479,7 @@ async function loadList() {
   if (!list?.ok) { $('loadError').hidden = false; return false; }
   $('loadError').hidden = true;
   records = await list.json();
+  held(); // a waiting change stays on the screen
   if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
   if (restoreOpen) {
@@ -531,15 +543,42 @@ fetch('/.auth/me').then(async (response) => {
   }
 });
 
-// --- selection: add tags and attendees to many recordings ---
+// --- selection panel: people, tags, processed, download and delete for many recordings ---
 let shownNow = [];
+let mode = ''; // the part that is open: 'people', 'tag', 'delete' or ''
+let part = null;
+let partToken = 0;
+let partCount = 0;
+let held = () => {}; // draws a waiting change again on a list that was just loaded
+let keyboard = false; // the last press in the panel came from the keyboard
+const PARTS = { people: 'bulkPeople', tag: 'bulkTag', delete: 'bulkDelete' };
+const bulkApi = {
+  get: async (id) => {
+    const res = await fetch('/api/recordings/' + encodeURIComponent(id));
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+  },
+  patch: async (id, body, keepalive = false) => {
+    const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive });
+    if (!res.ok) throw new Error(String(res.status));
+  },
+};
 function renderBar(shown = shownNow) {
   shownNow = shown;
-  $('bulkBar').hidden = selected.size === 0;
-  document.body.classList.toggle('selecting', selected.size > 0);
-  $('bulkCount').textContent = `${selected.size} selected`;
+  const n = selected.size;
+  $('bulkBar').hidden = n === 0;
+  document.body.classList.toggle('selecting', n > 0);
+  if (n === 0 && mode) openPart('');
+  $('bulkCount').textContent = `${n} selected`;
+  $('bulkAll').hidden = shown.every((r) => selected.has(r.id));
+  $('bulkAll').textContent = `Select all ${shown.length}`;
   $('bulkDownload').disabled = withOutput().length === 0;
+  if (mode === 'delete' && partCount !== n) openPart('delete'); // the question names the count
+  else part?.update?.();
+  sizePanel();
 }
+// The toast sits above the panel.
+const sizePanel = () => document.documentElement.style.setProperty('--bulk-h', $('bulkBar').hidden ? '0px' : `${$('bulkBar').offsetHeight}px`);
 // The list does not carry an "has output" flag, so a Done row stands for one.
 const withOutput = () => shownNow.filter((r) => selected.has(r.id) && r.state === 'Done');
 const MAX_ZIP_IDS = 100;
@@ -549,23 +588,36 @@ function clearSelection() {
   render();
 }
 $('bulkDone').addEventListener('click', clearSelection);
-$('bulkAll').addEventListener('click', () => { selected = new Set(shownNow.map((r) => r.id)); render(); });
+$('bulkAll').addEventListener('click', () => { selected = new Set(shownNow.map((r) => r.id)); render(); $('bulkPeople').focus(); });
+$('bulkBar').addEventListener('click', (e) => { keyboard = e.detail === 0; }, true);
+for (const [name, id] of Object.entries(PARTS)) $(id).addEventListener('click', () => openPart(mode === name ? '' : name));
 
-const bulkChips = formEditors({ attendees: $('bulk-attendees-slot'), tags: $('bulk-tags-slot') }, loadSuggestions, 'bulk-');
-const plural = (n) => `${n} recording${n === 1 ? '' : 's'}`;
-$('bulkAdd').addEventListener('click', () => {
-  bulkChips.set({});
-  $('bulkSubmit').textContent = `Add to ${plural(selected.size)}`;
-  $('bulkAsk').hidden = true;
-  $('bulkDialog').showModal();
-  askPreview();
-});
+async function openPart(next) {
+  const token = ++partToken;
+  mode = next;
+  part = null;
+  for (const [name, id] of Object.entries(PARTS)) $(id).setAttribute('aria-expanded', String(name === next));
+  const host = $('bulkPart');
+  if (!next) { host.hidden = true; sizePanel(); return; }
+  if (next === 'delete') {
+    partCount = selected.size;
+    part = fillDeletePart(host, { count: () => selected.size, onYes: confirmDelete, onKeep: () => { openPart(''); $('bulkDelete').focus(); } });
+  } else {
+    const suggestions = await loadSuggestions(next === 'people' ? 'attendees' : 'tags');
+    if (token !== partToken) return; // another press came while the names loaded
+    part = fillChoosePart(host, { kind: next, count: () => selected.size, suggestions, onApply: (chosen) => applyLabels(next, chosen) });
+    if (next === 'people') askPreview(token);
+  }
+  host.hidden = false;
+  if (next === 'delete') part.focus(); // the safe answer
+  sizePanel();
+}
 // The line shows when a finished recording of the selection has a label without a name. The server counts: the list carries no transcript.
-async function askPreview() {
+async function askPreview(token) {
   const ids = [...selected].filter((id) => shownNow.some((r) => r.id === id && r.state === 'Done'));
   if (!ids.length || ids.length > 100) return;
   const res = await fetch('/api/recordings/speakers-unknown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).catch(() => null);
-  if (res?.ok && $('bulkDialog').open) $('bulkAsk').hidden = !((await res.json()).count > 0);
+  if (res?.ok && token === partToken) part?.setAsk((await res.json()).count > 0);
 }
 $('bulkDownload').addEventListener('click', () => {
   const ids = withOutput().map((r) => r.id);
@@ -576,30 +628,97 @@ $('bulkDownload').addEventListener('click', () => {
   a.click(); // a plain GET: the browser streams the file to disk. The selection stays.
   toast(`Downloading ${ids.length} output${ids.length === 1 ? '' : 's'}.` + (left ? ` ${left} ${left === 1 ? 'has' : 'have'} no output yet.` : ''));
 });
-$('bulkCancel').addEventListener('click', () => $('bulkDialog').close());
-const api = {
-  get: async (id) => {
-    const res = await fetch('/api/recordings/' + encodeURIComponent(id));
-    if (!res.ok) throw new Error(String(res.status));
-    return res.json();
-  },
-  patch: async (id, body) => {
-    const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(String(res.status));
-  },
-};
-$('bulkForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('bulkSubmit').disabled = true;
-  try {
-    const { done, failed } = await addToAll([...selected], { added: bulkChips.get(), api });
-    $('bulkDialog').close();
-    if (failed.length) selected = new Set(failed);
-    toast(failed.length ? `Added to ${plural(done.length)}. ${failed.length} failed.` : `Added to ${plural(done.length)}.`);
+
+// People, Tag and Delete wait for the toast and send after it: Undo has nothing to take back.
+// apply() changes the list on the screen and can run again on a new list. revert() undoes it. send() reports { failed: [ids] }.
+function change({ ids, text, apply, revert, send }) {
+  const redo = () => { apply(); };
+  let h;
+  h = defer({
+    apply: () => { held = redo; redo(); selected = new Set(); anchor = null; openPart(''); render(); },
+    revert: () => { revert(); selected = new Set(ids); render(); },
+    send: async (options) => {
+      const { failed = [] } = (await send(options)) ?? {};
+      if (options?.keepalive) return;
+      if (failed.length) { selected = new Set(failed); render(); toast(`${failed.length} of ${plural(ids.length)} failed.`); }
+      reload(); // the filter counts follow the new labels
+    },
+    onEnd: () => { if (held === redo) held = () => {}; endToast(h); },
+  });
+  toast(text, (kbd) => { h.undo(); if (kbd) $('bulkPeople').focus(); }, h);
+  if (keyboard) $('status').querySelector('button')?.focus();
+}
+
+function applyLabels(kind, chosen) {
+  const ids = [...selected];
+  const added = kind === 'people' ? { attendees: chosen } : { tags: chosen };
+  const before = new Map(ids.map((id) => { const r = records.find((x) => x.id === id); return [id, { tags: r?.tags ?? [], attendees: r?.attendees ?? [] }]; }));
+  const next = (v) => ({ tags: addLabels(v.tags, added.tags ?? [], exact) ?? v.tags, attendees: addLabels(v.attendees, added.attendees ?? [], ignoreCase) ?? v.attendees });
+  const n = ids.length;
+  const who = chosen.length === 1 ? chosen[0] : `${chosen.length} people`;
+  change({
+    ids,
+    text: kind === 'people' ? `${who} added to ${plural(n)}.` : `Tagged ${plural(n)}.`,
+    apply: () => { for (const [id, v] of before) { const r = records.find((x) => x.id === id); if (r) Object.assign(r, next(v)); } },
+    revert: () => { for (const [id, v] of before) { const r = records.find((x) => x.id === id); if (r) Object.assign(r, v); } },
+    send: async ({ keepalive } = {}) => {
+      if (!keepalive) return addToAll(ids, { added, api: bulkApi });
+      // The page is going: no time to read each recording again. Send the values worked out here.
+      for (const [id, v] of before) { const body = next(v); bulkApi.patch(id, kind === 'people' ? { attendees: body.attendees } : { tags: body.tags }, true).catch(() => {}); }
+    },
+  });
+}
+
+function confirmDelete() {
+  const ids = [...selected];
+  const gone = records.filter((r) => ids.includes(r.id));
+  change({
+    ids,
+    text: `${plural(ids.length)} deleted.`,
+    apply: () => { records = records.filter((r) => !ids.includes(r.id)); if (ids.includes(pane.id)) pane.clear(); },
+    revert: () => { records = [...records, ...gone.filter((g) => !records.some((r) => r.id === g.id))]; },
+    send: async ({ keepalive } = {}) => {
+      const failed = [];
+      const queue = [...gone];
+      const one = async (r) => {
+        const res = await fetch('/api/recordings/' + encodeURIComponent(r.id), { method: 'DELETE', keepalive: !!keepalive }).catch(() => null);
+        if (res && (res.ok || res.status === 404)) await removeForRecording(r.id); // a 404 is deleted
+        else failed.push(r);
+      };
+      // At most 3 at the same time. A page that goes away has no time to wait for a turn.
+      await Promise.all(Array.from({ length: Math.min(keepalive ? queue.length : 3, queue.length) }, async () => { for (let r; (r = queue.shift());) await one(r); }));
+      records = [...records, ...failed.filter((g) => !records.some((r) => r.id === g.id))]; // a failed row comes back
+      return { failed: failed.map((r) => r.id) };
+    },
+  });
+}
+
+// Processed sends at once, as a tick does. Undo sends the opposite for the changed ids.
+$('bulkProcessed').addEventListener('click', async () => {
+  const rows = shownNow.filter((r) => selected.has(r.id) && r.state === 'Done' && !r.processedAt);
+  if (!rows.length) { toast('None of these are finished yet.'); return; }
+  flushPending();
+  const ids = rows.map((r) => r.id);
+  const was = [...selected];
+  const mark = (list, on) => { for (const id of list) { const r = records.find((x) => x.id === id); if (r) r.processedAt = on ? new Date().toISOString() : null; } };
+  mark(ids, true);
+  selected = new Set(); anchor = null;
+  openPart('');
+  render();
+  toast(`${plural(ids.length)} processed.`, async (kbd) => {
+    mark(ids, false);
+    selected = new Set(was);
     render();
-    reload(); // the filter counts follow the new labels
-  } finally { $('bulkSubmit').disabled = false; }
+    if (kbd) $('bulkPeople').focus();
+    const res = await Promise.all(ids.map((id) => patchInOrder(id, { processed: false })));
+    if (res.some((r) => !r?.ok)) { toast('Update failed.'); reload(); }
+  });
+  if (keyboard) $('status').querySelector('button')?.focus();
+  const results = await Promise.all(ids.map((id) => patchInOrder(id, { processed: true })));
+  const failed = ids.filter((id, i) => !results[i]?.ok);
+  if (failed.length) { mark(failed, false); selected = new Set(failed); render(); toast(`${failed.length} of ${plural(ids.length)} failed.`); }
 });
+addEventListener('pagehide', () => flushPending({ keepalive: true }));
 
 // The recording page paints its head from what the list kept. Both keys carry the user, so another user in the same tab gets nothing.
 let who = null;
