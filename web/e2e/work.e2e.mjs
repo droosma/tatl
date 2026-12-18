@@ -39,7 +39,8 @@ const list = () => [
   rec('f', 'Failed one', 'Failed', '09'),
 ];
 const home = async (viewport, data = { list: list() }, extra) => {
-  data.options = { viewport };
+  const { colorScheme, ...size } = viewport;
+  data.options = { viewport: size, colorScheme };
   const w = await wire(data, extra);
   await w.page.goto(`${base}/`);
   await w.page.locator('#recordings li').first().waitFor();
@@ -189,3 +190,35 @@ for (const width of [1023, 390]) {
     await context.close();
   });
 }
+
+// E2E_SHOTS=<dir> saves the proof images with invented data: three pictures and the frames of the save-names walk.
+test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
+  const dir = process.env.E2E_SHOTS;
+  const data = { list: [rec('a', 'Roadmap review', 'AwaitingSpeakers', '05'), rec('b', 'Budget talk', 'AwaitingAnswers', '04'), rec('d1', 'Weekly sync', 'Done', '03'), rec('w', 'Customer call', 'Writing', '06'), rec('f', 'Site visit', 'Failed', '07', { failureCode: 'internal' })] };
+  const light = await home({ width: 1440, height: 900 }, data);
+  await row(light.page, 'Roadmap review').click();
+  await light.page.locator('#speakers .who-card').waitFor();
+  await sleep(500);
+  await light.page.screenshot({ path: `${dir}/work-names-1440.png` });
+  await row(light.page, 'Site visit').click();
+  await light.page.locator('#pipeline.tone-bad, #pipeline').waitFor();
+  await sleep(700);
+  await light.page.screenshot({ path: `${dir}/work-failed-1440.png` });
+  await row(light.page, 'Roadmap review').click();
+  await light.page.locator('#speakers .who-card').waitFor();
+  await sleep(300);
+  await light.page.screenshot({ path: `${dir}/frame-1.png` });
+  await light.page.locator('#saveNames').click();
+  await light.page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Budget talk');
+  await sleep(150);
+  await light.page.screenshot({ path: `${dir}/frame-2.png` });
+  await sleep(900);
+  await light.page.screenshot({ path: `${dir}/frame-3.png` });
+  await light.context.close();
+  const dark = await home({ width: 1440, height: 900, colorScheme: 'dark' }, data);
+  await row(dark.page, 'Customer call').click();
+  await dark.page.locator('#pipeline').waitFor();
+  await sleep(900);
+  await dark.page.screenshot({ path: `${dir}/work-working-1440-dark.png` });
+  await dark.context.close();
+});
