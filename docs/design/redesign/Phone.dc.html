@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tatl on the phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.tl{--bg:#F7F5EF;--surface:#FFFFFF;--soft:#F0EEF8;--text:#1B1838;--muted:#55517A;--link:#3A33A8;--border:#76729C;--hair:#DEDAEC;--primary:#2F2A72;--onp:#FFFFFF;--gold:#FFD66B;--attn:#6B4A00;--attnbg:#FFEFC0;--ok:#17603D;--okbg:#DDF3E7;--info:#2F2A72;--infobg:#E7E5FA;--inv:#1B1838;--oninv:#FFFFFF}
+.td{--bg:#121126;--surface:#1C1B3A;--soft:#272650;--text:#F2F0FB;--muted:#B8B4D8;--link:#B8BEFF;--border:#7773B0;--hair:#33315F;--primary:#FFD66B;--onp:#1B1838;--gold:#FFD66B;--attn:#FFD66B;--attnbg:#3D3413;--ok:#7EE0B1;--okbg:#173A2E;--info:#C9C6FF;--infobg:#2D2B66;--inv:#F2F0FB;--oninv:#1B1838}
+.tl a,.td a{color:var(--link)}.tl a:hover,.td a:hover{color:var(--text)}
+.tl button,.td button,.tl input,.td input{font:inherit;color:inherit}
+.tl button,.td button{cursor:pointer}
+.tl :focus-visible,.td :focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.rowx:hover{background:var(--soft)}
+.fly{animation:fly 2.8s ease-in-out infinite}
+@keyframes fly{50%{transform:translateY(-5px) rotate(-4deg)}}
+@media (prefers-reduced-motion:reduce){.fly{animation:none}}
+</style>
+</helmet>
+<div class="{{theme}}" style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5">
+
+<sc-if value="{{isAdd}}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 20px; padding: 56px 20px 24px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center"><img class="fly" src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 104px; height: 104px"><h1 style="margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em">Caught it</h1><p style="margin: 0; color: var(--muted)">Recording 45.m4a · 41 MB</p></div>
+    <div style="display: flex; flex-direction: column; gap: 6px"><span style="height: 8px; border-radius: 4px; background: var(--hair); overflow: hidden"><span style="display: block; width: 64%; height: 8px; background: var(--info)"></span></span><span style="font-size: 14px; color: var(--muted)">64% sent. Keep Tatl open until it is in.</span></div>
+    <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600">What was it?<input value="{{title}}" onChange="{{onTitle}}" style="height: 52px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); font-weight: 400"></label>
+    <div style="display: flex; flex-direction: column; gap: 10px"><strong>Who was there?</strong><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{there}}" as="p" hint-placeholder-count="6"><button type="button" onClick="{{p.toggle}}" aria-pressed="{{p.on}}" style="height: 48px; padding: 0 18px; border-radius: 24px; border: 1px solid {{p.line}}; background: {{p.bg}}; color: {{p.fg}}; font-weight: 600">{{p.name}}</button></sc-for></div></div>
+    <div style="flex: 1"></div>
+    <button type="button" onClick="{{goList}}" style="height: 56px; border: 0; border-radius: 28px; background: var(--primary); color: var(--onp); font-size: 18px; font-weight: 600">Start</button>
+  </div>
+</sc-if>
+
+<sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 52px 16px 24px">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px"><div style="display: flex; align-items: center; gap: 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em"><img src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 40px; height: 40px">Tatl</div><button type="button" onClick="{{goAdd}}" aria-label="Add a recording" style="display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; background: var(--primary); color: var(--onp)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></div>
+    <sc-if value="{{needsYou}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{goWho}}" style="display: flex; align-items: center; gap: 12px; width: 100%; min-height: 76px; padding: 12px 18px 12px 14px; border: 0; border-radius: 20px; background: var(--attnbg); color: var(--attn); text-align: left"><img class="fly" src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 48px; height: 48px"><span style="flex: 1"><strong style="display: block; font-size: 18px; line-height: 1.25">1 recording needs you</strong><span style="font-size: 15px">Three voices to name.</span></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button></sc-if>
+    <div style="display: flex; flex-direction: column">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+        <div><sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><h2 style="margin: 10px 4px 2px; font-size: 14px; font-weight: 600; color: var(--muted)">{{r.head}}</h2></sc-if>
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center">
+          <button type="button" onClick="{{r.open}}" style="min-width: 0; min-height: 64px; padding: 6px 4px; border: 0; background: none; text-align: left"><span style="display: block; font-size: 17px; font-weight: 600; line-height: 1.3">{{r.title}}</span><span style="display: block; font-size: 14px; color: {{r.fg}}">{{r.meta}}</span></button>
+          <sc-if value="{{r.canTick}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{r.tick}}" aria-pressed="{{r.done}}" aria-label="{{r.label}}" style="display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none"><span style="display: grid; place-items: center; width: 26px; height: 26px; box-sizing: border-box; border-radius: 13px; border: 2px solid {{r.line}}; background: {{r.bg}}; color: var(--surface)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5 5L19 7"></path></svg></span></button></sc-if>
+        </div></div>
+      </sc-for>
+    </div>
+  </div>
+</sc-if>
+
+<sc-if value="{{isWho}}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; display: flex; flex-direction: column; padding: 52px 20px 24px">
+    <div style="display: flex; align-items: center; justify-content: space-between"><button type="button" onClick="{{goList}}" style="height: 48px; padding: 0 8px 0 0; border: 0; background: none; color: var(--link)">Later</button><div style="display: flex; gap: 8px" role="img" aria-label="{{whoLabel}}"><sc-for list="{{dots}}" as="d" hint-placeholder-count="3"><span style="width: {{d.w}}; height: 10px; border-radius: 5px; background: {{d.bg}}"></span></sc-for></div><button type="button" onClick="{{backVoice}}" style="height: 48px; padding: 0 0 0 8px; border: 0; background: none; color: var(--link)">Back</button></div>
+    <p style="margin: 4px 0 0; text-align: center; color: var(--muted)">Roadmap review</p>
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px">
+      <button type="button" onClick="{{play}}" aria-label="{{playLabel}}" style="display: grid; place-items: center; width: 136px; height: 136px; padding: 0; border: 0; border-radius: 68px; background: {{playBg}}; color: {{playFg}}"><svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{playIcon}}"></path></svg></button>
+      <div style="width: 240px; height: 44px; display: flex; align-items: center; gap: 4px" aria-hidden="true"><sc-for list="{{bars}}" as="b" hint-placeholder-count="24"><span style="flex: 1; height: {{b.h}}; border-radius: 2px; background: {{b.c}}"></span></sc-for></div>
+      <p style="margin: 0; min-height: 90px; font-size: 20px; line-height: 1.45; text-align: center; text-wrap: balance">“{{quote}}”</p>
+    </div>
+    <h1 style="margin: 0 0 14px; font-size: 24px; line-height: 1.2; text-align: center">Who do you hear?</h1>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px"><sc-for list="{{who}}" as="n" hint-placeholder-count="4"><button type="button" onClick="{{n.pick}}" aria-pressed="{{n.on}}" style="height: 60px; border-radius: 18px; border: 1px solid {{n.line}}; background: {{n.bg}}; color: {{n.fg}}; font-size: 18px; font-weight: 600">{{n.name}}</button></sc-for></div>
+    <button type="button" onClick="{{skip}}" style="height: 48px; margin-top: 8px; border: 0; background: none; color: var(--link)">I don’t know this voice</button>
+  </div>
+</sc-if>
+
+<sc-if value="{{isRead}}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 52px 20px 24px"><button type="button" onClick="{{goList}}" style="height: 48px; padding: 0; border: 0; background: none; color: var(--link)">Recordings</button>
+    <h1 style="margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em">Weekly sync</h1><p style="margin: 4px 0 18px; color: var(--muted)">Today, 09:00 · Mara, Bram, Tess</p>
+    <p style="margin: 0 0 20px; font-size: 18px; line-height: 1.6">The team is on track for the January release. The export still needs real test data, and support wants a short guide before the first customers switch.</p>
+    <h2 style="margin: 0 0 6px; font-size: 20px">Decisions</h2>
+    <ul style="margin: 0 0 20px; padding-left: 22px; font-size: 17px"><li>The first region goes live on 12 January.</li><li>The second region waits until February.</li></ul>
+    <h2 style="margin: 0 0 6px; font-size: 20px">Actions</h2>
+    <div style="display: flex; flex-direction: column; font-size: 17px"><p style="margin: 0; padding: 10px 0; border-top: 1px solid var(--hair)"><strong>Bram</strong> sends the test data to Mara by Friday.</p><p style="margin: 0; padding: 10px 0; border-top: 1px solid var(--hair)"><strong>Mara</strong> checks the export by 5 January.</p><p style="margin: 0; padding: 10px 0; border-top: 1px solid var(--hair)"><strong>Tess</strong> writes the guide by 8 January.</p></div>
+  </div>
+  <div style="display: flex; gap: 10px; padding: 12px 20px 28px; background: var(--surface); border-top: 1px solid var(--hair)"><button type="button" onClick="{{copy}}" style="flex: 1; height: 56px; border: 1px solid var(--border); border-radius: 28px; background: none; font-size: 17px; font-weight: 600">{{copyLabel}}</button><button type="button" onClick="{{processRead}}" style="flex: 2; height: 56px; border: 0; border-radius: 28px; background: var(--primary); color: var(--onp); font-size: 17px; font-weight: 600">Processed</button></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"start":{"editor":"enum","options":["add","list","who","read"],"default":"list"},"$preview":{"width":390,"height":844}}'>
+const VOICES = ['I can have the export ready by Thursday, if the test data arrives tomorrow.', 'Let’s not promise the second region yet. I would rather ship one that works.', 'I’ll write the release note, and I’ll ask support about the open cases.'];
+const BARS = [9, 16, 28, 20, 36, 24, 12, 30, 40, 26, 16, 34, 22, 10, 26, 38, 30, 18, 12, 24, 34, 20, 14, 8];
+const ROWS = [['a', 'Today', 'Roadmap review', '14:05', 'who'], ['c', '', 'Weekly sync', '09:00 · Mara, Bram, Tess', 'done'], ['d', '', 'Design critique', '08:15', 'working'], ['e', 'Yesterday', 'Budget check-in', '16:00 · Mara, Olaf', 'done'], ['f', '', 'Team retro', '13:30 · Bram, Tess, Jonas', 'done'], ['g', '', 'Interview, field study', '10:00 · Ines, Jonas', 'done']];
+class Component extends DCLogic {
+  state = { screen: null, voice: 0, names: {}, playing: true, named: false, done: { g: true }, there: { Mara: true }, title: 'Planning with Ines', copied: false };
+  chip(on) { return { on, bg: on ? 'var(--primary)' : 'var(--surface)', fg: on ? 'var(--onp)' : 'var(--text)', line: on ? 'var(--primary)' : 'var(--border)' }; }
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x), screen = s.screen ?? this.props.start ?? 'list', v = s.voice;
+    const go = (to) => () => set({ screen: to, playing: to === 'who', copied: false });
+    const next = (names) => (v < 2 ? set({ names, voice: v + 1, playing: true }) : set({ names, voice: 0, named: true, playing: false, screen: 'list' }));
+    const flip = (id) => ({ ...s.done, [id]: !s.done[id] });
+    return {
+      theme: this.props.theme === 'dark' ? 'td' : 'tl', isAdd: screen === 'add', isList: screen === 'list', isWho: screen === 'who', isRead: screen === 'read',
+      goList: go('list'), goAdd: go('add'), goWho: go('who'), needsYou: !s.named, title: s.title, onTitle: (e) => set({ title: e.target.value }),
+      there: ['Mara', 'Bram', 'Tess', 'Olaf', 'Ines', 'Jonas'].map((name) => ({ name, ...this.chip(!!s.there[name]), toggle: () => set({ there: { ...s.there, [name]: !s.there[name] } }) })),
+      rows: ROWS.map(([id, head, title, meta, st]) => { const who = st === 'who' && !s.named, work = st === 'working' || (st === 'who' && s.named), done = !!s.done[id];
+        return { head, title, meta: who ? meta + ' · Tell me who is who' : work ? meta + ' · I am working on it' : meta, fg: who ? 'var(--attn)' : 'var(--muted)', canTick: st === 'done', done, label: 'Mark ' + title + ' as ' + (done ? 'not processed' : 'processed'), line: done ? 'var(--ok)' : 'var(--border)', bg: done ? 'var(--ok)' : 'transparent', tick: () => set({ done: flip(id) }), open: id === 'c' ? go('read') : who ? go('who') : () => {} }; }),
+      whoLabel: 'Voice ' + (v + 1) + ' of 3', dots: VOICES.map((_, i) => ({ w: i === v ? '28px' : '10px', bg: i < v ? 'var(--ok)' : i === v ? 'var(--link)' : 'var(--hair)' })), backVoice: () => (v > 0 ? set({ voice: v - 1, playing: true }) : set({ screen: 'list', playing: false })),
+      play: () => set({ playing: !s.playing }), playLabel: (s.playing ? 'Stop' : 'Play') + ' voice ' + (v + 1), playIcon: s.playing ? 'M6 6h12v12H6z' : 'M7 4.5v15l12-7.5z', playBg: s.playing ? 'var(--gold)' : 'var(--primary)', playFg: s.playing ? '#1B1838' : 'var(--onp)',
+      bars: BARS.map((_, b) => ({ h: BARS[(b + v * 7) % BARS.length] + 'px', c: s.playing && b < 11 ? 'var(--link)' : 'var(--border)' })), quote: VOICES[v],
+      who: ['Mara', 'Bram', 'Tess', 'Olaf'].map((name) => ({ name, ...this.chip(s.names[v] === name), pick: () => next({ ...s.names, [v]: name }) })), skip: () => next({ ...s.names, [v]: '' }),
+      copy: () => set({ copied: true }), copyLabel: s.copied ? 'Copied' : 'Copy', processRead: () => set({ done: { ...s.done, c: true }, screen: 'list' })
+    };
+  }
+}
+</script>
+</body>
+</html>
