@@ -176,21 +176,21 @@ test('back from a recording shows the kept list at the same scroll position and 
   const { page, context } = await openList(1500);
   await page.goto(base + '/?tag=weekly');
   await page.locator('a.row').nth(5).waitFor();
-  await page.evaluate(() => document.querySelector('.home-list').scrollTop = 400);
-  const y = await page.evaluate(() => document.querySelector('.home-list').scrollTop);
+  await page.evaluate(() => scrollTo(0, 400));
+  const y = await page.evaluate(() => scrollY);
   assert.ok(y > 300, 'the list scrolls');
   const target = page.locator('a.row').nth(12);
   await target.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  const y2 = await page.evaluate(() => document.querySelector('.home-list').scrollTop);
+  const y2 = await page.evaluate(() => scrollY);
   await target.click();
   await page.locator('#read').waitFor({ state: 'visible' });
   await page.goBack();
   await page.locator('a.row').first().waitFor({ timeout: 1200 }); // before the 1.5 s list answer
-  const kept = await page.evaluate(() => ({ y: document.querySelector('.home-list').scrollTop, search: location.search }));
+  const kept = await page.evaluate(() => ({ y: scrollY, search: location.search }));
   assert.ok(Math.abs(kept.y - y2) <= 2, `scroll ${kept.y} vs ${y2}`);
   assert.equal(kept.search, '?tag=weekly');
   await sleep(1500); // the fresh answer arrives
-  assert.ok(Math.abs((await page.evaluate(() => document.querySelector('.home-list').scrollTop)) - y2) <= 2, 'the fresh answer does not move the scroll');
+  assert.ok(Math.abs((await page.evaluate(() => scrollY)) - y2) <= 2, 'the fresh answer does not move the scroll');
   assert.equal(await page.evaluate(() => location.search), '?tag=weekly');
   await context.close();
 });
