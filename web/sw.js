@@ -20,6 +20,7 @@ export const SHELL_FILES = [
   '/css/recording.css',
   '/css/who.css',
   '/css/work.css',
+  '/css/progress.css',
   '/css/settings.css',
   '/lib/walk.js',
   '/lib/wave.js',

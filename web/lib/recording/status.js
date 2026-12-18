@@ -1,16 +1,16 @@
 // The status card: state label, fairy, steps, reason, retry, accept, and the type picker of AwaitingType.
-import { viewModel, pose, reaction, needsYou } from '/lib/status.js';
+import { viewModel, pose, reaction, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
 import { typeChoices } from '/lib/recording-form.js';
 import { mountFairy, burst } from '/lib/fairy.js';
 import { startFlight } from '/lib/flight.js';
 import { html } from '/lib/recording/dom.js';
 
 const MARKUP = `<section id="pipeline" class="card status" aria-live="polite">
-  <span id="fairyHost" class="fairy-host"></span>
-  <div><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p></div>
-  <ol id="steps" class="steps" role="list" aria-label="" hidden><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li><li role="presentation"></li></ol>
+  <div id="stage" class="stage"><span id="fairyHost" class="fairy-host"></span></div>
+  <div class="say"><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><p class="leave" id="leave" hidden></p></div>
+  <ol id="steps" class="steps" role="list" aria-label="" hidden>${STEP_NAMES.map((n) => `<li><span class="bar"></span>${n}</li>`).join('')}</ol>
   <p id="upload" class="wide" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
-  <p id="startRow" class="wide" hidden><label for="startType">Type</label> <select id="startType"></select> <button id="start" class="primary" type="button">Start</button></p>
+  <div id="startRow" class="wide" hidden><div id="startTypes" class="type-chips" role="group" aria-label="Type"></div> <button id="start" class="primary" type="button" disabled>Start</button></div>
   <p id="reason" class="wide reason" role="alert" hidden><span id="reasonText"></span> <a id="reasonAction" hidden></a></p>
   <div class="wide actions"><button id="retry" class="primary" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept anyway</button></div>
 </section>`;
@@ -21,7 +21,7 @@ export const status = (ctx) => {
   const fairy = mountFairy($('fairyHost'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const { signal } = ctx;
-  let flight, retryConfirm, prevState, hopping = false, tugTimer, watchView;
+  let wasBig = false, chosen = '', flight, retryConfirm, prevState, hopping = false, tugTimer, watchView;
   const inView = new Set();
   const flash = (node, cls, ms) => { node.classList.add(cls); return ctx.wait(ms).then(() => node.classList.remove(cls)); };
 
@@ -81,7 +81,8 @@ export const status = (ctx) => {
     prevState = r.state;
     const droop = r.state === 'Failed' || r.state.startsWith('Blocked');
     const needs = needsYou(r.state);
-    el.className = `card status tone-${vm.tone} pose-${p}` + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs-you' : '');
+    const big = vm.tone === 'work' || r.state === 'AwaitingType' || droop;
+    el.className = `card status tone-${vm.tone} pose-${p}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs-you' : '');
     const host = fairy.el.parentElement;
     if (react === 'failed' && !reduced.matches) flash(host, 'shake', 600);
     if (react === 'retry' && !reduced.matches) flash(host, 'perk', 800);
@@ -90,15 +91,21 @@ export const status = (ctx) => {
     if (!needs) { clearInterval(tugTimer); tugTimer = 0; }
     else if (!tugTimer) tugTimer = setInterval(tug, 6000);
     if (react === 'needs') ctx.later(tug, 400);
-    $('tattle').textContent = vm.tattle;
+    $('tattle').textContent = droop ? '' : vm.tattle; // an error is plain: no voice of the fairy
+    $('tattle').hidden = droop;
+    $('leave').textContent = LEAVE;
+    $('leave').hidden = !vm.busy || !big || needs;
     fairy.setPose(p);
     // She flies while a step runs and at the Output ready moment, and rests otherwise.
     const flies = vm.busy || p === 'wave' || needs;
-    if (flies && !flight) flight = startFlight(fairy.el, el);
+    if (flight && big !== wasBig && !hopping) { flight.stop(); flight = null; } // the flight area changes with the layout
+    wasBig = big;
+    if (flies && !flight) flight = startFlight(fairy.el, big ? $('stage') : el);
     else if (!flies && !hopping && flight) { flight.stop(); flight = null; }
-    $('steps').hidden = vm.step === null;
-    $('steps').setAttribute('aria-label', `Step ${vm.step} of 5`);
-    if (!hopping) [...$('steps').children].forEach((li, i) => { li.className = i < vm.step ? (i === vm.step - 1 && vm.busy ? 'on now' : 'on') : ''; });
+    $('steps').hidden = vm.stage === null;
+    if (vm.stage) $('steps').setAttribute('aria-label', `Step ${vm.stage} of 5, ${vm.name}`);
+    // Done steps are blue, the present one is gold. A finished recording has no present step.
+    if (!hopping) [...$('steps').children].forEach((li, i) => { li.className = i < vm.stage ? (i === vm.stage - 1 && r.state !== 'Done' ? 'on now' : 'on') : ''; });
     $('retry').hidden = !vm.showRetry;
     $('retry').textContent = vm.retryLabel;
     retryConfirm = vm.retryConfirm;
@@ -110,10 +117,15 @@ export const status = (ctx) => {
       if (vm.reason.action) { $('reasonAction').textContent = vm.reason.action.label; $('reasonAction').href = vm.reason.action.href; }
     }
     $('startRow').hidden = r.state !== 'AwaitingType';
-    if (!$('startRow').hidden && !$('startType').options.length) {
+    if (!$('startRow').hidden && !$('startTypes').children.length) {
       ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
-        $('startType').replaceChildren(...typeChoices(types).options.slice(1).map((o) => new Option(o.text, o.value)));
-        $('start').disabled = !$('startType').options.length;
+        const options = typeChoices(types).options.slice(1);
+        $('startTypes').replaceChildren(...options.map((o) => {
+          const chip = Object.assign(document.createElement('button'), { type: 'button', className: 'type-chip', textContent: o.text });
+          chip.dataset.id = o.value;
+          return chip;
+        }));
+        if (options.length === 1) choose(options[0].value); // one type is chosen already
       });
     }
   };
@@ -128,14 +140,20 @@ export const status = (ctx) => {
       button.disabled = false;
     }
   };
+  const choose = (typeId) => {
+    chosen = typeId;
+    for (const chip of $('startTypes').children) chip.setAttribute('aria-pressed', String(chip.dataset.id === typeId));
+    $('start').disabled = !typeId;
+  };
+  $('startTypes').addEventListener('click', (e) => { const chip = e.target.closest('.type-chip'); if (chip) choose(chip.dataset.id); }, { signal });
   $('start').addEventListener('click', async () => {
     $('start').disabled = true;
     try {
-      const res = await ctx.patch({ typeId: $('startType').value });
+      const res = await ctx.patch({ typeId: chosen });
       ctx.toast(res.ok ? '' : 'Start failed.');
       if (res.ok) { ctx.apply(await res.json(), { fill: true }); ctx.saved(); }
     } finally {
-      $('start').disabled = false;
+      $('start').disabled = !chosen;
     }
   }, { signal });
   $('accept').addEventListener('click', () => post($('accept'), '/accept-transcript', 'Accept failed.'), { signal });
