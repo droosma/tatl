@@ -61,11 +61,11 @@ Config keys:
 
 ### Web design
 
-The pages use the night fairy design: `docs/design/mockup.html` is the reference. Colors are tokens in `web/app.css` only. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
+The pages use the night fairy design: `docs/design/redesign/` is the approved design (`docs/design/mockup.html` is the older look). Colors are tokens in `web/app.css` only. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
 
 ## Settings page
 
-Each user opens Settings after sign-in and fills two sections.
+Each user opens Settings after sign-in. It is one page of cards. Two cards hold the connections:
 
 - **Azure Speech:** the endpoint and the key.
 - **Claude Code:** the token from `claude setup-token`, and the model (default `haiku`). Tatl stores the token encrypted per user and never shows it again, only its last 4 characters and an expiry estimate. Delete removes it. When you save a token, Tatl queues your blocked recordings again.

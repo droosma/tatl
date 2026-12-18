@@ -146,3 +146,17 @@ The backend, collector, scope and signals are in [Observability](../DESIGN.md#ob
 - The `[verify.review.policy]` table was removed for factory 0.3.0, with the owner's approval. Date: 2026-12-06.
 - Earlier answers stay through every rerun and are not asked again, also when the speakers get names. Owner, 2026-12-17 (#438).
 - A save that adds attendees to a Done recording starts the Speakers step when a `Guest-N` label has no name, and a skip leaves the output as it is. Owner, 2026-12-17 (#435).
+
+## Workspace redesign
+
+- The approved design is in `docs/design/redesign/`. It is the reference in "Look and voice". `mockup.html` is the older look. Owner, 2026-12-17 (#458).
+- The home list is a to-do list: a tick marks a recording as processed, the Start card replaces the Needs-you button, and selection starts from the row icon. Owner, 2026-12-17 (#449).
+- The selection panel (People, Tag, Processed, Download, Delete) replaces the bar and the Add labels dialog. Undo holds back the send. Owner, 2026-12-17 (#460).
+- From 1024 px every row opens in the work area, in every state, and a save opens the next recording that needs the owner. Owner, 2026-12-17 (#451).
+- The speakers step shows one card per voice, and a name press plays the next voice. Owner, 2026-12-17 (#450).
+- The questions show in one column, one open question at a time. "Write the final version" replaces "Skip all". Owner, 2026-12-17 (#452).
+- A Done recording is read with tabs (What was said, Word for word, Details), the output, who spoke and Take it with you. Owner, 2026-12-17 (#453).
+- The status card shows the work in progress and what went wrong. Owner, 2026-12-17 (#454).
+- The add page is one sheet for all files, with a part For all and a row per file. Owner, 2026-12-17 (#455).
+- The Word for word tab shows the corrections in the text and drops the corrections table. Owner, 2026-12-17 (#456).
+- Settings is one page of cards. Output types are a card of it, with a trial. Owner, 2026-12-17 (#457).

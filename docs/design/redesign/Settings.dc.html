@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.tl{--bg:#F7F5EF;--surface:#FFFFFF;--soft:#F0EEF8;--text:#1B1838;--muted:#55517A;--link:#3A33A8;--border:#76729C;--hair:#DEDAEC;--primary:#2F2A72;--onp:#FFFFFF;--gold:#FFD66B;--attn:#6B4A00;--attnbg:#FFEFC0;--ok:#17603D;--okbg:#DDF3E7;--info:#2F2A72;--infobg:#E7E5FA;--inv:#1B1838;--oninv:#FFFFFF}
+.td{--bg:#121126;--surface:#1C1B3A;--soft:#272650;--text:#F2F0FB;--muted:#B8B4D8;--link:#B8BEFF;--border:#7773B0;--hair:#33315F;--primary:#FFD66B;--onp:#1B1838;--gold:#FFD66B;--attn:#FFD66B;--attnbg:#3D3413;--ok:#7EE0B1;--okbg:#173A2E;--info:#C9C6FF;--infobg:#2D2B66;--inv:#F2F0FB;--oninv:#1B1838}
+.tl a,.td a{color:var(--link)}.tl a:hover,.td a:hover{color:var(--text)}
+.tl button,.td button,.tl input,.td input{font:inherit;color:inherit}
+.tl button,.td button{cursor:pointer}
+.tl :focus-visible,.td :focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.rowx:hover{background:var(--soft)}
+.fly{animation:fly 2.8s ease-in-out infinite}
+@keyframes fly{50%{transform:translateY(-5px) rotate(-4deg)}}
+@media (prefers-reduced-motion:reduce){.fly{animation:none}}
+</style>
+</helmet>
+<div class="{{theme}}" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; padding: 12px 28px 48px">
+<header style="display: flex; align-items: center; justify-content: space-between; gap: 16px"><a href="Main.dc.html" style="display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; text-decoration: none; color: var(--text)"><img src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 38px; height: 38px">Tatl</a><a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px">Back to recordings</a></header>
+<main style="max-width: 1120px; margin: 20px auto 0; display: flex; flex-direction: column; gap: 24px">
+<h1 style="margin: 0; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em">Settings</h1>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 20px; align-items: start">
+<sc-for list="{{links}}" as="c" hint-placeholder-count="2"><section style="display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--hair)">
+  <div style="display: flex; align-items: center; gap: 14px"><img src="{{c.img}}" alt="" style="width: 56px; height: 56px"><div style="flex: 1"><h2 style="margin: 0; font-size: 20px; line-height: 1.25">{{c.name}}</h2><p style="margin: 2px 0 0; font: italic 16px/1.4 ui-serif, Georgia, serif">{{c.voice}}</p></div><button type="button" onClick="{{c.toggle}}" aria-expanded="{{c.open}}" style="height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: none; font-weight: 600">{{c.action}}</button></div>
+  <p style="margin: 0; color: var(--ok); font-weight: 600">{{c.status}}</p>
+  <sc-if value="{{c.open}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 10px"><label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600">{{c.field}}<input type="password" placeholder="Paste the new one" style="height: 48px; box-sizing: border-box; width: 100%; padding: 0 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface)"></label><button type="button" onClick="{{c.toggle}}" style="align-self: flex-start; height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: var(--primary); color: var(--onp); font-weight: 600">Check and save</button></div></sc-if>
+</section></sc-for>
+<section style="display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--hair)">
+  <h2 style="margin: 0; font-size: 20px">How carefully I work</h2>
+  <div style="display: flex; flex-direction: column"><sc-for list="{{steps}}" as="p" hint-placeholder-count="3"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--hair)"><div style="flex: 1 1 130px"><strong style="display: block">{{p.name}}</strong><span style="font-size: 14px; color: var(--muted)">{{p.what}}</span></div><div role="group" aria-label="{{p.name}}" style="display: flex; padding: 3px; border-radius: 25px; background: var(--soft)"><sc-for list="{{p.models}}" as="m" hint-placeholder-count="3"><button type="button" onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: {{m.bg}}; color: {{m.fg}}; font-size: 14px; font-weight: 600">{{m.label}}</button></sc-for></div></div></sc-for></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--hair)">
+  <h2 style="margin: 0; font-size: 20px">People</h2>
+  <p style="margin: 0; color: var(--muted)">Choose two to make them one person, for a name that I spelled twice.</p>
+  <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{people}}" as="p" hint-placeholder-count="7"><button type="button" onClick="{{p.toggle}}" aria-pressed="{{p.on}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid {{p.line}}; background: {{p.bg}}; color: {{p.fg}}; font-weight: 600">{{p.name}}</button></sc-for></div>
+  <sc-if value="{{canMerge}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{merge}}" style="align-self: flex-start; min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: var(--primary); color: var(--onp); font-weight: 600">{{mergeLabel}}</button></sc-if>
+</section>
+<section style="display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--hair)">
+  <h2 style="margin: 0; font-size: 20px">What I write</h2>
+  <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600">Output type<input value="{{typeName}}" onChange="{{onType}}" style="height: 48px; box-sizing: border-box; width: 100%; padding: 0 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 16px; font-weight: 400"></label>
+  <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600">Sections and focus<textarea rows="4" onChange="{{onShape}}" value="{{shape}}" style="box-sizing: border-box; width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: inherit; font: 400 16px/1.5 system-ui, sans-serif; resize: vertical"></textarea></label>
+  <div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="height: 44px; padding: 0 18px; border: 1px solid var(--border); border-radius: 22px; background: none; font-weight: 600">Try it on the last recording</button><button type="button" style="height: 44px; padding: 0 12px; border: 0; background: none; color: var(--link)">Add a type</button></div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  state = { open: '', models: { correct: 'sonnet', speakers: 'sonnet', output: 'opus' }, on: { Ines: true, Inez: true }, gone: {}, typeName: 'Meeting', shape: 'A short summary first. Then the decisions, then the actions with a name and a date. Leave out small talk.' };
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x);
+    const on = Object.keys(s.on).filter((n) => s.on[n]);
+    return {
+      theme: this.props.theme === 'dark' ? 'td' : 'tl',
+      links: [['ears', 'Azure Speech', 'My ears.', 'Key', '/_blob/78a9e76fff6a00fc74b20c438811fd98'], ['voice', 'Claude', 'My voice.', 'Token', '/_blob/9f8c37cf06484ab206160105a83e8c89']].map(([id, name, voice, field, img]) => ({ name, voice, field, img, status: 'Works. Checked with the last recording.', open: s.open === id, action: s.open === id ? 'Cancel' : 'Replace', toggle: () => set({ open: s.open === id ? '' : id }) })),
+      steps: [['correct', 'Correct', 'Fix words I misheard'], ['speakers', 'Who is who', 'Prepare the voices'], ['output', 'Write it up', 'The text you read']].map(([id, name, what]) => ({ name, what, models: [['haiku', 'Quick'], ['sonnet', 'Careful'], ['opus', 'Thorough']].map(([m, label]) => ({ label, on: s.models[id] === m, pick: () => set({ models: { ...s.models, [id]: m } }), bg: s.models[id] === m ? 'var(--primary)' : 'transparent', fg: s.models[id] === m ? 'var(--onp)' : 'var(--muted)' })) })),
+      people: ['Mara', 'Bram', 'Tess', 'Olaf', 'Ines', 'Inez', 'Jonas'].filter((n) => !s.gone[n]).map((name) => { const a = !!s.on[name]; return { name, on: a, toggle: () => set({ on: { ...s.on, [name]: !a } }), bg: a ? 'var(--primary)' : 'var(--surface)', fg: a ? 'var(--onp)' : 'var(--text)', line: a ? 'var(--primary)' : 'var(--border)' }; }),
+      canMerge: on.length === 2, mergeLabel: 'Make ' + on[1] + ' the same person as ' + on[0], merge: () => set({ gone: { ...s.gone, [on[1]]: true }, on: {} }),
+      typeName: s.typeName, onType: (e) => set({ typeName: e.target.value }), shape: s.shape, onShape: (e) => set({ shape: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
