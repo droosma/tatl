@@ -127,12 +127,13 @@ const TABLE = {
 
 test('stateView returns the table row for each state', () => {
   for (const [state, [label, chip, tattle, glyph, tone, step]] of Object.entries(TABLE)) {
-    assert.deepEqual(stateView(state), { label, chip, tattle, glyph, tone, step }, state);
+    const { stage, name, ...row } = stateView(state); // stage and name: see the test of the five steps
+    assert.deepEqual(row, { label, chip, tattle, glyph, tone, step }, state);
   }
 });
 
 test('stateView falls back to the raw value for an unknown state', () => {
-  assert.deepEqual(stateView('Nonsense'), { label: 'Nonsense', chip: 'Nonsense', tattle: '', glyph: 'listening', tone: 'work', step: null });
+  assert.deepEqual(stateView('Nonsense'), { label: 'Nonsense', chip: 'Nonsense', tattle: '', glyph: 'listening', tone: 'work', step: null, stage: null, name: null });
 });
 
 test('glyph and tone values come from the known sets', () => {
@@ -246,4 +247,21 @@ test('htmlOutputView maps each status to an action and label; no output gives nu
   assert.equal(failed.reason, reasonView('claude-auth').text);
   assert.equal(htmlOutputView({ artifacts: { output: false }, outputHtml: 'none' }).action, null);
   assert.equal(htmlOutputView({}).action, null);
+});
+
+const ALL_STATES = ['Uploading', 'Uploaded', 'Queued', 'Converting', 'Transcribing', 'Correcting', 'AwaitingSpeakers', 'Writing', 'AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'Finalizing', 'Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
+
+test('every state gives a stage, a step name and a tone', async () => {
+  const { STEP_NAMES } = await import('./status.js');
+  assert.deepEqual(STEP_NAMES, ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up']);
+  for (const state of ALL_STATES) {
+    const v = stateView(state);
+    assert.ok(['work', 'you', 'attn', 'ok', 'bad'].includes(v.tone), state);
+    const bad = ['Failed', 'BlockedAuth', 'BlockedQuota'].includes(state);
+    if (bad) assert.deepEqual([v.stage, v.name], [null, null], state);
+    else assert.equal(v.name, STEP_NAMES[v.stage - 1], state);
+  }
+  assert.equal(stateView('Transcribing').name, 'Write it down');
+  assert.equal(stateView('AwaitingSpeakers').name, 'Who is who');
+  assert.equal(stateView('Writing').name, 'Write it up');
 });

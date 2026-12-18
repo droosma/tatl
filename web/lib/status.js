@@ -33,22 +33,27 @@ const REASONS = {
   internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
 };
 
-const row = (label, chip, tattle, glyph, tone, step) => ({ label, chip, tattle, glyph, tone, step });
-const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1);
+/** The five named steps of the work view. */
+export const STEP_NAMES = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'];
+/** Said once while Tatl works alone. */
+export const LEAVE = 'You can leave. I call you when I need you.';
+// step (1..5) drives the fairy pose and stays equal to RecordingSteps.Of. stage (1..5) is the place in STEP_NAMES; null when failed or blocked.
+const row = (label, chip, tattle, glyph, tone, step, stage = null) => ({ label, chip, tattle, glyph, tone, step, stage, name: STEP_NAMES[stage - 1] ?? null });
+const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1, 1);
 const STATES = {
-  Uploading: row('Uploading', 'Uploading', 'Carrying it over.', 'listening', 'work', 1),
+  Uploading: row('Uploading', 'Uploading', 'Carrying it over.', 'listening', 'work', 1, 1),
   Uploaded: QUEUED,
   Queued: QUEUED,
-  Converting: row('Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1),
-  Transcribing: row('Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2),
-  Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3),
-  AwaitingSpeakers: row('Waiting for speaker names', 'Needs you', 'Who is who? Tell me the names.', 'waiting', 'you', 3),
-  Writing: row('Writing', 'Tattling', 'Turning the transcript into your output.', 'tattling', 'work', 4),
-  AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4),
-  AwaitingType: row('Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4),
-  AwaitingDetails: row('Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1),
-  Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4),
-  Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5),
+  Converting: row('Converting', 'Converting', 'Unwrapping the audio.', 'listening', 'work', 1, 1),
+  Transcribing: row('Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2, 2),
+  Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3, 3),
+  AwaitingSpeakers: row('Waiting for speaker names', 'Needs you', 'Who is who? Tell me the names.', 'waiting', 'you', 3, 4),
+  Writing: row('Writing', 'Tattling', 'Turning the transcript into your output.', 'tattling', 'work', 4, 5),
+  AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4, 5),
+  AwaitingType: row('Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4, 5),
+  AwaitingDetails: row('Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1, 1),
+  Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4, 5),
+  Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5, 5),
   Failed: row('Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null),
   BlockedAuth: row('Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null),
   BlockedQuota: row('Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null),

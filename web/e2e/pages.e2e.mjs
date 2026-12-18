@@ -395,7 +395,7 @@ test('status card: Transcribing', async () => {
   assert.equal(await page.textContent('#tattle'), 'Shh. I am listening to every word.');
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-work') && c.includes('is-busy'));
-  assert.equal(await page.getAttribute('#steps', 'aria-label'), 'Step 2 of 5');
+  assert.equal(await page.getAttribute('#steps', 'aria-label'), 'Step 2 of 5, Write it down');
   assert.equal(await page.locator('#steps li.on').count(), 2);
   assert.equal(await page.locator('#files').isVisible(), false);
   await context.close();
@@ -584,10 +584,11 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   });
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByText('Hey, listen!').waitFor();
-  await page.locator('#startType option').nth(1).waitFor({ state: 'attached' });
+  await page.locator('#startTypes .type-chip').nth(1).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/awaiting-type-one-picker.png`, fullPage: true });
   assert.equal(await page.locator('#typeRow').isVisible(), false); // one type picker, not two
-  await page.selectOption('#startType', 'T2');
+  assert.equal(await page.locator('#start').isDisabled(), true); // several types: none is chosen yet
+  await page.locator('#startTypes .type-chip[data-id="T2"]').click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText('Queued').first().waitFor();
   assert.deepEqual(patches, [{ typeId: 'T2' }]);

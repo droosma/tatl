@@ -102,7 +102,7 @@ test('presses go through the fairy to Start and the type select', async () => {
   const { context, page } = await open('AwaitingType');
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/recordings/r1'));
   await page.route('**/api/recordings/r1', (route) => route.request().method() === 'PATCH' ? route.fulfill({ json: { ...REC, state: 'AwaitingType' } }) : route.fallback());
-  for (const id of ['start', 'startType']) {
+  for (const id of ['start']) {
     const hit = await page.evaluate((sel) => {
       const el = document.getElementById(sel), r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
