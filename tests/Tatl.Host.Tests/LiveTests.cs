@@ -152,7 +152,7 @@ public class LiveTests : IDisposable
         var dir = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(dir, "web", "lib", "status.js"))) dir = Path.GetDirectoryName(dir) ?? throw new FileNotFoundException("web/lib/status.js");
         var js = File.ReadAllText(Path.Combine(dir, "web", "lib", "status.js"));
-        var rows = Regex.Matches(js, @"^\s+(\w+): (?:QUEUED|row\(.*, (\d+|null)\)),$", RegexOptions.Multiline);
+        var rows = Regex.Matches(js, @"^\s+(\w+): (?:QUEUED|row\(.*, '(?:work|you|attn|ok|bad)', (\d+|null)(?:, \d+)?\)),$", RegexOptions.Multiline);
         Assert.NotEmpty(rows);
         var fromJs = rows.ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Success && m.Groups[2].Value != "null" ? int.Parse(m.Groups[2].Value) : m.Value.Contains("QUEUED") ? 1 : (int?)null);
         foreach (var name in Enum.GetNames<RecordingState>())
