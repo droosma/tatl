@@ -72,8 +72,8 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
   page.on('response', async (r) => seen.push(`${Date.now() % 100000} ${r.status()} ${r.url()}${r.url().endsWith('/api/recordings') ? ` ${await r.text().catch((e) => e.message)}` : ''}`));
   await share(page, 'Weekly 2026-12-01 10-00.m4a', 12 * MB);
-  await page.locator('[id$="fileName"]', { hasText: 'Weekly 2026-12-01 10-00.m4a' }).waitFor();
-  assert.equal(await page.locator('#title').inputValue(), 'Weekly 2026-12-01 10-00');
+  await page.locator('.sheet-row[data-file="Weekly 2026-12-01 10-00.m4a"]').waitFor();
+  assert.equal(await page.locator('.row-title').inputValue(), 'Weekly 2026-12-01 10-00');
   // Leaving the page before the last answer aborts the final request, and the home page uploads the file again.
   await uploaded(page);
   await page.goto(`${base}/`);
@@ -99,12 +99,12 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
   await context.close();
 });
 
-test('sharing three files opens one card per file', async () => {
+test('sharing three files opens one sheet with a row per file', async () => {
   const { context, page } = await newPage();
   await shareMany(page, ['One.m4a', 'Two.m4a', 'Three.m4a']);
-  await page.locator('#c3-form').waitFor();
-  assert.deepEqual(await page.locator('[id$="fileName"]').allInnerTexts(), ['One.m4a', 'Two.m4a', 'Three.m4a']);
-  assert.deepEqual(await page.locator('[id$="badge"]').allInnerTexts(), ['1 of 3', '2 of 3', '3 of 3']);
+  await page.locator('.sheet-row').nth(2).waitFor();
+  assert.deepEqual(await page.locator('.sheet-row').evaluateAll((rows) => rows.map((r) => r.dataset.file)), ['One.m4a', 'Two.m4a', 'Three.m4a']);
+  assert.equal(await page.locator('h1').innerText(), '3 recordings coming in');
   await context.close();
 });
 
@@ -113,10 +113,10 @@ test('the upload resumes after offline/online and metadata typed meanwhile is sa
   // Slow each chunk so the upload is still running when the connection drops.
   await context.route('**/api/uploads/*', async (route) => { await sleep(1000); await route.continue(); });
   await share(page, 'Offsite 2026-12-02 09-30.m4a', 12 * MB);
-  await page.waitForFunction(() => Number(document.getElementById('progress')?.value) > 0, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.querySelector('.sheet-row progress')?.value) > 0, null, { timeout: 30000 });
   await shot(page, '1-share-progress');
-  await page.fill('#title', 'Typed during upload');
-  await page.click('#form button[type=submit]');
+  await page.fill('.row-title', 'Typed during upload');
+  await page.click('button.start');
   await page.waitForURL(/\/recording\.html\?local=/);
   await context.setOffline(true);
   await sleep(2000);
@@ -192,27 +192,27 @@ test('Join into one recording: ordered list, Move up, Save sends PUT /parts, PAT
   context.on('request', (r) => { if (/\/api\/recordings\/[^/]+(\/parts|\/confirm)?$/.test(new URL(r.url()).pathname) && r.method() !== 'GET') sent.push(`${r.method()} ${new URL(r.url()).pathname.replace(/[0-9a-f-]{36}/, ':id')} ${r.postData() ?? ''}`); });
   await context.setOffline(true); // no upload finishes while the switch is used
   await shareMany(page, ['A.m4a', 'B.m4a', 'C.m4a']);
-  await page.locator('#c3-form').waitFor();
+  await page.locator('.sheet-row').nth(2).waitFor();
   await dateFiles(page);
   await page.locator('#join').check();
-  await page.locator('#j-form').waitFor();
-  assert.equal(await page.locator('#cards').isHidden(), true);
+  await page.locator('#parts').waitFor();
+  assert.equal(await page.locator('.sheet-list').isHidden(), true);
   assert.deepEqual(await names(page), ['A.m4a', 'B.m4a', 'C.m4a']);
   await shot(page, 'join-on');
 
   await page.locator('#join').uncheck();
-  await page.locator('#c3-form').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#j-form').count(), 0);
+  await page.locator('.sheet-list').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#parts').count(), 0);
   await page.locator('#join').check();
-  await page.locator('#j-form').waitFor();
+  await page.locator('#parts').waitFor();
   await context.setOffline(false);
 
   await page.getByRole('button', { name: 'Move up: C.m4a' }).click();
   await page.locator('#parts li strong').first().waitFor();
   for (const deadline = Date.now() + 5000; (await names(page)).join() !== 'A.m4a,C.m4a,B.m4a' && Date.now() < deadline; await sleep(100));
   assert.deepEqual(await names(page), ['A.m4a', 'C.m4a', 'B.m4a']);
-  await page.fill('#j-title', 'Parts meeting');
-  await page.click('#j-form button[type=submit]');
+  await page.fill('.joined input', 'Parts meeting');
+  await page.click('button.start');
   await page.waitForURL(/\/recording\.html\?(id|local)=/);
   for (const deadline = Date.now() + 60000; !sent.some((r) => r.includes('/confirm')) && Date.now() < deadline; await sleep(500));
   sent.splice(0, sent.length, ...new Set(sent)); // the page and the service worker can both send: the calls repeat safely
@@ -280,7 +280,7 @@ test('a refused upload shows "not uploaded yet" and Try again uploads it', async
 test('a sign-in failure shows the sign-in text with a login link', async () => {
   const { context, bar, shot: take } = await stoppedBar(401, 'bar-signin');
   await bar.locator('.ub-text').filter({ hasText: 'Sign in to continue the upload.' }).waitFor({ timeout: 30000 });
-  assert.match(await bar.locator('a').getAttribute('href'), /^\/\.auth\/login\/github/);
+  assert.match(await bar.locator('.ub-act a').getAttribute('href'), /^\/\.auth\/login\/github/);
   await take();
   await context.close();
 });

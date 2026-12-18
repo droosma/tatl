@@ -7,6 +7,8 @@ import { addLabels, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js'
 import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
 import { loadSuggestions } from '/lib/chips.js';
+import { mountSheet, listenForDrops, refusedText } from '/lib/add-sheet.js';
+import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createWorkPane, isPlainClick, WIDE } from '/lib/work-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
@@ -205,7 +207,14 @@ const pane = createWorkPane(
 );
 // The work area shows the recording view for every state: the read view when it is finished.
 let view = null;
-const unmountView = () => { view?.unmount(); view = null; };
+let sheet = null;
+const unmountView = () => {
+  view?.unmount();
+  view = null;
+  sheet?.unmount();
+  sheet = null;
+  $('pane').classList.remove('sheet-open');
+};
 let hostLive;
 const subscribers = new Set();
 const liveHost = { isOpen: () => hostLive?.isOpen() ?? false, subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
@@ -312,11 +321,37 @@ if (deleted !== null) {
   toast(`Deleted "${deleted}".`);
 }
 
-// The same steps as share() in web/sw.js, without the service worker.
-$('pick').addEventListener('change', async (event) => {
-  const ids = [];
-  for (const file of event.target.files) ids.push(await addToOutbox(file));
-  if (ids.length) location.href = `/add.html?local=${ids.join(',')}`;
+// The sheet for the files of an upload: in the work area on a wide screen, on add.html below it.
+function openSheet(ids, files = [], refused = []) {
+  if (sheet && !sheet.started) return void sheet.addFiles(files, refused);
+  if (!matchMedia(WIDE).matches) {
+    if (files.length) return void Promise.all(files.map((f) => addToOutbox(f))).then((made) => { location.href = `/add.html?local=${made.join(',')}`; });
+    if (ids.length) location.href = `/add.html?local=${ids.join(',')}`;
+    return;
+  }
+  if (!mayLeave()) return;
+  closeWork();
+  $('paneTitle').textContent = 'Add recordings';
+  $('pane').dataset.open = 'true';
+  $('pane').classList.add('sheet-open');
+  sheet = mountSheet($('paneBody'), { ids });
+  if (files.length) sheet.addFiles(files, refused);
+}
+const addFiles = (files, refused) => {
+  if (refused.length) toast(refusedText(refused));
+  if (files.length || sheet) openSheet([], files, refused);
+};
+$('pick').addEventListener('change', (event) => {
+  const { accepted, refused } = acceptFiles(event.target.files);
+  event.target.value = '';
+  addFiles(accepted, refused);
+});
+listenForDrops(addFiles);
+// A press on the upload bar opens the sheet again.
+addEventListener('tatl-open-sheet', (event) => {
+  if (!matchMedia(WIDE).matches) return;
+  event.preventDefault();
+  openSheet(event.detail.ids);
 });
 
 let records = [];

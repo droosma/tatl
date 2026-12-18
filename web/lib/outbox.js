@@ -40,6 +40,8 @@ export async function pending() {
 
 export const get = (localId) => run('readonly', (store) => store.get(localId));
 export const setMetadata = (localId, metadata) => update(localId, { metadata });
+/** What the owner typed in the add sheet, so a reload keeps it: { name, size, own, shared }. */
+export const setDraft = (localId, draft) => update(localId, { draft });
 export const setUploadUrl = (localId, uploadUrl) => update(localId, { uploadUrl });
 /** Marks the file as part of one joined recording: join is { lead, part } (the lead is part 1), or null. Forgets a stored upload url, which has the old metadata. */
 export const setJoin = (localId, join) => update(localId, { join, uploadUrl: null });
