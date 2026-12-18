@@ -54,13 +54,14 @@ export const read = (ctx, { onProcessed } = {}) => {
     el.dataset.tab = id;
     for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b.dataset.tab === id ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
   };
-  tabs.forEach((b, i) => {
+  tabs.forEach((b) => {
     b.addEventListener('click', () => pick(b.dataset.tab), { signal });
     b.addEventListener('keydown', (e) => {
-      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      const shown = tabs.filter((t) => !t.hidden), k = shown.indexOf(b);
+      const to = { ArrowRight: k + 1, ArrowLeft: k - 1, Home: 0, End: shown.length - 1 }[e.key];
       if (to === undefined) return;
       e.preventDefault();
-      pick(tabs[(to + tabs.length) % tabs.length].dataset.tab, true);
+      pick(shown[(to + shown.length) % shown.length].dataset.tab, true);
     }, { signal });
   });
   pick('said');
@@ -96,7 +97,12 @@ export const read = (ctx, { onProcessed } = {}) => {
   const update = (r) => {
     const vm = viewModel(r);
     const done = r.state === 'Done';
-    el.classList.toggle('flat', !done);
+    // Before Done the tab shows as soon as a transcript exists; the output tab waits for Done.
+    const early = !done && r.artifacts?.raw === true;
+    el.classList.toggle('flat', !done && !early);
+    el.classList.toggle('early', early);
+    tabs[0].hidden = early;
+    if (early && el.dataset.tab === 'said') pick('words');
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);
     $('copyStatus').textContent = '';

@@ -27,18 +27,18 @@ const open = async (recording, corrections) => {
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: recording }));
   await page.route('**/corrections', (route) => route.fulfill({ json: corrections }));
+  const lines = (corrections.changes ?? []).map((c) => c.after);
+  await page.route('**/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: lines.join('\n') || 'Guest-1: nothing changed here', contentType: 'text/plain' }));
   await page.goto(`${base}/recording.html?id=t1`);
   if (recording.state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click(); // the corrections are in this tab
   return { context, page };
 };
-
-test('Done shows both downloads and the change list as text', async () => {
+test('Done shows both downloads and the corrections in the text as text', async () => {
   const changes = [{ line: 1, before: 'Vertimarkt', after: 'Vertimart' }, { line: 2, before: 'a', after: 'b' }, { line: 5, before: 'x', after: '<img src=x onerror=alert(1)>' }].map((c) => ({ ...c, claudeAfter: c.after, edit: null }));
   const { context, page } = await open(DONE, { changes, skipped: [] });
-  await page.locator('#corrections summary').click();
-  await page.getByRole('cell', { name: '<img src=x onerror=alert(1)>' }).waitFor({ timeout: 5000 });
-  assert.equal(await page.locator('#correctionTable img').count(), 0);
-  assert.equal(await page.locator('#correctionTable tbody tr').count(), 3);
+  await page.getByText('<img src=x onerror=alert(1)>').waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('#lines img').count(), 0);
+  assert.equal(await page.locator('#lines .wline').count(), 3);
   assert.equal(await page.getByRole('link', { name: 'Transcript, corrected' }).isVisible(), true);
   assert.equal(await page.getByRole('link', { name: 'Transcript, as I heard it' }).isVisible(), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-corrections.png` });
@@ -47,10 +47,8 @@ test('Done shows both downloads and the change list as text', async () => {
 
 test('skipped lines show Corrected with gaps', async () => {
   const { context, page } = await open(DONE, { changes: [], skipped: [3, 4] });
-  await page.locator('#corrections summary').click();
   await page.getByText('Corrected with gaps: lines 3, 4 were not corrected.').waitFor({ timeout: 5000 });
   assert.equal(await page.getByText('No corrections').isVisible(), true);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/gaps.png` });
   await context.close();
 });
 
@@ -64,8 +62,18 @@ test('BlockedAuth shows Retry', async () => {
 
 const LINES = [
   { line: 1, before: 'Guest-1: Tatle is nice', after: 'Guest-1: Tatl is nice', claudeAfter: 'Guest-1: Tatl is nice', edit: null },
-  { line: 2, before: 'old', after: 'mine', claudeAfter: 'new', edit: 'edited' },
+  { line: 2, before: 'Guest-1: the old plan stays here', after: 'Guest-1: the mine plan stays here', claudeAfter: 'Guest-1: the new plan stays here', edit: 'edited' },
 ];
+const DOUBTS = [
+  { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] },
+  { heard: 'old', likely: '', lines: [] },
+];
+// The transcript the host would serve: the text after each correction, and a filler line everywhere else.
+const transcriptOf = (changes, doubts = []) => {
+  const all = [...changes, ...doubts.flatMap((d) => d.lines)];
+  const last = Math.max(8, ...all.map((c) => c.line));
+  return Array.from({ length: last }, (_, i) => all.find((c) => c.line === i + 1)?.after ?? `Guest-${(i % 2) + 1}: filler words for line ${i + 1}`).join('\n');
+};
 // Serves the made-up corrections; a PUT or DELETE is recorded and applied to the rows, and the recording turns outdated.
 const editable = async (viewport, options = {}, doubts = []) => {
   const context = await browser.newContext({ viewport, ...options });
@@ -76,6 +84,7 @@ const editable = async (viewport, options = {}, doubts = []) => {
   let outdated = false;
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, outputOutdated: outdated } }));
   await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: rows, skipped: [], doubts } }));
+  await page.route('**/api/recordings/t1/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: transcriptOf(rows, doubts), contentType: 'text/plain' }));
   await page.route('**/api/recordings/t1/corrections/**', async (route) => {
     const req = route.request();
     const line = Number(new URL(req.url()).pathname.split('/')[5]);
@@ -90,60 +99,98 @@ const editable = async (viewport, options = {}, doubts = []) => {
   });
   await page.goto(`${base}/recording.html?id=t1`);
   await page.getByRole('tab', { name: 'Word for word' }).click();
-  await page.locator('#corrections').waitFor();
+  await page.locator('#lines .wline').first().waitFor();
   return { context, page, calls };
 };
+const fix = (page, text) => page.locator('#lines .fix', { hasText: text });
 
-test('Corrections are closed by default, open on the summary and have no strike-through', async () => {
+test('Corrections are underlined in the text, with no strike-through and a summary above', async () => {
   const { context, page } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' });
-  assert.equal(await page.locator('#correctionsBox').evaluate((d) => d.open), false);
-  assert.equal(await page.locator('#correctionTable').isVisible(), false);
-  const summary = page.locator('#corrections summary');
-  assert.equal(await summary.textContent(), '2 corrections');
-  assert.ok((await summary.boundingBox()).height >= 44);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-closed-390-dark.png` });
-  await summary.click();
-  assert.equal(await page.locator('#correctionTable').isVisible(), true);
-  assert.equal(await page.locator('td:nth-child(2)').first().evaluate((e) => getComputedStyle(e).textDecorationLine), 'none');
+  assert.equal(await page.locator('#correctionCount').textContent(), '2 corrections');
+  assert.deepEqual(await page.locator('#lines .fix').allTextContents(), ['Tatl', 'mine']); // only the changed words
+  assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).borderBottomStyle), 'dotted');
+  assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).textDecorationLine), 'none');
+  assert.deepEqual((await page.locator('#lines .wline .who').allTextContents()).slice(0, 4), ['Guest-1', '', '', 'Guest-2'], 'one speaker in a row shows the name once');
+  assert.ok((await fix(page, 'Tatl').evaluate((e) => e.getBoundingClientRect().height)) > 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-390-dark.png` });
   await context.close();
 });
 
-test('The pencil shows on hover with a mouse', async () => {
-  const { context, page } = await editable({ width: 1280, height: 800 }, { colorScheme: 'light' });
-  await page.locator('#corrections summary').click();
-  const pencil = page.getByRole('button', { name: 'Edit line 1' });
-  assert.equal(await pencil.evaluate((e) => getComputedStyle(e).opacity), '0');
-  await page.locator('#correctionTable tbody tr').first().hover();
-  assert.equal(await pencil.evaluate((e) => getComputedStyle(e).opacity), '1');
-  assert.ok((await pencil.boundingBox()).width >= 44);
-  await page.locator('#correctionTable tbody tr').nth(1).hover();
-  assert.equal(await page.locator('#correctionTable .mark').textContent(), 'Edited');
+test('A press shows what Tatl heard; Put it back sends the revert and the outdated notice shows', async () => {
+  const { context, page, calls } = await editable({ width: 1280, height: 800 }, { colorScheme: 'light' });
+  await fix(page, 'Tatl').click();
+  await page.getByText('I heard “Tatle”.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-open-1280-light.png` });
+  for (const b of await page.locator('.fixbox button').all()) assert.ok((await b.boundingBox()).height >= 44);
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await page.getByText('Reverted by you').waitFor();
+  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { revert: true } }]);
+  await page.waitForFunction(() => !document.getElementById('outdated').hidden);
+  await page.getByRole('button', { name: 'Reverted by you. Undo' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#lines .fix').length === 2);
+  assert.equal(calls[1].method, 'DELETE');
   await context.close();
 });
 
-test('The pencil is always visible under touch', async () => {
-  const { context, page } = await editable({ width: 390, height: 844 }, { hasTouch: true, isMobile: true });
-  await page.locator('#corrections summary').click();
-  assert.equal(await page.getByRole('button', { name: 'Edit line 1' }).evaluate((e) => getComputedStyle(e).opacity), '1');
-  await context.close();
-});
-
-test('Save sends the text after the label, shows Edited and the outdated notice', async () => {
+test('Change it opens a field with the text; Save sends the text after the label; Escape sends nothing', async () => {
   const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' });
-  await page.locator('#corrections summary').click();
-  await page.getByRole('button', { name: 'Edit line 1' }).click();
-  const input = page.getByRole('textbox', { name: 'Line 1 after text' });
+  await fix(page, 'Tatl').click();
+  await page.getByRole('button', { name: 'Change it' }).click();
+  const input = page.getByRole('textbox', { name: 'Line 1 text' });
   assert.equal(await input.inputValue(), 'Tatl is nice');
   assert.equal(await page.getByRole('button', { name: 'Undo my edit' }).count(), 0);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-edit-390-dark.png` });
+  await input.press('Escape');
+  assert.equal(await page.locator('#lines input').count(), 0);
+  assert.deepEqual(calls, []);
+  await fix(page, 'Tatl').click();
+  await page.getByRole('button', { name: 'Change it' }).click();
   await input.fill('Tatl is great');
   await input.press('Enter');
-  await page.getByText('Guest-1: Tatl is great').waitFor();
+  await page.getByText('Tatl is great').waitFor();
   assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { after: 'Guest-1: Tatl is great' } }]);
-  assert.equal(await page.locator('#correctionTable tbody tr').first().locator('.mark').textContent(), 'Edited');
-  await page.locator('#correctionsBox').waitFor();
   await page.waitForFunction(() => !document.getElementById('outdated').hidden);
+  await context.close();
+});
+
+test('The owner\'s own change is marked and Undo my edit sends DELETE', async () => {
+  const { context, page, calls } = await editable({ width: 390, height: 844 });
+  await page.getByText('Edited by you').waitFor();
+  await fix(page, 'mine').click();
+  await page.getByRole('button', { name: 'Undo my edit' }).click();
+  await page.waitForFunction(() => !document.body.textContent.includes('Edited by you'));
+  assert.deepEqual(calls, [{ method: 'DELETE', url: '/api/recordings/t1/corrections/2/edit', body: null }]);
+  await context.close();
+});
+
+test('A place that is not fixed shows what was heard with the field open; the typed text is saved as the owner\'s own', async () => {
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark', hasTouch: true }, DOUBTS);
+  assert.equal(await page.locator('#correctionCount').textContent(), '2 corrections, 2 possible errors');
+  assert.equal(await page.locator('#looseDoubts li').textContent(), 'Heard “old”, likely UnclearNot fixed'); // no line: listed, no field
+  const doubt = page.locator('#lines .fix.doubt');
+  assert.equal(await doubt.textContent(), 'Tattle');
+  assert.equal(await doubt.evaluate((e) => getComputedStyle(e).textDecorationLine), 'underline');
+  await doubt.click();
+  await page.getByText('I heard “Tattle”, maybe “Tatl”.').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Put it back' }).count(), 0); // no change of Claude to go back to
+  const input = page.getByRole('textbox', { name: 'Line 7 text' });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Line 7 text');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubt-open-390-dark.png` });
+  await input.fill('the Tatl app');
+  await input.press('Enter');
+  await page.locator('[data-line="7"] .mark').waitFor();
+  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app' } }]);
+  assert.equal(await page.locator('#lines .fix.doubt').count(), 0);
+  await context.close();
+});
+
+test('Next correction jumps to the next underlined place', async () => {
+  const { context, page } = await editable({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Next correction' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Tatl');
+  await page.getByRole('button', { name: 'Next correction' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'mine');
   await context.close();
 });
 
@@ -153,11 +200,11 @@ const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   const s = { state, outdated: false, edited: false, puts: 0, retries: 0 };
+  const row = () => ({ line: 1, before: 'Guest-1: Tatle', after: s.edited ? 'Guest-1: Tatl is great' : 'Guest-1: Tatl', claudeAfter: 'Guest-1: Tatl', edit: s.edited ? 'edited' : null });
   if (live) await page.routeWebSocket('**/api/live', (ws) => { s.live = ws; });
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, state: s.state, outputOutdated: s.outdated } }));
-  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: {
-    canEdit: !['Queued', 'Finalizing'].includes(s.state), skipped: [],
-    changes: [{ line: 1, before: 'Tatle', after: s.edited ? 'Tatl is great' : 'Tatl', claudeAfter: 'Tatl', edit: s.edited ? 'edited' : null }] } }));
+  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { canEdit: !['Queued', 'Finalizing'].includes(s.state), skipped: [], changes: [row()] } }));
+  await page.route('**/api/recordings/t1/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: row().after, contentType: 'text/plain' }));
   await page.route('**/api/recordings/t1/corrections/1', async (route) => {
     s.puts++;
     await new Promise((r) => setTimeout(r, 150));
@@ -168,21 +215,20 @@ const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 
   await page.route('**/api/recordings/t1/retry', (route) => { s.retries++; return route.fulfill({ status: 204 }); });
   await page.goto(`${base}/recording.html?id=t1`);
   if (state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click();
-  await page.locator('#corrections summary').click();
+  await page.locator('#lines .fix').waitFor();
   return { context, page, s };
 };
 const typeAndSave = async (page, text) => {
-  await page.getByRole('button', { name: 'Edit line 1' }).click();
-  await page.getByRole('textbox', { name: 'Line 1 after text' }).fill(text);
-  await page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#lines .fix').click();
+  await page.getByRole('button', { name: 'Change it' }).click();
+  await page.getByRole('textbox', { name: 'Line 1 text' }).fill(text);
+  await page.locator('#lines').getByRole('button', { name: 'Save', exact: true }).click();
 };
 
-test('A save that works says Saved. in the row and offers Write output again at the table', async () => {
+test('A save that works shows the text and offers Write output again', async () => {
   const { context, page, s } = await saving(204);
   await typeAndSave(page, 'Tatl is great');
-  const row = page.locator('#correctionTable tbody tr').first();
-  await row.getByText('Saved.').waitFor();
-  assert.equal(await row.locator('.mark').count(), 1);
+  await page.getByText('Edited by you').waitFor();
   assert.equal(await page.locator('#correctionNoteText').textContent(), 'The transcript is updated. The output still has the old text.');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/saved-phone.png` });
   await page.locator('#rewrite').click();
@@ -191,127 +237,136 @@ test('A save that works says Saved. in the row and offers Write output again at 
   await context.close();
 });
 
-test('A refused save keeps the form and the text and gives the reason in the row', async () => {
+test('A refused save keeps the form and the text and gives the reason', async () => {
   const { context, page } = await saving(409);
   await typeAndSave(page, 'My fix');
-  const msg = page.locator('#correctionTable [role=alert]');
+  const msg = page.locator('#lines [role=alert]');
   await msg.waitFor();
   assert.equal(await msg.textContent(), 'Not saved. I am working on this recording. Try again when I am done.');
-  assert.equal(await page.getByRole('textbox', { name: 'Line 1 after text' }).inputValue(), 'My fix');
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/refused-phone.png` });
+  assert.equal(await page.getByRole('textbox', { name: 'Line 1 text' }).inputValue(), 'My fix');
   await context.close();
 });
 
 test('A failed request without a response says Try again', async () => {
   const { context, page } = await saving('abort');
   await typeAndSave(page, 'My fix');
-  await page.locator('#correctionTable [role=alert]').waitFor();
-  assert.equal(await page.locator('#correctionTable [role=alert]').textContent(), 'Not saved. Try again.');
-  assert.equal(await page.getByRole('textbox', { name: 'Line 1 after text' }).inputValue(), 'My fix');
-  assert.equal(await page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true }).isEnabled(), true);
+  await page.locator('#lines [role=alert]').waitFor();
+  assert.equal(await page.locator('#lines [role=alert]').textContent(), 'Not saved. Try again.');
+  assert.equal(await page.getByRole('textbox', { name: 'Line 1 text' }).inputValue(), 'My fix');
+  assert.equal(await page.locator('#lines').getByRole('button', { name: 'Save', exact: true }).isEnabled(), true);
   await context.close();
 });
 
 test('Two fast presses on Save send one request', async () => {
   const { context, page, s } = await saving(204);
-  await page.getByRole('button', { name: 'Edit line 1' }).click();
-  await page.getByRole('textbox', { name: 'Line 1 after text' }).fill('Fast');
-  const save = page.locator('#correctionTable').getByRole('button', { name: 'Save', exact: true });
-  await save.evaluate((b) => { b.click(); b.click(); });
-  await page.getByText('Saved.').waitFor();
+  await page.locator('#lines .fix').click();
+  await page.getByRole('button', { name: 'Change it' }).click();
+  await page.getByRole('textbox', { name: 'Line 1 text' }).fill('Fast');
+  await page.locator('#lines').getByRole('button', { name: 'Save', exact: true }).evaluate((b) => { b.click(); b.click(); });
+  await page.getByText('Edited by you').waitFor();
   assert.equal(s.puts, 1);
   await context.close();
 });
 
-test('While Tatl works the pencils are disabled with a reason, and enable when the state changes', async () => {
+test('While Tatl works the edit buttons are disabled with a reason, and enable when the state changes', async () => {
   const { context, page, s } = await saving(204, 'Queued', undefined, true);
-  const pencil = page.getByRole('button', { name: 'Edit line 1' });
-  assert.equal(await pencil.isDisabled(), true);
+  await page.locator('#lines .fix').click();
+  assert.equal(await page.getByRole('button', { name: 'Change it' }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: 'Put it back' }).isDisabled(), true);
   assert.equal(await page.locator('#correctionNoteText').textContent(), 'I am working on this recording. You can edit when I am done.');
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/queued-phone.png` });
   s.state = 'Done';
   s.live.send(JSON.stringify({ type: 'state', id: 't1' })); // the server pushes a state change
-  await pencil.waitFor();
-  await page.waitForFunction(() => !document.querySelector('.edit-btn').disabled, null, { timeout: 15000 });
+  await page.waitForFunction(() => !document.querySelector('.fixbox button').disabled, null, { timeout: 15000 });
   assert.equal(await page.locator('#correctionNote').isHidden(), true);
   await context.close();
 });
 
-test('Use original sends revert, Undo my edit sends DELETE, Escape sends nothing', async () => {
-  const { context, page, calls } = await editable({ width: 390, height: 844 });
-  await page.locator('#corrections summary').click();
-  await page.getByRole('button', { name: 'Edit line 1' }).click();
-  await page.getByRole('textbox', { name: 'Line 1 after text' }).press('Escape');
-  assert.equal(await page.locator('#correctionTable input').count(), 0);
-  assert.deepEqual(calls, []);
-  await page.getByRole('button', { name: 'Edit line 1' }).click();
-  await page.getByRole('button', { name: 'Use original' }).click();
-  await page.getByText('Reverted').waitFor();
-  assert.deepEqual(calls[0].body, { revert: true });
-  await page.getByRole('button', { name: 'Edit line 2' }).click();
-  await page.getByRole('button', { name: 'Undo my edit' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 1 && !document.querySelector('.edit-form'));
-  assert.equal(calls[1].method, 'DELETE');
-  assert.equal(calls[1].url, '/api/recordings/t1/corrections/2/edit');
-  await context.close();
-});
-
-test('Possible errors show as Not fixed rows; the pencil fixes a line and Undo removes the fix', async () => {
-  const doubts = [
-    { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] },
-    { heard: 'old', likely: '', lines: [] },
-  ];
-  const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark', hasTouch: true }, doubts);
-  const summary = page.locator('#corrections summary');
-  assert.equal(await summary.textContent(), '2 corrections, 2 possible errors');
-  await summary.click();
-  const table = page.locator('#correctionTable');
-  assert.equal(await table.locator('tbody tr').count(), 4);
-  assert.equal(await table.locator('.mark', { hasText: 'Not fixed' }).count(), 2);
-  assert.equal(await page.getByRole('button', { name: 'Edit line 7' }).count(), 1);
-  assert.equal(await table.locator('.edit-btn').count(), 3); // the no-line doubt has no pencil
-  assert.equal(await page.getByRole('button', { name: 'Edit line 7' }).evaluate((b) => getComputedStyle(b).opacity), '1'); // visible on touch
-  await page.getByText('Heard “old”, likely Unclear').waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  if (process.env.E2E_SHOTS) await table.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-open-390-dark.png` });
-  await page.getByRole('button', { name: 'Edit line 7' }).click();
-  assert.equal(await page.getByRole('button', { name: 'Use original' }).count(), 0);
-  const input = page.getByRole('textbox', { name: 'Line 7 after text' });
-  await input.fill('the Tatl app');
-  await input.press('Enter');
-  await page.getByText('Fixed by you').waitFor();
-  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app' } }]);
-  await page.waitForFunction(() => !document.getElementById('outdated').hidden);
-  if (process.env.E2E_SHOTS) await table.screenshot({ path: `${process.env.E2E_SHOTS}/doubts-fixed-390-dark.png` });
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.mark').length === 3 && !document.body.textContent.includes('Fixed by you'));
-  assert.deepEqual(calls[1], { method: 'DELETE', url: '/api/recordings/t1/corrections/7/edit', body: null });
-  if (process.env.E2E_SHOTS) {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await table.screenshot({ path: `${process.env.E2E_SHOTS}/table-1280-light.png` });
-  }
-  await context.close();
-});
-
-test('A Not fixed row has a play button that requests its line; a 409 hides the buttons', async () => {
-  const doubts = [{ heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] }];
-  const { context, page, calls } = await editable({ width: 390, height: 844 }, { hasTouch: true }, doubts);
+test('Play on another line stops the first; only the second plays, on a gold line', async () => {
+  const { context, page } = await editable({ width: 390, height: 844 }, { hasTouch: true });
   const posts = [];
-  await page.route('**/api/recordings/t1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 409, body: '' }); });
-  await page.locator('#corrections summary').click();
-  const play = page.getByRole('button', { name: 'Play line 7' });
+  await page.route('**/api/recordings/t1/clips', (route) => { posts.push(route.request().postDataJSON()); route.fulfill({ status: 200, body: '' }); });
+  await page.route('**/api/recordings/t1/clips/**', (route) => route.fulfill({ status: 200, body: 'x', contentType: 'audio/wav' }));
+  await page.evaluate(() => { window.__audio = []; HTMLMediaElement.prototype.play = function play() { window.__audio.push('play ' + this.src.split('/').pop()); return Promise.resolve(); }; HTMLMediaElement.prototype.pause = function pause() { window.__audio.push('pause'); }; });
+  const play = page.getByRole('button', { name: 'Play line 2' });
   const box = await play.boundingBox();
   assert.deepEqual([box.width, box.height], [44, 44]);
-  assert.equal(await page.locator('#correctionTable .play').count(), 3); // the no-line doubt has none
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  if (process.env.E2E_SHOTS) await page.locator('#correctionTable').screenshot({ path: `${process.env.E2E_SHOTS}/corrections-play-390.png` });
   await play.click();
-  await page.locator('#correctionTable .play').first().waitFor({ state: 'hidden' });
-  assert.deepEqual(posts, [{ purpose: 'corrections', line: 7 }]);
-  assert.equal(await page.locator('#correctionTable .play:visible').count(), 0);
-  await page.getByRole('button', { name: 'Edit line 7' }).click(); // the pencil still works
-  assert.equal(await page.getByRole('textbox', { name: 'Line 7 after text' }).count(), 1);
+  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  await page.getByRole('button', { name: 'Play line 5' }).click();
+  await page.getByRole('button', { name: 'Stop line 5' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Play line 2' }).count(), 1, 'line 2 is back to play');
+  assert.equal(await page.locator('#lines .wline.playing').count(), 1);
+  assert.equal(await page.locator('.wline.playing').getAttribute('data-line'), '5');
+  assert.notEqual(await page.locator('.wline.playing').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+  assert.deepEqual(posts, [{ purpose: 'transcript', line: 2 }, { purpose: 'transcript', line: 5 }]);
+  assert.equal((await page.evaluate(() => window.__audio)).filter((a) => a.startsWith('play')).at(-1), 'play 5');
+  await context.close();
+});
+
+test('A 409 on a clip hides the play buttons and the fix still opens', async () => {
+  const { context, page, calls } = await editable({ width: 390, height: 844 }, { hasTouch: true });
+  await page.route('**/api/recordings/t1/clips', (route) => route.fulfill({ status: 409, body: '' }));
+  await page.getByRole('button', { name: 'Play line 1' }).click();
+  await page.locator('#lines .play').first().waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#lines .play:visible').count(), 0);
+  await fix(page, 'Tatl').click();
+  assert.equal(await page.getByRole('button', { name: 'Change it' }).count(), 1);
   assert.deepEqual(calls, []);
+  await context.close();
+});
+
+test('Find marks and counts the matches, and Next match moves to the next one', async () => {
+  const { context, page } = await editable({ width: 1280, height: 800 });
+  await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('filler');
+  await page.getByText('6 matches').waitFor();
+  assert.equal(await page.locator('mark.hit').count(), 6);
+  await page.getByRole('button', { name: 'Next match' }).click();
+  assert.equal(await page.locator('mark.hit.now').count(), 1);
+  await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('zzz');
+  await page.getByText('No matches').waitFor();
+  assert.equal(await page.locator('mark.hit').count(), 0);
+  await context.close();
+});
+
+test('3000 lines open in under 300 ms and Find reaches the last line', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const text = Array.from({ length: 3000 }, (_, i) => `Guest-${(i % 2) + 1}: this is invented line number ${i + 1} of the long talk${i === 2999 ? ' with the needle' : ''}`).join('\n');
+  await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: DONE }));
+  await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: [{ line: 10, before: 'Guest-1: Tatle', after: 'Guest-1: Tatl', claudeAfter: 'Guest-1: Tatl', edit: null }], skipped: [] } }));
+  await page.route('**/api/recordings/t1/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: text, contentType: 'text/plain' }));
+  await page.goto(`${base}/recording.html?id=t1`);
+  await page.locator('#tab-words').waitFor();
+  await page.locator('#lines .wline').first().waitFor({ state: 'attached' });
+  const ms = await page.evaluate(async () => {
+    const tab = document.getElementById('tab-words');
+    await new Promise((r) => setTimeout(r, 300)); // the lines are built when the data is there, also in a tab that is not shown
+    const t0 = performance.now();
+    tab.click();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return performance.now() - t0 + performance.getEntriesByName('words-draw')[0].duration;
+  });
+  assert.equal(await page.locator('#lines .wline').count(), 3000);
+  assert.ok(ms < 300, `the tab opened in ${ms} ms`);
+  await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('needle');
+  await page.getByText('1 match').waitFor();
+  await page.getByRole('button', { name: 'Next match' }).click();
+  assert.equal(await page.locator('mark.hit.now').isVisible(), true);
+  await context.close();
+});
+
+test('The tab shows before the recording is done, as soon as a transcript exists', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, state: 'Queued', artifacts: { raw: true } } }));
+  await page.route('**/api/recordings/t1/artifacts/transcript.raw.txt', (route) => route.fulfill({ body: 'Guest-1: Tatl is nice\nGuest-2: yes', contentType: 'text/plain' }));
+  await page.goto(`${base}/recording.html?id=t1`);
+  await page.getByRole('tab', { name: 'Word for word' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'What was said', includeHidden: true }).count(), 1);
+  assert.equal(await page.getByRole('tab', { name: 'What was said', includeHidden: true }).isHidden(), true);
+  await page.getByText('Tatl is nice').waitFor();
+  assert.equal(await page.locator('#nextFix').isHidden(), true);
   await context.close();
 });
