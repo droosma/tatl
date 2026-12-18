@@ -101,6 +101,16 @@ function tickButton(r) {
   return tick;
 }
 
+// The PATCH calls of one recording go one after the other, so a quick Undo cannot pass the first call.
+const patchQueue = new Map();
+function patchInOrder(id, body) {
+  const run = (patchQueue.get(id) ?? Promise.resolve()).then(() => fetch('/api/recordings/' + encodeURIComponent(id), {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).catch(() => null));
+  patchQueue.set(id, run);
+  return run;
+}
+
 // The row changes at once. A failed request puts the old mark back. Undo sends the opposite PATCH.
 async function setProcessed(record, processed) {
   const before = record.processedAt;
@@ -113,9 +123,7 @@ async function setProcessed(record, processed) {
   const row = next && $('recordings').querySelector(`li[data-id="${CSS.escape(next)}"]`);
   (row?.querySelector('.tick') ?? row?.querySelector('.pick'))?.focus();
   toast(processed ? `${record.title} is processed.` : 'Back in your list.', () => setProcessed(record, !processed));
-  const res = await fetch('/api/recordings/' + encodeURIComponent(record.id), {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed }),
-  }).catch(() => null);
+  const res = await patchInOrder(record.id, { processed });
   if (res?.ok) return;
   record.processedAt = before;
   render();

@@ -108,10 +108,6 @@ export function toSearch(query) {
   return text ? `?${text}` : '';
 }
 
-export function isEmpty(query) {
-  return !query.status.length && !query.tags.length && !query.attendees.length && query.sort === EMPTY_QUERY.sort && !query.period && !query.text;
-}
-
 const hasAll = (wanted, have = []) => {
   const set = new Set(have.map(lower));
   return wanted.every((w) => set.has(lower(w)));
@@ -177,11 +173,4 @@ export function needsOrder(records) {
   return records.filter((r) => statusGroup(r) === 'needs')
     .sort(SORTERS.recorded)
     .map((r) => r.id);
-}
-
-/** The id after lastId, wrapping at the end. An unknown lastId gives the first. null for an empty order. */
-export function nextNeeds(order, lastId) {
-  if (!order.length) return null;
-  const index = (order.indexOf(lastId) + 1) % order.length;
-  return { id: order[index], position: index + 1, total: order.length };
 }

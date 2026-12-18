@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, isEmpty, needsOrder, nextNeeds, parseQuery, statusGroup, toSearch } from './list-filter.js';
+import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, needsOrder, parseQuery, statusGroup, toSearch } from './list-filter.js';
 
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
@@ -63,12 +63,6 @@ test('query round trip drops unknown values', () => {
   assert.deepEqual(parseQuery(''), EMPTY_QUERY);
 });
 
-test('isEmpty', () => {
-  assert.equal(isEmpty(EMPTY_QUERY), true);
-  assert.equal(isEmpty(q({ sort: 'title' })), false);
-  assert.equal(isEmpty(q({ tags: ['a'] })), false);
-});
-
 test('facets merge attendees, count per record and sort', () => {
   const rs = [
     { attendees: ['Ann'], tags: ['b', 'a'] },
@@ -91,15 +85,6 @@ test('needsOrder lists needs-you ids newest first and ignores other states', () 
   assert.deepEqual(needsOrder(records), ['new', 'mid', 'old']);
 });
 
-test('nextNeeds cycles and falls back to the first', () => {
-  const order = ['a', 'b', 'c'];
-  assert.deepEqual(nextNeeds(order, null), { id: 'a', position: 1, total: 3 });
-  assert.deepEqual(nextNeeds(order, 'a'), { id: 'b', position: 2, total: 3 });
-  assert.deepEqual(nextNeeds(order, 'c'), { id: 'a', position: 1, total: 3 });
-  assert.deepEqual(nextNeeds(order, 'gone'), { id: 'a', position: 1, total: 3 });
-  assert.equal(nextNeeds([], 'a'), null);
-});
-
 test('parseQuery reads a day, week or month period and drops bad values', () => {
   assert.deepEqual(parseQuery('?period=2026-w50').period, { kind: 'week', value: '2026-w50' });
   assert.deepEqual(parseQuery('?period=2026-m12').period, { kind: 'month', value: '2026-m12' });
@@ -110,12 +95,11 @@ test('parseQuery reads a day, week or month period and drops bad values', () => 
   assert.deepEqual(parsePeriod('2020-w53'), { kind: 'week', value: '2020-w53' });
 });
 
-test('toSearch round-trips a period and isEmpty sees it', () => {
+test('toSearch round-trips a period', () => {
   for (const v of ['2026-12-17', '2026-w50', '2026-m12']) {
     const query = q({ period: parsePeriod(v), tags: ['a'] });
     assert.equal(toSearch(query), `?tag=a&period=${v}`);
     assert.deepEqual(parseQuery(toSearch(query)), query);
-    assert.equal(isEmpty(query), false);
   }
 });
 
@@ -182,8 +166,7 @@ test('text matches title, attendee and tag without case or accents, and works wi
   assert.deepEqual(titles(applyQuery(rs, q({ text: 'cafe', status: ['all'] }))).sort(), ['Café plan', 'cafe done']);
 });
 
-test('the text round-trips through q and counts as a filter', () => {
+test('the text round-trips through q and round-trips', () => {
   assert.equal(toSearch(q({ text: 'ann' })), '?q=ann');
   assert.equal(parseQuery('?q=%20ann%20').text, 'ann');
-  assert.equal(isEmpty(q({ text: 'ann' })), false);
 });
