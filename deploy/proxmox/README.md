@@ -110,6 +110,15 @@ If the new release is not healthy, the container switches back to the old releas
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations.
 
+To update only when no recording runs, use `ct/tatl-safe-update.sh` with `tatl.sh` in the same folder:
+
+```bash
+bash tatl-safe-update.sh 9201 /root/tatl-0.2.0-linux-musl-x64.tar.gz
+```
+
+It waits up to 500 s until no recording, pipeline job or side request runs, then runs `tatl-backup`, the update and a health check, and prints the recordings per state.
+If work does not stop, or starts during the backup, it exits 1 and updates nothing. The quiet check reads the database tables, so change it when those tables change.
+
 ## Change the config
 
 Run the installer again in the container with the changed values. Values you do not give stay as they are.
