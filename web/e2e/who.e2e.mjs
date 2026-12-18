@@ -182,3 +182,33 @@ for (const width of [820, 390, 360]) {
     await context.close();
   });
 }
+
+test('The right name is not here: the link opens Details with focus in attendees; Save brings the card back with the new names', async () => {
+  const { context, page } = await open();
+  let rec = { ...REC, attendees: ['Mara', 'Peter'], artifacts: { raw: true } };
+  const patches = [];
+  await page.route('**/api/recordings/w1', (route) => {
+    if (route.request().method() === 'PATCH') {
+      patches.push(route.request().postDataJSON());
+      rec = { ...rec, attendees: patches.at(-1).attendees, state: 'Queued' };
+      return route.fulfill({ json: rec });
+    }
+    if (rec.state === 'Queued') rec = { ...rec, state: 'AwaitingSpeakers' }; // the next poll: the fake pipeline brought new proposals
+    return route.fulfill({ json: rec });
+  });
+  await page.route('**/api/recordings/w1/speakers', (route) => route.fulfill({ json: { attendees: rec.attendees, asking: null, labels: labels() } }));
+  await page.routeWebSocket('**/api/live', (ws) => ws.close()); // no live push: the 5 s poll brings the new state
+  await page.reload();
+  await page.locator('.who-card').first().waitFor();
+  await page.getByRole('button', { name: 'The right name is not here? Change the people' }).click();
+  assert.equal(await page.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'attendees');
+  await page.getByRole('button', { name: /Remove Peter/ }).click();
+  await page.locator('#attendees').fill('Ines');
+  await page.locator('#attendees').press('Enter');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.who-card')].some((c) => c.innerText.includes('Ines')));
+  assert.deepEqual(patches[0].attendees, ['Mara', 'Ines']);
+  assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['Mara\nI think', 'Ines', 'Someone else']);
+  await context.close();
+});

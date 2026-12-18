@@ -12,6 +12,7 @@ const MARKUP = `<section id="speakers" class="card" hidden>
   <div class="who-nav"><a id="laterLink" href="/index.html">Later</a><span id="labelDots" class="dots" role="img"></span><button type="button" id="backLabel">Back</button></div>
   <p id="labelLive" class="vh" role="status" aria-live="polite"></p>
   <div id="labelList" class="who-grid"></div>
+  <p class="who-change"><button type="button" id="changePeople" class="link">The right name is not here? Change the people</button></p>
   <div class="actions"><button type="button" id="saveNames" class="primary">Save names</button><button type="button" id="skipNames">Go on without names</button></div>
   <p class="keys"><kbd>Ctrl+Enter</kbd> confirm this voice, saves on the last one</p>
   <p id="speakersStatus" role="status"></p>
@@ -212,6 +213,7 @@ export const speakers = (ctx) => {
     const l = speakerData.labels[active];
     if (active === speakerData.labels.length - 1) { setByYou[l.label] = choice[l.label]; redraw(); $('saveNames').click(); } else pick(active, choice[l.label]);
   };
+  $('changePeople').addEventListener('click', () => ctx.changePeople(), { signal });
   $('backLabel').addEventListener('click', () => goTo(active - 1, { focus: true }), { signal });
   $('saveNames').addEventListener('click', () => send('', namesPayload(choice)), { signal });
   $('skipNames').addEventListener('click', () => send('/skip'), { signal });

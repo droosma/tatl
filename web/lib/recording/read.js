@@ -159,6 +159,7 @@ export const read = (ctx, { onProcessed } = {}) => {
 
   return {
     el, update, destroy() {},
+    showDetails: () => pick('details'),
     slot: { words: $('panel-words'), details: $('panel-details'), side: el.querySelector('.read-side') },
   };
 };

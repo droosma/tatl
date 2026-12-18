@@ -56,7 +56,7 @@ export const details = (ctx) => {
 
   // fill: the first show and a save put the recording's values into the form; a poll must not wipe what the owner types.
   const update = (r, { fill = false } = {}) => {
-    $('form').hidden = viewModel(r).showQuestions || r.state === 'AwaitingSpeakers';
+    $('form').hidden = viewModel(r).showQuestions;
     $('typeRow').hidden = r.state === 'AwaitingType'; // the status card already asks for the type
     if (!fill) return;
     shownState = r.state;
@@ -112,6 +112,7 @@ export const details = (ctx) => {
 
   return {
     el, update, destroy() {},
+    focusAttendees: () => $('attendees').focus(),
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },
   };
 };
