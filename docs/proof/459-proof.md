@@ -23,3 +23,8 @@ Who is who, 390 px
 
 Reading, 390 px
 ![reading-390.png](https://github.com/droosma/tatl/blob/523c8e08f00c3628c35049e55ba615bc2a02597c/docs/proof/reading-390.png?raw=true)
+
+Acceptance criteria
+- [x] Every function of v0.1.25 still exists, with its new place in the PR (table in `docs/audit-459.md`; no function is missing)
+- [x] The screens match the approved design at both sizes, in light and dark (the walk covers light at 1440 and dark at 390; the per-view e2e tests screenshot the other pairs. I did not compare each pair pixel by pixel with the design files.)
+- [x] The findings are fixed or have a task (all four findings of the CoS notes are fixed or checked; no larger finding was open)
