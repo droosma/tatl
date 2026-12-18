@@ -60,14 +60,14 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
   .pane-head p { margin: var(--s1) 0 var(--s3); }
   .pane-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
-  .pane-body table, .pane-body td:nth-child(n), .pane-body th { font: inherit; color: inherit; white-space: normal; }
-  .pane-body th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
-  .pane-body a { display: inline; min-width: 0; min-height: 0; }
-  .pane-body ul, .pane-body ol { margin: var(--s2) 0; padding-left: 1.5rem; }
-  .pane-body ul { list-style: disc; }
-  .pane-body ol { list-style: decimal; }
-  .pane-body table { border-collapse: collapse; display: block; overflow-x: auto; }
-  .pane-body th, .pane-body td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
+  .pane-body:not(:has(.rec-view)) table, .pane-body:not(:has(.rec-view)) td:nth-child(n), .pane-body:not(:has(.rec-view)) th { font: inherit; color: inherit; white-space: normal; }
+  .pane-body:not(:has(.rec-view)) th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+  .pane-body:not(:has(.rec-view)) a { display: inline; min-width: 0; min-height: 0; }
+  .pane-body:not(:has(.rec-view)) ul, .pane-body:not(:has(.rec-view)) ol { margin: var(--s2) 0; padding-left: 1.5rem; }
+  .pane-body:not(:has(.rec-view)) ul { list-style: disc; }
+  .pane-body:not(:has(.rec-view)) ol { list-style: decimal; }
+  .pane-body:not(:has(.rec-view)) table { border-collapse: collapse; display: block; overflow-x: auto; }
+  .pane-body:not(:has(.rec-view)) th, .pane-body:not(:has(.rec-view)) td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
 }
 
 /* To-do list: pick icon at the left, tick at the right, Start card above. */

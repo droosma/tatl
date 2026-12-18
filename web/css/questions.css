@@ -26,5 +26,5 @@
   .q-write #openText { font-size: var(--fs-xs); line-height: 1.25; }
   .q-item { padding: var(--s1) var(--s3); }
   .q-head, .q-chip, .q-own input, .q-own button, .q-lines .ctx-box { scroll-margin-bottom: 76px; }
-  html { scroll-padding-bottom: 76px; }
+  html:has(#questions:not([hidden])) { scroll-padding-bottom: 76px; }
 }
