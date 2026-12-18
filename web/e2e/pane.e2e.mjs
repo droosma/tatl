@@ -108,3 +108,22 @@ test('a table cell and a link in the pane read as plain text', async () => {
   assert.equal(look.link, 'inline');
   await context.close();
 });
+
+test('at 1440x900 the page does not scroll; the list and the work area scroll on their own; the side is narrow', async () => {
+  for (let i = 0; i < 30; i++) RECORDS.push({ id: `x${i}`, title: `Invented ${i}`, state: 'Done', uploadedAt: at });
+  HTML.d1 = '<h3>Long</h3>' + '<p>A long invented sentence for the work area.</p>'.repeat(80);
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: /Weekly sync/ }).click();
+  await page.locator('#paneBody h3').waitFor();
+  const m = await page.evaluate(() => {
+    const se = document.scrollingElement, list = document.querySelector('.home-list'), pane = document.getElementById('pane');
+    const text = document.querySelector('#paneBody .output-text'), side = document.querySelector('#paneBody .read-side');
+    list.scrollTop = 50; pane.scrollTop = 50;
+    return { page: se.scrollHeight - se.clientHeight, list: [list.scrollHeight > list.clientHeight, list.scrollTop], pane: [pane.scrollHeight > pane.clientHeight, pane.scrollTop], text: text.getBoundingClientRect().width, side: side && getComputedStyle(side).display !== 'none' ? side.getBoundingClientRect().width : 0 };
+  });
+  assert.equal(m.page, 0);
+  assert.deepEqual(m.list, [true, 50]);
+  assert.deepEqual(m.pane, [true, 50]);
+  assert.ok(m.side <= 240 && m.text > m.side, JSON.stringify(m));
+  await context.close();
+});

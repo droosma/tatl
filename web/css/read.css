@@ -13,11 +13,11 @@
 .read-side h2 { margin: 0 0 var(--s1); font-size: var(--fs-body); }
 .read-side:not(:has(> :not([hidden]))) { display: none; }
 @container (min-width: 680px) {
-  .read-body { display: grid; grid-template-columns: minmax(0, 660px) minmax(200px, 1fr); gap: 40px; }
+  .read-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 40px; }
   .read-side { margin-top: 0; padding-top: var(--s4); }
 }
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s3); padding: var(--s1) var(--s4); border-radius: var(--r-control); background: var(--attn-bg); color: var(--attn); font-size: var(--fs-small); }
-.output-text { max-width: 660px; font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
+.output-text { font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
 .output-text > * { margin: 0 0 22px; }
 .output-text h1, .output-text h2, .output-text h3 { margin: 28px 0 8px; font-size: var(--fs-h2); line-height: var(--lh-tight); }
 .output-text ul, .output-text ol { padding-left: 22px; }
