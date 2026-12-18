@@ -226,11 +226,16 @@ export const corrections = (ctx) => {
     next?.focus({ preventScroll: true });
   }, { signal: ctx.signal });
 
+  let last = null, listening = false;
   const update = async (rec) => {
+    last = rec;
     const vm = viewModel(rec);
     const name = contextTranscript(rec)[0];
     el.hidden = !name;
     if (!name) return;
+    // Before Done the tab loads when it is opened, so the questions page asks for nothing extra.
+    if (!listening) { listening = true; el.parentElement?.addEventListener('shown', () => update(last), { signal: ctx.signal }); }
+    if (rec.state !== 'Done' && el.getClientRects().length === 0) return;
     const mine = ++seq;
     // Reserve the space while the first answer is on its way, so a late answer pushes nothing.
     el.classList.toggle('pending', !model.length && key === null);
