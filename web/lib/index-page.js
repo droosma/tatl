@@ -3,7 +3,7 @@ import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js'
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu, forgetKept, userKey } from '/lib/profile-menu.js';
-import { addLabels, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js';
+import { addLabels, removeLabel, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js';
 import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -640,7 +640,7 @@ async function openPart(next) {
   } else {
     const suggestions = await loadSuggestions(next === 'people' ? 'attendees' : 'tags');
     if (token !== partToken) return; // another press came while the names loaded
-    part = fillChoosePart(host, { kind: next, count: () => selected.size, suggestions, onApply: (chosen) => applyLabels(next, chosen) });
+    part = fillChoosePart(host, { kind: next, count: () => selected.size, suggestions, onApply: (chosen) => applyLabels(next, chosen), present: () => presentLabels(next), onRemove: (value) => removeLabelFromSelected(next, value) });
     if (next === 'people') askPreview(token);
   }
   host.hidden = false;
@@ -700,6 +700,39 @@ function applyLabels(kind, chosen) {
       if (!keepalive) return addToAll(ids, { added, api: bulkApi });
       // The page is going: no time to read each recording again. Send the values worked out here.
       for (const [id, v] of before) { const body = next(v); bulkApi.patch(id, kind === 'people' ? { attendees: body.attendees } : { tags: body.tags }, true).catch(() => {}); }
+    },
+  });
+}
+
+const labelKey = (kind) => (kind === 'people' ? 'attendees' : 'tags');
+const labelSame = (kind) => (kind === 'people' ? ignoreCase : exact);
+// Each value that one or more selected recordings have, with the number of those recordings.
+function presentLabels(kind) {
+  const counts = new Map();
+  for (const r of records) if (selected.has(r.id)) for (const v of r[labelKey(kind)] ?? []) { const k = kind === 'people' ? v.toLowerCase() : v; const c = counts.get(k) ?? { value: v, count: 0 }; c.count++; counts.set(k, c); }
+  return [...counts.values()];
+}
+function removeLabelFromSelected(kind, value) {
+  const key = labelKey(kind);
+  const same = labelSame(kind);
+  const ids = [...selected].filter((id) => records.find((x) => x.id === id)?.[key]?.some((v) => same(v, value)));
+  const before = new Map(ids.map((id) => [id, [...records.find((x) => x.id === id)[key]]]));
+  const set = (id, list) => { const r = records.find((x) => x.id === id); if (r) r[key] = list; };
+  change({
+    ids,
+    text: `${value} taken off ${plural(ids.length)}.`,
+    apply: () => { for (const [id, list] of before) set(id, removeLabel(list, value, same)); },
+    revert: () => { for (const [id, list] of before) set(id, list); },
+    send: async ({ keepalive } = {}) => {
+      if (keepalive) { for (const [id, list] of before) bulkApi.patch(id, { [key]: removeLabel(list, value, same) }, true).catch(() => {}); return; }
+      const failed = [];
+      for (const id of ids) {
+        try { // read again: the list on the screen can be old
+          const list = (await bulkApi.get(id))[key] ?? [];
+          if (list.some((v) => same(v, value))) await bulkApi.patch(id, { [key]: removeLabel(list, value, same) });
+        } catch { failed.push(id); }
+      }
+      return { failed };
     },
   });
 }

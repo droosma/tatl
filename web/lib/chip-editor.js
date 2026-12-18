@@ -1,4 +1,4 @@
-import { matchChips, matchParts, normalizeTag, normalizeAttendee } from './chips.js';
+import { matchChips, matchParts, normalizeTag, normalizeAttendee, splitComma } from './chips.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -98,9 +98,9 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
   }
   input.addEventListener('input', () => {
     if (input.value.includes(',')) { // a comma ends a chip
-      const parts = input.value.split(',');
-      input.value = parts.pop();
-      for (const p of parts) add(p);
+      const { chips, rest } = splitComma(input.value);
+      input.value = rest;
+      for (const p of chips) add(p);
     }
     open = true;
     active = 0;

@@ -23,3 +23,10 @@ test('matchParts splits at the first word-start hit', () => {
   assert.deepEqual(matchParts('Duncan Roosma', 'roo'), [{ text: 'Duncan ', hit: false }, { text: 'Roo', hit: true }, { text: 'sma', hit: false }]);
   assert.deepEqual(matchParts('Ann', 'an'), [{ text: 'An', hit: true }, { text: 'n', hit: false }]);
 });
+
+test('splitComma: parts before the last comma are chips, the rest stays', async () => {
+  const { splitComma } = await import('./chips.js');
+  assert.deepEqual(splitComma('Ines, Bram,'), { chips: ['Ines', ' Bram'], rest: '' });
+  assert.deepEqual(splitComma('a, b, c'), { chips: ['a', ' b'], rest: ' c' });
+  assert.deepEqual(splitComma('Mara'), { chips: [], rest: 'Mara' });
+});

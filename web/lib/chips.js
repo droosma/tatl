@@ -37,3 +37,9 @@ export async function loadSuggestions(name) {
     return res.ok ? ((await res.json())[name] ?? []) : [];
   } catch { return []; }
 }
+
+/** A comma ends a chip: the parts before the last comma are chips, the rest stays in the field. */
+export function splitComma(text) {
+  const parts = text.split(',');
+  return { chips: parts.slice(0, -1), rest: parts.at(-1) };
+}

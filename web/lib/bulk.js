@@ -7,6 +7,9 @@ export function addLabels(existing, added, same) {
   return out.length === existing.length ? null : out;
 }
 
+/** The list without the value. same(a, b) decides if two values are equal. */
+export const removeLabel = (list, value, same) => list.filter((v) => !same(v, value));
+
 export const exact = (a, b) => a === b;
 export const ignoreCase = (a, b) => a.toLowerCase() === b.toLowerCase();
 
