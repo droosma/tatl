@@ -592,6 +592,7 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   await page.getByText('Queued').first().waitFor();
   assert.deepEqual(patches, [{ typeId: 'T2' }]);
   assert.equal(await page.locator('#startRow').isVisible(), false);
+  await page.getByRole('tab', { name: 'Details' }).click(); // before Done the details are a tab, as soon as a transcript exists (#456)
   assert.equal(await page.locator('#typeRow').isVisible(), true);
   await context.close();
 });
