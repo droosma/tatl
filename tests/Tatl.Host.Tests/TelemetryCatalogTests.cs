@@ -29,7 +29,8 @@ public partial class TelemetryCatalogTests(ITestOutputHelper output)
         _ = new PipelineGauges(null!, Options.Create(new TatlStorageOptions()));
         Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder().AddTatlHealth();
 
-        var catalog = found.GroupBy(i => i.Name).OrderBy(g => g.Key).ToList();
+        Instrument[] seen; lock (found) seen = found.ToArray(); // other tests publish instruments at the same time
+        var catalog = seen.GroupBy(i => i.Name).OrderBy(g => g.Key).ToList();
         foreach (var g in catalog)
         {
             var i = g.First();
