@@ -83,7 +83,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   let tagsEditor;
   const typeSelect = h('select', { id: `sheet-type-${n}` });
   typeSelect.addEventListener('change', () => { state.shared.typeId = typeSelect.value; persistAll(); });
-  const forAll = h('fieldset', { className: 'for-all' },
+  const forAll = h('fieldset', { className: 'for-all', hidden: true },
     h('div', { className: 'for-all-head' }, allTitle, h('span', { className: 'meta', textContent: 'Who was there? One choice fills every recording below.' })),
     allPeople,
     h('div', { className: 'tags-slot' }),
