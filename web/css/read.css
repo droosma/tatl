@@ -52,3 +52,7 @@ body.booting .read { display: none; }
 .output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }
 .output-text th { font-weight: 600; }
 .output-text th, .output-text td { overflow-wrap: normal; }
+/* The recording page column is 40rem: the read view breaks out of it, so the side sits beside the text. The work area is already wide. */
+@media (min-width: 1024px) {
+  body:not(.home) .read { position: relative; left: 50%; width: min(60rem, calc(100vw - 2 * var(--s4))); translate: -50% 0; }
+}
