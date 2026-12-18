@@ -125,5 +125,14 @@ test('at 1440x900 the page does not scroll; the list and the work area scroll on
   assert.deepEqual(m.list, [true, 50]);
   assert.deepEqual(m.pane, [true, 50]);
   assert.ok(m.side <= 240 && m.text > m.side, JSON.stringify(m));
+  const shot = (name, full) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: full });
+  await page.evaluate(() => { document.querySelector('.home-list').scrollTop = 0; document.getElementById('pane').scrollTop = 0; });
+  await shot('work-1440');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await shot('work-1920');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/recording.html?id=d1`);
+  await page.locator('.output-text h3').waitFor();
+  await shot('recording-1440', true);
   await context.close();
 });
