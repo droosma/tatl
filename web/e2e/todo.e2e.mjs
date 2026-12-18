@@ -41,6 +41,8 @@ test('tick marks a row processed, toast Undo puts it back, server has no mark', 
   await row.getByRole('button', { name: 'Mark Kozijnen oplevering as processed' }).click();
   await page.getByText('Kozijnen oplevering is processed.').waitFor();
   assert.equal(await row.count(), 0, 'left the Open list');
+  const undo = await page.getByRole('button', { name: 'Undo' }).boundingBox();
+  assert.ok(undo.width >= 44 && undo.height >= 44, `Undo is ${undo.width}x${undo.height}`);
   await page.getByRole('button', { name: 'Undo' }).click();
   await row.waitFor();
   await page.waitForFunction(() => document.querySelector('li[data-id=a] .tick[aria-pressed=false]'));
@@ -48,6 +50,30 @@ test('tick marks a row processed, toast Undo puts it back, server has no mark', 
   assert.equal(data[0].processedAt, null);
   await page.getByRole('button', { name: 'Processed', exact: true }).click();
   assert.equal(await page.locator('.tick').count(), 0, 'none processed now');
+  await context.close();
+});
+
+test('a quick Undo cannot pass a slow first PATCH: the server ends without a mark', async () => {
+  const { context, page } = await signedIn();
+  const data = rows(); const patches = [];
+  await wire(page, data, patches);
+  await page.unroute(/\/api\/recordings\/[^/?]+$/);
+  await page.route(/\/api\/recordings\/[^/?]+$/, async (route) => {
+    const req = route.request();
+    if (req.method() !== 'PATCH') return route.fulfill({ json: {} });
+    const body = req.postDataJSON();
+    if (body.processed) await new Promise((r) => setTimeout(r, 800)); // the first call is slow
+    patches.push(body.processed);
+    data[0].processedAt = body.processed ? at('10') : null;
+    return route.fulfill({ json: data[0] });
+  });
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Mark Kozijnen oplevering as processed' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => document.querySelector('li[data-id=a] .tick[aria-pressed=false]'));
+  await page.waitForTimeout(1500);
+  assert.deepEqual(patches, [true, false]);
+  assert.equal(data[0].processedAt, null);
   await context.close();
 });
 
