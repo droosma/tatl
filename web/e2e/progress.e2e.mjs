@@ -117,9 +117,13 @@ test('one type is chosen already; several are chosen by the owner', async () => 
 });
 
 test('the files can be read during the work', async () => {
-  const { context, page } = await open({ state: 'Correcting', artifacts: { raw: true } });
-  await page.getByRole('link', { name: 'Download raw transcript' }).waitFor();
+  const { context, page } = await open({ state: 'Correcting', artifacts: { raw: true, corrected: true } });
+  await page.getByRole('link', { name: 'Transcript, as I heard it' }).waitFor();
   assert.equal(await page.locator('#pipeline').isVisible(), true);
+  // The transcript part of the flat read view stays readable below the status card.
+  await page.locator('#corrections').waitFor();
+  const [card, part] = await page.evaluate(() => ['#pipeline', '#corrections'].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  assert.ok(part[0] >= card[1] - 1, 'the transcript part lies below the status card');
   await context.close();
 });
 
