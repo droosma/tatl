@@ -200,7 +200,13 @@ test('The right name is not here: the link opens Details with focus in attendees
   await page.routeWebSocket('**/api/live', (ws) => ws.close()); // no live push: the 5 s poll brings the new state
   await page.reload();
   await page.locator('.who-card').first().waitFor();
+  const shot = (name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+  await shot('who-change-card-1440');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('who-change-card-390');
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'The right name is not here? Change the people' }).click();
+  await shot('who-change-details-1440');
   assert.equal(await page.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected'), 'true');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'attendees');
   await page.getByRole('button', { name: /Remove Peter/ }).click();
