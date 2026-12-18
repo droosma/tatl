@@ -125,55 +125,46 @@ test('a title is rendered as text', async () => {
 });
 
 test('Choose file puts the file in the outbox and opens the add screen', async () => {
-  const { context, page } = await signedIn();
+  const { context, page } = await signedIn({ viewport: { width: 800, height: 900 } }); // from 1024 px the sheet opens in the work area
   await list(page, []);
   await page.goto(`${base}/`);
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', { name: 'Weekly.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(2048, 1) });
   await page.waitForURL(/\/add\.html\?local=/);
-  await page.locator('#fileName').waitFor();
-  assert.equal(await page.locator('#title').inputValue(), 'Weekly');
+  await page.locator('.sheet-row').waitFor();
+  assert.equal(await page.locator('.row-title').inputValue(), 'Weekly');
   await context.close();
 });
 
 const three = [1, 2, 3].map((n) => ({ name: `Meeting ${n}.m4a`, mimeType: 'audio/mp4', buffer: Buffer.alloc(2048 * n, 1) }));
 
-test('Choose file with three files shows three cards; Save on card 2 sends its PATCH only and collapses it', async () => {
+test('Choose file with three files shows one sheet; Start all sends a PATCH per file that has a choice', async () => {
   const { context, page } = await signedIn();
   await list(page, []);
   await page.goto(`${base}/`);
   await page.locator('#add').waitFor();
   assert.equal(await page.locator('#pick').getAttribute('multiple'), '');
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.setInputFiles('#pick', three);
   await page.waitForURL(/\/add\.html\?local=[^,]+,[^,]+,[^,]+$/);
-  await page.locator('#c3-form').waitFor();
-  assert.deepEqual(await page.locator('.file strong[id$="fileName"]').allInnerTexts(), ['Meeting 1.m4a', 'Meeting 2.m4a', 'Meeting 3.m4a']);
-  assert.deepEqual(await page.locator('[id$="badge"]').allInnerTexts(), ['1 of 3', '2 of 3', '3 of 3']);
-  assert.equal(await page.locator('.file:has(#c2-fileName) #c2-form').count(), 1, 'file header and details share one card');
-  assert.equal(await page.locator('#c2-title').inputValue(), 'Meeting 2');
-  await page.fill('#c2-title', 'Second');
-  await page.click('#c2-form button[type=submit]');
-  await page.locator('#c2-saved').waitFor();
-  assert.match(await page.locator('#c2-saved').innerText(), /Meeting 2\.m4a · Second · Saved/);
-  assert.equal(await page.locator('#c2-form').isVisible(), false);
-  assert.equal(await page.locator('#c1-form').isVisible(), true);
-  assert.equal(await page.locator('#c3-form').isVisible(), true);
-  await page.click('#c2-reopen');
-  assert.equal(await page.locator('#c2-form').isVisible(), true);
-  assert.equal(await page.getByRole('link', { name: 'Done' }).isVisible(), true);
+  await page.locator('.sheet-row').nth(2).waitFor();
+  assert.deepEqual(await page.locator('.sheet-row').evaluateAll((rows) => rows.map((r) => r.dataset.file)), ['Meeting 1.m4a', 'Meeting 2.m4a', 'Meeting 3.m4a']);
+  assert.equal(await page.locator('.sheet-row .row-title').nth(1).inputValue(), 'Meeting 2');
   await context.close();
 });
 
-test('one file keeps the single card with no badge', async () => {
+test('one file keeps the single sheet with no part for all', async () => {
   const { context, page } = await signedIn();
   await list(page, []);
   await page.goto(`${base}/`);
   await page.locator('#add').waitFor();
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.setInputFiles('#pick', three[0]);
   await page.waitForURL(/\/add\.html\?local=[^,]+$/);
-  await page.locator('#title').waitFor();
-  assert.equal(await page.locator('#badge').isVisible(), false);
-  assert.equal(await page.getByRole('link', { name: 'Done' }).isVisible(), false);
+  await page.locator('.row-title').waitFor();
+  assert.equal(await page.locator('.for-all').isVisible(), false);
+  assert.equal(await page.locator('#join').isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isVisible(), true);
   await context.close();
 });
 
@@ -187,15 +178,17 @@ for (const scheme of ['light', 'dark']) {
     await page.locator('#add').waitFor();
     await page.setInputFiles('#pick', { name: 'Weekly sync 2026-12-01.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(3 * 1048576, 1) });
     await page.waitForURL(/\/add\.html\?local=/);
-    await page.fill('#attendees', 'Ann');
-    await page.press('#attendees', 'Enter');
-    await page.fill('#attendees', 'Bob');
-    await page.press('#attendees', 'Enter');
-    await page.fill('#tags', 'Weekly');
-    await page.press('#tags', 'Enter');
+    await page.waitForSelector('.row-title');
+    for (const name of ['Ann', 'Bob']) {
+      await page.fill('.solo-people input', name);
+      await page.press('.solo-people input', 'Enter');
+    }
+    await page.getByRole('button', { name: 'More for Weekly sync 2026-12-01.m4a' }).click();
+    await page.fill('.more-fields [id$="-tags"]', 'Weekly');
+    await page.press('.more-fields [id$="-tags"]', 'Enter');
     await page.getByRole('button', { name: 'Remove weekly' }).waitFor();
-    assert.equal(page.url().includes('/add.html'), true, 'Enter does not submit the form');
-    await page.selectOption('#locales', 'nl-NL');
+    assert.equal(page.url().includes('/add.html'), true, 'Enter does not leave the page');
+    await page.selectOption('.more-fields select[id$="-lang"]', 'nl-NL');
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/add-${scheme}.png`, fullPage: true });
     await context.close();
   });

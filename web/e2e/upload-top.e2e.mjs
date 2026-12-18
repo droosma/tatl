@@ -55,7 +55,7 @@ for (const width of [1440, 1024, 390]) {
       await page.locator('.upload-bar summary').click(); // open the list of files
       const list = await box(page, '.upload-bar details[open] > ul');
       assert.ok(list.x >= 0 && list.x + list.width <= width && list.y >= 0 && list.y + list.height <= 900, `list ${JSON.stringify(list)}`);
-      assert.equal(await page.locator('.upload-bar li').count(), NAMES.length);
+      assert.equal(await page.locator('.upload-bar li:not(:has(.ub-open))').count(), NAMES.length);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll with the list open');
       for (const sel of ['.top .btn', '.top .upload-bar summary', '.top .profile summary', '.ub-act button']) {
         for (const el of await page.locator(sel).all()) {

@@ -130,6 +130,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
   return {
     element,
     getValues() { commit(); return [...chosen]; },
+    peek: () => [...chosen], // the chips so far, without a half-typed draft
     setSuggestions(list) { known = list; render(); },
   };
 }

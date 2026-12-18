@@ -47,12 +47,14 @@ export async function start({ localId, outbox, doc }) {
 }
 
 /** Stores the fields as confirmed. When the recording exists, sends them now; otherwise upload.js sends them later. */
-export async function save(values, { localId, outbox, api, nav }) {
-  const payload = payloadOf(values);
+export const save = (values, ctx) => savePayload(payloadOf(values), ctx);
+
+/** The same with a PATCH body that is ready. */
+export async function savePayload(payload, { localId, outbox, api, nav }) {
   await outbox.setMetadata(localId, { ...payload, confirmed: true });
   const rec = await outbox.get(localId);
   if (rec.recordingId) {
-    await api.patch(rec.recordingId, payload);
+    if (Object.keys(payload).length) await api.patch(rec.recordingId, payload);
     await api.confirm(rec.recordingId);
     return nav(`/recording.html?id=${rec.recordingId}`);
   }
@@ -83,3 +85,20 @@ export async function saveJoin(values, { lead, order, outbox, api, nav }) {
   const id = await sendJoin(lead, outbox, api);
   return nav(id ? `/recording.html?id=${id}` : `/recording.html?local=${lead}`);
 }
+
+const AUDIO_EXT = /\.(m4a|mp3|wav|aac)$/i;
+const AUDIO_TYPES = ['audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/aac', 'audio/webm']; // as the accept list of the file picker
+
+/** Splits dropped files into the audio types the picker accepts and the names that are refused. */
+export function acceptFiles(files) {
+  const list = [...files];
+  const ok = (f) => AUDIO_EXT.test(f.name) || AUDIO_TYPES.includes(f.type);
+  return { accepted: list.filter(ok), refused: list.filter((f) => !ok(f)).map((f) => f.name) };
+}
+
+const WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+/** "For all four": the count as a word up to ten. */
+export const countWord = (n) => WORDS[n] || String(n);
+
+/** The line of one row under its title. */
+export const fileLine = (name, size) => `${name} · ${sizeText(size)}`;

@@ -43,9 +43,9 @@ test('a file saved offline reaches the server through the service worker, with n
     form.submit();
   });
   await page.waitForURL(/\/add\.html\?local=/);
-  await page.waitForFunction(() => !!document.getElementById('title')?.value); // the default title is in
-  await page.fill('#title', 'Saved on the train');
-  await page.click('#form button[type=submit]');
+  await page.waitForFunction(() => !!document.querySelector('.row-title')?.value); // the default title is in
+  await page.fill('.row-title', 'Saved on the train');
+  await page.click('button.start');
   await page.waitForURL(/\/recording\.html\?local=/);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/offline-1-saved-offline.png` });
   await page.close(); // no page is left to upload

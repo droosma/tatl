@@ -1,39 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Add recording · Tatl</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/add.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body hidden>
 <header class="top">
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
   <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="vh">Profile</span></summary><div class="menu"><p class="who">Signed in as<strong></strong></p><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
 </header>
 <a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
-<h1>Add a recording</h1>
-<p id="joinRow" hidden><label class="switch" for="join"><input id="join" type="checkbox" role="switch"> Join into one recording</label> <span id="joinWhy" class="meta"></span></p>
-<div id="joined" hidden></div>
-<div id="cards"></div>
-<template id="card">
-<section class="card file">
-<div class="head">
-  <span class="fairy-host"></span>
-  <p><span id="badge" class="meta" hidden></span> <strong id="fileName"></strong> <span id="fileSize" class="meta"></span> <span id="recorded" class="meta"></span></p>
-  <p id="upload" class="wide"><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Waiting</span> <button id="retry" type="button" hidden>Retry</button></p>
-  <p id="voice" class="tattle wide" hidden></p>
-</div>
-<form id="form">
-  <p><label for="title">Title</label><input id="title"></p>
-  <p><label for="type">Output type</label><select id="type"></select></p>
-  <p><label for="locales">Language</label><select id="locales"></select></p>
-  <div id="attendees-slot"></div>
-  <div id="tags-slot"></div>
-  <div class="actions"><button class="primary" type="submit">Save</button></div>
-</form>
-<p id="saved" hidden><span id="savedName"></span> · <span id="savedTitle"></span> · Saved <button id="reopen" type="button">Edit</button></p>
-<p id="status" role="status"></p>
-</section>
-</template>
-<div id="end" hidden><div class="actions"><a class="btn primary" href="/">Done</a></div><p class="meta">Cards you did not save keep uploading. Tatl confirms them after 10 minutes.</p></div>
-<p id="openHint" class="meta" hidden>Keep Tatl open until the upload is done.</p>
+<main id="sheet"></main>
 <template id="fairy-tpl"><svg class="fairy" xmlns="http://www.w3.org/2000/svg" viewBox="16 -8 480 480" aria-hidden="true" focusable="false">
 <defs><radialGradient id="fairy-orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFFDF2"/><stop offset=".5" stop-color="#FFE9A6"/><stop offset="1" stop-color="#FFC43D"/></radialGradient><linearGradient id="fairy-wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#B9B3F5"/></linearGradient></defs>
 <g class="wing-up" fill="url(#fairy-wing)" stroke="#7C74D6" stroke-width="5" stroke-linejoin="round"><path d="M 226 240 C 196 170 124 112 84 146 C 44 182 72 256 136 258 C 172 259 204 250 226 240 Z"/><path d="M 286 240 C 316 170 388 112 428 146 C 468 182 440 256 376 258 C 340 259 308 250 286 240 Z"/></g>

@@ -1,0 +1,58 @@
+/* The add sheet (add.html and the work area of the home page). Tokens of app.css only. */
+.sheet { display: flex; flex-direction: column; gap: var(--s4); max-width: 60rem; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.sheet-head > div { flex: 1 1 18rem; min-width: 0; }
+.sheet-head h1 { margin: 0; }
+.sheet-head p { margin: 0; overflow-wrap: anywhere; }
+.btn.dashed { padding: 0 22px; border: 2px dashed var(--border); border-radius: 26px; background: none; color: var(--text); font-weight: 600; cursor: pointer; }
+.btn.dashed[hidden] { display: none; }
+.sheet:not(.caught) .sheet-head .fairy-host { display: none; }
+.sheet-head .fairy-host { pointer-events: none; }
+.sheet.caught .sheet-head { flex-direction: column; text-align: center; }
+.sheet.caught .sheet-head > div { flex: none; }
+.sheet.caught .btn.dashed { display: none; }
+.sheet.caught .sheet-head h1 { font-size: 1.75rem; }
+.for-all { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; margin: 0; padding: 18px 20px; border: 0; border-radius: 20px; background: var(--surface-2); }
+.for-all[hidden] { display: none; }
+.for-all-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
+.for-all-head h2 { margin: 0; font-size: var(--fs-lead); }
+.sheet .chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.sheet .people-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.sheet .people-block input { flex: 1 1 10rem; min-width: 0; margin: 0; border-radius: 22px; }
+.sheet .chip-btn.person[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.sheet .chip-btn.person[aria-pressed="false"] { background: var(--surface); }
+.sheet-body { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.sheet-list { display: flex; flex-direction: column; }
+.sheet-list[hidden], .joined[hidden] { display: none; }
+.sheet-row { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) 0; border-bottom: 1px solid var(--hairline); }
+.row-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
+.row-name { flex: 1 1 15rem; min-width: 0; display: flex; flex-direction: column; }
+.row-name input { margin: 0 0 0 -12px; border-color: transparent; background: none; font-size: var(--fs-lead); font-weight: 600; }
+.row-name input:hover, .row-name input:focus { border-color: var(--border); background: var(--surface); }
+.row-name .meta { overflow-wrap: anywhere; }
+.row-people { flex: 1 1 16rem; }
+.row-people[hidden], .solo-people[hidden] { display: none; }
+.row-state { flex: 0 0 8.5rem; display: flex; flex-direction: column; gap: var(--s1); }
+.row-state .state { font-size: var(--fs-small); font-weight: 600; }
+.row-state progress { width: 100%; }
+.solo-people { display: flex; flex-direction: column; gap: var(--s2); }
+.solo-label, .title-label { margin: 0; font-weight: 600; }
+.sheet-list.solo .row-state { flex-basis: 100%; }
+.sheet-list.solo .row-name input { margin-left: 0; border-color: var(--border); background: var(--surface); }
+.more-fields { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); border-radius: var(--r-card); background: var(--surface-2); }
+.more-fields p { margin: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.joined { display: flex; flex-direction: column; gap: var(--s3); }
+.joined h2 { margin: 0; font-size: var(--fs-lead); }
+.joined p { margin: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.parts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s2); }
+.parts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.parts .row { display: flex; gap: var(--s2); }
+.join-row { margin: 0; }
+.join-row[hidden] { display: none; }
+.sheet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.sheet-actions .start { height: 52px; padding: 0 26px; border-radius: 26px; font-size: 1.0625rem; }
+.sheet-status { margin: 0; }
+.sheet-row .tattle { margin: 0; }
+.pane.sheet-open .pane-body { max-width: none; }
+.pane.sheet-open .pane-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the sheet has its own heading */
+@media (prefers-reduced-motion: reduce) { .sheet * { transition: none; animation: none; } }

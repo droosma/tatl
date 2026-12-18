@@ -73,6 +73,14 @@ export async function startUploadBar() {
       li.append(name, p, t);
       return li;
     }));
+    if (location.pathname !== '/add.html' && files.size) { // a press opens the sheet again
+      const ids = [...files.keys()];
+      const open = Object.assign(document.createElement('a'), { className: 'ub-open', textContent: 'Open the sheet', href: `/add.html?local=${ids.join(',')}` });
+      open.addEventListener('click', (e) => { if (!dispatchEvent(new CustomEvent('tatl-open-sheet', { cancelable: true, detail: { ids } }))) e.preventDefault(); });
+      const item = document.createElement('li');
+      item.append(open);
+      list.append(item);
+    }
     if (m.hidden) files.clear(); // a new run starts counting again
   }
 
