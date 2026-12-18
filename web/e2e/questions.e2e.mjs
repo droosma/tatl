@@ -281,6 +281,7 @@ test('phone 390 px: the Write bar spans the card, and a focused control is not b
   const { context, page } = await open({ viewport: { width: 390, height: 640 } });
   const geo = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: r('.q-write'), card: r('#questions') }; });
   assert.ok(geo.bar.left <= geo.card.left + 2 && geo.bar.right >= geo.card.right - 2, 'bar as wide as the card');
+  assert.equal(await page.locator('#questions .keys').isVisible(), false, 'Ctrl+Enter hint hidden on a phone');
   assert.ok(geo.bar.height <= 64, 'bar is low: ' + geo.bar.height);
   await page.evaluate(() => window.scrollTo(0, 0));
   for (const sel of ['.q-item.open .q-own input', '.q-item.open .q-chip:last-of-type']) {

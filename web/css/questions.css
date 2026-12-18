@@ -20,6 +20,7 @@
 .q-write { align-items: center; gap: var(--s3); margin-top: var(--s4); }
 .q-write .primary { min-height: 52px; padding: 0 26px; border-radius: 26px; font-size: 1.0625rem; }
 @media (max-width: 600px) {
+  #questions .keys { display: none; }
   .q-write { position: sticky; bottom: 0; flex-wrap: nowrap; gap: var(--s3); margin: var(--s3) calc(-1 * var(--s4)) calc(-1 * var(--s4)); padding: var(--s2) var(--s4); border-top: 1px solid var(--hairline); border-radius: 0 0 var(--r-card) var(--r-card); background: var(--surface); }
   .q-write .primary { flex: none; min-height: var(--touch); padding: 0 var(--s4); font-size: var(--fs-body); }
   .q-write #openText { font-size: var(--fs-xs); line-height: 1.25; }
