@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addLabels, addToAll, exact, ignoreCase, keepShown } from './bulk.js';
+import { addLabels, addToAll, exact, ignoreCase, keepShown, removeLabel } from './bulk.js';
 
 test('addLabels appends new values and returns null when nothing changes', () => {
   assert.deepEqual(addLabels(['a'], ['b'], exact), ['a', 'b']);
@@ -41,4 +41,9 @@ test('addToAll counts a failed read as failed', async () => {
 
 test('keepShown drops a hidden id', () => {
   assert.deepEqual([...keepShown(new Set(['a', 'b']), [{ id: 'a' }, { id: 'c' }])], ['a']);
+});
+
+test('removeLabel drops the value, attendees without case', () => {
+  assert.deepEqual(removeLabel(['Peter', 'Ann'], 'peter', ignoreCase), ['Ann']);
+  assert.deepEqual(removeLabel(['a', 'A'], 'a', exact), ['A']);
 });

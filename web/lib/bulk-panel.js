@@ -1,6 +1,6 @@
 // The part that opens inside the selection panel: People, Tag or Delete. All text goes in with textContent.
 import { exact, ignoreCase } from '/lib/bulk.js';
-import { normalizeTag, normalizeAttendee } from '/lib/chips.js';
+import { normalizeTag, normalizeAttendee, splitComma } from '/lib/chips.js';
 
 const SHOWN = 12; // with many names the most used ones show first; the field filters the rest
 const el = (tag, className, text) => {
@@ -17,8 +17,8 @@ const KINDS = {
   tag: { intro: 'Pick a tag, or make a new one.', field: 'New tag', same: exact, normalize: normalizeTag, label: (c, n) => `Tag ${plural(n)} with ${c.length === 1 ? c[0] : `${c.length} tags`}` },
 };
 
-/** Fills host for People or Tag. count() is the number of selected recordings. suggestions: { value, count }[]. onApply(chosen[]). Returns { setAsk, focus }. */
-export function fillChoosePart(host, { kind, count, suggestions, onApply }) {
+/** Fills host for People or Tag. count() is the number of selected recordings. suggestions: { value, count }[]. onApply(chosen[]). Returns { setAsk, focus }. present(): { value, count }[] that the selected recordings have. onRemove(value) takes it off them. */
+export function fillChoosePart(host, { kind, count, suggestions, onApply, present = () => [], onRemove = () => {} }) {
   const k = KINDS[kind];
   const items = suggestions.map((s) => s.value); // the server sends the most used first
   const chosen = [];
@@ -27,6 +27,7 @@ export function fillChoosePart(host, { kind, count, suggestions, onApply }) {
   const chips = el('div', 'chips');
   chips.setAttribute('role', 'group');
   chips.setAttribute('aria-label', kind === 'people' ? 'People' : 'Tags');
+  const on = el('div', 'bulk-on');
   const form = el('form', 'bulk-new');
   const input = el('input');
   input.type = 'text';
@@ -39,7 +40,7 @@ export function fillChoosePart(host, { kind, count, suggestions, onApply }) {
   const ask = el('p', 'bulk-ask', 'I will ask who is who in finished recordings with unknown speakers.');
   ask.hidden = true;
   const apply = button('primary bulk-apply');
-  host.replaceChildren(intro, chips, form, ...(kind === 'people' ? [ask] : []), apply);
+  host.replaceChildren(intro, chips, on, form, ...(kind === 'people' ? [ask] : []), apply);
 
   const toggle = (v) => { const i = chosen.findIndex((c) => k.same(c, v)); if (i < 0) chosen.push(v); else chosen.splice(i, 1); update(); };
   function update() {
@@ -52,17 +53,34 @@ export function fillChoosePart(host, { kind, count, suggestions, onApply }) {
       b.addEventListener('click', () => toggle(v));
       return b;
     }));
+    const have = present();
+    on.hidden = have.length === 0;
+    on.replaceChildren(el('span', 'bulk-hint', 'On the selected recordings'), ...have.map(({ value, count: n }) => {
+      const b = button('chip-btn', `${value} ${n}`);
+      b.setAttribute('aria-label', `Take ${value} off ${plural(n)}`);
+      b.addEventListener('click', () => onRemove(value));
+      return b;
+    }));
     apply.hidden = chosen.length === 0;
     if (chosen.length) apply.textContent = k.label(chosen, count());
   }
-  input.addEventListener('input', () => { draft = input.value; update(); });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = k.normalize(draft);
+  const choose = (text) => {
+    const v = k.normalize(text);
     if (!v) return;
     const known = items.find((i) => k.same(i, v)) ?? chosen.find((c) => k.same(c, v)); // a name in other letters is not made twice
     if (!known) items.unshift(v);
     if (!chosen.some((c) => k.same(c, known ?? v))) chosen.push(known ?? v);
+  };
+  input.addEventListener('input', () => {
+    const { chips: made, rest } = splitComma(input.value); // a comma ends a chip, as in the chip editor
+    for (const c of made) choose(c);
+    draft = rest; input.value = rest;
+    update();
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!k.normalize(draft)) return;
+    choose(draft);
     draft = ''; input.value = '';
     update();
     input.focus();

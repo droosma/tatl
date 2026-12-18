@@ -288,3 +288,42 @@ for (const [w, h] of [[1440, 900], [1024, 768], [390, 760], [360, 700]]) {
     await context.close();
   });
 }
+
+test('People: a comma makes a chip; Take Peter off sends a PATCH for the two that have him; Undo sends nothing', async () => {
+  const data = [rec('a', 'Alpha', '01', { attendees: ['Peter', 'Mila'] }), rec('b', 'Beta', '02', { attendees: ['Peter'] }), rec('c', 'Gamma', '03', { attendees: ['Sam'] })];
+  const { context, page, calls } = await open({ width: 1440, height: 900 }, data);
+  await select(page, 'Alpha', 'Beta', 'Gamma');
+  await page.locator('#bulkPeople').click();
+  await page.getByRole('textbox', { name: 'Name' }).pressSequentially('Ines, Bram,');
+  await page.getByRole('button', { name: 'Add 2 people to 3 recordings' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), '');
+  await page.getByText('On the selected recordings').waitFor();
+  await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).innerText(), 'Peter 2');
+  await shot(page, 'selection-comma-1440');
+  await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).click();
+  await page.locator('#status').getByRole('button', { name: 'Undo' }).click();
+  await sleep(1000);
+  assert.equal(calls.length, 0, 'Undo: nothing is sent');
+  await select(page, 'Alpha', 'Beta', 'Gamma');
+  await page.locator('#bulkPeople').click();
+  await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).click();
+  await until(() => patches(calls).length === 2);
+  const byId = Object.fromEntries(patches(calls).map(([, id, body]) => [id, body]));
+  assert.deepEqual(byId.a.attendees, ['Mila']);
+  assert.deepEqual(byId.b.attendees, []);
+  assert.equal(byId.c, undefined);
+  await context.close();
+});
+
+test('People: the comma chips and the "On the selected recordings" line fit at 390 px', async () => {
+  const data = [rec('a', 'Alpha', '01', { attendees: ['Peter', 'Mila'] }), rec('b', 'Beta', '02', { attendees: ['Peter'] })];
+  const { context, page } = await open({ width: 390, height: 800 }, data);
+  await select(page, 'Alpha', 'Beta');
+  await page.locator('#bulkPeople').click();
+  await page.getByRole('textbox', { name: 'Name' }).pressSequentially('Ines, Bram,');
+  await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  await shot(page, 'selection-comma-390');
+  await context.close();
+});

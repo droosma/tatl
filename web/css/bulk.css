@@ -15,6 +15,8 @@
 .bulk-part .bulk-hint, .bulk-part .bulk-ask { margin: 0; color: var(--muted); font-size: var(--fs-small); }
 .bulk-part .chips { max-height: 12rem; overflow-y: auto; }
 .bulk-part .chip-btn[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.bulk-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.bulk-on[hidden] { display: none; }
 .bulk-new { display: flex; gap: var(--s2); align-self: stretch; }
 .bulk-new input { flex: 1; min-width: 0; margin: 0; border-radius: 22px; }
 .bulk-new button { padding: 0 var(--s4); border-radius: 22px; font-weight: 600; }

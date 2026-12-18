@@ -94,6 +94,16 @@ public class SpeakersStartTests : IDisposable
     }
 
     [Fact]
+    public async Task Taking_off_an_attendee_that_has_a_label_queues_it_and_drops_the_proposals()
+    {
+        var r = await Add(attendees: ["Ann", "Bob"], map: """{"Guest-1":"Ann","Guest-2":"Bob"}""");
+        await Patch(r, "Bob");
+        Assert.Equal(RecordingState.Queued, State(r));
+        Assert.False(File.Exists(store.LocalPath(r.Tenant, r.Id, "speakers.proposal.json")));
+        Assert.Equal(["Bob"], recordings.Items[r.Id].Attendees);
+    }
+
+    [Fact]
     public async Task A_replaced_attendee_that_the_map_gave_to_a_label_starts_the_step()
     {
         var r = await Add(attendees: ["Ann", "Bob", "Cy"], map: """{"Guest-1":"Ann","Guest-2":"Bob","Guest-3":"Cy"}""");
