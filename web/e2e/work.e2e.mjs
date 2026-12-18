@@ -1,0 +1,191 @@
+// Run: node web/e2e/work.e2e.mjs. Every recording opens in the work area from 1024 px, and a save goes on to the next one.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, browser, sleep } from './harness.mjs';
+
+const at = (day) => `2026-12-${day}T10:05:00Z`;
+const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), recordedAt: at(day), attendees: ['Mara', 'Bram'], tags: [], locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, ...extra });
+const labels = [{ label: 'Guest-1', proposal: { attendee: 'Mara', reason: 'Opens the meeting' }, saved: null, sample: null, excerpts: [], hasMore: false }];
+
+async function wire(data, { names = [], answers = [] } = {}) {
+  const context = await browser.newContext(data.options);
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const find = (url) => data.list.find((r) => url.includes(`/api/recordings/${r.id}`));
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: data.list }));
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: find(route.request().url()) ?? {}, status: find(route.request().url()) ? 200 : 404 }));
+  await page.route('**/api/recordings/*/output-view', (route) => route.fulfill({ body: `<h3>Output of ${find(route.request().url())?.title}</h3>`, contentType: 'text/html' }));
+  await page.route('**/api/recordings/*/speakers', (route) => {
+    const r = find(route.request().url());
+    if (route.request().method() === 'GET') return route.fulfill({ json: { attendees: ['Mara', 'Bram'], asking: null, labels } });
+    names.push(r.id);
+    r.state = 'Writing';
+    return route.fulfill({ status: 200, body: '' });
+  });
+  await page.route('**/api/recordings/*/questions', (route) => route.fulfill({ json: { keptAnswers: 0, questions: [{ text: 'Who owns the budget?', kind: 'identity', options: [], lines: [], context: [] }] } }));
+  await page.route('**/api/recordings/*/answers', (route) => { const r = find(route.request().url()); answers.push(r.id); r.state = 'Writing'; return route.fulfill({ status: 200, body: '' }); });
+  await page.route('**/api/recordings/*/artifacts/**', (route) => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }] }));
+  return { context, page };
+}
+const list = () => [
+  rec('a', 'Alpha call', 'AwaitingSpeakers', '05'),
+  rec('b', 'Bravo call', 'AwaitingAnswers', '04'),
+  rec('d1', 'Delta sync', 'Done', '03'),
+  rec('d2', 'Echo sync', 'Done', '02'),
+  rec('t', 'Type wait', 'AwaitingType', '06'),
+  rec('w', 'Busy one', 'Writing', '07'),
+  rec('k', 'Blocked one', 'BlockedAuth', '08'),
+  rec('f', 'Failed one', 'Failed', '09'),
+];
+const home = async (viewport, data = { list: list() }, extra) => {
+  data.options = { viewport };
+  const w = await wire(data, extra);
+  await w.page.goto(`${base}/`);
+  await w.page.locator('#recordings li').first().waitFor();
+  return { ...w, data };
+};
+const title = (page) => page.locator('#paneTitle').innerText();
+const row = (page, name) => page.getByRole('link', { name: new RegExp(name) });
+
+test('a click opens every state in the work area and a reload shows it again', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  for (const [id, name] of [['a', 'Alpha call'], ['b', 'Bravo call'], ['t', 'Type wait'], ['w', 'Busy one'], ['k', 'Blocked one'], ['f', 'Failed one'], ['d1', 'Delta sync']]) {
+    await row(page, name).click();
+    await page.waitForFunction((n) => document.getElementById('paneTitle').textContent === n, name);
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(new URL(page.url()).searchParams.get('open'), id);
+    if (id === 'd1') await page.locator('#paneBody h3').waitFor(); else await page.locator('#paneBody .rec-view #pipeline').waitFor();
+  }
+  await row(page, 'Failed one').click();
+  await page.locator('#paneBody .rec-view #pipeline').waitFor();
+  await page.reload();
+  await page.locator('#paneBody .rec-view #pipeline').waitFor();
+  assert.equal(await title(page), 'Failed one');
+  assert.equal(await page.locator('#paneOpen').innerText(), 'Open on its own page');
+  await context.close();
+});
+
+test('no id is used twice while a view is open', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  await row(page, 'Alpha call').click();
+  await page.locator('#speakers .who-card').waitFor();
+  const twice = await page.evaluate(() => { const seen = {}, dup = []; for (const e of document.querySelectorAll('[id]')) { if (seen[e.id]) dup.push(e.id); seen[e.id] = 1; } return dup; });
+  assert.deepEqual(twice, []);
+  await context.close();
+});
+
+test('names saved: the next recording opens, its title has the focus, the toast names it', async () => {
+  const names = [];
+  const data = { list: [rec('a', 'Alpha call', 'AwaitingSpeakers', '05'), rec('b', 'Bravo call', 'AwaitingAnswers', '04')] };
+  const { context, page } = await home({ width: 1440, height: 900 }, data, { names });
+  await row(page, 'Alpha call').click();
+  await page.locator('#saveNames').click();
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Bravo call');
+  assert.deepEqual(names, ['a']);
+  assert.equal(await page.locator('#status').innerText(), 'Thank you. I write it up now. Next: Bravo call.');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'paneTitle');
+  await page.locator('#questions').waitFor();
+  await context.close();
+});
+
+test('the last save stays open and shows the progress', async () => {
+  const data = { list: [rec('a', 'Alpha call', 'AwaitingSpeakers', '05'), rec('d1', 'Delta sync', 'Done', '03')] };
+  const { context, page } = await home({ width: 1440, height: 900 }, data);
+  await row(page, 'Alpha call').click();
+  await page.locator('#saveNames').click();
+  await page.locator('#state', { hasText: /\S/ }).waitFor();
+  await page.waitForFunction(() => /Writing|write|Writ/i.test(document.getElementById('state').textContent));
+  assert.equal(await title(page), 'Alpha call');
+  assert.equal(await page.locator('#status').innerText(), 'Thank you. I write it up now.');
+  await context.close();
+});
+
+test('typed text: a click on another row asks first, Cancel keeps the text', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  const asked = [];
+  let accept = false;
+  page.on('dialog', (d) => { asked.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+  await row(page, 'Bravo call').click();
+  await page.locator('.q-own input').fill('The finance team');
+  await row(page, 'Alpha call').click();
+  await sleep(300);
+  assert.equal(asked.length, 1);
+  assert.equal(await title(page), 'Bravo call');
+  assert.equal(await page.locator('.q-own input').inputValue(), 'The finance team');
+  accept = true;
+  await row(page, 'Alpha call').click();
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Alpha call');
+  await context.close();
+});
+
+test('three fast clicks leave only the last recording', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  await row(page, 'Alpha call').click();
+  await row(page, 'Busy one').click();
+  await row(page, 'Failed one').click();
+  await page.locator('#paneBody .rec-view #pipeline').waitFor();
+  await sleep(500);
+  assert.equal(await title(page), 'Failed one');
+  assert.equal(await page.locator('#paneBody .rec-view').count(), 1);
+  assert.equal(await page.locator('#speakers').isVisible(), false);
+  await context.close();
+});
+
+test('Processed, next one goes through the finished recordings and ends empty', async () => {
+  const data = { list: [rec('d1', 'Delta sync', 'Done', '03'), rec('d2', 'Echo sync', 'Done', '02')], patches: [] };
+  const { context, page } = await home({ width: 1440, height: 900 }, data);
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const r = data.list.find((x) => route.request().url().endsWith(x.id));
+    r.processedAt = at('10');
+    return route.fulfill({ json: r });
+  });
+  await row(page, 'Delta sync').click();
+  await page.locator('#paneBody h3').waitFor();
+  await page.locator('#paneNext').click();
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Echo sync');
+  await page.locator('#paneNext').click();
+  await page.locator('.pane-empty', { hasText: 'All told. Nothing left to read.' }).waitFor();
+  assert.equal(await page.locator('.pane-empty').isVisible(), true);
+  await context.close();
+});
+
+test('the Start card starts the walk, and Later closes the view', async () => {
+  const { context, page } = await home({ width: 1024, height: 900 }); // the narrow view shows the Later link
+  await page.locator('#startWalk').click();
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Blocked one');
+  await row(page, 'Alpha call').click();
+  await page.locator('#laterLink').click();
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  assert.equal(new URL(page.url()).pathname, '/');
+  await context.close();
+});
+
+for (const width of [1440, 1024]) {
+  test(`the speakers card does not overflow in the work area at ${width} px`, async () => {
+    const { context, page } = await home({ width, height: 900 });
+    await row(page, 'Alpha call').click();
+    await page.locator('#speakers .who-card').waitFor();
+    const over = await page.evaluate(() => {
+      const pane = document.getElementById('pane').getBoundingClientRect(), card = document.getElementById('speakers').getBoundingClientRect();
+      return { left: card.left < pane.left - 1, right: card.right > pane.right + 1, page: document.documentElement.scrollWidth > innerWidth };
+    });
+    assert.deepEqual(over, { left: false, right: false, page: false });
+    await context.close();
+  });
+}
+
+for (const width of [1023, 390]) {
+  test(`at ${width} px a row opens its page and a save opens the next recording`, async () => {
+    const names = [];
+    const { context, page } = await home({ width, height: 800 }, undefined, { names });
+    await row(page, 'Alpha call').click();
+    await page.waitForURL(/recording\.html\?id=a/);
+    await page.locator('#saveNames').click();
+    await page.waitForURL(/recording\.html\?id=(b|t|w|k|f)/);
+    assert.deepEqual(names, ['a']);
+    await page.locator('#recStatus', { hasText: 'Thank you. I write it up now. Next:' }).waitFor();
+    await context.close();
+  });
+}

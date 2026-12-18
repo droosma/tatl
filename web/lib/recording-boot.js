@@ -1,6 +1,7 @@
 import { guard } from '/lib/session.js';
 import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
+import { nextNeeding, thanks } from '/lib/walk.js';
 // The recording request starts with the sign-in check; load() takes this promise. A 401 is still decided by guard().
 const id = new URLSearchParams(location.search).get('id');
 if (id) globalThis.tatlEarly = { id, response: fetch('/api/recordings/' + encodeURIComponent(id)).catch(() => null) };
@@ -26,7 +27,20 @@ if (await guard()) {
       document.title = `${title} · Tatl`;
       document.getElementById('when').textContent = when;
     },
-    onReady: () => document.body.classList.remove('booting'),
+    onReady: () => {
+      document.body.classList.remove('booting');
+      const thanked = sessionStorage.getItem('tatl.thanks'); // the save on the page before this one
+      sessionStorage.removeItem('tatl.thanks');
+      if (thanked) document.getElementById('recStatus').textContent = thanked;
+    },
+    // After a save the next recording that needs the owner opens; nobody needs the owner: this one stays and shows its progress.
+    async onSaved() {
+      const res = await fetch('/api/recordings').catch(() => null);
+      const next = res?.ok ? nextNeeding(await res.json(), id) : null;
+      if (!next) return;
+      sessionStorage.setItem('tatl.thanks', thanks(next));
+      location.href = '/recording.html?id=' + encodeURIComponent(next.id);
+    },
     onDeleted({ title }) {
       sessionStorage.setItem('tatl.deleted', title);
       location.href = '/';

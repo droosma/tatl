@@ -133,7 +133,7 @@ export const status = (ctx) => {
     try {
       const res = await ctx.patch({ typeId: $('startType').value });
       ctx.toast(res.ok ? '' : 'Start failed.');
-      if (res.ok) ctx.apply(await res.json(), { fill: true });
+      if (res.ok) { ctx.apply(await res.json(), { fill: true }); ctx.saved(); }
     } finally {
       $('start').disabled = false;
     }

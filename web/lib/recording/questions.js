@@ -157,7 +157,7 @@ export const questions = (ctx) => {
     try {
       const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => answers[i] ?? ''))) });
       $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-      if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); }
+      if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); ctx.saved(); }
     } catch {
       $('answersStatus').textContent = 'The answers were not saved. Try again.';
     } finally {
@@ -171,5 +171,5 @@ export const questions = (ctx) => {
     open += 1; // the typed text or present answer stays as it is; an empty one stays open
     render('open');
   }, { signal });
-  return { el, update, destroy() {} };
+  return { el, update, destroy() {}, dirty: () => !el.hidden && list.length > 0 && (answers.some((a) => a != null) || drafts.some((d) => d.trim())) };
 };
