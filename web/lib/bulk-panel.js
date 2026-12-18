@@ -55,8 +55,11 @@ export function fillChoosePart(host, { kind, count, suggestions, onApply, presen
     }));
     const have = present();
     on.hidden = have.length === 0;
-    on.replaceChildren(el('span', 'bulk-hint', 'On the selected recordings'), ...have.map(({ value, count: n }) => {
+    on.replaceChildren(el('span', 'bulk-hint', 'On the selected recordings. Press to take off:'), ...have.map(({ value, count: n }) => {
       const b = button('chip-btn', `${value} ${n}`);
+      const x = el('span', 'bulk-x', '×');
+      x.setAttribute('aria-hidden', 'true');
+      b.append(x);
       b.setAttribute('aria-label', `Take ${value} off ${plural(n)}`);
       b.addEventListener('click', () => onRemove(value));
       return b;

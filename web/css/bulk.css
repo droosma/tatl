@@ -27,3 +27,4 @@
 .bulk-keep { padding: 0 14px; border: 0; background: none; color: var(--text); font-weight: 600; }
 body.selecting .toast:not(:empty), body.selecting .update-bar { bottom: calc(var(--bulk-h, 0px) + 2 * var(--s3) + env(safe-area-inset-bottom)); } /* above the panel */
 .bulk-part:has(.bulk-yes) .bulk-hint { color: inherit; } /* on the danger background the muted grey is too pale */
+.bulk-x { margin-left: var(--s2); }
