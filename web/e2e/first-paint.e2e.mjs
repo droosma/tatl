@@ -11,7 +11,7 @@ const CORRECTIONS = { changes: [1, 2, 3, 4].map((line) => ({ line, before: 'Tatl
 const QUESTIONS = { questions: [{ text: 'Who owns the task?', context: [] }, { text: 'What is the budget?', context: [] }] };
 const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [{ label: 'Guest-1', proposal: null, saved: null, hasMore: false, excerpts: [{ label: 'Guest-1', line: 2, context: [{ line: 2, label: 'Guest-1', text: 'hello all' }] }] }] };
 const RECORDS = { d1: DONE, a1: ASKING, p1: SPEAKING };
-const PARTS = { d1: { corrections: CORRECTIONS }, a1: { questions: QUESTIONS, 'artifacts/transcript.corrected.txt': 'Ann: hello\nBob: world\n' }, p1: { speakers: SPEAKERS } };
+const PARTS = { d1: { corrections: CORRECTIONS, 'artifacts/transcript.corrected.txt': 'Ann: Tatl one\nBob: Tatl two\nAnn: Tatl three\nBob: Tatl four\n' }, a1: { questions: QUESTIONS, 'artifacts/transcript.corrected.txt': 'Ann: hello\nBob: world\n' }, p1: { speakers: SPEAKERS } };
 
 // Every API answer is delayed by its own time between 50 and 400 ms. `slow` sets one part to another time.
 async function open(id, { delays = {}, log = [] } = {}) {
@@ -95,7 +95,7 @@ test('one part delayed by 3 s: the rest shows within 1 s and the late part moves
   await page.getByRole('tab', { name: 'Word for word' }).click();
   const top = () => page.evaluate(() => ['heading', 'pipeline', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
   const before = await top();
-  await page.waitForFunction(() => document.querySelector('#correctionTable tbody tr'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#lines .wline'), null, { timeout: 5000 });
   const after = await top();
   assert.deepEqual(after, before, 'nothing above the late part moved');
   await context.close();

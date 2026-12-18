@@ -8,6 +8,7 @@ export function playback(ctx) {
   let playing = null; // the play button that waits or plays
   const rest = (b) => {
     b.removeAttribute('aria-busy');
+    b.closest('.wline')?.classList.remove('playing');
     b.className = b.dataset.voice ? 'play voice' : 'play';
     b.replaceChildren(glyph('play'));
     b.setAttribute('aria-label', b.dataset.voice ? 'Play voice of ' + b.dataset.voice : 'Play line ' + b.dataset.line);
@@ -27,7 +28,7 @@ export function playback(ctx) {
       status.textContent = '';
       const result = await player.play({ recordingId: ctx.id(), purpose, line });
       if (result === 'stopped') return;
-      if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); onPlaying(); return; }
+      if (result === 'playing') { b.removeAttribute('aria-busy'); b.replaceChildren(glyph('stop')); b.setAttribute('aria-label', 'Stop line ' + line); b.closest('.wline')?.classList.add('playing'); onPlaying(); return; }
       rest(b); playing = null;
       if (result === 'unavailable') scope.classList.add('no-clips'); else status.textContent = 'The clip did not play. Try again.';
     }, 'play');

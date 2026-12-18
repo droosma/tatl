@@ -25,6 +25,8 @@ export const SHELL_FILES = [
   '/lib/wave.js',
   '/css/questions.css',
   '/css/read.css',
+  '/css/words.css',
+  '/lib/changed-words.js',
   '/manifest.webmanifest',
   '/lib/add-boot.js',
   '/lib/fairy.js',

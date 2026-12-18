@@ -34,12 +34,20 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   const request = async (path, init) => {
     const res = await quiet(fetch(path, { ...init, signal }));
     if (signal.aborted) return never();
+    return wrapBody(res);
+  };
+  const wrapBody = (res) => {
     for (const m of BODY) { const read = res[m].bind(res); res[m] = () => quiet(read()); }
     return res;
   };
-  // Requests started early for the first paint. get() hands one over once; a later poll fetches fresh.
+  // Requests started early for the first paint. get() hands one over to each part that asks for it (a clone), then a later poll fetches fresh.
   const early = new Map();
-  const get = (path, init) => { const p = early.get(path); early.delete(path); return p ?? request(path, init); };
+  const get = (path, init) => {
+    const e = early.get(path);
+    if (!e) return request(path, init);
+    if (--e.left <= 0) early.delete(path);
+    return e.p.then((res) => wrapBody(res.clone()));
+  };
 
   const wrapper = Object.assign(document.createElement('div'), { className: 'rec-view' });
   const $ = (name) => wrapper.querySelector('#' + name);
@@ -95,12 +103,15 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   async function firstPaint(r) {
     const vm = viewModel(r), paths = [];
     if (vm.showCorrectedDownload) paths.push('/corrections');
+    if (r.artifacts?.raw) paths.push('/artifacts/' + contextTranscript(r)[0]);
     if (r.state === 'Done' && vm.showOutput) paths.push('/output-view');
     if (vm.showQuestions) paths.push('/questions', ...contextTranscript(r).slice(0, 1).map((n) => '/artifacts/' + n));
     if (r.state === 'AwaitingSpeakers') paths.push('/speakers');
     if (r.state === 'AwaitingType') paths.push('/api/types');
     const fullOf = (p) => (p.startsWith('/api/') ? p : url() + p);
-    const started = paths.map((p) => { early.set(fullOf(p), request(fullOf(p))); return early.get(fullOf(p)); });
+    const asks = new Map(); // the questions and the transcript tab both read the same transcript
+    for (const p of paths) asks.set(fullOf(p), (asks.get(fullOf(p)) ?? 0) + 1);
+    const started = [...asks].map(([full, left]) => { const p = request(full); early.set(full, { p, left }); return p; });
     // An unused answer must not serve a later poll.
     later(() => paths.forEach((p) => early.delete(fullOf(p))), 10000);
     // Wait for the bodies too: the sections then fill in the same frame that shows them.
