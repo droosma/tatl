@@ -1,0 +1,154 @@
+// The read view of a finished recording: Copy and Processed, the tabs, the formatted output with its notices, and the side with
+// who spoke, the tags and the downloads. Before Done it is flat: the transcript and details parts, no tabs, no output.
+// The output view (HTML from the server) goes in through setOutputHtml. Everything else uses textContent.
+import { viewModel, htmlOutputView } from '/lib/status.js';
+import { voiceLines } from '/lib/speakers.js';
+import { setOutputHtml } from '/lib/output-html.js';
+import { html, el as node } from '/lib/recording/dom.js';
+
+const TABS = [['said', 'What was said'], ['words', 'Word for word'], ['details', 'Details']];
+const MARKUP = `<div id="read" class="read flat" data-tab="said">
+  <div class="read-actions">
+    <button id="copyOutput" type="button" hidden>Copy</button>
+    <button id="processed" class="primary" type="button" hidden><span>Processed<span class="more">, next one</span></span></button>
+    <span id="copyStatus" class="meta" role="status"></span>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Recording"></div>
+  <div class="read-frame"><div class="read-body">
+    <div class="read-main">
+      <div id="panel-said" class="panel" role="tabpanel" aria-labelledby="tab-said">
+        <p id="outdated" class="notice" role="status" hidden>The output is outdated. <button id="writeAgain" type="button">Write it again</button></p>
+        <p id="typeDeleted" class="notice" hidden>Type deleted, the output keeps its text.</p>
+        <p id="htmlReason" class="notice" role="status" hidden></p>
+        <div id="outputText" class="output-text"></div>
+      </div>
+      <div id="panel-words" class="panel" role="tabpanel" aria-labelledby="tab-words"></div>
+      <div id="panel-details" class="panel" role="tabpanel" aria-labelledby="tab-details"></div>
+    </div>
+    <aside class="read-side" aria-label="Beside the text">
+      <section id="whoSpoke" class="side-block" hidden>
+        <h2>Who spoke</h2>
+        <ul id="speakerRows"></ul>
+        <p id="speakerStatus" class="meta" role="status"></p>
+        <button id="reopenSpeakers" class="quiet" type="button" hidden>Change who is who</button>
+      </section>
+      <section id="tagBlock" class="side-block" hidden><h2>Tags</h2><ul id="tagList" class="chips"></ul></section>
+    </aside>
+  </div></div>
+</div>`;
+
+export const read = (ctx, { onProcessed } = {}) => {
+  const el = html(MARKUP);
+  const $ = (id) => el.querySelector('#' + id);
+  const { signal } = ctx;
+  let seq = 0, prevState = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
+  const tabs = TABS.map(([id, label]) => {
+    const b = Object.assign(node('button', label, 'tab'), { type: 'button', id: 'tab-' + id });
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', 'panel-' + id);
+    b.dataset.tab = id;
+    return b;
+  });
+  el.querySelector('.tabs').append(...tabs);
+  const pick = (id, focus) => {
+    el.dataset.tab = id;
+    for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b.dataset.tab === id ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
+  };
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => pick(b.dataset.tab), { signal });
+    b.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      pick(tabs[(to + tabs.length) % tabs.length].dataset.tab, true);
+    }, { signal });
+  });
+  pick('said');
+
+  // A slow answer for an earlier load never replaces a later one.
+  const loadOutput = async () => {
+    const mine = ++seq;
+    const res = await ctx.get(`${ctx.url()}/output-view`, { cache: 'no-store' }).catch(() => null);
+    const text = res?.ok ? await res.text().catch(() => null) : null;
+    if (mine !== seq) return;
+    if (text !== null) setOutputHtml($('outputText'), text);
+    else $('outputText').textContent = res?.status === 404 ? 'This recording has no output.' : 'I could not read this output. Try again.';
+  };
+
+  const loadVoices = async (r, mine) => {
+    const rows = $('speakerRows');
+    rows.replaceChildren();
+    $('whoSpoke').classList.remove('no-clips');
+    const res = r.namedTranscript ? await ctx.get(ctx.url() + '/artifacts/transcript.named.txt').catch(() => null) : null;
+    const text = res?.ok ? await res.text().catch(() => '') : '';
+    if (mine !== voiceSeq) return;
+    const lines = voiceLines(text, r.attendees ?? []);
+    const named = (r.attendees ?? []).filter((n) => text.includes(n + ': ')); // one row per speaker that the named transcript holds
+    rows.replaceChildren(...named.map((name) => {
+      const li = node('li', '', 'speaker-row');
+      if (name in lines) li.append(ctx.player.playButton(lines[name], $('whoSpoke'), $('speakerStatus'), name, 'transcript'));
+      li.append(node('span', name));
+      return li;
+    }));
+    $('whoSpoke').hidden = !named.length && $('reopenSpeakers').hidden;
+  };
+
+  const update = (r) => {
+    const vm = viewModel(r);
+    const done = r.state === 'Done';
+    el.classList.toggle('flat', !done);
+    $('copyOutput').hidden = !vm.showOutput;
+    $('processed').hidden = !(done && onProcessed);
+    $('copyStatus').textContent = '';
+    $('outdated').hidden = !(done && r.outputOutdated);
+    $('typeDeleted').hidden = !(done && r.typeDeleted);
+    const page = htmlOutputView(r);
+    $('htmlReason').hidden = !page.reason;
+    $('htmlReason').textContent = page.reason ?? '';
+    $('reopenSpeakers').hidden = !(done && (r.speakersDone || r.speakersCanStart));
+    // Never asked before: the first press starts the step. After an earlier run the text stays "Change who is who".
+    reopenPath = r.speakersDone ? '/speakers/reopen' : '/speakers/start';
+    $('reopenSpeakers').textContent = r.speakersDone ? 'Change who is who' : 'Match speakers';
+    $('tagBlock').hidden = !r.tags?.length;
+    $('tagList').replaceChildren(...(r.tags ?? []).map((t) => node('li', t, 'chip')));
+    // The output and the voices are read again when the recording becomes Done (also after a new run), not at every poll.
+    const entered = done && prevState !== 'Done';
+    prevState = r.state;
+    if (entered) { if (vm.showOutput) loadOutput(); else $('outputText').textContent = 'This recording has no output.'; }
+    const voices = done ? `${r.namedTranscript}|${(r.attendees ?? []).join('\n')}` : null;
+    if (entered || voices !== voiceKey) {
+      voiceKey = voices;
+      const mine = ++voiceSeq;
+      if (done) loadVoices(r, mine); else $('speakerRows').replaceChildren();
+    }
+    $('whoSpoke').hidden = !done || ($('speakerRows').childElementCount === 0 && $('reopenSpeakers').hidden);
+  };
+
+  $('copyOutput').addEventListener('click', async () => {
+    try {
+      const res = await ctx.fetch(ctx.url() + '/artifacts/output.md');
+      if (!res.ok) throw new Error();
+      await navigator.clipboard.writeText(await res.text());
+      $('copyStatus').textContent = 'Copied.';
+    } catch {
+      $('copyStatus').textContent = 'Copy failed. Use the download.';
+    }
+  }, { signal });
+  $('processed').addEventListener('click', () => onProcessed(), { signal });
+  $('writeAgain').addEventListener('click', () => ctx.$('retry').click(), { signal }); // same handler and confirm as Retry
+  $('reopenSpeakers').addEventListener('click', async () => {
+    $('reopenSpeakers').disabled = true;
+    try {
+      const res = await ctx.fetch(ctx.url() + reopenPath, { method: 'POST' });
+      ctx.toast(res.ok ? '' : `${$('reopenSpeakers').textContent} failed.`);
+      if (res.ok) await ctx.poll();
+    } finally {
+      $('reopenSpeakers').disabled = false;
+    }
+  }, { signal });
+
+  return {
+    el, update, destroy() {},
+    slot: { words: $('panel-words'), details: $('panel-details'), side: el.querySelector('.read-side') },
+  };
+};

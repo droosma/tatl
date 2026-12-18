@@ -175,7 +175,7 @@ test('pose follows the step, and tone you waves', () => {
 
 test('fileLinks numbers the visible files, oldest first, and lists the most refined first', () => {
   const all = fileLinks({ namedTranscript: true, artifacts: { raw: true, corrected: true, output: true } });
-  assert.deepEqual(all.map((l) => [l.n, l.text]), [[4, 'Download output'], [3, 'Download corrected transcript with names'], [2, 'Download corrected transcript'], [1, 'Download raw transcript']]);
+  assert.deepEqual(all.map((l) => [l.n, l.text]), [[4, 'Markdown'], [3, 'Transcript with names'], [2, 'Transcript, corrected'], [1, 'Transcript, as I heard it']]);
   assert.deepEqual(fileLinks({ artifacts: { raw: true, corrected: true } }).map((l) => [l.n, l.href]), [[2, 'transcript.corrected.txt'], [1, 'transcript.raw.txt']]);
   assert.deepEqual(fileLinks({ artifacts: { raw: true } }).map((l) => l.n), [1]);
 });
@@ -237,10 +237,10 @@ test('reaction names what the fairy does about a change', () => {
 
 test('htmlOutputView maps each status to an action and label; no output gives null', () => {
   const rec = (outputHtml, extra = {}) => ({ artifacts: { output: true }, outputHtml, ...extra });
-  assert.deepEqual(htmlOutputView(rec('none')), { action: 'make', label: 'Make HTML page', reason: null });
-  assert.deepEqual(htmlOutputView(rec('outdated')), { action: 'remake', label: 'Make HTML page again', reason: null });
-  assert.deepEqual(htmlOutputView(rec('pending')), { action: 'wait', label: 'Making the HTML page…', reason: null });
-  assert.deepEqual(htmlOutputView(rec('ready')), { action: 'download', label: 'Download HTML', reason: null });
+  assert.deepEqual(htmlOutputView(rec('none')), { action: 'make', label: 'Make the web page. It takes a moment.', reason: null });
+  assert.deepEqual(htmlOutputView(rec('outdated')), { action: 'remake', label: 'Make the web page again. It takes a moment.', reason: null });
+  assert.deepEqual(htmlOutputView(rec('pending')), { action: 'wait', label: 'Making the web page…', reason: null });
+  assert.deepEqual(htmlOutputView(rec('ready')), { action: 'download', label: 'Web page', reason: null });
   const failed = htmlOutputView(rec('failed', { outputHtmlReason: 'claude-auth' }));
   assert.equal(failed.action, 'make');
   assert.equal(failed.reason, reasonView('claude-auth').text);

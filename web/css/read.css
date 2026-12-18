@@ -1,0 +1,54 @@
+/* The read view of a finished recording: Copy and Processed, tabs, the text, and the side. Phone: a fixed bar at the bottom. */
+.read-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0 var(--s4); }
+.read-actions:not(:has(> button:not([hidden]))) { display: none; }
+.read.flat .read-actions, .read.flat .tabs, .read.flat #panel-said, .read.flat #tagBlock { display: none; }
+.tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--hairline); }
+.tab { flex: none; padding: 0 2px; white-space: nowrap; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.tab[aria-selected="true"] { border-bottom-color: var(--link); color: var(--text); }
+.read:not(.flat) .panel { display: none; }
+.read:not(.flat)[data-tab="said"] #panel-said, .read:not(.flat)[data-tab="words"] #panel-words, .read:not(.flat)[data-tab="details"] #panel-details { display: block; }
+.read-frame { container-type: inline-size; }
+.read-main { min-width: 0; padding-top: var(--s4); }
+.read-side { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s5); font-size: .9375rem; }
+.read-side h2 { margin: 0 0 var(--s1); font-size: var(--fs-body); }
+.read-side:not(:has(> :not([hidden]))) { display: none; }
+@container (min-width: 680px) {
+  .read-body { display: grid; grid-template-columns: minmax(0, 660px) minmax(200px, 1fr); gap: 40px; }
+  .read-side { margin-top: 0; padding-top: var(--s4); }
+}
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s3); padding: var(--s1) var(--s4); border-radius: var(--r-control); background: var(--attn-bg); color: var(--attn); font-size: var(--fs-small); }
+.output-text { max-width: 660px; font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
+.output-text > * { margin: 0 0 22px; }
+.output-text h1, .output-text h2, .output-text h3 { margin: 28px 0 8px; font-size: var(--fs-h2); line-height: var(--lh-tight); }
+.output-text ul, .output-text ol { padding-left: 22px; }
+.output-text ul { list-style: disc; }
+.output-text ol { list-style: decimal; }
+.output-text li { margin: 0 0 6px; }
+.output-text a { display: inline; min-width: 0; min-height: 0; }
+.output-text pre { overflow-x: auto; }
+.output-text table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.output-text th, .output-text td { padding: var(--s1) var(--s2); border: 1px solid var(--hairline); text-align: left; }
+.output-text th { background: var(--surface-2); }
+.speaker-row { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); }
+.speaker-row .play.voice { flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--link); }
+.speaker-row .play.voice::before { content: ''; position: absolute; width: var(--touch); height: var(--touch); }
+.speaker-row .play.voice { position: relative; }
+.speaker-row .play.voice .glyph { width: 16px; height: 16px; }
+.read-side .link, .read-side .quiet { justify-content: flex-start; text-align: left; padding: 0; border: 0; background: none; color: var(--link); font-weight: 400; }
+#tagList .chip { --tone: var(--info); --tone-bg: var(--info-bg); }
+#copyStatus:empty { display: none; }
+@media (max-width: 700px) {
+  .read:not(.flat) { padding-bottom: 104px; }
+  .read-actions { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; flex-wrap: nowrap; margin: 0; padding: 12px 20px 28px; border-top: 1px solid var(--hairline); background: var(--surface); }
+  .read-actions button { height: 56px; border-radius: 28px; font-size: var(--fs-lead); }
+  #copyOutput { flex: 1; }
+  #processed { flex: 2; }
+  #processed .more { display: none; }
+  .tabs { gap: var(--s3); }
+  .tab { font-size: var(--fs-small); }
+  #copyStatus { position: absolute; bottom: 100%; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
+}
+body.booting .read { display: none; }
+.output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }
+.output-text th { font-weight: 600; }
+.output-text th, .output-text td { overflow-wrap: normal; }

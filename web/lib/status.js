@@ -115,11 +115,11 @@ export function viewModel(recording) {
 }
 
 const HTML_VIEWS = {
-  none: { action: 'make', label: 'Make HTML page' },
-  outdated: { action: 'remake', label: 'Make HTML page again' },
-  pending: { action: 'wait', label: 'Making the HTML page…' },
-  ready: { action: 'download', label: 'Download HTML' },
-  failed: { action: 'make', label: 'Make HTML page again' },
+  none: { action: 'make', label: 'Make the web page. It takes a moment.' },
+  outdated: { action: 'remake', label: 'Make the web page again. It takes a moment.' },
+  pending: { action: 'wait', label: 'Making the web page…' },
+  ready: { action: 'download', label: 'Web page' },
+  failed: { action: 'make', label: 'Make the web page again. It takes a moment.' },
 };
 
 /** What the HTML page control shows: { action: 'make'|'remake'|'wait'|'download'|null, label, reason }. No output gives action null. */
@@ -167,10 +167,10 @@ export const joinLine = (line, text) => splitLine(line).label + text;
 export function fileLinks(view) {
   const a = view.artifacts ?? {};
   const files = [
-    [a.raw, 'download', 'transcript.raw.txt', 'Download raw transcript'],
-    [a.corrected, 'downloadCorrected', 'transcript.corrected.txt', 'Download corrected transcript'],
-    [a.corrected && view.namedTranscript, 'downloadNamed', 'transcript.named.txt', 'Download corrected transcript with names'],
-    [a.output, 'downloadOutput', 'output.md', 'Download output'],
+    [a.raw, 'download', 'transcript.raw.txt', 'Transcript, as I heard it'],
+    [a.corrected, 'downloadCorrected', 'transcript.corrected.txt', 'Transcript, corrected'],
+    [a.corrected && view.namedTranscript, 'downloadNamed', 'transcript.named.txt', 'Transcript with names'],
+    [a.output, 'downloadOutput', 'output.md', 'Markdown'],
   ].filter(([on]) => on).map(([, id, href, text], i) => ({ id, href, n: i + 1, text }));
   return files.reverse();
 }

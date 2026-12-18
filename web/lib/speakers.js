@@ -1,3 +1,4 @@
+import { splitSpeaker } from './questions.js';
 export const NOT_ATTENDEE = 'Not an attendee';
 
 const nav = (index, count) => ({ canPrev: index > 0, canNext: index < count - 1 });
@@ -27,3 +28,15 @@ export function suggestChoices(labels, attendees, setByYou) {
 
 /** The next voice after `from` that you did not name yet (a saved name counts as named), or -1. */
 export const nextVoice = (labels, setByYou, from) => labels.findIndex((l, i) => i > from && !(l.label in setByYou) && !l.saved);
+
+const MIN_WORDS = 8;
+
+/** { name: line } for each named speaker: the first line of that speaker with at least 8 words (1-based, as the clips count). */
+export function voiceLines(text, names) {
+  const out = {};
+  text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').forEach((line, i) => {
+    const { speaker, text: said } = splitSpeaker(line);
+    if (speaker && names.includes(speaker) && !(speaker in out) && said.trim().split(/\s+/).length >= MIN_WORDS) out[speaker] = i + 1;
+  });
+  return out;
+}

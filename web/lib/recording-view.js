@@ -9,6 +9,7 @@ import { speakers } from '/lib/recording/speakers.js';
 import { files } from '/lib/recording/files.js';
 import { corrections } from '/lib/recording/corrections.js';
 import { details } from '/lib/recording/details.js';
+import { read } from '/lib/recording/read.js';
 import { playback } from '/lib/recording/playback.js';
 
 const SLOW = 800; // the first paint waits at most this long for the parts
@@ -17,11 +18,11 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
 
 /**
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
- * onDeleted({ title }), onSaved() (names, answers or a type were saved), onLater() (the speakers card's Later link; without it the link follows its href), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * onDeleted({ title }), onSaved() (names, answers or a type were saved), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
  * Returns { refresh(), dirty(), unmount() }. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
-export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onLater = null, onTitle = () => {}, onReady = () => {} } = {}) {
+export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onLater = null, onProcessed = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
   const { signal } = ac;
   const timers = new Set();
@@ -38,7 +39,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   };
   // Requests started early for the first paint. get() hands one over once; a later poll fetches fresh.
   const early = new Map();
-  const get = (path) => { const p = early.get(path); early.delete(path); return p ?? request(path); };
+  const get = (path, init) => { const p = early.get(path); early.delete(path); return p ?? request(path, init); };
 
   const wrapper = Object.assign(document.createElement('div'), { className: 'rec-view' });
   const $ = (name) => wrapper.querySelector('#' + name);
@@ -55,9 +56,14 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     deleted: (title) => { if (!unmounted) onDeleted({ title }); },
   };
   ctx.player = playback(ctx);
-  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), files: files(ctx), corrections: corrections(ctx), details: details(ctx) };
-  const order = ['status', 'questions', 'speakers', 'files', 'corrections', 'details'];
-  wrapper.append(...order.map((k) => sections[k].el));
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed }) };
+  const order = ['status', 'questions', 'speakers', 'files', 'corrections', 'details', 'read'];
+  // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
+  const { slot } = sections.read;
+  slot.words.append(sections.corrections.el);
+  slot.details.append(sections.details.el);
+  slot.side.append(sections.files.el);
+  wrapper.append(...['status', 'questions', 'speakers', 'read'].map((k) => sections[k].el));
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
@@ -70,7 +76,8 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   };
   // fill: put the recording's values into the form too (the first show and a save). A poll leaves the form alone.
   function apply(r, { fill = false } = {}) {
-    if (fill) onTitle(r.title || 'Recording', formatWhen(r.recordedAt ?? r.uploadedAt));
+    if (fill) onRecord(r);
+    if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].join(' · '));
     const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
     schedule(r);
     onState(r.state);
@@ -88,6 +95,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   async function firstPaint(r) {
     const vm = viewModel(r), paths = [];
     if (vm.showCorrectedDownload) paths.push('/corrections');
+    if (r.state === 'Done' && vm.showOutput) paths.push('/output-view');
     if (vm.showQuestions) paths.push('/questions', ...contextTranscript(r).slice(0, 1).map((n) => '/artifacts/' + n));
     if (r.state === 'AwaitingSpeakers') paths.push('/speakers');
     if (r.state === 'AwaitingType') paths.push('/api/types');

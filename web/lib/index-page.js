@@ -8,7 +8,7 @@ import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
 import { loadSuggestions } from '/lib/chips.js';
 import { mountRecording } from '/lib/recording-view.js';
-import { createReadingPane, isPlainClick, WIDE } from '/lib/reading-pane.js';
+import { createWorkPane, isPlainClick, WIDE } from '/lib/work-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
 import { nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
@@ -199,11 +199,11 @@ async function deleteRecording(record) {
   return true;
 }
 
-const pane = createReadingPane(
-  { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), download: $('paneDownload'), copy: $('paneCopy'), next: $('paneNext'), body: $('paneBody') },
+const pane = createWorkPane(
+  { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), body: $('paneBody') },
   { onChange: (id) => { syncUrl(); markCurrent(id); } },
 );
-// The work area shows the output of a finished recording, and the recording view in every other state.
+// The work area shows the recording view for every state: the read view when it is finished.
 let view = null;
 const unmountView = () => { view?.unmount(); view = null; };
 let hostLive;
@@ -213,26 +213,28 @@ let told = false;
 // false when the owner keeps typed text that is not saved. The owner decides.
 const mayLeave = () => !view?.dirty() || confirm(LOSE_TEXT);
 function openInPane(record, focus, { force = false } = {}) {
-  if (!force && pane.id === record.id && (record.state === 'Done') === pane.output) return Promise.resolve();
-  if (pane.id !== record.id && !mayLeave()) return Promise.resolve();
+  if (!force && pane.id === record.id) return;
+  if (pane.id !== record.id && !mayLeave()) return;
   told = false;
   unmountView();
-  if (record.state === 'Done') {
-    const done = pane.show(record, when(record));
-    if (focus) $('paneTitle').focus();
-    return done;
-  }
-  const shown = pane.show(record, when(record), { output: false });
+  pane.show(record, when(record));
   view = mountRecording($('paneBody'), {
     id: record.id,
     live: liveHost,
+    onRecord: (r) => {
+      const known = records.find((x) => x.id === r.id);
+      const next = { title: r.title, recordedAt: r.recordedAt, attendees: r.attendees, tags: r.tags };
+      if (!known || Object.keys(next).every((k) => JSON.stringify(known[k]) === JSON.stringify(next[k]))) return;
+      Object.assign(known, next);
+      render();
+    },
     onTitle: (title, at) => { $('paneTitle').textContent = title; $('paneDate').textContent = at; },
     onDeleted: () => { closeWork(); reload(); },
     onSaved: () => walkOn(record),
     onLater: () => { if (mayLeave()) closeWork(); },
+    onProcessed: () => processedNext(record),
   });
   if (focus) $('paneTitle').focus();
-  return shown;
 }
 function closeWork() {
   unmountView();
@@ -244,8 +246,8 @@ function walkOn(saved) {
   toast(thanks(next));
   if (next) openInPane(next, true, { force: true });
 }
-$('paneNext').addEventListener('click', async () => {
-  const record = records.find((r) => r.id === pane.id);
+async function processedNext(opened) {
+  const record = records.find((r) => r.id === opened.id);
   if (!record) return;
   const next = nextFinished(applyQuery(records, query), record.id);
   const saving = setProcessed(record, true);
@@ -254,7 +256,7 @@ $('paneNext').addEventListener('click', async () => {
   told = true;
   $('paneEmpty').textContent = ALL_TOLD;
   await saving;
-});
+}
 function markCurrent(id) {
   for (const a of $('recordings').querySelectorAll('a.row')) {
     if (a.closest('li').dataset.id === id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
@@ -516,8 +518,6 @@ async function onLive(m) {
     known.state = m.state;
     if (m.state === 'Done') known.processedAt = null; // a run again gives a new output
     render();
-    // The output shows for Done, the recording view for every other state.
-    if (known.id === pane.id) { if (m.state === 'Done' && pane.output) pane.refresh(); else openInPane(known, false); }
   } else {
     await reload();
   }

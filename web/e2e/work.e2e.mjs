@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { base, browser, sleep } from './harness.mjs';
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
-const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), recordedAt: at(day), attendees: ['Mara', 'Bram'], tags: [], locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, ...extra });
+const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), recordedAt: at(day), attendees: ['Mara', 'Bram'], tags: [], locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, ...(state === 'Done' ? { artifacts: { raw: true, corrected: true, output: true } } : {}), ...extra });
 const labels = [{ label: 'Guest-1', proposal: { attendee: 'Mara', reason: 'Opens the meeting' }, saved: null, sample: null, excerpts: [], hasMore: false }];
 
 async function wire(data, { names = [], answers = [] } = {}) {
@@ -144,9 +144,9 @@ test('Processed, next one goes through the finished recordings and ends empty', 
   });
   await row(page, 'Delta sync').click();
   await page.locator('#paneBody h3').waitFor();
-  await page.locator('#paneNext').click();
+  await page.getByRole('button', { name: 'Processed, next one' }).click();
   await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Echo sync');
-  await page.locator('#paneNext').click();
+  await page.getByRole('button', { name: 'Processed, next one' }).click();
   await page.locator('.pane-empty', { hasText: 'All told. Nothing left to read.' }).waitFor();
   assert.equal(await page.locator('.pane-empty').isVisible(), true);
   await context.close();

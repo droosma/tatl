@@ -28,6 +28,7 @@ const open = async (recording, corrections) => {
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: recording }));
   await page.route('**/corrections', (route) => route.fulfill({ json: corrections }));
   await page.goto(`${base}/recording.html?id=t1`);
+  if (recording.state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click(); // the corrections are in this tab
   return { context, page };
 };
 
@@ -38,8 +39,8 @@ test('Done shows both downloads and the change list as text', async () => {
   await page.getByRole('cell', { name: '<img src=x onerror=alert(1)>' }).waitFor({ timeout: 5000 });
   assert.equal(await page.locator('#correctionTable img').count(), 0);
   assert.equal(await page.locator('#correctionTable tbody tr').count(), 3);
-  assert.equal(await page.getByRole('link', { name: 'Download corrected transcript' }).isVisible(), true);
-  assert.equal(await page.getByRole('link', { name: 'Download raw transcript' }).isVisible(), true);
+  assert.equal(await page.getByRole('link', { name: 'Transcript, corrected' }).isVisible(), true);
+  assert.equal(await page.getByRole('link', { name: 'Transcript, as I heard it' }).isVisible(), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-corrections.png` });
   await context.close();
 });
@@ -88,6 +89,7 @@ const editable = async (viewport, options = {}, doubts = []) => {
     await route.fulfill({ status: 204 });
   });
   await page.goto(`${base}/recording.html?id=t1`);
+  await page.getByRole('tab', { name: 'Word for word' }).click();
   await page.locator('#corrections').waitFor();
   return { context, page, calls };
 };
@@ -165,6 +167,7 @@ const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 
   });
   await page.route('**/api/recordings/t1/retry', (route) => { s.retries++; return route.fulfill({ status: 204 }); });
   await page.goto(`${base}/recording.html?id=t1`);
+  if (state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click();
   await page.locator('#corrections summary').click();
   return { context, page, s };
 };

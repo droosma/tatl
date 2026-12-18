@@ -27,7 +27,7 @@ test('speech-truncated shows the coverage; Accept anyway ends in Done with the d
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/1-truncated.png` });
 
   await page.getByRole('button', { name: 'Accept anyway' }).click();
-  await page.getByRole('link', { name: 'Download raw transcript' }).waitFor();
+  await page.getByRole('link', { name: 'Transcript, as I heard it' }).waitFor();
   assert.equal(accepted, 1);
   assert.equal(await page.getByRole('button', { name: 'Accept anyway' }).isVisible(), false);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/2-done.png` });
