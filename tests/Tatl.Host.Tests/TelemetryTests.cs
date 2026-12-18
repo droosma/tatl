@@ -52,11 +52,23 @@ public class TelemetryTests(ITestOutputHelper output)
         factory.Services.GetRequiredService<TracerProvider>().ForceFlush();
         factory.Services.GetRequiredService<LoggerProvider>().ForceFlush();
 
-        Assert.Contains(metrics, m => m.Name == "http.server.request.duration");
-        Assert.Contains(spans, s => s.OperationName == "test-span");
-        Assert.Contains(logs, l => l.Body == "hello telemetry" || l.FormattedMessage == "hello telemetry");
-        output.WriteLine($"metric: {metrics.First(m => m.Name == "http.server.request.duration").Name}");
-        output.WriteLine($"span: {spans.First(s => s.OperationName == "test-span").OperationName}");
-        output.WriteLine($"log: {logs.First(l => l.Body == "hello telemetry" || l.FormattedMessage == "hello telemetry").Body ?? "hello telemetry"}");
+        // Background exporters can still add items, so read stable copies.
+        var metricSnap = Snapshot(metrics); var spanSnap = Snapshot(spans); var logSnap = Snapshot(logs);
+
+        Assert.Contains(metricSnap, m => m.Name == "http.server.request.duration");
+        Assert.Contains(spanSnap, s => s.OperationName == "test-span");
+        Assert.Contains(logSnap, l => l.Body == "hello telemetry" || l.FormattedMessage == "hello telemetry");
+        output.WriteLine($"metric: {metricSnap.First(m => m.Name == "http.server.request.duration").Name}");
+        output.WriteLine($"span: {spanSnap.First(s => s.OperationName == "test-span").OperationName}");
+        output.WriteLine($"log: {logSnap.First(l => l.Body == "hello telemetry" || l.FormattedMessage == "hello telemetry").Body ?? "hello telemetry"}");
+    }
+
+    private static T[] Snapshot<T>(List<T> list)
+    {
+        while (true)
+        {
+            try { return list.ToArray(); }
+            catch (InvalidOperationException) { }
+        }
     }
 }
