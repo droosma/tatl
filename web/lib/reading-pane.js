@@ -1,3 +1,5 @@
+import { setOutputHtml } from './output-html.js';
+
 /** Wide screens only: CSS hides the pane below this width, and the list works as before. */
 export const WIDE = '(min-width: 1024px)';
 
@@ -5,7 +7,7 @@ const enc = encodeURIComponent;
 
 /**
  * The reading pane. `els` holds root, title, date, open, download, copy, body.
- * The server sends the HTML fragment; this is the only place where it goes into innerHTML.
+ * The server sends the HTML fragment; `setOutputHtml` puts it in.
  * A slow answer for an earlier choice never replaces the text of a later one.
  */
 export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onChange = () => {} } = {}) {
@@ -17,7 +19,7 @@ export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onCh
     const res = await fetchImpl(`/api/recordings/${enc(id)}/output-view`, { cache: 'no-store' }).catch(() => null);
     const html = res?.ok ? await res.text().catch(() => null) : null;
     if (mine !== seq) return; // a later choice or a clear took over
-    if (html !== null) els.body.innerHTML = html;
+    if (html !== null) setOutputHtml(els.body, html);
     else els.body.textContent = res?.status === 404 ? 'This recording has no output.' : 'I could not read this output. Try again.';
     if (res?.status === 404) clear();
   }
