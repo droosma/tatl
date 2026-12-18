@@ -68,7 +68,7 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       await page.goto(base + path);
-      if (name === 'recording-confirm-delete') await page.getByRole('button', { name: 'Delete recording' }).click();
+      if (name === 'recording-confirm-delete') { await page.getByRole('tab', { name: 'Details' }).click(); await page.getByRole('button', { name: 'Delete recording' }).click(); }
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
 

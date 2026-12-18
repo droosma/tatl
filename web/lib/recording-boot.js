@@ -41,6 +41,12 @@ if (await guard()) {
       sessionStorage.setItem('tatl.thanks', thanks(next));
       location.href = '/recording.html?id=' + encodeURIComponent(next.id);
     },
+    // Mark it processed, then back to the list.
+    async onProcessed() {
+      const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed: true }) }).catch(() => null);
+      if (res?.ok) location.href = '/';
+      else document.getElementById('recStatus').textContent = 'Update failed.';
+    },
     onDeleted({ title }) {
       sessionStorage.setItem('tatl.deleted', title);
       location.href = '/';

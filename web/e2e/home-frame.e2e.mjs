@@ -16,6 +16,8 @@ const open = async (viewport, search = '', records = RECORDS, options = {}, empt
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings', (route) => route.fulfill({ json: records }));
+  // The work area mounts the recording view: it reads the one recording too.
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { attendees: [], tags: [], locales: 'en-US', ...records.find((r) => route.request().url().endsWith('/' + r.id)), artifacts: { raw: true, corrected: true, output: true } } }));
   await page.route('**/api/recordings/*/output-view', (route) => route.fulfill({ body: '<h3>Decisions</h3><p>Go.</p>', contentType: 'text/html' }));
   await page.goto(`${base}/${search}`);
   if (!empty) await page.locator('#recordings li').first().waitFor();
@@ -149,6 +151,8 @@ test('proof shots', { skip: !process.env.E2E_SHOTS }, async () => {
     const page = await context.newPage();
     await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
     await page.route('**/api/recordings', (route) => route.fulfill({ json: many }));
+    // The work area mounts the recording view: it reads the one recording too.
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { attendees: [], tags: [], locales: 'en-US', ...many.find((r) => route.request().url().endsWith('/' + r.id)), artifacts: { raw: true, corrected: true, output: true } } }));
     await page.route('**/api/recordings/*/output-view', (route) => route.fulfill({ body: output, contentType: 'text/html' }));
     await page.goto(`${base}/${search}`);
     await page.locator('#recordings li').first().waitFor();

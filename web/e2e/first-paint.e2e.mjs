@@ -37,7 +37,7 @@ async function open(id, { delays = {}, log = [] } = {}) {
   return { page, context };
 }
 
-const SECTIONS = { d1: '#corrections', a1: '#questions', p1: '#speakers' };
+const SECTIONS = { d1: '#read', a1: '#questions', p1: '#speakers' };
 
 for (const id of ['d1', 'a1', 'p1']) {
   test(`${id}: the sections show in one step and the layout moves at most 0.02`, async () => {
@@ -90,13 +90,14 @@ test('one part delayed by 3 s: the rest shows within 1 s and the late part moves
   const { page, context } = await open('d1', { delays: { corrections: 3000 } });
   const t0 = Date.now();
   await page.goto(base + '/recording.html?id=d1');
-  await page.locator('#form').waitFor({ state: 'visible' });
+  await page.locator('#read').waitFor({ state: 'visible' });
   assert.ok(Date.now() - t0 < 1800, 'the page does not wait for the late part');
-  const top = () => page.evaluate(() => ['heading', 'pipeline', 'files', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
+  await page.getByRole('tab', { name: 'Word for word' }).click();
+  const top = () => page.evaluate(() => ['heading', 'pipeline', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
   const before = await top();
   await page.waitForFunction(() => document.querySelector('#correctionTable tbody tr'), null, { timeout: 5000 });
   const after = await top();
-  assert.deepEqual(after.slice(0, 3), before.slice(0, 3), 'nothing above the late part moved');
+  assert.deepEqual(after, before, 'nothing above the late part moved');
   await context.close();
 });
 
@@ -166,7 +167,7 @@ test('another user id gives no kept list and no kept head', async () => {
   assert.equal(await page.locator('a.row').count(), 0, 'no kept list for another user');
   assert.equal(await page.evaluate(() => sessionStorage.getItem('tatl.list')), null);
   await page.goto(base + '/recording.html?id=m1');
-  await page.locator('#form').waitFor({ state: 'visible' });
+  await page.locator('#read').waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => document.body.classList.contains('peeked')), false, 'no kept head for another user');
   await context.close();
 });
@@ -182,7 +183,7 @@ test('back from a recording shows the kept list at the same scroll position and 
   await target.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const y2 = await page.evaluate(() => scrollY);
   await target.click();
-  await page.locator('#form').waitFor({ state: 'visible' });
+  await page.locator('#read').waitFor({ state: 'visible' });
   await page.goBack();
   await page.locator('a.row').first().waitFor({ timeout: 1200 }); // before the 1.5 s list answer
   const kept = await page.evaluate(() => ({ y: scrollY, search: location.search }));

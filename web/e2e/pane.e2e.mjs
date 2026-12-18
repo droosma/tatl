@@ -1,4 +1,4 @@
-// Run: npm run e2e --prefix web. The reading pane next to the list on a wide screen.
+// Run: npm run e2e --prefix web. The work area next to the list on a wide screen shows the output of a finished recording.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser, sleep } from './harness.mjs';
@@ -19,6 +19,8 @@ const open = async (viewport, options = {}, search = '') => {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings', (route) => route.fulfill({ json: RECORDS }));
+  // The work area mounts the recording view: it reads the one recording too.
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { ...RECORDS.find((r) => route.request().url().endsWith('/' + r.id)), attendees: [], tags: [], locales: 'en-US', artifacts: { raw: true, corrected: true, output: true } } }));
   await page.route('**/api/recordings/*/output-view', async (route) => {
     const id = route.request().url().split('/').at(-2);
     if (id === 'd1' && globalThis.slowD1) await sleep(600);
@@ -94,9 +96,9 @@ test('a table cell and a link in the pane read as plain text', async () => {
   await page.locator('#paneBody td').first().waitFor();
   const look = await page.evaluate(() => {
     const style = (e) => getComputedStyle(e);
-    const p = document.querySelector('#paneBody p');
-    const [td, td2] = document.querySelectorAll('#paneBody td');
-    const a = document.querySelector('#paneBody a');
+    const p = document.querySelector('#paneBody .output-text p');
+    const [td, td2] = document.querySelectorAll('#paneBody .output-text td');
+    const a = document.querySelector('#paneBody .output-text a');
     return { p: style(p).fontFamily, td: style(td).fontFamily, space: style(td).whiteSpace, color: style(p).color, td2color: style(td2).color, size: style(p).fontSize, tdsize: style(td).fontSize, link: style(a).display };
   });
   assert.equal(look.td, look.p);

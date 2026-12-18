@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { excerptState, namesPayload, suggestChoices, nextVoice, NOT_ATTENDEE } from './speakers.js';
+import { excerptState, namesPayload, suggestChoices, nextVoice, NOT_ATTENDEE, voiceLines } from './speakers.js';
 
 test('namesPayload maps "Not an attendee" to null', () => {
   assert.deepEqual(namesPayload({ 'Guest-1': 'Ann', 'Guest-2': NOT_ATTENDEE }), { names: { 'Guest-1': 'Ann', 'Guest-2': null } });
@@ -30,4 +30,21 @@ test('nextVoice: the next voice without your choice; none after the last', () =>
   assert.equal(nextVoice(labels, {}, 0), 2, 'skips a saved name');
   assert.equal(nextVoice(labels, { G3: 'Ann' }, 0), -1);
   assert.equal(nextVoice(labels, {}, 2), -1);
+});
+
+
+const text = [
+  'Mara: Hello all.',
+  'Bram: I can have the export ready by Thursday, if the test data arrives tomorrow.',
+  'Guest-1: I do not know this one, but it is a long line of words.',
+  'Mara: Let us not promise the second region yet, we ship one that works.',
+  'Mara: A third long line that is never the first one for this speaker at all.',
+].join('\n');
+
+test('voiceLines: the first line of a named speaker with at least 8 words', () => {
+  assert.deepEqual(voiceLines(text, ['Mara', 'Bram', 'Tess']), { Bram: 2, Mara: 4 });
+});
+
+test('voiceLines: a speaker without a long line has none', () => {
+  assert.deepEqual(voiceLines('Mara: Short.\r\nMara: Also short.', ['Mara']), {});
 });
