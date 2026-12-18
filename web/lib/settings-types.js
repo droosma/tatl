@@ -16,6 +16,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
   let finished = []; // the finished recordings, newest first: the choices of "Try it on"
   let seq = 0; // a new trial or a new poll replaces the earlier one
   let tied = null; // the part that holds the trial result
+  let working = false; // a trial is running: one at a time
   const parts = new Map(); // key -> { el, trialHost, tryBtn }
   const list = h('div', { className: 'set-types' });
   const status = h('p', { role: 'status', id: 'types-status' });
@@ -34,7 +35,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     trialLine.textContent = line;
     if (html === undefined) trialBody.replaceChildren(); else setOutputHtml(trialBody, html);
   };
-  const busy = (on) => { for (const p of parts.values()) p.tryBtn.disabled = on; };
+  const busy = (on) => { working = on; for (const p of parts.values()) p.tryBtn.disabled = on; };
 
   async function poll(mine, titleOf) {
     const response = await api('GET', '/api/types/try').catch(() => null);
@@ -61,7 +62,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     showTrial(response.status === 409 ? 'A trial needs a finished recording and a Claude token.' : response.status === 400 ? 'Write some text first, at most 20000 characters.' : 'The trial did not start. Try again.');
   }
 
-  function addPart(type, focus = false) {
+  function addPart(type, focus = false, after = null) {
     const key = type?.id ?? `new-${parts.size}-${Date.now()}`;
     let id = type?.id ?? null;
     const dom = `type-${key}`;
@@ -72,23 +73,22 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     const pick = h('select', { id: `${dom}-on` }, h('option', { value: '', textContent: 'The last finished recording' }),
       ...finished.map((r) => h('option', { value: r.id, textContent: `${r.title || 'Untitled'} (${formatWhen(r.recordedAt ?? r.uploadedAt, false)})` })));
     const tryBtn = btn('Try it', () => tryIt(key, instr.value, pick.value));
-    tryBtn.disabled = seq > 0 && tied !== null && !trial.hidden && /^(Writing|Starting)/.test(trialLine.textContent);
+    tryBtn.disabled = working;
     const form = h('form', { className: 'set-type', id: `${dom}-form` },
       field(name.id, 'Output type', name), errs[0],
       field(instr.id, 'Sections and focus', instr), errs[1],
       field(line.id, 'Status line (shown while writing)', line), errs[2],
       field(pick.id, 'Try it on', pick),
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'primary', textContent: 'Save' }), tryBtn,
-        id ? btn('Copy', async () => { const r = await copy(id, { api }); if (r.ok) addPart(r.type, true, el); else errs[0].textContent = 'Copy failed.'; }) : '',
+        id ? btn('Copy', async () => { const r = await copy(id, { api }); if (r.ok) addPart(r.type, true, form); else errs[0].textContent = 'Copy failed.'; }) : '',
         btn(id ? 'Delete' : 'Cancel', async () => {
-          if (!id) { el.remove(); parts.delete(key); return; }
+          if (!id) { form.remove(); parts.delete(key); return; }
           if (!confirm(`Delete ${name.value}?`)) return;
           const r = await remove(id, { api });
           if (r.inUse !== undefined) errs[0].textContent = `Used by ${r.inUse} waiting recordings`;
-          else if (r.ok) { if (tied === key) { trial.hidden = true; seq++; busy(false); } el.remove(); parts.delete(key); } else errs[0].textContent = 'Delete failed.';
+          else if (r.ok) { if (tied === key) { trial.hidden = true; seq++; busy(false); } form.remove(); parts.delete(key); } else errs[0].textContent = 'Delete failed.';
         }, id ? 'danger' : '')),
       h('div', { className: 'set-trial-host' }));
-    const el = form;
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const r = await save({ id, name: name.value, instructions: instr.value, statusLine: line.value }, { api });
@@ -97,8 +97,8 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
       if (!id) { const created = await r.response.json().catch(() => null); if (created?.id) { id = created.id; } }
       status.textContent = `Saved ${name.value}.`;
     });
-    parts.set(key, { el, trialHost: form.lastChild, tryBtn });
-    list.prepend(form);
+    parts.set(key, { trialHost: form.lastChild, tryBtn });
+    if (after) after.after(form); else list.prepend(form);
     if (focus) name.focus();
     return key;
   }
@@ -108,7 +108,6 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     if (recs?.ok) finished = (await recs.json()).filter((r) => r.state === 'Done').sort((a, b) => (b.uploadedAt ?? '').localeCompare(a.uploadedAt ?? ''));
     if (!types?.ok) { status.textContent = 'Could not load the types.'; return; }
     for (const t of (await types.json()).reverse()) addPart(t);
-    tryBtn0();
     // A trial that started earlier: show it under the part that started it.
     const old = await api('GET', '/api/types/try').catch(() => null);
     if (old?.ok && parts.size) {
@@ -122,6 +121,5 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     }
     if (location.hash === '#types') root.scrollIntoView();
   })();
-  function tryBtn0() { if (!finished.length) status.textContent = ''; }
   return root;
 }

@@ -41,7 +41,6 @@ const pages = [
   ['recording-confirm-delete', '/recording.html?id=d1'],
   ['add', '/add.html?local=none'],
   ['settings', '/settings.html'],
-  ['types', '/types.html'],
 ];
 
 for (const scheme of ['light', 'dark']) {
@@ -68,9 +67,7 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/claude', (route) => route.fulfill({ json: { tokenLast4: '9876', model: 'haiku', expiresAbout: new Date(Date.now() + 5 * 864e5).toISOString() } }));
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
-      if (name === 'types') await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Meeting', instructions: 'Summarise the meeting.\nSecond' }, { id: 't2', name: 'Interview', instructions: 'Questions asked' }] }));
       await page.goto(base + path);
-      if (name === 'types') await page.getByRole('button', { name: 'Edit' }).first().click();
       if (name === 'recording-confirm-delete') await page.getByRole('button', { name: 'Delete recording' }).click();
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });

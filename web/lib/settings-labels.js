@@ -40,6 +40,7 @@ function labelCard(name) {
   function press(value) {
     chosen = chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value].slice(-2);
     draw();
+    [...chips.children].find((b) => b.firstChild.textContent === value)?.focus(); // draw made new buttons: keep the keyboard place
   }
   const done = async (response, verb, fail) => {
     if (!response.ok) { status.textContent = fail; return; }

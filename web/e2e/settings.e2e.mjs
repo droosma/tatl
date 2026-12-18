@@ -1,0 +1,290 @@
+// Run: node web/e2e/settings.e2e.mjs. The Settings page: connections, steps, people, tags, output types and the trial.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, browser } from './harness.mjs';
+
+const SPEECH = { endpoint: 'https://ears.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' };
+const days = (n) => new Date(Date.now() + n * 864e5).toISOString();
+const STEPS = [
+  { step: 'correct', label: 'Fix obvious mistakes', enabled: true, model: 'sonnet', canSwitchOff: true },
+  { step: 'speakers', label: 'Name the attendees', enabled: true, model: 'haiku', canSwitchOff: true },
+  { step: 'output', label: 'Write the output', enabled: true, model: 'my-own-model', canSwitchOff: false },
+];
+const DONE = [{ id: 'r1', title: 'Roadmap review', state: 'Done', uploadedAt: '2026-12-02T10:00:00Z' }, { id: 'r2', title: 'Budget call', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z' }, { id: 'r3', title: 'Busy', state: 'Writing', uploadedAt: '2026-12-03T10:00:00Z' }];
+
+// Opens Settings with invented data. `o` overrides a part of it. `calls` collects every write.
+async function open(o = {}) {
+  const context = await browser.newContext({ viewport: o.viewport ?? { width: 1440, height: 1000 }, colorScheme: o.scheme ?? 'light' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const calls = [];
+  const state = { speech: o.speech === undefined ? SPEECH : o.speech, claude: o.claude === undefined ? { tokenLast4: '9876', expiresAbout: days(60) } : o.claude,
+    steps: structuredClone(STEPS), attendees: o.attendees ?? [{ value: 'Mara', count: 8 }, { value: 'Ines', count: 5 }, { value: 'Inez', count: 3 }, { value: 'Bram', count: 2 }],
+    tags: o.tags ?? [{ value: 'budget', count: 7 }, { value: 'retro', count: 4 }],
+    types: o.types ?? [{ id: 't1', name: 'Meeting', instructions: 'A short summary first.', statusLine: '' }, { id: 't2', name: 'Interview', instructions: 'Questions asked.', statusLine: '' }], trial: o.trial ?? null };
+  const body = (r) => { try { return r.postDataJSON(); } catch { return null; } };
+  await page.route('**/api/settings/speech', (route) => {
+    const m = route.request().method();
+    if (m !== 'GET') calls.push([m, 'speech', body(route.request())]);
+    if (m === 'PUT') return route.fulfill({ status: o.rejectKey ? 400 : 204 });
+    if (m === 'DELETE') return route.fulfill({ status: 204 });
+    return state.speech ? route.fulfill({ json: state.speech }) : route.fulfill({ status: 404 });
+  });
+  await page.route('**/api/settings/claude', (route) => {
+    const m = route.request().method();
+    if (m !== 'GET') calls.push([m, 'claude', body(route.request())]);
+    if (m === 'PUT') return route.fulfill({ json: { requeued: 2 } });
+    return state.claude ? route.fulfill({ json: state.claude }) : route.fulfill({ status: 404 });
+  });
+  await page.route('**/api/settings/steps', (route) => route.fulfill({ json: state.steps }));
+  await page.route('**/api/settings/steps/*', (route) => { calls.push(['PUT', route.request().url().split('/').pop(), body(route.request())]); route.fulfill({ status: 204 }); });
+  for (const kind of ['attendees', 'tags']) {
+    await page.route(`**/api/${kind}`, (route) => route.fulfill({ json: { [kind]: state[kind] } }));
+    await page.route(`**/api/${kind}/*`, (route) => {
+      const b = body(route.request());
+      calls.push([kind, route.request().url().split('/').pop(), b]);
+      if (b.to) state[kind] = state[kind].filter((x) => x.value !== b.from);
+      else state[kind] = state[kind].filter((x) => x.value !== b.value);
+      route.fulfill({ json: { changed: 3 } });
+    });
+  }
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: DONE }));
+  await page.route('**/api/types', (route) => {
+    const r = route.request();
+    if (r.method() === 'POST') { calls.push(['POST', 'types', body(r)]); const t = { id: 't9', ...body(r) }; state.types.push(t); return route.fulfill({ status: 201, json: t }); }
+    return route.fulfill({ json: state.types });
+  });
+  await page.route('**/api/types/*', (route) => {
+    const r = route.request();
+    const last = r.url().split('/').pop();
+    if (last === 'try') return;
+    calls.push([r.method(), 'types/' + last, body(r)]);
+    if (r.method() === 'DELETE') return route.fulfill(o.inUse ? { status: 409, json: { error: 'in-use', recordings: 2 } } : { status: 204 });
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/types/t1/copy', (route) => { calls.push(['POST', 'copy']); route.fulfill({ status: 201, json: { id: 't3', name: 'Meeting (copy)', instructions: 'A short summary first.', statusLine: '' } }); });
+  await page.route('**/api/types/try', (route) => {
+    const r = route.request();
+    if (r.method() === 'POST') { calls.push(['POST', 'try', body(r)]); state.started = true; return route.fulfill({ status: 202, json: { recordingId: 'r1', title: 'Roadmap review', trial: true } }); }
+    return o.tryAnswer ? o.tryAnswer(state, route) : route.fulfill(state.trial ? { json: state.trial } : { status: 404 });
+  });
+  await page.goto(`${base}/settings.html`);
+  await page.locator('#types .set-type').first().waitFor();
+  await page.locator('#steps .set-step').first().waitFor();
+  await page.locator('#people .set-chip').first().waitFor();
+  return { context, page, calls, state };
+}
+const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+
+test('replace a key: the same PUT as today, and the field is empty after it', async () => {
+  const { context, page, calls } = await open();
+  assert.equal(await page.textContent('#current'), 'https://ears.cognitiveservices.azure.com/ ••••1234');
+  assert.equal(await page.locator('#form').isHidden(), true);
+  await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+  await page.fill('#key', 'abcdefghijklmnop1234');
+  await page.locator('#form').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#status').getByText('Saved.').waitFor();
+  assert.deepEqual(calls[0], ['PUT', 'speech', { endpoint: SPEECH.endpoint, key: 'abcdefghijklmnop1234' }]);
+  assert.equal(await page.inputValue('#key'), '');
+  assert.equal(await page.locator('#form').isHidden(), true);
+  await context.close();
+});
+
+test('a rejected key keeps the form open with the message', async () => {
+  const { context, page } = await open({ rejectKey: true });
+  await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+  await page.fill('#key', 'abcdefghijklmnop1234');
+  await page.locator('#form').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#status').getByText(/^Rejected/).waitFor();
+  assert.equal(await page.locator('#form').isVisible(), true);
+  await context.close();
+});
+
+test('a connection that is not set opens its form at once; a token that expires soon warns', async () => {
+  const { context, page } = await open({ speech: null, claude: { tokenLast4: '9876', expiresAbout: days(3) } });
+  assert.equal(await page.locator('#form').isVisible(), true);
+  assert.equal(await page.textContent('#current'), 'Not set. I cannot hear without it.');
+  assert.equal(await page.locator('#speech').getByRole('button', { name: 'Replace' }).isHidden(), true);
+  assert.match(await page.textContent('#claude-warning'), /expires soon/);
+  assert.match(await page.textContent('#claude-current'), /^••••9876\. Expires about /);
+  assert.doesNotMatch(await page.locator('#cards').innerText(), /works|checked/i, 'Tatl does not test a connection');
+  await context.close();
+});
+
+test('Claude: Replace sends the token and says how many recordings go again; Delete asks first', async () => {
+  const { context, page, calls } = await open();
+  await page.locator('#claude').getByRole('button', { name: 'Replace' }).click();
+  await page.fill('#claude-token', 'x'.repeat(24));
+  await page.locator('#claude-form').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#claude-status').getByText('Saved. 2 recordings queued again.').waitFor();
+  assert.deepEqual(calls[0], ['PUT', 'claude', { token: 'x'.repeat(24) }]);
+  await page.locator('#claude').getByRole('button', { name: 'Replace' }).click();
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await page.locator('#claude-delete').click();
+  assert.match(asked, /Delete the Claude token/);
+  assert.equal(calls.length, 1);
+  await context.close();
+});
+
+test('choose Thorough: one PUT with opus; a custom model shows as Other and stays', async () => {
+  const { context, page, calls } = await open();
+  const group = (n) => page.getByRole('group', { name: n });
+  await group('Correct').getByRole('button', { name: 'Thorough' }).click();
+  await page.locator('#steps-status').getByText(/^Saved\./).waitFor();
+  assert.deepEqual(calls, [['PUT', 'correct', { enabled: true, model: 'opus' }]]);
+  assert.equal(await group('Correct').getByRole('button', { name: 'Thorough' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await group('Write it up').getByRole('button', { name: 'Other: my-own-model' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#step-output-model').inputValue(), 'my-own-model');
+  assert.equal(calls.length, 1, 'nothing is sent until a press');
+  await group('Who is who').getByRole('button', { name: 'Other' }).click();
+  await page.fill('#step-speakers-model', 'claude-custom');
+  await page.locator('.set-step', { has: page.locator('#step-speakers-model') }).getByRole('button', { name: 'Save' }).click();
+  await group('Who is who').getByRole('button', { name: 'Other: claude-custom' }).waitFor();
+  assert.deepEqual(calls[1], ['PUT', 'speakers', { enabled: true, model: 'claude-custom' }]);
+  await context.close();
+});
+
+test('switch a step off and on', async () => {
+  const { context, page, calls } = await open();
+  const on = page.locator('#step-correct-on');
+  await on.uncheck();
+  await page.locator('#steps-status').getByText('Saved. Correct is off.').waitFor();
+  await on.check();
+  await page.locator('#steps-status').getByText('Saved. Correct is on.').waitFor();
+  assert.deepEqual(calls.map((c) => c[2].enabled), [false, true]);
+  assert.equal(await page.locator('#step-output-on').count(), 0, 'Write it up has no switch');
+  await context.close();
+});
+
+test('merge two people: the question has the count, then one rename call; Cancel sends nothing', async () => {
+  const { context, page, calls } = await open();
+  const chip = (n) => page.locator('#people .set-chip', { hasText: n });
+  await chip('Ines').click();
+  await chip('Inez').click();
+  const make = page.locator('#people').getByRole('button', { name: 'Make Inez the same person as Ines' });
+  await make.click();
+  assert.match(await page.locator('#people .set-panel').innerText(), /Make Inez the same person as Ines\? 3 recordings change\./);
+  await page.locator('#people .set-panel').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(calls.length, 0);
+  await page.locator('#people').getByRole('button', { name: 'Make Inez the same person as Ines' }).click();
+  await page.locator('#people .set-panel').getByRole('button', { name: 'Make them one' }).click();
+  await page.locator('#attendees-status').getByText('Merged in 3 recordings.').waitFor();
+  assert.deepEqual(calls, [['attendees', 'rename', { from: 'Inez', to: 'Ines' }]]);
+  assert.equal(await chip('Inez').count(), 0);
+  await context.close();
+});
+
+test('rename and remove one tag; the filter keeps long lists short', async () => {
+  const { context, page, calls } = await open();
+  const chip = (n) => page.locator('#tags .set-chip', { hasText: n });
+  await chip('retro').click();
+  await page.fill('#tags-rename', 'review');
+  await page.locator('#tags .set-panel').getByRole('button', { name: 'Rename' }).click();
+  await page.locator('#tags-status').getByText('Renamed in 3 recordings.').waitFor();
+  assert.deepEqual(calls[0], ['tags', 'rename', { from: 'retro', to: 'review' }]);
+  await chip('budget').click();
+  await page.locator('#tags .set-panel').getByRole('button', { name: 'Remove budget' }).click();
+  assert.match(await page.locator('#tags .set-panel').innerText(), /Remove budget from 7 recordings\?/);
+  await page.locator('#tags .set-panel').getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.locator('#tags-status').getByText('Removed from 3 recordings.').waitFor();
+  assert.deepEqual(calls[1], ['tags', 'delete', { value: 'budget' }]);
+  await page.fill('#attendees-filter', 'in');
+  assert.equal(await page.locator('#people .set-chip').count(), 2);
+  await context.close();
+});
+
+test('output types: add, copy, change and delete; a type in use gives the message of today', async () => {
+  const { context, page, calls } = await open({ inUse: true });
+  await page.getByRole('button', { name: 'Add a type' }).click();
+  await page.fill('#types .set-type:first-child input[id$="-name"]', 'Interview notes');
+  await page.fill('#types .set-type:first-child textarea', 'Questions asked');
+  await page.locator('#types .set-type:first-child').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#types-status').getByText('Saved Interview notes.').waitFor();
+  assert.deepEqual(calls[0], ['POST', 'types', { name: 'Interview notes', instructions: 'Questions asked', statusLine: '' }]);
+  const meeting = page.locator('#type-t1-form');
+  await meeting.getByRole('button', { name: 'Copy' }).click();
+  await page.locator('#type-t3-form').waitFor();
+  await meeting.locator('textarea').fill('Decisions first.');
+  await meeting.getByRole('button', { name: 'Save' }).click();
+  await page.locator('#types-status').getByText('Saved Meeting.').waitFor();
+  assert.deepEqual(calls.at(-1), ['PUT', 'types/t1', { name: 'Meeting', instructions: 'Decisions first.', statusLine: '' }]);
+  page.once('dialog', (d) => { assert.equal(d.message(), 'Delete Meeting?'); d.accept(); });
+  await meeting.getByRole('button', { name: 'Delete' }).click();
+  await meeting.getByText('Used by 2 waiting recordings').waitFor();
+  await context.close();
+});
+
+test('the name field stops at 60 characters, as the API does', async () => {
+  const { context, page } = await open();
+  await page.locator('#type-t1-name').fill('');
+  await page.locator('#type-t1-name').pressSequentially('n'.repeat(70));
+  assert.equal((await page.inputValue('#type-t1-name')).length, 60);
+  await context.close();
+});
+
+test('try a text that is not saved: wait, then the result under the field; the saved type has not changed', async () => {
+  let polls = 0;
+  const { context, page, calls } = await open({
+    tryAnswer: (s, route) => !s.started ? route.fulfill({ status: 404 }) : route.fulfill({ json: ++polls < 2 ? { state: 'working', title: 'Roadmap review', trial: true } : { state: 'ready', title: 'Roadmap review', html: '<h2>Summary</h2><p>Three decisions.</p>', trial: true } }),
+  });
+  const meeting = page.locator('#type-t1-form');
+  await meeting.locator('textarea').fill('Only the decisions, as a list.');
+  await meeting.getByRole('button', { name: 'Try it' }).click();
+  await meeting.getByText('Writing a trial with Roadmap review…').waitFor();
+  await meeting.getByText('A trial with Roadmap review. The recording did not change.').waitFor({ timeout: 15000 });
+  await meeting.locator('.set-trial-body h2').waitFor();
+  assert.deepEqual(calls, [['POST', 'try', { recordingId: null, instructions: 'Only the decisions, as a list.' }]], 'no PUT of the type');
+  assert.equal(await page.locator('#types .set-trial').count(), 1);
+  await shot(page, 'trial-1440-light');
+  // The result is there when the owner comes back.
+  await page.reload();
+  await page.locator('#types .set-trial-body h2').waitFor();
+  await context.close();
+});
+
+test('try on another finished recording; a failure shows the reason', async () => {
+  const { context, page, calls } = await open({ tryAnswer: (s, route) => route.fulfill({ json: { state: 'failed', title: 'Budget call', reason: 'blocked-auth', trial: true } }) });
+  const meeting = page.locator('#type-t2-form');
+  assert.deepEqual((await meeting.locator('select option').allInnerTexts()).map((t) => t.replace(/ \(.*/, '')), ['The last finished recording', 'Roadmap review', 'Budget call']);
+  await meeting.locator('select').selectOption('r2');
+  await meeting.getByRole('button', { name: 'Try it' }).click();
+  await meeting.getByText(/^The trial failed: /).waitFor({ timeout: 15000 });
+  assert.equal(calls[0][2].recordingId, 'r2');
+  await context.close();
+});
+
+test('types.html goes to the output types on Settings', async () => {
+  const { context, page } = await open();
+  await page.goto(`${base}/types.html`);
+  await page.waitForURL(/\/settings\.html#types$/);
+  await page.locator('#types .set-type').first().waitFor();
+  await context.close();
+});
+
+test('390 px, dark: one column, no sideways scroll, 44 px targets; the page is reached by keyboard', async () => {
+  const { context, page } = await open({ viewport: { width: 390, height: 900 }, scheme: 'dark' });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
+  const lefts = await page.$$eval('#cards > section', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
+  assert.equal(lefts, 1, 'one column');
+  const small = await page.$$eval('#cards button', (els) => els.filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)).map((e) => e.textContent));
+  assert.deepEqual(small, []);
+  await shot(page, 'settings-390-dark');
+  await page.locator('#people .set-chip').first().focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#people .set-chip').first().getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#people .set-chip').nth(1).getAttribute('aria-pressed'), 'true');
+  await context.close();
+});
+
+test('1440 px: two columns in light and dark', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ scheme });
+    const lefts = await page.$$eval('#cards > section:not(.set-wide)', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
+    assert.equal(lefts, 2);
+    await shot(page, `settings-1440-${scheme}`);
+    await context.close();
+  }
+});

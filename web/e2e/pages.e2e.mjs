@@ -272,6 +272,7 @@ test('Delete on the settings page asks to confirm and keeps the connection on Ca
   await page.goto(`${base}/settings.html`);
   // The click handler exists only after the page script has run and loaded the connection.
   await page.waitForFunction(() => document.querySelector('#speechRow .glyph')?.className.includes('g-'));
+  await page.getByRole('button', { name: 'Replace' }).first().click(); // Delete, with its question, is inside the form
   await page.locator('#delete').click();
   assert.match(message, /Delete the Speech connection/);
   assert.equal(deleted, 0);
@@ -321,46 +322,6 @@ const STEPS = [
   { step: 'speakers', label: 'Name the attendees', enabled: true, model: 'haiku', canSwitchOff: true },
   { step: 'output', label: 'Write the output', enabled: true, model: 'sonnet', canSwitchOff: false },
 ];
-
-test('settings shows three pipeline steps, the Output row has no switch, the token form has no model', async () => {
-  const { context, page } = await signedIn();
-  await page.route('**/api/settings/speech', (route) => route.fulfill({ json: SPEECH }));
-  await page.route('**/api/settings/claude', (route) => route.fulfill({ json: claude(days(60)) }));
-  await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
-  await page.goto(`${base}/settings.html`);
-  await page.locator('form.step').nth(2).waitFor();
-  assert.equal(await page.locator('form.step').count(), 3);
-  assert.equal(await page.locator('form.step input[type=checkbox]').count(), 2);
-  assert.equal(await page.locator('form.step').nth(2).locator('input[type=checkbox]').count(), 0);
-  assert.equal(await page.locator('#model-suggestions option').count(), 3);
-  assert.equal(await page.locator('#claude-model').count(), 0);
-  await context.close();
-});
-
-test('switching Correct off and Save puts the step; a 400 shows the error under the model field', async () => {
-  const { context, page } = await signedIn();
-  await page.route('**/api/settings/speech', (route) => route.fulfill({ json: SPEECH }));
-  await page.route('**/api/settings/claude', (route) => route.fulfill({ json: claude(days(60)) }));
-  await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
-  const puts = [];
-  await page.route('**/api/settings/steps/*', (route) => {
-    puts.push({ url: route.request().url(), body: route.request().postDataJSON() });
-    return puts.length === 1 ? route.fulfill({ status: 204 }) : route.fulfill({ status: 400, json: { errors: ['model: use a lowercase model name such as haiku.'] } });
-  });
-  await page.goto(`${base}/settings.html`);
-  const correct = page.locator('form.step').first();
-  await correct.getByLabel('On').uncheck();
-  await correct.getByRole('button', { name: 'Save' }).click();
-  await page.waitForFunction(() => document.getElementById('steps-status').textContent.startsWith('Saved'));
-  assert.match(puts[0].url, /\/api\/settings\/steps\/correct$/);
-  assert.deepEqual(puts[0].body, { enabled: false, model: 'haiku' });
-  await correct.getByLabel('Model').fill('Bad Model');
-  await correct.getByRole('button', { name: 'Save' }).click();
-  await correct.locator('[role=alert]:not(:empty)').waitFor();
-  assert.match(await correct.locator('[role=alert]').textContent(), /lowercase model name/);
-  assert.equal(await correct.getByLabel('Model').getAttribute('aria-describedby'), 'step-correct-err');
-  await context.close();
-});
 
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { raw: true, corrected: true, output: false } };
 const QUESTIONS = { questions: [
@@ -516,7 +477,7 @@ test('the heading shows a hostile title as text', async () => {
   await context.close();
 });
 
-for (const path of ['/settings.html', '/types.html', '/recording.html?id=x']) {
+for (const path of ['/settings.html', '/recording.html?id=x']) {
   test(`anonymous visit to ${path} ends on the GitHub login URL and never shows the secret fields`, async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -617,53 +578,6 @@ test('Chip editor: type to search, keyboard and click pick a match (Attendees an
   await tags.fill('plan');
   await page.getByRole('option', { name: 'weekly planning', exact: true }).click();
   assert.deepEqual(await chips('tags'), ['weekly planning ×']);
-  await context.close();
-});
-
-test('Types page: list, add, copy and a refused delete', async () => {
-  const { context, page } = await signedIn();
-  let types = [{ id: 't1', name: 'Meeting', instructions: '\nSummarise the meeting.\nSecond line' }];
-  await page.route('**/api/types**', (route) => {
-    const r = route.request();
-    if (r.method() === 'POST' && r.url().endsWith('/copy')) { types.push({ id: 't2', name: 'Meeting (copy)', instructions: types[0].instructions }); return route.fulfill({ status: 201, json: types[1] }); }
-    if (r.method() === 'POST') { types.push({ id: 't3', ...r.postDataJSON() }); return route.fulfill({ status: 201, json: types.at(-1) }); }
-    if (r.method() === 'DELETE') return route.fulfill({ status: 409, json: { error: 'in-use', recordings: 2 } });
-    return route.fulfill({ json: types });
-  });
-  await page.goto(`${base}/types.html`);
-  await page.getByRole('heading', { name: 'Meeting', exact: true }).waitFor();
-  await page.getByText('Summarise the meeting.').waitFor();
-  await page.getByRole('button', { name: 'Add type' }).click();
-  await page.fill('#f-name', 'Interview');
-  await page.fill('#f-instr', 'Questions asked');
-  await page.fill('#f-status', 'Drafting the memo');
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/types-status-line.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByRole('heading', { name: 'Interview' }).waitFor();
-  await page.getByRole('button', { name: 'Copy' }).first().click();
-  await page.getByRole('heading', { name: 'Meeting (copy)' }).waitFor();
-  page.once('dialog', (d) => { assert.equal(d.message(), 'Delete Meeting?'); d.accept(); });
-  await page.getByRole('button', { name: 'Delete' }).first().click();
-  await page.getByText('Used by 2 waiting recordings').waitFor();
-  await context.close();
-});
-
-test('Settings links to the Types page', async () => {
-  const { context, page } = await signedIn();
-  await page.goto(`${base}/settings.html`);
-  assert.equal(await page.getByRole('link', { name: 'Manage output types' }).getAttribute('href'), '/types.html');
-  await context.close();
-});
-
-test('the Types form stops the name at 60 characters, as the API does', async () => {
-  const { context, page } = await signedIn();
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.route('**/api/types', (route) => route.fulfill({ json: [] }));
-  await page.goto(`${base}/types.html`);
-  await page.getByRole('button', { name: 'Add type' }).click();
-  await page.locator('#f-name').pressSequentially('n'.repeat(70));
-  assert.equal((await page.inputValue('#f-name')).length, 60);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/types-name-limit.png`, fullPage: true });
   await context.close();
 });
 
@@ -1298,72 +1212,6 @@ test('the period filter shows one week as a flat list with a chip, keeps it in t
   assert.ok(await page.locator('.day-head').count() > 0);
   assert.equal(new URL(page.url()).search, '');
   await context.close();
-});
-
-test('settings attendees: rename, merge note, delete with confirm, and filter', async () => {
-  const { context, page } = await signedIn();
-  let attendees = [{ value: 'piet', count: 3 }, { value: 'Anna', count: 4 }, { value: 'Bob', count: 1 }];
-  const posts = [];
-  await page.route('**/api/settings/**', (route) => route.fulfill({ status: 404 }));
-  await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [] } }));
-  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees } }));
-  await page.route('**/api/attendees/*', (route) => {
-    const body = route.request().postDataJSON();
-    posts.push({ url: route.request().url().split('/').pop(), body });
-    if (body.to) attendees = attendees.map((a) => (a.value === body.from ? { ...a, value: body.to } : a));
-    else attendees = attendees.filter((a) => a.value !== body.value);
-    return route.fulfill({ json: { changed: 3 } });
-  });
-  page.on('dialog', () => assert.fail('no window.confirm'));
-  await page.goto(`${base}/settings.html`);
-  const row = (name) => page.locator('#labels li', { hasText: name });
-  await row('piet').waitFor();
-  assert.match(await row('piet').innerText(), /in 3 recordings/);
-  await row('piet').getByRole('button', { name: 'Rename piet' }).click();
-  await page.locator('#labels li form input').fill('anna');
-  assert.equal(await page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
-  assert.match(await page.locator('#labels li form').innerText(), /become one/);
-  await page.locator('#labels li form input').fill('Piet');
-  await page.locator('#labels li form button[type=submit]').click();
-  await row('Piet').waitFor();
-  assert.deepEqual(posts[0], { url: 'rename', body: { from: 'piet', to: 'Piet' } });
-  assert.equal(await page.locator('#attendees-status').innerText(), 'Renamed in 3 recordings.');
-  await row('Bob').getByRole('button', { name: 'Remove Bob' }).click();
-  assert.match(await row('Bob').innerText(), /Remove Bob from 1 recording\?/);
-  await row('Bob').getByRole('button', { name: 'Remove', exact: true }).click();
-  await row('Bob').waitFor({ state: 'detached' });
-  assert.deepEqual(posts[1], { url: 'delete', body: { value: 'Bob' } });
-  await page.locator('#attendees-filter').fill('an');
-  assert.equal(await page.locator('#labels li').count(), 1);
-  await context.close();
-});
-
-test('settings labels: rename row shows Merge on a phone, delete confirm shows on desktop', async () => {
-  const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
-  const open = async (colorScheme, viewport) => {
-    const { context, page } = await signedIn({ colorScheme, viewport });
-    await page.route('**/api/settings/**', (route) => route.fulfill({ status: 404 }));
-    await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [{ value: 'piet', count: 3 }, { value: 'Anna', count: 4 }, { value: 'Bob', count: 1 }] } }));
-    await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [{ value: 'budget', count: 7 }, { value: 'planning', count: 2 }, { value: 'retro', count: 5 }] } }));
-    await page.goto(`${base}/settings.html`);
-    await page.locator('#labels li').first().waitFor();
-    return { context, page };
-  };
-  const phone = await open('dark', { width: 390, height: 844 });
-  await phone.page.getByRole('button', { name: 'Rename piet' }).click();
-  await phone.page.locator('#labels li form input').fill('anna');
-  assert.equal(await phone.page.locator('#labels li form button[type=submit]').innerText(), 'Merge');
-  const y = (sel) => phone.page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().top);
-  await phone.page.getByRole('button', { name: 'Rename Bob' }).waitFor();
-  assert.ok(Math.abs((await y('[aria-label="Rename Bob"]')) - (await y('[aria-label="Remove Bob"]'))) < 4, 'pencil and remove share a line');
-  await shot(phone.page, 'attendees-rename-merge-390-dark');
-  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
-  await phone.context.close();
-  const desk = await open('light', { width: 1280, height: 900 });
-  await desk.page.getByRole('button', { name: 'Remove retro' }).click();
-  assert.match(await desk.page.locator('#labels li', { hasText: 'Remove retro' }).innerText(), /Remove retro from 5 recordings\?/);
-  await shot(desk.page, 'tags-delete-confirm-1280-light');
-  await desk.context.close();
 });
 
 test('pages load with no CSP violation and report the page start', async () => {
