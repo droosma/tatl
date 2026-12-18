@@ -154,10 +154,10 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   function paintChips(id) {
     const row = rows.get(id);
     const names = peopleOf(state.shared, row.own);
-    const off = row.own.attendees?.off ?? [];
-    const all = [...names, ...off.filter((o) => state.shared.attendees.some((a) => a.toLowerCase() === o.toLowerCase()))];
+    const mine = row.own.attendees?.on ?? [];
+    const all = [...state.shared.attendees, ...mine.filter((m) => !state.shared.attendees.some((a) => a.toLowerCase() === m.toLowerCase()))]; // every chip keeps its place
     row.chips.replaceChildren(...all.map((name) => {
-      const on = names.includes(name);
+      const on = names.some((x) => x.toLowerCase() === name.toLowerCase());
       return button(name, () => {
         row.own.attendees = togglePerson(state.shared, row.own, name);
         paintChips(id);
