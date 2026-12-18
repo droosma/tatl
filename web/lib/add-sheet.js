@@ -104,9 +104,10 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   const status = h('p', { role: 'status', className: 'sheet-status' });
   const actions = h('div', { className: 'actions sheet-actions' }, startButton, doneLink, startNote);
   const openHint = h('p', { className: 'meta', hidden: 'SyncManager' in window, textContent: 'Keep Tatl open until the upload is done.' });
-  const body = h('div', { className: 'sheet-body' }, forAll, list, joined, joinRow);
+  const body = h('div', { className: 'sheet-body' }, forAll, list, joined);
+  const foot = h('div', { className: 'sheet-foot' }, joinRow, actions, status); // stays in view in the work area
   mountTags();
-  root.append(head, refused, body, actions, status, openHint);
+  root.append(head, refused, body, foot, openHint);
   host.replaceChildren(root);
   mountFairy(fairyHost, { size: 48 });
 

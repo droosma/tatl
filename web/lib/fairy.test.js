@@ -74,10 +74,6 @@ test('celebrate under reduced motion sets the end state without the class', () =
   celebrate('saved', el);
   assert.equal(el.cls.size, 0);
   assert.equal(el.textContent, '✓ Saved');
-  const card = fakeEl();
-  celebrate('caught', card);
-  assert.equal(card.cls.size, 0);
-  assert.equal(card.dataset.caught, '');
 });
 
 import { burst } from './fairy.js';

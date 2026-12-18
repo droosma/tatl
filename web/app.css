@@ -217,8 +217,7 @@ button:disabled { opacity: .6; cursor: default; }
 .swipe .track::-webkit-scrollbar { display: none; }
 .swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
 .actions { flex: none; display: flex; gap: var(--s2); margin: 0 var(--s2); scroll-snap-align: end; }
-.del { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-control); color: var(--surface); }
-.del { background: var(--danger); }
+.del { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-control); color: var(--surface); background: var(--danger); }
 .del .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
   .swipe .track { position: relative; overflow: hidden; } /* the absolute .actions is clipped only when the track is its containing block */
@@ -303,17 +302,10 @@ button:disabled { opacity: .6; cursor: default; }
 .file .head > .fairy-host { float: left; margin-right: var(--s2); }
 /* --- celebrations: a class starts them, lib/fairy.js removes it on animationend --- */
 .file { position: relative; }
-.file.celebrate-caught { animation: celebrate-caught 1.5s ease-out 1; }
-.chip-fly { pointer-events: none; position: absolute; top: var(--s2); right: var(--s2); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px var(--s2); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-small, .8rem); animation: chip-fly .6s ease-in forwards; }
-.file.celebrate-caught .fairy { animation: catch-pop .5s ease-out .5s 1; }
 .spark { pointer-events: none; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--glow); opacity: 0; animation: spark .7s ease-out .5s 1 both; }
 .file .fairy-host { position: relative; }
 button.celebrate-saved { position: relative; overflow: hidden; animation: celebrate-saved .8s linear 1; }
 button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--glow); box-shadow: -10px 0 8px -2px rgb(255 214 107 / .8), -22px 0 10px -4px rgb(255 214 107 / .4); animation: zip .8s ease-in-out 1 both; }
-@keyframes celebrate-caught { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 14px 2px var(--glow); } }
-@keyframes chip-fly { to { transform: translate(-60%, 0) scale(.3); opacity: 0; } }
-@keyframes catch-pop { 50% { transform: scale(1.35) rotate(-10deg); } }
-@keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(26px); } }
 @keyframes zip { from { left: -14px; } to { left: 100%; } }
 @keyframes celebrate-saved { 0%, 100% { filter: none; } }
 /* --- reactions: hop (done), tug (needs you), droop (failed) --- */
@@ -340,6 +332,7 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes shimmer { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 @keyframes lean { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(2px) scale(1.12); } }
+@keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(26px); } }
 @keyframes sparkle { from { background-position: 0 0; } to { background-position: 100% 0; } }
 @keyframes wave { 0%, 100% { rotate: -6deg; } 50% { rotate: 6deg; } }
 @keyframes pulse { 50% { filter: drop-shadow(0 0 18px rgb(255 214 107 / 1)); } }
@@ -349,7 +342,7 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .fairy .wing-up, .fairy .wing-down { animation: none; }
-  .orb.needs-you, .status.droop #retry.pulse, .steps li.tick, button.tugged, .status .fairy-host.land, .status .fairy-host.shake, .status .fairy-host.perk, #state.glow, .file.celebrate-caught, .file.celebrate-caught .fairy, button.celebrate-saved, .chip-fly, .spark { animation: none; }
+  .orb.needs-you, .status.droop #retry.pulse, .steps li.tick, button.tugged, .spark, .status .fairy-host.land, .status .fairy-host.shake, .status .fairy-host.perk, #state.glow, button.celebrate-saved { animation: none; }
   button.celebrate-saved::before { display: none; }
   .status.needs-you .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
   .is-busy .fairy, .is-busy .steps li.now, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
@@ -404,7 +397,6 @@ progress { width: 100%; height: 8px; accent-color: var(--primary); }
 .slide { padding: var(--s3) 0; }
 .slide label { margin-top: 0; font-size: var(--fs-body); }
 .carousel { touch-action: pan-y; }
-.carousel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .dots { display: flex; gap: var(--s1); }
 .dot { width: 12px; height: 12px; border: 2px solid var(--border); border-radius: 50%; }
 .dot.done { background: var(--text); border-color: var(--text); }
@@ -415,14 +407,8 @@ progress { width: 100%; height: 8px; accent-color: var(--primary); }
 .excerpt-foot button:disabled { opacity: .4; }
 .excerpt-foot .pager { display: inline-flex; align-items: center; margin-left: auto; border: 1px solid var(--border); border-radius: 999px; }
 .pager .count { padding: 0 var(--s1); font-variant-numeric: tabular-nums; }
-.who-row { display: flex; align-items: center; gap: var(--s1); }
-.who-row select { flex: 1; min-width: 0; }
-.who-row .ask { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; color: var(--glow); }
-.who-row .ask.asking { animation: ask-pulse 2s ease-in-out infinite; }
 @keyframes ask-pulse { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .who-row .ask.asking { animation: none; } }
 .q-kind { display: inline-block; margin: var(--s2) 0 var(--s1); }
-.q-text { display: block; margin: 0 0 var(--s2); font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); }
 .q-why { margin: 0 0 var(--s3); }
 .ctx-box { max-height: 15rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--s2); border: 1px solid var(--hairline); border-radius: var(--r-control); background: var(--surface-2); }
 .snip + .snip { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px dashed var(--hairline); }
@@ -450,18 +436,11 @@ td:nth-child(2) { color: var(--muted); }
 td:nth-child(3) { color: var(--text); }
 #corrections summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); font-size: var(--fs-lead); font-weight: 600; cursor: pointer; }
 .mark { margin-left: var(--s2); padding: 0 var(--s2); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-xs); white-space: nowrap; }
-.edit-btn { width: var(--touch); height: var(--touch); padding: 0; border: 0; background: transparent; color: var(--muted); }
-.edit-cell { width: var(--touch); padding: 0; white-space: nowrap; }
 .play.voice { float: none; display: flex; width: 100%; height: 56px; gap: var(--s2); margin: 0 0 var(--s2); font-size: 1.1rem; }
-.edit-cell .play { float: none; margin: 0; }
 .edit-form { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .edit-form input { flex: 1 1 100%; min-width: 0; }
 .edit-msg { display: block; font-size: var(--fs-small); }
 .edit-msg.ok { color: var(--ok); }
-@media (hover: hover) and (pointer: fine) {
-  .edit-btn { opacity: 0; }
-  tr:is(:hover, :focus-within) .edit-btn { opacity: 1; }
-}
 
 /* --- settings --- */
 .current { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--surface-2); font-size: var(--fs-small); }
