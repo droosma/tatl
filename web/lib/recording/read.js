@@ -52,7 +52,9 @@ export const read = (ctx, { onProcessed } = {}) => {
   el.querySelector('.tabs').append(...tabs);
   const pick = (id, focus) => {
     el.dataset.tab = id;
-    for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b.dataset.tab === id ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
+    const stop = tabs.find((b) => b.dataset.tab === id) ?? tabs.find((b) => !b.hidden); // no tab chosen: the keyboard still reaches the bar
+    for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b === stop ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
+    el.querySelector('#panel-' + id)?.dispatchEvent(new Event('shown'));
   };
   tabs.forEach((b) => {
     b.addEventListener('click', () => pick(b.dataset.tab), { signal });
@@ -102,7 +104,9 @@ export const read = (ctx, { onProcessed } = {}) => {
     el.classList.toggle('flat', !done && !early);
     el.classList.toggle('early', early);
     tabs[0].hidden = early;
-    if (early && el.dataset.tab === 'said') pick('words');
+    // Before Done no tab is open until the owner chooses one: the questions and the status stay the first thing.
+    if (early && el.dataset.tab === 'said') pick('none');
+    if (done && el.dataset.tab === 'none') pick('said');
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);
     $('copyStatus').textContent = '';

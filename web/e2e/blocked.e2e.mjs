@@ -214,7 +214,7 @@ const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 
   });
   await page.route('**/api/recordings/t1/retry', (route) => { s.retries++; return route.fulfill({ status: 204 }); });
   await page.goto(`${base}/recording.html?id=t1`);
-  if (state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click();
+  await page.getByRole('tab', { name: 'Word for word' }).click(); // before Done too: the tab opens when chosen
   await page.locator('#lines .fix').waitFor();
   return { context, page, s };
 };
@@ -366,6 +366,7 @@ test('The tab shows before the recording is done, as soon as a transcript exists
   await page.getByRole('tab', { name: 'Word for word' }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'What was said', includeHidden: true }).count(), 1);
   assert.equal(await page.getByRole('tab', { name: 'What was said', includeHidden: true }).isHidden(), true);
+  await page.getByRole('tab', { name: 'Word for word' }).click();
   await page.getByText('Tatl is nice').waitFor();
   assert.equal(await page.locator('#nextFix').isHidden(), true);
   await context.close();
