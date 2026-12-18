@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/index.css"><link rel="stylesheet" href="/css/recording.css"><link rel="stylesheet" href="/css/who.css"><link rel="stylesheet" href="/css/questions.css"><link rel="stylesheet" href="/css/work.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/index.css"><link rel="stylesheet" href="/css/bulk.css"><link rel="stylesheet" href="/css/recording.css"><link rel="stylesheet" href="/css/who.css"><link rel="stylesheet" href="/css/questions.css"><link rel="stylesheet" href="/css/work.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body class="home">
 <header class="top">
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
@@ -50,6 +50,17 @@
   <p class="tattle">Nothing to tattle yet.</p>
   <p>Bring me a recording. I listen, then I tell you who said what.</p>
 </section>
+<section id="bulkBar" class="bulk-panel" aria-label="Selected recordings" hidden>
+  <div class="bulk-top"><strong id="bulkCount" role="status"></strong><button id="bulkAll" class="bulk-link" type="button"></button><button id="bulkDone" class="bulk-link" type="button">Clear</button></div>
+  <div class="bulk-acts" role="group" aria-label="Change the selected recordings">
+    <button id="bulkPeople" type="button" aria-expanded="false" aria-controls="bulkPart">People</button>
+    <button id="bulkTag" type="button" aria-expanded="false" aria-controls="bulkPart">Tag</button>
+    <button id="bulkProcessed" type="button">Processed</button>
+    <button id="bulkDownload" class="bulk-icon" type="button" aria-label="Download outputs" title="Download outputs"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></button>
+    <button id="bulkDelete" class="bulk-del" type="button" aria-expanded="false" aria-controls="bulkPart">Delete</button>
+  </div>
+  <div id="bulkPart" class="bulk-part" hidden></div>
+</section>
 </div>
 <section id="pane" class="pane" aria-labelledby="paneTitle">
   <div class="pane-head" id="paneHead">
@@ -61,22 +72,6 @@
   <p class="pane-empty tattle" id="paneEmpty">Pick a finished recording. I read it to you here.</p>
 </section>
 </div>
-<div id="bulkBar" class="bulk-bar" hidden>
-  <span id="bulkCount" role="status"></span>
-  <button id="bulkAll" type="button">All</button>
-  <button id="bulkDownload" type="button" aria-label="Download outputs" title="Download outputs">&#8595;<span class="bulk-text"> Download</span></button>
-  <button id="bulkAdd" type="button" class="primary">Add labels</button>
-  <button id="bulkDone" type="button">Clear</button>
-</div>
-<dialog id="bulkDialog" aria-labelledby="bulkTitle">
-  <form id="bulkForm" method="dialog">
-    <h2 id="bulkTitle">Add labels</h2>
-    <div id="bulk-tags-slot"></div>
-    <div id="bulk-attendees-slot"></div>
-    <p id="bulkAsk" class="bulk-ask" hidden>I will ask who is who in finished recordings with unknown speakers.</p>
-    <div class="bulk-actions"><button id="bulkCancel" type="button">Cancel</button><button id="bulkSubmit" type="submit" class="primary"></button></div>
-  </form>
-</dialog>
 <p id="user" class="meta"></p>
 <template id="fairy-tpl"><svg class="fairy" xmlns="http://www.w3.org/2000/svg" viewBox="16 -8 480 480" aria-hidden="true" focusable="false">
 <defs><radialGradient id="fairy-orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFFDF2"/><stop offset=".5" stop-color="#FFE9A6"/><stop offset="1" stop-color="#FFC43D"/></radialGradient><linearGradient id="fairy-wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F6F3FF"/><stop offset="1" stop-color="#B9B3F5"/></linearGradient></defs>

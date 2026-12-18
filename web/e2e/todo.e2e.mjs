@@ -100,7 +100,7 @@ test('a failed PATCH puts the row back and says so', async () => {
   await context.close();
 });
 
-test('icons select, Shift click selects a range, Add labels patches each, Escape and Clear empty it', async () => {
+test('icons select, Shift click selects a range, Tag patches each after the Undo time, Escape empties it', async () => {
   const { context, page } = await signedIn();
   const data = rows(); const patches = [];
   await wire(page, data, patches);
@@ -117,14 +117,14 @@ test('icons select, Shift click selects a range, Add labels patches each, Escape
   await page.getByRole('button', { name: 'Select Kozijnen oplevering' }).click({ modifiers: ['Shift'] });
   assert.equal(await page.locator('#bulkCount').innerText(), '3 selected');
   assert.equal(await page.locator('#bulkDone').innerText(), 'Clear');
-  await page.locator('#bulkAdd').click();
-  await page.locator('#bulk-tags-slot input').fill('x');
+  await page.locator('#bulkTag').click();
+  await page.getByRole('textbox', { name: 'New tag' }).fill('x');
   await page.keyboard.press('Enter');
-  await page.locator('#bulkSubmit').click();
-  await page.getByText('Added to 3 recordings.').waitFor();
+  await page.getByRole('button', { name: 'Tag 3 recordings with x' }).click();
+  await page.getByText('Tagged 3 recordings.').waitFor();
+  await page.locator('#bulkBar').waitFor({ state: 'hidden' }); // the selection is empty
+  for (let i = 0; i < 100 && patches.filter(([, b]) => b.tags).length < 3; i++) await new Promise((r) => setTimeout(r, 100)); // sent after the Undo time
   assert.equal(patches.filter(([, b]) => b.tags).length, 3);
-  await page.locator('#bulkDone').click();
-  await page.locator('#bulkBar').waitFor({ state: 'hidden' });
   await context.close();
 });
 
