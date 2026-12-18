@@ -1,0 +1,42 @@
+// Run: npm run e2e --prefix web. The list column and the work area never scroll sideways (#480).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, browser } from './harness.mjs';
+
+const LONG = 'A very long meeting title about the quarterly supply chain budget review with every department';
+const rows = () => Array.from({ length: 30 }, (_, i) => ({
+  id: `r${i}`, title: i % 3 ? `Meeting ${i}` : `${LONG} ${i}`, state: i === 1 ? 'Failed' : 'Done', uploadedAt: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}T10:05:00Z`, processedAt: null,
+  attendees: i % 2 ? ['Maximiliaan van der Westhuizen-Jansen', 'Bram'] : ['Mara'], tags: ['finance-and-planning-2027', 'weekly', 'x'],
+  artifacts: { raw: true, corrected: true, output: true }, locales: 'en-US',
+}));
+
+const fit = (page, sel) => page.locator(sel).evaluate((e) => [e.scrollWidth, e.clientWidth]);
+
+for (const [width, height] of [[1440, 900], [1024, 768]]) {
+  test(`the list column and the work area do not scroll sideways at ${width}x${height}`, async () => {
+    const context = await browser.newContext({ viewport: { width, height } });
+    const page = await context.newPage();
+    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    const data = rows();
+    await page.route('**/api/recordings', (route) => route.fulfill({ json: data }));
+    await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { ...data.find((r) => route.request().url().endsWith('/' + r.id)) } }));
+    await page.route('**/api/recordings/*/output-view', (route) => route.fulfill({ body: '<h3>Notes</h3><p>Go.</p>', contentType: 'text/html' }));
+    await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [] } }));
+    await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [] } }));
+    await page.goto(`${base}/`);
+    await page.locator('#recordings li').first().waitFor();
+    await page.locator('#pills').getByRole('button', { name: 'All', exact: true }).click();
+    await page.locator('#recordings li').nth(4).hover();
+    const [w, c] = await fit(page, '.home-list');
+    const wide = await page.locator('.home-list *').evaluateAll((els) => { const box = document.querySelector('.home-list').getBoundingClientRect(); return els.filter((e) => e.getBoundingClientRect().right > box.right + 0.5).slice(0, 5).map((e) => e.className || e.tagName); });
+    assert.equal(w, c, `hovered: list scrollWidth ${w} > ${c}; wide: ${wide}`);
+    await page.getByRole('button', { name: /^Select Meeting 2$/ }).click();
+    await page.locator('#bulkBar').waitFor();
+    await page.locator('#bulkPeople').click();
+    const [w2, c2] = await fit(page, '.home-list');
+    assert.equal(w2, c2, `selection mode: list scrollWidth ${w2} > ${c2}`);
+    const [pw, pc] = await fit(page, '#pane');
+    assert.equal(pw, pc, `pane scrollWidth ${pw} > ${pc}`);
+    await context.close();
+  });
+}

@@ -170,7 +170,7 @@ test('Start card opens the newest recording that needs you; with none the line i
   const calm = await signedIn();
   await wire(calm.page, rows().filter((r) => !r.state.startsWith('Awaiting')), []);
   await calm.page.goto(`${base}/`);
-  await calm.page.getByText('Nobody needs you. I have it from here.').waitFor();
+  await calm.page.getByText('You\'re all caught up. I\'ll take care of the rest.').waitFor();
   assert.equal(await calm.page.locator('#startCard').isHidden(), true);
   await calm.context.close();
 });
