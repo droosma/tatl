@@ -80,7 +80,9 @@ test('replace a key: the same PUT as today, and the field is empty after it', as
   const { context, page, calls } = await open();
   assert.equal(await page.textContent('#current'), 'https://ears.cognitiveservices.azure.com/ ••••1234');
   assert.equal(await page.locator('#form').isHidden(), true);
+  assert.equal(await page.locator('#speech .set-head img').evaluate((i) => i.complete && i.naturalWidth > 0 && i.width === 56), true, 'the card has its fairy');
   await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+  assert.equal(await page.locator('#speech').getByRole('button', { name: 'Cancel' }).count(), 1, 'one Cancel while the form is open');
   await page.fill('#key', 'abcdefghijklmnop1234');
   await page.locator('#form').getByRole('button', { name: 'Save' }).click();
   await page.locator('#status').getByText('Saved.').waitFor();

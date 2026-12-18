@@ -52,6 +52,9 @@
 .sheet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .sheet-actions .start { height: 52px; padding: 0 26px; border-radius: 26px; font-size: 1.0625rem; }
 .sheet-status { margin: 0; }
+.sheet-foot { display: flex; flex-direction: column; gap: var(--s3); }
+.pane .sheet-foot { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(-1 * var(--s2)); padding: var(--s3) var(--s2); background: var(--surface); border-top: 1px solid var(--hairline); }
+.sheet-status:empty { display: none; }
 .sheet-row .tattle { margin: 0; }
 .pane.sheet-open .pane-body { max-width: none; }
 .pane.sheet-open .pane-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the sheet has its own heading */

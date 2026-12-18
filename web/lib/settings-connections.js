@@ -24,9 +24,8 @@ function card(spec) {
     if (response.ok) { spec.cleared?.(); await refresh(); }
   }, 'danger');
   del.id = spec.del;
-  const cancel = btn('Cancel', () => open(false));
-  form.append(...spec.fields, h('div', { className: 'actions' }, h('button', { className: 'primary', type: 'submit', textContent: 'Save' }), del, cancel));
-  root.append(h('div', { className: 'set-head' }, h('div', {}, h('h2', { textContent: spec.title }), h('p', { className: 'tattle', textContent: spec.tattle })), toggle), row, warning, form, status);
+  form.append(...spec.fields, h('div', { className: 'actions' }, h('button', { className: 'primary', type: 'submit', textContent: 'Save' }), del)); // the head toggle is the one Cancel
+  root.append(h('div', { className: 'set-head' }, h('img', { src: spec.img, alt: '', width: 56, height: 56 }), h('div', {}, h('h2', { textContent: spec.title }), h('p', { className: 'tattle', textContent: spec.tattle })), toggle), row, warning, form, status);
 
   function open(on, focus = true) {
     form.hidden = !on;
@@ -41,7 +40,6 @@ function card(spec) {
     mark(row, r.ok);
     toggle.hidden = !r.set;
     del.hidden = !r.set;
-    cancel.hidden = !r.set;
     open(!r.set, false); // not set: the form is open at once
   }
   form.addEventListener('submit', async (event) => {
@@ -59,7 +57,7 @@ export function speechCard() {
   const key = h('input', { id: 'key', type: 'password', required: true, minLength: 16, maxLength: 128, pattern: '\\S+', autocomplete: 'off' });
   const text = (t) => ({ text: t, ok: false, set: false });
   return card({
-    id: 'speech', title: 'Azure Speech', tattle: 'My ears.', row: 'speechRow', current: 'current', form: 'form', status: 'status', del: 'delete',
+    id: 'speech', img: '/icons/fairy-listen.svg', title: 'Azure Speech', tattle: 'My ears.', row: 'speechRow', current: 'current', form: 'form', status: 'status', del: 'delete',
     api: '/api/settings/speech', confirmDelete: 'Delete the Speech connection and key?', fields: [field('endpoint', 'Endpoint', endpoint), field('key', 'Key', key)],
     cleared: () => { key.value = ''; },
     async load() {
@@ -81,7 +79,7 @@ export function speechCard() {
 export function claudeCard() {
   const token = h('input', { id: 'claude-token', type: 'password', minLength: 20, maxLength: 512, pattern: '\\S+', autocomplete: 'off' });
   return card({
-    id: 'claude', title: 'Claude', tattle: 'My voice.', row: 'claudeRow', current: 'claude-current', form: 'claude-form', status: 'claude-status', del: 'claude-delete', warning: 'claude-warning',
+    id: 'claude', img: '/icons/fairy-scribble.svg', title: 'Claude', tattle: 'My voice.', row: 'claudeRow', current: 'claude-current', form: 'claude-form', status: 'claude-status', del: 'claude-delete', warning: 'claude-warning',
     api: '/api/settings/claude', confirmDelete: 'Delete the Claude token?', fields: [field('claude-token', 'Token', token)],
     cleared: () => { token.value = ''; },
     async load() {
