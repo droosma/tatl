@@ -163,6 +163,54 @@ test('the Start card starts the walk, and Later closes the view', async () => {
   await context.close();
 });
 
+const looks = (page, selectors) => page.evaluate((list) => list.map((sel) => {
+  const node = document.querySelector(sel);
+  if (!node) return sel + ' missing';
+  const c = getComputedStyle(node);
+  return [sel, ...['listStyleType', 'marginTop', 'marginBottom', 'paddingLeft', 'fontSize', 'fontFamily', 'fontWeight', 'lineHeight'].map((k) => c[k])].join('|');
+}), selectors);
+
+test('the view looks the same in the work area as on recording.html', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  const parts = ['#steps', '#steps li', '#form', '#form p', '#form label', '#form input', '#recStatus', '#speakers .who-card', '#speakers .who-card ul', '#speakers .who-card h3', '#speakers .who-card button'];
+  const seen = {};
+  for (const [id, name] of [['w', 'Busy one'], ['a', 'Alpha call']]) {
+    await row(page, name).click();
+    await page.locator('#paneBody .rec-view #form').waitFor({ state: 'attached' });
+    if (id === 'a') await page.locator('#speakers .who-card').waitFor();
+    if (id === 'w') await page.locator('#steps:not([hidden])').waitFor();
+    await sleep(400);
+    seen[id] = await looks(page, parts);
+    const own = page;
+    await own.goto(`${base}/recording.html?id=${id}`);
+    await own.locator('#form').waitFor({ state: 'attached' });
+    if (id === 'w') await own.locator('#steps:not([hidden])').waitFor();
+    await sleep(400);
+    if (id === 'a') await own.locator('#speakers .who-card').waitFor();
+    const page2 = await looks(own, parts);
+    await page.goto(`${base}/`);
+    await page.locator('#recordings li').first().waitFor();
+    assert.deepEqual(seen[id].filter((l) => !l.includes('missing')), page2.filter((l) => !l.includes('missing')), `state ${id}`);
+  }
+  await context.close();
+});
+
+test('a click on the tick, the pick icon or the delete button of another row does not ask', async () => {
+  const { context, page } = await home({ width: 1440, height: 900 });
+  const asked = [];
+  page.on('dialog', (d) => { asked.push(d.message()); return d.dismiss(); });
+  await row(page, 'Bravo call').click();
+  await page.locator('.q-own input').fill('The finance team');
+  await page.getByRole('button', { name: /Mark Delta sync as/ }).click();
+  await page.getByRole('button', { name: 'Select Alpha call' }).click();
+  await page.getByRole('button', { name: 'Delete Echo sync' }).click({ force: true });
+  await sleep(300);
+  assert.deepEqual(asked, []);
+  assert.equal(await title(page), 'Bravo call');
+  assert.equal(await page.locator('.q-own input').inputValue(), 'The finance team');
+  await context.close();
+});
+
 for (const width of [1440, 1024]) {
   test(`the speakers card does not overflow in the work area at ${width} px`, async () => {
     const { context, page } = await home({ width, height: 900 });
@@ -221,4 +269,10 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   await sleep(900);
   await dark.page.screenshot({ path: `${dir}/work-working-1440-dark.png` });
   await dark.context.close();
+  const fixed = await home({ width: 1440, height: 900 }, { list: [rec('a', 'Supplier intro call', 'AwaitingSpeakers', '05'), rec('b', 'Planning check-in', 'AwaitingAnswers', '04'), rec('d1', 'Weekly sync', 'Done', '03')] });
+  await row(fixed.page, 'Supplier intro call').click();
+  await fixed.page.locator('#speakers .who-card').waitFor();
+  await sleep(500);
+  await fixed.page.screenshot({ path: `${dir}/work-names-clean-1440.png` });
+  await fixed.context.close();
 });
