@@ -171,3 +171,23 @@ test('a share from the recorder opens "Caught it" at 390 px', async () => {
   await shot(page, 'caught-it-390');
   await context.close();
 });
+
+test('switching the first shared person off for one file keeps the order of the chips', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 1000 } });
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', four);
+  await page.locator('#pane .sheet-row').nth(3).waitFor();
+  await addPeople(page, ['Mara', 'Bram']);
+  const row = page.locator('.sheet-row').nth(2);
+  const names = () => row.locator('.row-people button').allInnerTexts();
+  assert.deepEqual(await names(), ['Mara', 'Bram']);
+  await row.getByRole('button', { name: 'Mara' }).click();
+  assert.deepEqual(await names(), ['Mara', 'Bram']);
+  assert.equal(await row.getByRole('button', { name: 'Mara' }).getAttribute('aria-pressed'), 'false');
+  await shot(page, 'add-row-chips-1440');
+  await row.getByRole('button', { name: 'Mara' }).click();
+  assert.equal(await row.getByRole('button', { name: 'Mara' }).getAttribute('aria-pressed'), 'true');
+  await row.getByRole('button', { name: 'Mara' }).click();
+  await context.close();
+});
