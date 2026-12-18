@@ -45,7 +45,7 @@
   .who-name { flex-direction: row; gap: var(--s2); min-height: var(--touch); padding: 0 var(--s4); border-radius: 22px; font-size: var(--fs-body); }
 }
 
-/* The recording page column is 40rem: let this card break out of it, so the voices fit side by side. Nothing else moves. */
+/* The recording page column is 40rem: let this card break out of it, so the voices fit side by side. Nothing else moves. The work area on the home page is already wide: no break-out there. */
 @media (min-width: 700px) {
-  #speakers { position: relative; left: 50%; width: min(60rem, calc(100vw - 2 * var(--s4))); translate: -50% 0; }
+  body:not(.home) #speakers { position: relative; left: 50%; width: min(60rem, calc(100vw - 2 * var(--s4))); translate: -50% 0; }
 }

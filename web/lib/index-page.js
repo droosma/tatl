@@ -6,8 +6,10 @@ import { initProfileMenu, forgetKept, userKey } from '/lib/profile-menu.js';
 import { addToAll, keepShown } from '/lib/bulk.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
+import { mountRecording } from '/lib/recording-view.js';
 import { createReadingPane, isPlainClick, WIDE } from '/lib/reading-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
+import { nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
@@ -59,8 +61,8 @@ function rowFor(r, dateText = when(r)) {
   if (pane.id === r.id) a.setAttribute('aria-current', 'true');
   a.addEventListener('click', (e) => {
     if (!isPlainClick(e)) return;
-    // A Done row opens in the pane on a wide screen. Other clicks and other rows follow the link.
-    if (r.state === 'Done' && matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
+    // On a wide screen every row opens in the work area. Below it the row follows its link.
+    if (matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
     keepForNext(r);
   });
   const state = stateLine(r);
@@ -180,21 +182,68 @@ async function deleteRecording(record) {
   if (!res || (!res.ok && res.status !== 404)) { toast('Delete failed.'); return false; }
   await removeForRecording(record.id);
   records = records.filter((r) => r.id !== record.id);
-  if (pane.id === record.id) pane.clear();
+  if (pane.id === record.id) closeWork();
   render();
   toast(`Deleted "${record.title}".`);
   return true;
 }
 
 const pane = createReadingPane(
-  { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), download: $('paneDownload'), copy: $('paneCopy'), body: $('paneBody') },
+  { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), download: $('paneDownload'), copy: $('paneCopy'), next: $('paneNext'), body: $('paneBody') },
   { onChange: (id) => { syncUrl(); markCurrent(id); } },
 );
-function openInPane(record, focus) {
-  const done = pane.show(record, when(record));
+// The work area shows the output of a finished recording, and the recording view in every other state.
+let view = null;
+const unmountView = () => { view?.unmount(); view = null; };
+let hostLive;
+const subscribers = new Set();
+const liveHost = { isOpen: () => hostLive?.isOpen() ?? false, subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
+let told = false;
+// false when the owner keeps typed text that is not saved. The owner decides.
+const mayLeave = () => !view?.dirty() || confirm(LOSE_TEXT);
+function openInPane(record, focus, { force = false } = {}) {
+  if (!force && pane.id === record.id && (record.state === 'Done') === pane.output) return Promise.resolve();
+  if (pane.id !== record.id && !mayLeave()) return Promise.resolve();
+  told = false;
+  unmountView();
+  if (record.state === 'Done') {
+    const done = pane.show(record, when(record));
+    if (focus) $('paneTitle').focus();
+    return done;
+  }
+  const shown = pane.show(record, when(record), { output: false });
+  view = mountRecording($('paneBody'), {
+    id: record.id,
+    live: liveHost,
+    onTitle: (title, at) => { $('paneTitle').textContent = title; $('paneDate').textContent = at; },
+    onDeleted: () => { closeWork(); reload(); },
+    onSaved: () => walkOn(record),
+    onLater: () => { if (mayLeave()) closeWork(); },
+  });
   if (focus) $('paneTitle').focus();
-  return done;
+  return shown;
 }
+function closeWork() {
+  unmountView();
+  pane.clear();
+}
+// After a save the next recording that needs the owner opens. Nobody else needs the owner: the saved one stays and shows its progress.
+function walkOn(saved) {
+  const next = nextNeeding(records, saved.id);
+  toast(thanks(next));
+  if (next) openInPane(next, true, { force: true });
+}
+$('paneNext').addEventListener('click', async () => {
+  const record = records.find((r) => r.id === pane.id);
+  if (!record) return;
+  const next = nextFinished(applyQuery(records, query), record.id);
+  const saving = setProcessed(record, true);
+  if (next) { openInPane(next, true); return; }
+  closeWork();
+  told = true;
+  $('paneEmpty').textContent = ALL_TOLD;
+  await saving;
+});
 function markCurrent(id) {
   for (const a of $('recordings').querySelectorAll('a.row')) {
     if (a.closest('li').dataset.id === id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
@@ -208,10 +257,12 @@ function syncUrl() {
 }
 let restoreOpen = new URLSearchParams(location.search).get('open');
 // Escape empties the pane and gives the focus back to its row.
+$('paneOpen').addEventListener('click', (e) => { if (isPlainClick(e) && !mayLeave()) e.preventDefault(); });
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !pane.id || selected.size || $('bulkDialog').open) return;
+  if (e.key !== 'Escape' || !pane.id || selected.size || $('bulkDialog').open || e.target.closest?.('input, textarea, select')) return;
+  if (!mayLeave()) return;
   const id = pane.id;
-  pane.clear();
+  closeWork();
   $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] a.row`)?.focus();
 });
 
@@ -321,9 +372,10 @@ function renderNeeds() {
   $('calmLine').hidden = records.length === 0 || !!card;
   if (card) { $('startText').textContent = card.text; $('startSub').textContent = card.sub; }
 }
-$('start').addEventListener('click', () => {
+$('startWalk').addEventListener('click', () => {
   const record = records.find((r) => r.id === needsOrder(records)[0]);
   if (!record) return;
+  if (matchMedia(WIDE).matches) { openInPane(record, true); return; }
   keepForNext(record);
   location.href = '/recording.html?id=' + encodeURIComponent(record.id);
 });
@@ -351,7 +403,7 @@ function render() {
   if (active) { const badge = el('span', 'badge', String(active)); badge.setAttribute('aria-label', `${active} on`); $('filterButton').append(badge); }
   for (const b of $('pills').children) b.setAttribute('aria-pressed', String(b.dataset.pill === pillOf(query)));
   if ($('q').value.trim() !== query.text) $('q').value = query.text; // a reload or a clear sets the box; typing keeps its spaces
-  $('paneEmpty').textContent = records.length > 0 && records.every(isProcessed) ? 'All told. Nothing left to read.' : 'Pick a finished recording. I read it to you here.';
+  $('paneEmpty').textContent = told || (records.length > 0 && records.every(isProcessed)) ? 'All told. Nothing left to read.' : 'Pick a finished recording. I read it to you here.';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
 }
 // Draw again when the local date changes, so Today moves to This week without a reload.
@@ -416,10 +468,10 @@ async function loadList() {
   if (!list?.ok) { $('loadError').hidden = false; return false; }
   $('loadError').hidden = true;
   records = await list.json();
-  if (pane.id && !records.some((r) => r.id === pane.id)) pane.clear(); // deleted elsewhere
+  if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
   if (restoreOpen) {
-    const record = records.find((r) => r.id === restoreOpen && r.state === 'Done');
+    const record = records.find((r) => r.id === restoreOpen);
     restoreOpen = null;
     if (record && matchMedia(WIDE).matches) openInPane(record, false);
   }
@@ -446,12 +498,14 @@ navigator.serviceWorker?.addEventListener('message', (event) => { if (event.data
 
 async function onLive(m) {
   if (m.type !== 'state') return;
+  for (const fn of subscribers) fn(m); // the open recording view reads its own state
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
     if (m.state === 'Done') known.processedAt = null; // a run again gives a new output
     render();
-    if (known.id === pane.id) { if (m.state === 'Done') pane.refresh(); else pane.clear(); }
+    // The output shows for Done, the recording view for every other state.
+    if (known.id === pane.id) { if (m.state === 'Done' && pane.output) pane.refresh(); else openInPane(known, false); }
   } else {
     await reload();
   }
@@ -473,7 +527,7 @@ fetch('/.auth/me').then(async (response) => {
     $('add').hidden = false;
     restoreKept(); // after the parts above the list have their size, so the scroll position is the one that was kept
     reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
-    connectLive(onLive, { onOpen: reload });
+    hostLive = connectLive(onLive, { onOpen: reload });
   }
 });
 

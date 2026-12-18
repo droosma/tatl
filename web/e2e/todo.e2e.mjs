@@ -164,8 +164,8 @@ test('Start card opens the newest recording that needs you; with none the line i
   assert.equal(await page.locator('.start-card img').evaluate((e) => getComputedStyle(e).pointerEvents), 'none');
   assert.deepEqual(await page.locator('#recordings .meta-text.tone-attn').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Tell me who is who']);
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.waitForURL('**/recording.html?id=n2');
-  await page.goto(`${base}/`); // fresh page, no needs
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Questions here'); // #451: on a wide screen Start opens the work area
+  assert.equal(new URL(page.url()).searchParams.get('open'), 'n2');
   await context.close();
   const calm = await signedIn();
   await wire(calm.page, rows().filter((r) => !r.state.startsWith('Awaiting')), []);

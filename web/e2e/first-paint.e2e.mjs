@@ -104,7 +104,7 @@ test('a 404 shows its message and a 401 goes to sign-in', async () => {
   const { page, context } = await open('d1');
   await page.route('**/api/recordings/gone', (route) => route.fulfill({ status: 404, json: {} }));
   await page.goto(base + '/recording.html?id=gone');
-  await page.locator('#status', { hasText: /\S/ }).waitFor();
+  await page.locator('#recStatus', { hasText: /\S/ }).waitFor();
   await page.unroute('**/.auth/me');
   await page.route('**/.auth/me', (route) => route.fulfill({ status: 401, body: '' }));
   await page.route('**/.auth/login/**', (route) => route.fulfill({ body: 'login' }));

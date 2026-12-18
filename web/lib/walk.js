@@ -1,0 +1,16 @@
+// Pure rules of the walk through the list. No DOM.
+import { needsOrder } from './list-filter.js';
+
+/** The next recording that needs the owner, without the one just saved (its state in the list may be old). Or null. */
+export const nextNeeding = (records, savedId) => records.find((r) => r.id === needsOrder(records.filter((x) => x.id !== savedId))[0]) ?? null;
+
+/** The next finished, unprocessed recording of `shown` after `currentId`, then the ones before it. Or null. */
+export function nextFinished(shown, currentId) {
+  const open = (r) => r.state === 'Done' && !r.processedAt && r.id !== currentId;
+  const at = shown.findIndex((r) => r.id === currentId);
+  return shown.slice(at + 1).find(open) ?? shown.slice(0, Math.max(at, 0)).find(open) ?? null;
+}
+
+export const thanks = (next) => (next ? `Thank you. I write it up now. Next: ${next.title}.` : 'Thank you. I write it up now.');
+export const ALL_TOLD = 'All told. Nothing left to read.';
+export const LOSE_TEXT = 'You typed something that is not saved. Leave it?';

@@ -19,7 +19,7 @@ const MARKUP = `<div class="rec-details">
   <p class="tip" id="tip-locales" popover>Auto-detect lets Azure pick the language from the list. Pick one language when you know it.</p>
   <div class="actions"><button class="primary" type="submit">Save</button></div>
 </form>
-<p id="status" role="status"></p>
+<p id="recStatus" role="status"></p>
 <section id="remove" class="card" hidden>
   <div class="actions"><button id="deleteRecording" class="danger" type="button">Delete recording</button></div>
   <div id="confirmDelete" hidden>

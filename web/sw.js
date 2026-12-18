@@ -19,6 +19,8 @@ export const SHELL_FILES = [
   '/app.css',
   '/css/recording.css',
   '/css/who.css',
+  '/css/work.css',
+  '/lib/walk.js',
   '/lib/wave.js',
   '/css/questions.css',
   '/manifest.webmanifest',

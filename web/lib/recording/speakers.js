@@ -200,7 +200,7 @@ export const speakers = (ctx) => {
     try {
       const res = await sendJson(path, body);
       status().textContent = res.ok ? '' : 'The names were not saved. Try again.';
-      if (res.ok) { celebrate('saved', $('saveNames')); speakerData = null; await ctx.poll(); }
+      if (res.ok) { celebrate('saved', $('saveNames')); speakerData = null; await ctx.poll(); ctx.saved(); }
     } catch {
       status().textContent = 'The names were not saved. Try again.';
     } finally {
@@ -215,11 +215,12 @@ export const speakers = (ctx) => {
   $('backLabel').addEventListener('click', () => goTo(active - 1, { focus: true }), { signal });
   $('saveNames').addEventListener('click', () => send('', namesPayload(choice)), { signal });
   $('skipNames').addEventListener('click', () => send('/skip'), { signal });
+  $('laterLink').addEventListener('click', (e) => { if (ctx.onLater) { e.preventDefault(); ctx.onLater(); } }, { signal });
   swipeable($('labelList'), (d) => goTo(active + d), signal);
   document.addEventListener('keydown', (e) => {
     if (!speakerData || el.hidden || !(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.closest?.('#speakers'))) return;
     e.preventDefault();
     confirmHere();
   }, { signal });
-  return { el, update, destroy() {} };
+  return { el, update, destroy() {}, dirty: () => !el.hidden && !!speakerData && Object.keys(setByYou).length > 0 };
 };

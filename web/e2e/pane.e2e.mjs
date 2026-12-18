@@ -45,14 +45,15 @@ test('a click shows the output, marks the row and keeps the choice in the URL ac
   await context.close();
 });
 
-test('Ctrl click opens the recording page in a new tab and a Queued row goes to its page', async () => {
+test('Ctrl click opens the recording page in a new tab and a Queued row opens in the work area', async () => {
   const { context, page } = await open({ width: 1440, height: 900 });
   const popup = context.waitForEvent('page');
   await page.getByRole('link', { name: /Weekly sync/ }).click({ modifiers: ['Control'] });
   assert.match((await popup).url(), /recording\.html\?id=d1/);
   assert.equal(await page.locator('#paneTitle').innerText(), '');
-  await page.getByRole('link', { name: /Waiting one/ }).click();
-  await page.waitForURL(/recording\.html\?id=q1/);
+  await page.getByRole('link', { name: /Waiting one/ }).click(); // #451: every state opens in the work area
+  await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Waiting one');
+  assert.equal(new URL(page.url()).pathname, '/');
   await context.close();
 });
 

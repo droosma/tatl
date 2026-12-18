@@ -10,7 +10,7 @@ const enc = encodeURIComponent;
  */
 export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onChange = () => {} } = {}) {
   let current = null;
-  let seq = 0;
+  let seq = 0, output = true;
 
   async function load(id) {
     const mine = ++seq;
@@ -22,8 +22,11 @@ export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onCh
     if (res?.status === 404) clear();
   }
 
-  function show(record, whenText) {
+  // output false: the work area shows the recording view; the caller fills the body, and Copy and Download hide.
+  function show(record, whenText, { output: wantOutput = true } = {}) {
     current = record.id;
+    output = wantOutput;
+    for (const b of [els.copy, els.download, els.next]) if (b) b.hidden = !output;
     els.root.dataset.open = 'true';
     els.title.textContent = record.title;
     els.date.textContent = whenText;
@@ -31,10 +34,11 @@ export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onCh
     els.download.href = `/api/recordings/${enc(record.id)}/artifacts/output.md`;
     els.body.textContent = '';
     onChange(current);
+    if (!output) { seq++; return Promise.resolve(); }
     return load(record.id);
   }
 
-  function refresh() { return current ? load(current) : undefined; }
+  function refresh() { return current && output ? load(current) : undefined; }
 
   function clear() {
     seq++;
@@ -52,7 +56,7 @@ export function createReadingPane(els, { fetchImpl = (...a) => fetch(...a), onCh
     setTimeout(() => { els.copy.textContent = 'Copy'; }, 2000);
   });
 
-  return { show, refresh, clear, get id() { return current; } };
+  return { show, refresh, clear, get id() { return current; }, get output() { return output; } };
 }
 
 /** A plain left click. Ctrl, Cmd, Shift, Alt and middle click keep the browser's own link behavior. */
