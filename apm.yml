@@ -4,6 +4,7 @@ description: APM project for tatl
 author: Developer
 targets:
   - claude
+  - agent-skills
 dependencies:
   apm:
     - Xebia/xms-factory

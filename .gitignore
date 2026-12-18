@@ -6,6 +6,7 @@ CLAUDE.local.md
 # APM package output (apm install). Generated, do not commit.
 /apm_modules/
 /.agents/skills/
+factory.local.toml
 /.claude/agents/
 /.claude/skills/
 /.github/agents/
