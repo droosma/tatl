@@ -299,7 +299,7 @@ test('People: a comma makes a chip; Take Peter off sends a PATCH for the two tha
   assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), '');
   await page.getByText('On the selected recordings').waitFor();
   await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).innerText(), 'Peter 2');
+  assert.match(await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).innerText(), /^Peter 2\s*×$/);
   await shot(page, 'selection-comma-1440');
   await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).click();
   await page.locator('#status').getByRole('button', { name: 'Undo' }).click();
