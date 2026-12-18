@@ -59,6 +59,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     toast: (text) => { $('recStatus').textContent = text; },
     saved: () => { if (!unmounted) onSaved(); },
     onLater,
+    changePeople: () => { sections.read.showDetails(); sections.details.focusAttendees(); },
     poll: () => poll(),
     apply: (r, o) => apply(r, o),
     deleted: (title) => { if (!unmounted) onDeleted({ title }); },
