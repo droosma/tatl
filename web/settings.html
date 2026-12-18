@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/settings.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body hidden>
 <header class="top">
   <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
@@ -9,45 +9,7 @@
 </header>
 <a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
 <h1>Settings</h1>
-<section class="card">
-  <h2>Azure Speech</h2>
-  <p class="tattle">My ears.</p>
-  <p class="current" id="speechRow"><span class="orb" hidden><span class="glyph" aria-hidden="true"></span></span><span id="current">Loading…</span></p>
-  <form id="form">
-    <p><label for="endpoint">Endpoint</label><input id="endpoint" type="url" required placeholder="https://name.cognitiveservices.azure.com/"></p>
-    <p><label for="key">Key</label><input id="key" type="password" required minlength="16" maxlength="128" pattern="\S+" autocomplete="off"></p>
-    <div class="actions"><button class="primary" type="submit">Save</button><button class="danger" type="button" id="delete">Delete</button></div>
-  </form>
-  <p id="status" role="status"></p>
-</section>
-<section class="card">
-  <h2>Claude Code</h2>
-  <p class="tattle">My voice.</p>
-  <p class="current" id="claudeRow"><span class="orb" hidden><span class="glyph" aria-hidden="true"></span></span><span id="claude-current">Loading…</span></p>
-  <p id="claude-warning" role="alert"></p>
-  <form id="claude-form">
-    <p><label for="claude-token">Token</label><input id="claude-token" type="password" minlength="20" maxlength="512" pattern="\S+" autocomplete="off"></p>
-    <div class="actions"><button class="primary" type="submit">Save</button><button class="danger" type="button" id="claude-delete">Delete</button></div>
-  </form>
-  <p id="claude-status" role="status"></p>
-</section>
-<section class="card">
-  <h2>Pipeline steps</h2>
-  <p class="tattle">My chores.</p>
-  <div id="steps"></div>
-  <p id="steps-status" role="status"></p>
-  <datalist id="model-suggestions"><option value="haiku"><option value="sonnet"><option value="opus"></datalist>
-</section>
-<section class="card">
-  <h2>Attendees and tags</h2>
-  <p class="tattle">My names.</p>
-  <div id="labels"></div>
-</section>
-<section class="card">
-  <h2>Output types</h2>
-  <p class="tattle">My shapes.</p>
-  <p><a href="/types.html">Manage output types</a></p>
-</section>
+<div class="set-grid" id="cards"></div>
 <script type="module" src="/lib/settings-boot.js"></script>
 </body>
 </html>
