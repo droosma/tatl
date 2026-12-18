@@ -1,4 +1,5 @@
-// Run: npm run e2e --prefix web. The list column and the work area never scroll sideways (#480).
+// Run: npm run e2e --prefix web. The list column and the work area never scroll sideways (#480),
+// and the row orbs sit right of the column edge so overflow-x: hidden clips nothing (#487).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser } from './harness.mjs';
@@ -27,6 +28,13 @@ for (const [width, height] of [[1440, 900], [1024, 768]]) {
     await page.locator('#recordings li').first().waitFor();
     await page.locator('#pills').getByRole('button', { name: 'All', exact: true }).click();
     await page.locator('#recordings li').nth(4).hover();
+    // #487: every orb, with its 4 px ring, is at or right of the left edge of the list column.
+    const bleed = await page.locator('.rowx .pick').evaluateAll((els) => {
+      const box = document.querySelector('.home-list').getBoundingClientRect();
+      return els.map((e) => +(e.getBoundingClientRect().left - box.left).toFixed(2));
+    });
+    assert.ok(bleed.length > 0, 'no row orbs found');
+    assert.ok(bleed.every((d) => d >= 3.5), `orb left edge, less its 4 px ring, bleeds left of the column: ${bleed.slice(0, 5)}`);
     const [w, c] = await fit(page, '.home-list');
     const wide = await page.locator('.home-list *').evaluateAll((els) => { const box = document.querySelector('.home-list').getBoundingClientRect(); return els.filter((e) => e.getBoundingClientRect().right > box.right + 0.5).slice(0, 5).map((e) => e.className || e.tagName); });
     assert.equal(w, c, `hovered: list scrollWidth ${w} > ${c}; wide: ${wide}`);

@@ -53,9 +53,12 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
   body.home { padding-inline: 28px; box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); padding-bottom: var(--s2); }
   .home-list { overflow-y: auto; overflow-x: hidden; } /* guard: nothing may scroll sideways */
-  /* .day-head bleeds 16 px past the column on the right; the page padding hides that on a phone, the column does not. */
-  .home-list .day-head { margin-right: 0; padding-right: 0; }
-  .home-list .rows { margin-right: 0; } /* same for the 8 px bleed of .rows */
+  /* #480 stopped the RIGHT bleed; the LEFT bleed clipped the orb ring, so both sides are gone now (#487).
+     The trail line and the day dot move with the orbs so they keep running through the orb centres. */
+  .home-list .day-head { margin: 0; padding-right: 0; }
+  .home-list .rows { margin: 0; } /* no 8 px bleed of .rows on either side */
+  .home-list .group::before { left: 27px; } /* the orb centre moved 8 px right: the trail follows */
+  .home-list .day-head::before { left: 21px; } /* the day dot keeps the orb centre (was calc(var(--s4) + 13px) with the -16 px margin) */
   .pane { display: block; min-height: 0; overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
   .pane-head, .pane-body { display: none; }
   .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
