@@ -305,8 +305,7 @@ test('People: a comma makes a chip; Take Peter off sends a PATCH for the two tha
   await page.locator('#status').getByRole('button', { name: 'Undo' }).click();
   await sleep(1000);
   assert.equal(calls.length, 0, 'Undo: nothing is sent');
-  await select(page, 'Alpha', 'Beta', 'Gamma');
-  await page.locator('#bulkPeople').click();
+  await page.locator('#bulkPeople').click(); // Undo keeps the two rows selected
   await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).click();
   await until(() => patches(calls).length === 2);
   const byId = Object.fromEntries(patches(calls).map(([, id, body]) => [id, body]));
