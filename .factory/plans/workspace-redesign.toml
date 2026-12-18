@@ -1,0 +1,1069 @@
+# Owner request of 2026-12-17: build the approved redesign (docs/design/redesign, artifact "Tatl redesign"). "this looks excellent implement it all"
+
+[[slice]]
+key = "workspace"
+type = "feat"
+scope = "web"
+title = "One workspace: everything opens next to the list"
+priority = "p1"
+body = """
+### Capability and user flow
+The owner opens Tatl and sees what is left to do. He presses Start and names voices, answers questions and reads outputs, one recording after the other, without leaving the list. He adds many files in one sheet. On his phone the same steps fit one hand.
+
+### Context and background
+The owner approved a clickable design on 2026-12-17 and asked to build all of it. Today only finished recordings open next to the list. All other states open another page, and each speaker and question is a separate slide.
+
+### Design and constraints
+The approved design is in `docs/design/redesign/` of the main checkout. The tokens, the fairy, the voice rules and the IP rule of DESIGN.md stay. Every function of v0.1.25 keeps a place. Vanilla JS, no new web dependency, the CSP stays `default-src 'self'`.
+
+### Out of scope
+Recognising voices (#420), joining recordings from the list (#421), and colors or fonts outside the tokens of today.
+
+### Slice acceptance criteria
+- [ ] From 1024 px every recording opens next to the list, in every state.
+- [ ] After a save the next recording that needs the owner opens by itself.
+- [ ] Every function of v0.1.25 still exists.
+- [ ] The slice audit is complete, with its findings fixed or tracked.
+"""
+
+[[slice.task]]
+key = "ws-view"
+title = "Make the recording page a view that mounts in any element"
+type = "refactor"
+scope = "web"
+priority = "p1"
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+`recording-page.js` finds its elements with `document.getElementById` and starts at import, so it can exist once, on `recording.html`. The workspace needs the same content next to the list, and it changes the recording without a page load.
+
+- Turn it into a view: mount it in an element for one recording id, and unmount it completely.
+- Split the 787 lines into one module per section: status, speakers, questions, files, corrections and details. Each following task of this slice replaces one of these modules.
+- `recording.html` mounts the view on the full page and looks and works exactly as it does now, with the fast first paint of #431.
+- No visible change in this task.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+Every state of a recording can open next to the list, and later tasks can change one section without a conflict with the others.
+
+### Program design
+```js
+// web/lib/recording-view.js
+export function mountRecording(root, { id, localId, onState, onDeleted, onTitle }) // -> { refresh(), unmount() }
+// web/lib/recording/<section>.js
+export const section = (ctx) => ({ el, update(recording), destroy() }) // ctx: url, get, poll, live, player, toast, signal
+```
+- Markup comes from a `<template>` in a shared HTML file or from DOM code. Choose one, and use it for all sections. No `innerHTML` with recording data.
+- `unmount` stops the poll timer, the audio, the fairy flight and its interval, the observers and all document listeners. Use one `AbortController` for listeners and fetches.
+- A late answer of an unmounted view changes nothing.
+- One live connection per page: the view takes it from its host page when there is one.
+- `location.href = '/'` after a delete moves to `onDeleted`.
+
+### Test plan
+Unit and e2e:
+- Mount A, unmount, mount B in the same element: only B is in the DOM, no request for A follows, and no timer of A is left.
+- Unmount while the first answer is on its way: no error and no change.
+- Unmount while a voice sample plays: the audio stops.
+- The complete existing e2e suite passes with no changed assertion.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Refactor without a visible change: a light and a dark screenshot of `recording.html` in AwaitingSpeakers and Done before and after, as text that says they are equal, is enough. Proof images are not needed.
+'''
+acceptance = [
+  "The recording content mounts in any element and unmounts without a leftover timer, request, listener or sound",
+  "recording.html looks and works as before",
+  "Each section is a module of its own",
+]
+
+[[slice.task]]
+key = "ws-shell"
+title = "Show the list and a work area side by side, with search in the top bar"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`, `Phone.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The frame of the new home page.
+
+- Top bar: the brand, a search field "Find a title, a person or a tag", the upload progress, "Add recordings", and the profile menu. The profile menu keeps its content.
+- Below it, from 1024 px: the list column of about 400 px at the left, and the work area in the rest. The work area is the reading pane of today with the new look (radius 24 px, padding, title of 32 px). It still shows only finished recordings in this task.
+- The fixed filter panel at the left goes away. Four pills stand above the list: Open, Needs you, Processed, All. A "More filters" button opens the panel of today (status, period, tags, attendees, sort) as a drawer at every width. Its badge shows how many filters are on.
+- "Open" is the new default: everything that is not processed.
+- The search filters while the owner types, on title, attendees and tags, without case. It works together with the pills and the filters.
+- Buttons, inputs and pills get the round shapes of the design on all pages, through the shared styles in `app.css`. This task owns `app.css` for that.
+- Below 1024 px there is one column: search, pills and list, as in `Phone.dc.html`.
+- When everything in Open is processed, the work area says: "All told. Nothing left to read." Before a choice it keeps its present line.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The list gets the space that the filter panel took, and the owner finds a recording by typing.
+
+### Program design
+- URL: no `status` means Open. The pill All writes `status=all`. `status=needs`, `status=processed` and all other values of today keep working, so old links do not break. The search writes `q=<text>`. Use `history.replaceState` as now.
+- `list-filter.js` stays the only place for filter rules: add `open`, `all` and the text match there, with unit tests.
+- Keep the date groups as decided (Today, This week, Last week, ...). The design shows "Yesterday" only as an example.
+- Keep what #429 does in the pane: `?open=<id>`, Escape, the focus rules, Ctrl click.
+- `WIDE` changes from 1280 px to 1024 px in the one place where it is defined.
+- `DESIGN.md`: change the list filter section (owner, 2026-12-17).
+
+### Test plan
+Unit, on `list-filter.js`: Open hides processed rows and shows failed ones; a text matches a title, an attendee and a tag, with accents and capitals; an old URL gives the same rows as before.
+Web e2e:
+- Type a name: only matching rows stay, and a reload keeps the text.
+- Each pill gives the right rows. More filters plus a pill work together.
+- 1440, 1024, 1023 and 390 px: no horizontal scroll, and the work area is there from 1024 px.
+- A finished recording opens in the work area, as before.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. The home page at 1440 px, light, with a finished recording open.
+2. The same in dark mode.
+3. The home page at 390 px in dark mode.
+4. The More filters drawer at 1440 px.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "From 1024 px the page has the list and one large work area, with no fixed filter panel",
+  "Search finds recordings by title, person and tag",
+  "Open is the default and hides processed recordings",
+  "All filters and sort orders of today still work, also from an old link",
+]
+
+[[slice.task]]
+key = "q-options"
+title = "Give each clarification question ready answers"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+body = '''
+### What to build
+Claude writes each clarification question. Let it also write two or three short answers that the owner can choose.
+
+- A question block gets one optional line after `Lines:`: `Options: Northfold | Norvold`.
+- 2 or 3 options, at most about 6 words each, in the language of the transcript, each a complete answer. Only answers that the transcript supports. No "I don't know" and no "other": the page adds those.
+- When the model gives no good options, the line is absent, and the question works as now.
+- `GET /questions` returns `options` (an empty list when absent).
+- An answer stays free text: a chosen option goes through the same `POST /answers`. Nothing changes in `answers.json` or Finalize.
+
+Out of scope: the page (task "Answer questions with one press"), and new options for drafts that already exist.
+
+### Value
+Most questions have two possible answers that Claude already knows. The owner types them now, often on a phone.
+
+### Program design
+- Prompts: the question block in `output-base.md` and in `OutputPrompts.Audit`. Change both in the same way.
+- Parser: `OutputText` reads the line, trims the options, drops empty and equal ones, and cuts to 3. An unknown or broken line never breaks the question.
+- The final output must not contain the `Options:` line. Check the code that removes the question section and the code that gives a raw item to Finalize.
+- **Important:** a prompt change must not make finished recordings outdated, and must not write them again. The same for drafts that wait for answers. So `OutputStep.PromptVersion` stays 2, because it is part of `ComputeFingerprint`. Say why in one comment, and prove it with a test.
+- Equal-question rule of #438: compare a question without its options, so an answered question does not return because its options differ.
+- Extend the live test (`Backend=Claude`) with the new line. It does not run in CI.
+
+### Test plan
+.NET:
+- A block with 2 options, with 5, with empty parts, with equal parts and without the line.
+- `Options` in a block of each kind: MATERIAL, TERM and IDENTITY.
+- A draft with options and one answer -> the final output has no `Options:` and has the answer.
+- A finished recording from before this change -> not outdated, no Claude call.
+- A kept pair of #438 with the same question and other options -> the question is dropped.
+- `GET /questions` for an old draft -> `options: []`.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+No user-facing output in this task: the page comes later. Put one `GET /questions` answer with options in the PR as text, with invented content.
+'''
+acceptance = [
+  "New questions have two or three ready answers when the transcript supports them",
+  "Old drafts and questions without options work as before",
+  "No finished recording becomes outdated or is written again by this change",
+  "The options never appear in the final output",
+]
+
+[[slice.task]]
+key = "line-clips"
+title = "Play any line of a transcript"
+type = "feat"
+scope = "host"
+priority = "p1"
+body = '''
+### What to build
+The clip request (#390) has the purposes `speakers` and `corrections`. Add the purpose `transcript`, so a page can play any transcript line in any state that has the audio and the transcript.
+
+- The same two endpoints, the same cut (one line, 1 s of padding), the same tenant checks and the same answers (200, 202, 404, 409, 422).
+- Allowed in `AwaitingSpeakers`, `AwaitingAnswers` and `Done`, and in every other state with `audio.wav` and the transcription response.
+- These clips are a cache. Keep at most the 50 newest per recording, and delete the older ones when a new one is made.
+- A run again that makes a new transcript removes them, because the line numbers can change. Deleting the recording removes them.
+
+### Value
+The owner can hear what was said at a question and in the transcript of a finished recording.
+
+### Program design
+- `ClipKeys`: add the purpose and its prefix. `ClipHandler` does the rest. No new table.
+- The corrections clips go away when a recording reaches `Done`, as now. The transcript clips stay.
+- One recording can get many presses in a short time: a second request for the same line is a no-op, as now.
+- `DESIGN.md`: one row in the artifact table.
+
+### Test plan
+.NET:
+- `Done`, a valid line -> 202, then 200 with `audio/wav` and `no-store`.
+- Another tenant -> 404. A line outside the transcript -> the same answer as the other purposes. No audio -> 409.
+- 51 clips -> 50 are left, and the oldest is gone.
+- A new transcript -> no old clip is left. Transcript clips survive Finalize.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+No user-facing output in this task. Put the answers of one request in the PR as text.
+'''
+acceptance = [
+  "Any transcript line of a finished recording can be played",
+  "The clips cannot fill the disk and never outlive their transcript",
+  "Another tenant can never get a clip",
+]
+
+[[slice.task]]
+key = "type-try"
+title = "Try an output type on a finished recording without changing it"
+type = "feat"
+scope = "host"
+priority = "p1"
+body = '''
+### What to build
+The owner changes the text of an output type and cannot see the effect before a real recording uses it.
+
+- A request makes a trial output: the text of a finished recording, written with the given type text. The result is shown and is never stored as the output of the recording.
+- The recording keeps its output, its state, its answers and its mark "Processed".
+- One trial at a time per owner. A new trial replaces the old result.
+- It uses the owner's Claude token and the model of the Output step, and only starts on a press.
+- The trial makes the draft. It skips the audit call and the questions, so it is faster and cheaper. The answer says so: `trial: true`.
+
+Out of scope: the page (task "Settings in the new look"), and a trial on more than one recording.
+
+### Value
+The owner can shape an output in minutes, without writing a real recording again.
+
+### Program design
+```
+POST /api/types/try   { "recordingId": "<guid>|null", "instructions": "..." }
+202 { "recordingId": "...", "title": "..." }   null = the newest finished recording
+400 empty or too long text (same limit as saving a type) | 404 unknown or other tenant | 409 not finished, or no token
+GET /api/types/try
+200 { "state": "working" | "ready" | "failed", "title": "...", "html": "<fragment>", "reason": "..." }
+404 no trial
+```
+- A new side request kind `type-try` with its own handler. It never queues a pipeline job and never changes the recording state, as decided for side requests.
+- Reuse the stored fact ledgers of the recording when they are valid, so only the draft call is needed.
+- Store the instructions and the result as artifacts with a prefix of their own under that recording (`trial.*`). Deleting the recording deletes them. No code that looks for the output may find them.
+- The HTML comes from the same safe renderer as `output-view`.
+- Remove the question section from the trial text.
+- A usage limit and a rejected token give `failed` with the same reason codes as the pipeline.
+- If a table must change: take the next free migration number. The kind is a text column, so this is not expected.
+
+### Test plan
+.NET with a fake Claude:
+- A trial -> 202, then `ready`. `output.md`, `output.state.json`, the step records, the state and the mark of the recording are the same bytes as before.
+- Valid ledgers -> one Claude call.
+- A second trial replaces the first.
+- Another tenant -> 404, for the POST and for the result. A recording that is not finished -> 409.
+- A hostile text in the result -> no active HTML.
+- Usage limit -> `failed` with the reason. The recording is still Done.
+- The recording is deleted during the trial -> no crash and no file left.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+No user-facing output in this task. Put one request and its result in the PR as text, with invented content.
+'''
+acceptance = [
+  "A trial shows what a type text gives for a finished recording",
+  "The recording itself does not change in any way",
+  "A trial starts only on a press and makes one Claude call when the facts are already stored",
+]
+
+[[slice.task]]
+key = "ws-list"
+title = "Make the list a to-do list with a tick, direct selection and a Start card"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-shell"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`, `Phone.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+- Each finished row has a round tick at the right, always visible. A press marks the recording as processed, the row leaves the Open list, and a toast says "<title> is processed." with Undo. In Processed and All the tick is filled, and a press removes the mark.
+- The round icon at the left of a row selects the row. There is no Select button and no selection mode any more. Shift click selects a range.
+- With a selection, the bar of today shows the count and its actions ("Add labels", "Download", "All"), plus "Clear". A selected row has a soft background. Escape clears the selection. The task "Change several recordings from one panel" replaces this bar, so do not restyle it here.
+- Each row shows its tags as small outlined labels after the date and people: at most two, then "+2" for the rest. A long text is cut before the tags are. (Owner, 2026-12-17.)
+- The delete button keeps its hover, focus and swipe behavior and its question. The check button next to it goes away, because the tick replaces it.
+- A card above the list says how many recordings need the owner, with the fairy and a Start button: "2 recordings need you. One after the other, in one go." It replaces the small needs-you button. Start opens the newest of them. With none, the line is "Nobody needs you. I have it from here."
+- A row that needs the owner says what it needs in the amber tone: "Tell me who is who", "I have 3 questions" or, without a count in the list data, "I have questions", "Choose a type", and the fitting words for the other states of the `needs` group. A working row says what Tatl does.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner works through recordings and marks them by hand. The list now shows what is left, and a mark takes one press.
+
+### Program design
+- Use the existing PATCH `{"processed": ...}`, `bulk.js` and the bulk endpoints. No host change.
+- Undo sends the opposite PATCH for exactly the changed ids.
+- A failed PATCH puts the row back and says so.
+- `needsOrder` in `list-filter.js` gives the order of Start.
+- The selection follows the rules of #414: it survives a redraw, and hidden rows leave it.
+- In this task Start opens the recording page. The task "Open every recording in the work area" changes the target.
+
+### Test plan
+Web e2e:
+- Tick a row in Open: it leaves the list. Undo puts it back, and the server has no mark.
+- A failed PATCH: the row returns with an error toast.
+- Select two rows with the icons, Shift click a third, add a label to all: three PATCH calls, as now.
+- A row with no tag, with two tags and with five tags ("+3"), at 400 px and at 390 px, with a long title: nothing overlaps.
+- Start opens the newest recording that needs the owner. Without one, the card shows the calm line.
+- Delete with hover, with the keyboard and with a swipe still works and still asks.
+- 390 px: row, tick and icon have targets of at least 44 px.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. The list at 1440 px with the card, ticks and a row of each kind, light.
+2. A selection with the bar, dark.
+3. The list at 390 px.
+4. A GIF: tick, toast, Undo.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "One press on the tick marks a recording as processed and takes it out of the Open list, with Undo",
+  "Rows are selected with their icon, without a separate mode",
+  "A card says how many recordings need the owner and starts with the newest",
+  "Each row shows its tags, at most two and a count for the rest",
+  "Label, download, delete and select all still work",
+]
+
+[[slice.task]]
+key = "ws-bulk"
+title = "Change several recordings from one panel: people, tags, processed and delete"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocks = ["#458", "#459"]
+blocked_by = ["ws-list"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Bulk.dc.html`, with its source in `Main.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The owner added this to the design on 2026-12-17: the screen "Several selected".
+
+- With one or more rows selected, a panel stays at the bottom of the list column, also while the list scrolls. On a phone it stays at the bottom of the screen. It replaces the bar and the "Add labels" dialog.
+- First line: "3 selected", "Select all 6" (all rows that the list shows now, hidden when all are selected) and "Clear".
+- Actions: People, Tag, Processed, Download (an icon with a label for screen readers) and, apart at the right in red, Delete. People, Tag and Delete open their part inside the panel. Only one is open at a time, and a second press closes it.
+- **People:** "Who was there? I add them to every selected recording." Chips of the people, then one button that says what it does: "Add Mara to 3 recordings" or "Add 2 people to 3 recordings".
+- **Tag:** "Pick a tag, or make a new one." Chips of the tags, a field "New tag" with Add (a new tag is chosen at once), then "Tag 3 recordings with finance" or "... with 2 tags".
+- **Processed:** marks the finished recordings of the selection. The toast says how many: "2 recordings processed." With none: "None of these are finished yet.", and the selection stays.
+- **Delete:** asks in the panel: "Delete these 3 recordings? The audio, the transcript and the write-up go too." with "Delete 3" and "Keep them". For one recording: "Delete this recording?", "Delete it", "Keep it".
+- After People, Tag, Processed or Delete the selection is empty and a toast says what happened, with **Undo**. Undo brings back the old values and the selection.
+
+Functions of today that keep a place:
+- A name that Tatl does not know yet can be typed in People too, in the same way as a new tag.
+- With many names or tags: the most used ones show first, and the field also filters. Nothing is removed from a recording, only added.
+- The line "I will ask who is who in finished recordings with unknown speakers." shows in People under the same condition as now.
+- After a partial failure only the failed recordings stay selected, and the toast says how many failed.
+- Download gives one file or a zip of at most 100, and says how many have no output yet.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner adds ten recordings at once. He can now label, file and remove them in a few presses, and take back a mistake.
+
+### Program design
+- People, Tag and Delete wait for the toast: nothing is sent while Undo is possible (6 seconds), and the list already shows the result. So Undo never has to stop a run or bring back deleted files. One small module does this for all three: `defer({ apply, send, revert })`.
+- A new action, leaving the page (`pagehide`, with `keepalive`) or closing the toast sends what waits. If that request does not arrive, the recording stays: say nothing false. The next load shows the real state.
+- A reload or a live message during those 6 seconds may not bring a waiting delete back into the list.
+- A focus or the pointer on the toast stops its clock, so a keyboard user can reach Undo.
+- Processed sends at once, as a tick does. Undo sends the opposite for exactly the changed ids.
+- Deleting uses `DELETE /api/recordings/{id}` per id, at most 3 at the same time, and `removeForRecording` of the outbox. A 404 counts as deleted. An open recording that is deleted leaves the work area.
+- Use `addToAll` in `bulk.js` for people and tags, and `/speakers-unknown` for the line. No host change.
+- The danger colors are `--danger` and `--danger-bg` of `app.css`.
+
+### Test plan
+Unit, on `defer`: send after the time; Undo -> never sent; a second action sends the first; the clock stops and goes on.
+Web e2e:
+- Select three, People, two names, Add: the toast, then after the time three PATCH calls with the names added to the old ones.
+- The same with Undo: no request at all, and the three rows are selected again.
+- A new tag: typed, chosen, added. A tag that exists in other letters is not made twice.
+- Delete two with one open in the work area: the question, the rows go, the work area is empty, and after the time two DELETE calls. With Undo: none, and the rows are back.
+- Leave the page 1 second after Delete: the requests still go out.
+- One of three deletes fails: that row returns, selected, and the toast says so.
+- Processed with two finished and one working recording. Processed with none finished.
+- Select all with a filter on: only the shown rows.
+- Keyboard only: select, tag, Undo. The focus goes to a sensible place after the panel closes.
+- 1440, 1024, 390 and 360 px: the panel covers no row that cannot be scrolled into view.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. Three selected with Tag open at 1440 px, light.
+2. The delete question, dark.
+3. People open at 390 px.
+4. A GIF: tag three recordings, the toast, Undo.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "People, tags, the processed mark and delete work on all selected recordings from one panel",
+  "Delete always asks first",
+  "Each change can be undone, and an undone delete never removed anything",
+  "Select all takes only the recordings that the list shows",
+  "New names and new tags can be typed, and all functions of the old bar and dialog are still there",
+]
+
+[[slice.task]]
+key = "ws-who"
+title = "Show all voices together and play the next one after a choice"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-view"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`WhoIsWho.dc.html`, `NightWho.dc.html`, `PhoneWho.dc.html`, all from `Main.dc.html` and `Phone.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The section for `AwaitingSpeakers`.
+
+- From 700 px of view width: one card per `Guest-N` label, side by side, all visible. Each card has a large play button, a wave of the sample, one quote, and one chip per attendee. Below that width: one voice at a time, with the large play button in the middle and the names at the bottom in two columns, as in `PhoneWho.dc.html`, with progress dots, Back and Later.
+- A press on a name chooses it, stops the sound, and goes to the next voice without a choice. Its sample plays at once. After the last voice the Save button gets the focus and nothing plays.
+- The first sample does not play by itself: a browser blocks that, and the owner may be in a meeting.
+- Claude's proposal is already chosen when the view opens, as now, with "I think" at the name and the reason under it. A press on it confirms it. So the owner can also press Save at once.
+- The last chip is "Someone else" (`NOT_ATTENDEE`).
+- "Other parts" in the card shows the excerpts of today with their context, previous, next and More, and a play button per line. "Ask Claude again" stays in the card.
+- Save says how many names it saves. "Go on without names" is the Skip of today.
+- Ctrl+Enter confirms the present voice and goes on, and saves on the last one.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner recognises a voice in a second. Now each speaker costs a play, a select box, a choice and Next.
+
+### Program design
+- Use `GET /speakers`, `/speakers/excerpts`, `/ask`, `/skip` and the save of today. No host change.
+- `suggestChoices` and `namesPayload` stay the rules for the result.
+- The wave: read the peaks from the bytes of the WAV that `clip-player.js` already fetches (16 kHz, mono, 16 bit), in one pure function with a test. Before the sample is loaded the wave is a flat row. No dependency.
+- One player: a new sound stops the old one (#439).
+- A recording without a `sample` (older data) shows the quote and no large button. When clips are not available (409) all play buttons hide, as now.
+- Two labels can have the same name: one person can have two labels.
+
+### Test plan
+Unit: peaks of a small WAV; the next voice without a choice; the last one gives none.
+Web e2e:
+- Press play on 1, choose a name: the sound of 1 is paused, the sample of 2 plays, and card 2 is marked.
+- Save at once sends the same names as today's page with the same data.
+- "Someone else" sends null. "Go on without names" calls skip.
+- The reason, Ask Claude again and Other parts work.
+- A failed save keeps all choices.
+- Keyboard only: all voices named and saved.
+- 1440 px in the work area, 820 px, 390 px and 360 px.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. Three voices at 1440 px, light.
+2. The same in dark mode.
+3. One voice at 390 px, dark.
+4. A GIF at 1440 px: choose a name, the next card becomes active.
+Say in the text which tests prove the sound, because an image has none.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "All voices are visible together on a wide screen, and one at a time on a phone",
+  "A choice stops the sound and plays the next voice",
+  "Claude's proposals, reasons, other excerpts and Ask again are still there",
+  "The owner can name all speakers with the keyboard only",
+]
+
+[[slice.task]]
+key = "ws-open-all"
+title = "Open every recording in the work area and go on to the next one"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-view", "ws-list"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`, `WhoIsWho.dc.html`, `Questions.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+- From 1024 px a click on any row opens it in the work area, whatever its state: finished, waiting for names, waiting for answers, waiting for a type, working, blocked or failed. The page does not navigate. Below 1024 px a row opens `recording.html`, as now.
+- The work area shows the recording view of task "Make the recording page a view".
+- After the owner saves names or answers, or chooses a type, the next recording that needs the owner opens by itself. The toast says: "Thank you. I write it up now. Next: <title>." When nobody needs the owner, the saved recording stays open and shows its progress.
+- The Start card starts this walk.
+- "Processed, next one" at a finished recording marks it and opens the next finished recording that is not processed. The last one gives "All told. Nothing left to read."
+- A row with text that the owner typed and did not save: ask before the view closes. Typed answers and names may not get lost with one wrong click.
+- An "Open on its own page" action stays in the view, and Ctrl, Cmd, Shift and middle click work as now.
+- On a phone the walk is the same: after a save, `recording.html` opens the next recording that needs the owner, and "Later" goes to the list.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner said that the display does not really work yet, because most recordings still open on another page. Now he never leaves the list.
+
+### Program design
+- `mountRecording` and `unmount` on each change. `?open=<id>` works for every state.
+- The fragment of `output-view` stays the only model text that goes into `innerHTML`.
+- The next recording comes from `needsOrder`, without the recording that was just saved, also when its state in the list is not updated yet.
+- A live message for the open recording updates the view and keeps a typed text, the focus and the scroll position.
+- A recording that another tab deleted empties the work area.
+
+### Test plan
+Web e2e at 1440 px:
+- One click test for each state: the view is in the work area and the address has `open`. A reload shows it again.
+- Save the names of A with B waiting: B is open, and the toast names it. The focus is on the title of B.
+- Save the last one: it stays open and shows the progress.
+- Type an answer, click another row: a question comes first. Cancel keeps the text.
+- Fast clicks on three rows: only the last one is there.
+- "Processed, next one" goes through two finished recordings and ends in the empty state.
+At 1023 and 390 px: a row opens `recording.html`, and after a save the next one opens.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. A recording that waits for names, in the work area at 1440 px.
+2. A working recording in the work area, dark.
+3. A failed recording in the work area.
+4. A GIF: save names, the next recording opens.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "From 1024 px every recording opens next to the list, in every state",
+  "After a save the next recording that needs the owner opens by itself",
+  "Processed, next one goes through the finished recordings",
+  "Typed text is never lost without a question",
+]
+
+[[slice.task]]
+key = "ws-questions"
+title = "Answer questions with one press"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-view", "q-options", "line-clips"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Questions.dc.html`, with its source in `Main.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The section for `AwaitingAnswers`.
+
+- All questions stand in one column. One is open, the others are one line with their answer at the right. A press on a line opens it again.
+- The open question shows: the question, why Claude asks, the transcript lines around it with a play button, the ready answers as chips, "I don't know", and a text field "Or say it in your own words".
+- A press on a chip answers the question and opens the next one without an answer. Enter in the text field does the same.
+- "More around" of today stays for the transcript lines.
+- The title counts down: "3 questions for you", "One question left", "That is all I wanted to know". The line about kept answers stays.
+- "Write the final version" is always possible. The text next to it says how many questions stay open. It replaces "Skip all": with no answer it does the same.
+- A question without ready answers shows "I don't know" and the text field.
+- On a phone the same column works with one open question, and the Write button stays at the bottom of the page.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner answers a question with one press and sees all of them at once.
+
+### Program design
+- `GET /questions` with `options` of the task "Give each clarification question ready answers", and `POST /answers` of today.
+- "I don't know" sends `unknown`, which keeps the question open in the output, as decided. No answer sends null.
+- Play uses the clip endpoint with the purpose `transcript` of the task "Play any line of a transcript". Until that exists or when it gives 409, the button is hidden.
+- The kind of a question (`kindLabel`) stays visible as small text.
+- A live update may not close the open question or clear a text.
+
+### Test plan
+Web e2e:
+- Three questions, two with options: press a chip, the next one opens; type an answer and press Enter; leave one. The POST has the option text, the typed text and null.
+- "I don't know" sends `unknown`.
+- Change an answer that was given.
+- No answer at all and Write -> the same result as Skip all today.
+- A failed POST keeps all answers.
+- An old draft without `why` and without `options`.
+- Keyboard only, from the first question to Write.
+- 1440, 820, 390 and 360 px.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. Three questions at 1440 px with one open, light.
+2. The same in dark mode with one answered.
+3. The page at 390 px.
+4. A GIF: a press on an answer opens the next question.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "A ready answer takes one press and opens the next question",
+  "The owner can always type an own answer, say I don't know, or leave a question open",
+  "The transcript part of a question is visible and can be played",
+  "Kept answers and old drafts work as before",
+]
+
+[[slice.task]]
+key = "ws-read"
+title = "Read a finished recording with everything beside it"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-open-all", "line-clips"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`, `PhoneRead.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The view of a finished recording.
+
+- Head: title (32 px), date and people, "Copy" and "Processed, next one".
+- Tabs: "What was said" (the output as formatted text, from `output-view`), "Word for word" (the transcript: a later task; until then it has the corrections table of today) and "Details".
+- Beside the text, below it on a narrow view: "Who spoke" with one row per named speaker and a play button that plays one clear line of that person, "Change who is who" (the match again button of today, with the same conditions), the tags, and "Take it with you" with the downloads of today: web page, Markdown, transcript with names, corrected and raw.
+- "Web page" makes the HTML page when it does not exist yet, shows that it is being made, and downloads it when it is ready, as now. The button says that it takes a moment.
+- The notices of today stay above the text: the output is outdated with "Write it again", the type was deleted, the HTML page failed.
+- "Details" has the form of today: title, date, type, people, tags, language, and Delete with its question. Details is reachable in every state of a recording, not only in Done.
+- On a phone: the text first, and a fixed bar at the bottom with Copy and Processed, as in `PhoneRead.dc.html`.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner reads, copies and files a recording in one place.
+
+### Program design
+- `output-view` is the only text that goes into `innerHTML`. Reuse the fetch and the sequence guard of `reading-pane.js`, then remove that file when nothing uses it.
+- The voice of a person: the first line of that speaker with at least 8 words, through the clip purpose `transcript`. Without clips the play button is hidden and the name stays.
+- The read width is about 660 px at 17 px text.
+- "Processed, next one" uses the callback of the host page. On a phone it marks and goes to the list.
+
+### Test plan
+Web e2e:
+- A finished recording shows the formatted text, and each download has the same address as today.
+- The outdated notice appears after a correction, and "Write it again" starts the run with its question.
+- Make the web page: wait state, then the download.
+- Change a title and people in Details: saved, and the head and the list row follow.
+- Change who is who shows under the same conditions as today.
+- Details and Delete are there in a working and in a failed recording.
+- Play of a speaker stops another sound.
+- 1440, 1024, 820, 390 and 360 px: no horizontal scroll, also with a wide table in the output.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. A finished recording at 1440 px, light.
+2. The same in dark mode.
+3. Details at 1440 px.
+4. The page at 390 px with the bar at the bottom.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "The output, the people, the tags and all downloads are together in one view",
+  "Copy and Processed, next one are always in reach, also on a phone",
+  "Details and Delete are available in every state",
+  "All notices and actions of today's page are still there",
+]
+
+[[slice.task]]
+key = "ws-progress"
+title = "Show the work in progress, and what went wrong, in the new look"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-open-all"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Main.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The view of a recording that is not finished and asks no names or answers.
+
+- Working: the fairy large in the middle, her line, "You can leave. I call you when I need you.", and five named steps: Listen, Write it down, Correct, Who is who, Write it up. Done steps are blue, the present one is gold.
+- The `writingLine` of an output type still shows while Tatl writes.
+- Waiting for a type: the types as chips, and Start. With one type it is chosen already.
+- Blocked or failed: the fairy droops as now, one plain sentence with the cause, and the actions of today: Retry with its question, Accept anyway, or the link to Settings. Errors stay plain, without the fairy's voice.
+- Uploading: the progress of the file.
+- The flights and reactions of the fairy stay: the hop at Done, the tug when Tatl needs the owner, the shake at a failure. She stays inside the view and above nothing that the owner can press.
+- What exists already can be read during the work: the tab "Word for word" when there is a transcript, and the files.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner sees in one look what happens and if he must do something.
+
+### Program design
+- Keep `viewModel`, `stateView`, `pose` and `reaction` in `status.js` as the only place for states and words. Map the states to the five names there, with a test that covers every state.
+- Use the `fairy.js` and `flight.js` modules of today.
+- The step names are text, so a screen reader reads them: "Step 2 of 5, Write it down".
+
+### Test plan
+Unit: every `RecordingState` gives a step, a name and a tone.
+Web e2e:
+- One test per state with its line, its steps and its buttons.
+- Retry asks first where it does today. Accept anyway works. The Settings link shows for a missing token.
+- A live change from working to AwaitingSpeakers swaps the view without a reload.
+- Nothing lies above a button: check with `elementFromPoint` on every button of each state.
+- Reduced motion: nothing moves.
+- 1440 and 390 px.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. A working recording at 1440 px, light.
+2. A blocked recording, dark.
+3. A failed recording at 390 px.
+4. The choice of a type with three types.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "Five named steps show where the recording is",
+  "Every blocked and failed state names the cause and the action",
+  "The fairy never covers a button",
+  "The owner can read what already exists while Tatl works",
+]
+
+[[slice.task]]
+key = "ws-add"
+title = "Add many recordings in one sheet"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-open-all"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Uploads.dc.html`, with its source in `Main.dc.html`, and `PhoneAdd.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+One sheet for all files of an upload, in place of one card per file.
+
+- "Add recordings" opens the file picker. Then the sheet opens: from 1024 px in the work area next to the list, below that on `add.html`. Dropping files anywhere on the home page does the same. More files can be added to an open sheet.
+- "For all four": people, tags, and the output type. One choice fills every recording. With one output type it is chosen already.
+- Per file: the title (editable in place), the file name and size, its people as chips where a press switches one off or on for this file, the progress and Retry. "More" opens date, language, type and tags of this file.
+- A choice for one file wins over the choice for all, also when the choice for all changes later.
+- "Start all" saves everything. The button works while files still upload: a file starts when it is in. The owner can leave the sheet, and the progress stays in the top bar. A press on it opens the sheet again.
+- "Join into one recording" stays, as a small switch under the list when there are 2 or more files, with the order of the parts as now. It is off by default.
+- One file: the same sheet without the part for all. A share from the phone's recorder opens "Caught it" (`PhoneAdd.dc.html`): the progress, "What was it?", "Who was there?" and Start.
+- The people chips show the names that the owner used most, plus a field to type another name.
+- A file that the owner does nothing with starts after 10 minutes, as now.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+The owner uploads ten files at once and types the same attendees ten times.
+
+### Program design
+- The outbox, the tus upload, the background sync, the join rules (#336, #337) and the confirm call stay as they are. This task changes the page code: `add-page.js`, `add-run.js`, `add.html` and `upload-bar.js`.
+- The merge of "for all" and "this file" is one pure function: `resolve(shared, own)` -> the PATCH body, with tests.
+- Everything that the owner typed survives a reload, through the metadata in the outbox, as now.
+- Do not send a field that the owner did not touch.
+- Accept only the audio types of today when files are dropped. Say which files were refused.
+
+### Test plan
+Unit: `resolve` with shared only, own only, own wins, a shared person switched off for one file, and an empty choice.
+Web e2e:
+- Four files, two shared people, one person off for file 2, Start all: four PATCH calls with the right people.
+- Start all while two files still upload: both start when they are in.
+- Reload in the middle: titles and people are still there.
+- A failed upload shows Retry and does not stop the others.
+- Join with three files works as now. The order can be changed.
+- Drop two audio files and one PDF on the home page: two rows, and the PDF is named in a message.
+- A share from the service worker opens "Caught it" at 390 px.
+- Offline, then online: the uploads go on.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. Four files at 1440 px with people for all, light.
+2. The same in dark mode with one exception.
+3. "Caught it" at 390 px.
+4. The sheet with four files at 390 px.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "One choice of people, tags and type fills all new recordings, and each file can differ",
+  "Start all works while files still upload",
+  "Files can be dropped on the home page",
+  "Join, share from the phone, retry and offline upload still work",
+]
+
+[[slice.task]]
+key = "ws-transcript"
+title = "Read the transcript with the corrections in the text"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-read"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`WordForWord.dc.html`, with its source in `Main.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+The tab "Word for word".
+
+- It shows the best transcript there is (named, else corrected, else raw) as lines: a play button, the speaker, and the text. Lines of the same speaker in a row show the name once.
+- The corrected words are underlined with dots. A press shows what Tatl heard, with "Put it back" and "Change it". "Change it" opens a text field for the line, as the pencil does today.
+- A place that Claude was not sure about ("Not fixed") has a different underline and shows "I heard ..., maybe ...". The owner can type the right text there.
+- The owner's own changes can be undone, as now.
+- A line above the text says how many corrections there are and has a button that jumps to the next one. The gaps notice of today stays.
+- The line that plays has a soft gold background. Pressing play on another line stops the first.
+- While Tatl works on the recording the edits are off, with the line of today.
+- The corrections table goes away.
+- The tab is also there before the recording is done, as soon as a transcript exists.
+- A field "Find in this transcript" marks and counts the matches.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+Corrections are judged in their context and by ear, not in a table with loose lines.
+
+### Program design
+- Data: `GET /corrections` and the transcript artifact of today. No host change.
+- Which words changed: compare the words of `before` and `after` of a line and mark the changed range. One pure function with tests. The whole line is marked when most of it changed.
+- A transcript can have several thousand lines. Build the lines in parts or use `content-visibility: auto`, so the tab opens in less than 300 ms with 3000 lines on the CI machine. Finding text must still reach all lines.
+- `textContent` only. Edit requests, the saved message and the outdated notice as now.
+
+### Test plan
+Unit: the changed words for a replaced, an added, a removed and a completely different text, with punctuation and Dutch accents.
+Web e2e:
+- Press an underlined word: the heard text. Put it back -> the same request as "Use original" today, and the outdated notice shows.
+- Change it -> the same request as the pencil today. Escape closes without a request.
+- A doubt with a typed text -> saved and shown as the owner's own.
+- Play line 2, then line 5: only 5 plays.
+- 3000 lines: the tab opens within the limit, and Find reaches the last line.
+- The page at 390 px, and keyboard only.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. The tab at 1440 px with one correction open, light.
+2. The same in dark mode.
+3. A place that is not fixed, with the field open.
+4. The tab at 390 px.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "Corrections are visible in the text, and each can be put back or changed in place",
+  "Places that Claude was not sure about can be fixed in the text",
+  "Every line can be played",
+  "A very long transcript opens fast",
+]
+
+[[slice.task]]
+key = "ws-settings"
+title = "Settings in the new look, with a trial for output types"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-shell", "type-try"]
+body = '''
+### What to build
+The approved design is in the main checkout next to your worktree: `../../tatl/docs/design/redesign/` (`Settings.dc.html`). Open the source: the sizes, spacing, words and interactions are exact there. It uses invented data.
+
+One page in two columns of cards, one column on a phone. `types.html` becomes a part of it, and its old address goes to that part.
+
+- **Azure Speech** ("My ears.") and **Claude** ("My voice."): the state in one line with the facts of today (endpoint and last 4 characters of the key; last 4 characters and the expiry date of the token), and "Replace". Replace opens the form. Delete with its question is inside the form. A connection that is not set opens its form at once. The warning for a token that expires soon stays. Do not claim that a connection works: Tatl does not test it.
+- **How carefully I work**: each step of today with its switch where it has one, and three choices for the model: Quick (haiku), Careful (sonnet), Thorough (opus). "Other" opens the text field of today for any model name. A model outside the three shows as "Other: <name>". A press saves at once and says so.
+- **People** and **Tags**: the values as chips with their count. A press on one chip opens Rename and Remove. Two chosen chips give "Make <second> the same person as <first>" (for tags: "Make ... the same tag as ..."), with the number of recordings that change, and a question first. The filter field stays for long lists.
+- **What I write**: one part per output type with its name, its line while writing, its text, and the actions of today: add, copy, delete and save. "Try it" writes the last finished recording with the text in the field, also when it is not saved. The result opens below the field with the line: "A trial with <title>. The recording did not change." A selection lets the owner choose another finished recording.
+
+Rules for every task of this slice:
+- Nothing that works today may disappear. When the design does not show an existing function, it keeps a place, as this task says.
+- Keep the tokens of `app.css` (light and dark), system fonts, the Content-Security-Policy (`default-src 'self'`: no style attributes in HTML, set dynamic sizes through CSSOM) and `textContent` for all text from a model, a transcript or the owner.
+- Touch targets are at least 44 px. Text contrast is at least 4.5:1. Motion stops with `prefers-reduced-motion`. The keyboard reaches everything.
+- The fairy never blocks a control (`pointer-events: none`).
+- Put new styles in a CSS file of the view (`web/css/<view>.css`), not in `app.css`, and new e2e tests in a file of the view (`web/e2e/<view>.e2e.mjs`). Other tasks run at the same time. Add new files to `SHELL_FILES` in `sw.js`.
+- Change an old test only when this task changes the behavior that it checks. Say so in the PR.
+- Every merge must leave the app fully usable, because a fix can be released between tasks.
+- Rebase on main, never merge main into the branch: the factory merges with a rebase.
+
+### Value
+Settings are readable without knowledge of model names, and an output type can be tried before it is used.
+
+### Program design
+- The endpoints of today for speech, claude, steps, attendees, tags and types. Merging is the rename of today to a name that exists.
+- The trial: `POST` and `GET /api/types/try` of the task "Try an output type". Poll with the rules of `pollDelay`. Leaving the page does not stop it, and the result is there when the owner comes back.
+- Split `settings-page.js` into one module per card.
+- The result is the second place where server HTML goes into `innerHTML`. It comes from the same renderer. Share the code that does it.
+- A key or a token never goes into the URL, the console or the storage of the browser.
+
+### Test plan
+Web e2e:
+- Replace a key: the same PUT as today, and the field is empty after it. A rejected key keeps the form open with the message.
+- Choose Thorough: one PUT with `opus`. A custom model shows as Other and stays when nothing is pressed.
+- Switch a step off and on.
+- Merge two people: the question has the count, then one rename call. Cancel sends nothing.
+- Rename and remove one tag.
+- Add, copy, change and delete a type. A type in use gives the message of today.
+- Try a text that is not saved: wait, then the result. A failure shows the reason. The saved type has not changed.
+- `types.html` goes to the new part.
+- 1440 and 390 px, light and dark, keyboard only.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names and text only:
+1. The page at 1440 px, light.
+2. The same in dark mode.
+3. A trial result under an output type.
+4. The page at 390 px.
+View each image before the upload and compare it with the design. Do not add an image and remove it later: the merge check refuses that history.
+'''
+acceptance = [
+  "Everything of today's Settings and Output types pages is on one page",
+  "The model of a step is chosen in plain words, and any other model is still possible",
+  "Two spellings of one person become one in two presses and a confirmation",
+  "An output type can be tried on a finished recording without a change to it",
+]
+
+[[slice.task]]
+key = "ws-docs"
+title = "Describe the new workspace in the design notes"
+type = "docs"
+scope = "web"
+priority = "p1"
+role = "docs"
+blocked_by = ["ws-view", "ws-shell", "ws-list", "ws-bulk", "ws-open-all", "ws-who", "q-options", "ws-questions", "line-clips", "ws-read", "ws-transcript", "ws-progress", "ws-add", "type-try", "ws-settings"]
+body = '''
+### What to build
+- `DESIGN.md`: the sections on the home list, the recording page, the add page, Settings, the questions, the clips and side requests match the code of this slice. Mark the choices as Decided (owner, 2026-12-17). Remove rules that no longer hold.
+- `docs/design/`: add the approved design from `../../tatl/docs/design/redesign/` as `docs/design/redesign/`, and make it the reference in "Look and voice". Say in one line that `mockup.html` is the older look, or remove it when nothing uses it.
+- `docs/decisions.md`: one line per decision.
+- `README.md` and `HANDOFF.md`: only where they describe a page that changed.
+
+### Value
+The next worker reads rules that match the app.
+
+### Program design
+Documentation only. No code or interface changes.
+
+### Test plan
+- Each changed behavior of the slice is in the section that owns it. No section describes a page that is gone.
+- Do not add tests that check wording.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+List the sections that changed. Documentation only: images are not needed.
+'''
+acceptance = [
+  "The design notes describe the app as it is after this slice",
+  "The approved design is in the repository",
+]
+
+[[slice.task]]
+key = "ws-audit"
+title = "Audit the new workspace as a whole"
+type = "refactor"
+scope = "web"
+priority = "p1"
+blocked_by = ["ws-view", "ws-shell", "ws-list", "ws-bulk", "ws-open-all", "ws-who", "q-options", "ws-questions", "line-clips", "ws-read", "ws-transcript", "ws-progress", "ws-add", "type-try", "ws-settings", "ws-docs"]
+body = '''
+### What to build
+Check the finished slice as one product, and fix small findings.
+
+- Walk through the app as the owner, at 1440 px and 390 px, in light and dark: add four files, name voices, answer questions, read, correct, process, then select several and tag, delete and undo. Compare each screen with the approved design in `docs/design/redesign/`.
+- Make a list of every function of v0.1.25 (pages, buttons, filters, shortcuts, downloads) and mark where each one is now. A function that is missing is a finding.
+- Remove dead code, dead CSS, dead e2e tests and old modules. `app.css` and the CSS files of the views have no double rules.
+- Check the keyboard order, the names for a screen reader, axe, contrast, reduced motion and the CSP on every page.
+- Check that the service worker serves all new files, and that an open old page gets the update.
+- Check the load time of the home page with 200 recordings.
+
+### Value
+The parts come from many workers. The owner gets one consistent app.
+
+### Program design
+No interface changes, only small fixes. Create a follow-up task for a larger finding and keep the slice open until it is done.
+
+### Test plan
+- The e2e suite has one test of the whole walk, with a fake pipeline.
+- Tests check behavior, not words or mocks.
+- The list of functions is in the PR.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed: the home page, who is who, questions, reading and Settings at 1440 px, and the list, who is who and reading at 390 px, with invented data. View each image before the upload.
+'''
+acceptance = [
+  "Every function of v0.1.25 still exists, with its new place in the PR",
+  "The screens match the approved design at both sizes, in light and dark",
+  "The findings are fixed or have a task",
+]

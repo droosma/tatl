@@ -1,0 +1,78 @@
+# Owner request of 2026-12-17: attendees added to a finished recording start the "who is who" step.
+
+[[task]]
+key = "attendees-after-done"
+title = "Ask who is who when attendees are added to a finished recording"
+type = "feat"
+scope = "host"
+priority = "p1"
+body = """
+### What to build
+The owner adds attendees to a Done recording and expects Tatl to ask who is who. Now nothing happens.
+
+Cause, read in the code: the Speakers step applies only in a pipeline run, and only when the recording has attendees at that moment (`SpeakersStep.Applies`). `PATCH /api/recordings/{id}` stores the names and starts nothing. `POST /speakers/reopen` needs an earlier run of the step, so "Match speakers again" is not there either.
+
+When a save changes the attendees of a recording, Tatl starts the step if all of this is true:
+- the recording is `Done`;
+- the Speakers step is enabled;
+- after the save the recording has at least one attendee;
+- the save added an attendee and at least one `Guest-N` label of the transcript has no name in the saved map, **or** the save removed or replaced an attendee that the saved map gives to a label. Such a label counts as a label without a name.
+
+Real case of the owner (2026-12-17): four Done recordings, each with three `Guest-N` labels and three attendees that were added after the output. The Speakers step never ran, so there is no proposal and no map, and nothing in the app can start it.
+
+Then:
+1. The recording goes to the queue. The worker makes new proposals with the present attendees and cuts the voice samples (#416), and the recording waits in `AwaitingSpeakers`. Labels that already have a name keep it.
+2. The page says after Save: "Saved. I look who is who, then I ask you." The live update then shows the Speakers section.
+3. The owner saves the names: the named transcript is made and the output is written again with the names, as in a normal run.
+4. The owner skips, or saves without any change of the map: the recording goes back to `Done` with its present output, with no Output or Finalize call, and with its earlier names.
+
+- The same rule applies when the owner adds attendees to many recordings from the list (#414). The "Add labels" dialog then says, when it is true for the selection: "I will ask who is who in finished recordings with unknown speakers."
+- A button starts the step for recordings that already have their attendees, such as the four above. It shows on a Done recording where the step never ran, when it has attendees and labels without a name. Its text is then "Match speakers". After an earlier run it stays "Match speakers again". It starts the same run as the save.
+- The present output stays readable and downloadable while the recording waits.
+
+No start happens when: only other fields change, an attendee without a label is removed, attendees only change order, every label has a name, the transcript has no `Guest-N` label, or a name is changed or merged on the Settings page (owner decision #352).
+
+Out of scope: recognising voices (#420), a start for recordings that got attendees before this change (the button covers them), and a partial rewrite of an output.
+
+### Value
+The owner often adds the attendees after the recording is done. Without names the output says "Guest-1".
+
+### Program design
+- Put the decision in one function that the PATCH, the recording view (for the button) and the bulk dialog use. The dialog needs a field in the list or a count from the server: choose the cheapest that does not read every transcript for each list request.
+- The order matters: store the attendees first, then start. A concurrent start or delete must not fail the save: the PATCH still gives 200 with the present state.
+- The saved proposals are from the old attendee list. Make new ones for the labels without a name. `LoadProposals` returns the old file when it exists, so the step needs a way to see that it is stale. Do not lose the names in `speakers.json`.
+- `SaveMap` with a skip writes an empty map today. With an earlier map it must keep the earlier names.
+- The Output fingerprint holds the name of the input artifact. A first `transcript.named.txt` without any name would make the output run again: prevent that for a skip.
+- A rerun must not repeat Convert, Transcribe or Correct. Their artifacts are valid.
+- The mark "Processed" (#419) goes away when a new output is written. A skip keeps it.
+- `DESIGN.md`, speaker naming: describe this start. `docs/decisions.md`: one line (owner, 2026-12-17).
+
+### Test plan
+.NET:
+- A Done recording that never had attendees: PATCH with one name -> queued, one proposal call, `AwaitingSpeakers`. Save names -> Output runs once and the named transcript has the name. No Convert, Transcribe or Correct runs.
+- Skip -> `Done`, the same output bytes, no Output or Finalize call, the mark "Processed" stays.
+- A map with one named and one unnamed label, then a new attendee -> new proposals, and the earlier name is still there after a save and after a skip.
+- A map with Guest-1 = Ann, then Ann replaced by Eva -> the step starts, and Guest-1 has no name until the owner chooses one.
+- A Done recording with attendees, three labels, and no Speakers record: the button shows, and a press gives one proposal call and `AwaitingSpeakers`.
+- No start for each case of the list above. A recording that is not Done -> as before.
+- Another tenant -> 404 and no start.
+- The step switched off -> no start, and no button.
+Web e2e:
+- Add an attendee on a Done recording and press Save: the text shows, and after the live update the Speakers section shows.
+- Bulk add on two Done recordings with unknown speakers: the dialog shows the line, and both rows change to "Needs you".
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names only:
+1. A recording at phone width: add an attendee to a Done recording, press Save, and see the question who is who.
+2. A screenshot of the "Add labels" dialog with the line.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "A new attendee on a finished recording with unknown speakers starts the who is who step",
+  "After the names are saved the output is written again with the names",
+  "A skip brings back the finished recording with the same output and no Claude call for the output",
+  "Names that the owner gave before are kept, except for an attendee that the owner removed",
+  "A finished recording that already has attendees and was never asked has a Match speakers button that starts the step",
+  "Azure is never called again for this",
+]

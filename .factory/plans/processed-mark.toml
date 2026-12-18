@@ -1,0 +1,71 @@
+# Owner request of 2026-12-17: a "processed" mark after Done, set by hand, with the same hover behavior as the delete button.
+
+[[task]]
+key = "processed"
+title = "Mark a finished recording as processed from the list"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+The owner marks a Done recording as processed after using its output. Tatl never sets the mark itself.
+
+- Row action on the home list, next to the trash button and with the same behavior: it appears on hover or keyboard focus with a mouse, and by swipe on touch. Only Done rows have it. It shows a check glyph. On a processed row the same button removes the mark.
+- A press changes the row at once, without a confirm row, and shows the existing toast: "Marked as processed." or "Marked as not processed."
+- A processed row shows the chip "Processed" in a muted tone instead of "Done". It stays in its place in the list.
+- The status filter gets the entry "Processed". "Done" then means done and not processed.
+- `DESIGN.md`: one Decided bullet at the list rules (owner, 2026-12-17).
+
+Out of scope: hiding or archiving processed recordings, an automatic mark after a download, a button on the recording page, a bulk action, and a new `RecordingState`.
+
+### Value
+The list shows which outputs the owner still has to handle. Today every finished recording looks the same.
+
+### Program design
+The mark is a separate field, not a pipeline state: `Done` drives retry, outdated checks, side requests and metrics.
+
+```csharp
+// Recording and RecordingRow (+ EF migration, nullable column processed_at)
+DateTimeOffset? ProcessedAt
+// RecordingPatch: null leaves it unchanged
+bool? Processed
+```
+```js
+// list-filter.js: takes the record, because the state alone is not enough
+const GROUPS = ['needs', 'working', 'done', 'processed', 'failed'];
+export function statusGroup(r)   // Done + processedAt -> 'processed'
+```
+- `PATCH /api/recordings/{id}` with `{"processed": true}` or `false`. It returns 409 when the recording is not `Done`, and changes nothing then.
+- `UpdateMetadata` returns early for an empty patch. Add the new member to that check.
+- A recording that runs again gets a new output, so the mark must go: `SetState` clears `processed_at` when it sets `Done`. This is the one place that does it.
+- Find every caller of `statusGroup` (filter, facet, needs-you order, tests) and change them all. The URL of the filter takes `processed` as a value.
+- `stateView` gives the chip and the glyph. Add the processed look in `rowFor` from the record. Do not add a fake state to the `STATES` table, because a test keeps that table equal to the C# states.
+- A live message changes only `state` of a known row. When it sets `Done`, clear `processedAt` in the page as well.
+- Layout: the row can also have a download button (PR #384), and selection mode (#414) has no row actions. With a mouse the buttons sit side by side at the right. By swipe they all come into view. Each target is at least 44 px.
+- The button has an `aria-label` with the title: "Mark <title> as processed".
+
+### Test plan
+.NET:
+- PATCH `processed` true on a Done recording -> `processedAt` is set; false -> null. On a `Writing` recording -> 409. On a recording of another tenant -> 404.
+- A patch with only a title leaves the mark.
+- A recording that reaches `Done` again has no mark.
+- The migration leaves existing recordings without a mark.
+Web:
+- `statusGroup`: Done -> 'done', Done with `processedAt` -> 'processed', Failed with `processedAt` -> 'failed'.
+- The filter "Done" hides processed rows, and the filter "Processed" shows only those.
+- e2e: hover shows the button, a press gives the chip "Processed", a reload keeps it, and a second press gives "Done". A row that is not Done has no such button. The button works with the keyboard.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR:
+1. A recording at 1280 px: hover a Done row, press the button, see the chip and the toast.
+2. A screenshot at phone width in dark mode with a row swiped open and all its buttons visible.
+3. A screenshot of the status filter with "Processed".
+"""
+acceptance = [
+  "A Done row has a processed button that appears like the delete button",
+  "A processed row shows the chip Processed, and the owner can remove the mark",
+  "The status filter can show or leave out processed recordings",
+  "A recording that runs again loses the mark",
+  "Tatl never sets the mark by itself",
+]

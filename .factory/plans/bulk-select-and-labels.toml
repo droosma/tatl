@@ -1,0 +1,86 @@
+# Owner request of 2026-12-17: select many recordings in the list and add tags and attendees to all of them.
+# The join of selected recordings uses the same selection. It gets its own plan after the owner decides how a join treats finished work.
+
+[[task]]
+key = "bulk-labels"
+title = "Select recordings in the list and add tags or attendees to all of them"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+A selection mode on the home list, with one action: add tags and attendees to the selected recordings.
+
+- A "Select" button in `.list-head` starts the mode. It is hidden when the list is empty.
+- In the mode each row shows a checkbox, and a press anywhere on the row toggles it. The row does not open the recording and has no swipe or hover actions.
+- A bar at the bottom of the screen shows "3 selected" and the buttons "All", "Add labels" and "Done". "All" selects every row that the filter shows. "Add labels" is disabled while nothing is selected. "Done" and Escape end the mode and clear the selection.
+- "Add labels" opens a native `<dialog>` with the existing Tags and Attendees chip editors and their suggestions, and the buttons "Cancel" and "Add to 3 recordings". Either field can stay empty.
+- After "Add", the selection stays.
+- The result shows in the existing toast: "Added to 10 recordings." or "Added to 8 recordings. 2 failed." After a partial failure only the failed recordings stay selected.
+
+Files: new `web/lib/bulk.js` and `web/lib/bulk.test.js`; changes in `web/index.html`, `web/lib/index-page.js`, `web/app.css`, `web/sw.js` (`SHELL_FILES`), `web/e2e/pages.e2e.mjs`, and one Decided bullet in `DESIGN.md` at the list rules.
+
+Out of scope: joining recordings (a later task adds a "Join" button to this bar), bulk delete, removing or replacing labels (the Settings page renames and deletes them everywhere), setting the type or languages, long-press to select, and server changes.
+
+### Value
+The owner uploads ten recordings of one project at once. Today each recording must be opened to get the same tag and the same attendees.
+
+### Program design
+```js
+// bulk.js: pure helpers, unit tested without a DOM.
+
+/** existing plus added. Returns null when nothing changes. same(a, b) decides if two values are equal. */
+export function addLabels(existing, added, same)
+// tags: exact match, the chip editor already makes them lower case
+// attendees: case-insensitive match, the existing spelling wins
+
+/** Keeps only the selected ids that are still shown. */
+export const keepShown = (selected, shown) => new Set(shown.filter((r) => selected.has(r.id)).map((r) => r.id));
+
+/** Adds the labels to each recording, one after the other. Returns { done: [ids], failed: [ids] }. */
+export async function addToAll(ids, { added, api })
+// added: { tags: [], attendees: [] }, as formEditors(...).get() returns it
+// for each id: GET /api/recordings/{id}, addLabels per field, then one PATCH with only the changed fields
+```
+
+- `PATCH /api/recordings/{id}` replaces the whole list. Read the recording again directly before the PATCH, because the list on the screen can be old.
+- A recording that already has every label counts as done and gets no PATCH.
+- A failed request, or a 400 because a recording would have too many labels, puts that id in `failed`. It does not stop the others.
+- Use `formEditors` from `chip-editor.js` with `loadSuggestions` from `chips.js`: it builds both fields, and `get()` commits a typed draft. Give it an id prefix. Do not write a second editor.
+- `render()` in `index-page.js` draws the list again after live messages, reloads and filter changes. The selection is a `Set` of ids outside the DOM: it must survive a redraw, and `keepShown` drops ids that the filter hides or that are gone.
+- In selection mode, build each row as a `<label>` with a native checkbox in place of the `<a>`. Outside the mode `rowFor` does not change.
+- After the action, call `reload()` so that the filter panel counts are right.
+- The bar is fixed at the bottom. It must not cover the last row, `.toast` or `.update-bar`. Respect `env(safe-area-inset-bottom)`.
+- Changing attendees has the same effect on the pipeline as a change on the recording page. Do not add rules for it.
+- Other open work touches the home page: #412 (upload bar) and PR #384 (download button on rows). Keep the changes to existing lines small, and rebase when they land.
+
+### Test plan
+Unit (`npm test --prefix web`):
+- `addLabels(['a'], ['b'], exact)` -> `['a', 'b']`; `addLabels(['a'], ['a'], exact)` -> `null`.
+- Attendees `['Jan']` plus `['jan', 'Piet']` -> `['Jan', 'Piet']`.
+- `addToAll` with three ids where the second PATCH fails -> `done` has two ids, `failed` has one, and the third was still sent.
+- `addToAll` sends no PATCH for a recording that has every label.
+- `keepShown` drops a hidden id.
+
+End to end (`npm run e2e --prefix web`, in `pages.e2e.mjs`):
+- Select two of three rows, add a tag and an attendee in one dialog: both recordings have them, the third has not, and labels that were there before are kept.
+- A press on a row in selection mode does not navigate. After "Done" it navigates.
+- A live state message during the selection keeps the checkboxes checked.
+- Keyboard: Tab and Space select a row, Escape in the dialog closes only the dialog, and a second Escape ends the mode.
+
+Isolation: the unit tests use a fake `api` and no DOM.
+
+### PR proof
+Upload with `factory proof` and embed in the PR:
+1. A recording at phone width: select three rows, add a tag and an attendee, and see the toast.
+2. A screenshot at phone width in dark mode with rows selected and the bar visible.
+3. A screenshot at 1280 px with the "Add labels" dialog open.
+"""
+acceptance = [
+  "The owner can select several recordings in the list, or all that the filter shows",
+  "Add labels adds the tags and attendees to every selected recording and keeps the existing values",
+  "The selection survives a redraw of the list and stays after an action",
+  "A failure for one recording does not stop the others and is reported",
+  "Outside selection mode the rows work as before",
+  "The unit tests and the e2e suites pass",
+]

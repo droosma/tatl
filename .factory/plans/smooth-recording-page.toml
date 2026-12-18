@@ -1,0 +1,57 @@
+# Owner request of 2026-12-17: the recording page fills in part by part when it opens. Make it smooth.
+
+[[task]]
+key = "smooth-open"
+title = "Open a recording without parts that pop in"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+The owner opens a recording from the list and sees the page fill in part by part. The parts push each other down.
+
+Cause, read in the code: the requests run one after the other. `recording-boot.js` waits for `/.auth/me`, then loads `recording-page.js` and its modules, then `load()` gets the recording. After that the corrections, questions, speakers, types and transcript lines each start their own request, and each section shows when its answer arrives. The server answers a request in about 50 ms, so the order is the problem and not the server.
+
+- **The head shows at once.** A click in the list gives the page the title, the date and the state that the list already has. The page shows them before the first answer, and the real answer replaces them.
+- **The rest shows in one step.** The sections that belong to the state show together, when their data is there. Until then a calm placeholder keeps the space. It shows only after 150 ms, so a fast answer gives no flash.
+- **A slow part does not hold the page.** After 800 ms the page shows what it has. A late part then fills its reserved space without moving the text above it or a control that the owner can press.
+- **The requests start together.** The recording request starts at the same time as the sign-in check, and the modules load in parallel (`modulepreload`).
+- Going back to the list shows the list at the same scroll position, without an empty list first.
+
+Out of scope: a framework, a change of the API or of the look of the sections, offline reading of recordings, and the reading pane (#429).
+
+### Value
+Opening a recording is the most frequent action in the app.
+
+### Program design
+- The list writes the known fields for one recording id to `sessionStorage` on click. The page uses them only when the id is equal, and only for the first paint. They never decide what a button does. Values go in with `textContent`.
+- Without these fields (a direct link, a reload) the page shows the placeholder.
+- Collect the requests that the state needs and wait for them together with the 800 ms limit. Keep one function for this. Later polls keep the present behavior: they must not show the placeholder again, close an open edit, or move the focus.
+- A 401 from the early recording request must give the same result as today: the sign-in guard decides. A 404 still shows its message.
+- Respect `prefers-reduced-motion`.
+- A cross-document view transition (`@view-transition { navigation: auto; }`) is allowed as an addition. The page must be smooth without it.
+- Do not cache API answers in the service worker.
+
+### Test plan
+Web e2e, with each API answer delayed by a different time between 50 and 400 ms:
+- Open a Done recording from the list: the title is there before the recording request ends. The sections show in one step.
+- The sum of the `layout-shift` entries after the first paint is at most 0.02, for Done, AwaitingAnswers and AwaitingSpeakers. The same test on main gives a higher number: put both numbers in the PR.
+- One answer delayed by 3 s: the other parts show within 1 s, and the late part moves nothing above it.
+- The recording request starts before the answer of `/.auth/me`.
+- A direct link, a reload, a 401 and a 404 work as before.
+- A poll during an open correction edit keeps the edit and the focus.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names only:
+1. A recording at 1280 px of a click on a Done row with the delayed answers, before and after this change.
+2. A screenshot of the placeholder at phone width in dark mode.
+3. The layout-shift numbers before and after, as text.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "The title, date and state show at once after a click in the list",
+  "The sections of a recording show together and do not push each other down",
+  "One slow part does not hold the rest of the page",
+  "A direct link, a reload and a signed-out visit work as before",
+]

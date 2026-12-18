@@ -1,0 +1,44 @@
+# Owner request of 2026-12-17: transcript downloads get a file name like the output.
+
+[[task]]
+key = "transcript-names"
+title = "Name transcript downloads like the output"
+type = "feat"
+scope = "host"
+priority = "p1"
+body = """
+### What to build
+An output downloads as "2026-12-05 - Weekly sync - Meeting.md". A transcript downloads as "Weekly sync transcript.corrected.txt" (title plus artifact name). Give the transcripts the same pattern, with the kind of transcript in the place of the output type:
+
+| Download on the page | File name |
+|---|---|
+| Raw transcript | `2026-12-05 - Weekly sync - transcript.txt` |
+| Corrected transcript | `2026-12-05 - Weekly sync - transcript-corrected.txt` |
+| Corrected transcript with names | `2026-12-05 - Weekly sync - transcript-corrected-names.txt` |
+
+The three names differ, so one download does not overwrite another.
+
+Out of scope: the names of the output and the HTML page, the artifact names on disk, the URLs, `transcript.corrections.json`, and the zip of #428.
+
+### Value
+The transcript and the output of one meeting sort together in a folder.
+
+### Program design
+- `src/Tatl.Host/TatlRecordings.cs`, `GET /{id}/artifacts/{name}`: today `Results.File(stream, contentType, $"{recording.Title} {name}")`. Use the existing `OutputFileName.Of(recording, "transcript-corrected", ".txt")`. It already handles the date, an empty title and invalid characters. Do not add a second name function.
+- #428 changes code near this line. Keep the change small.
+
+### Test plan
+.NET:
+- Each of the three transcripts gives the name of the table in `Content-Disposition`.
+- A title with `/` and `:` gives `-` in the name. A recording without a recorded date uses the upload date. An empty title gives "Recording".
+- The output keeps its present name.
+- Update the tests that expect the old names.
+Command: `factory verify`.
+
+### PR proof
+Paste the `Content-Disposition` header of the three downloads from a running host, with an invented title. No screenshot is necessary, because the page does not change. Say this in the Proof section.
+"""
+acceptance = [
+  "The three transcript downloads have the date, the title and the kind of transcript in the name",
+  "The output file name does not change",
+]

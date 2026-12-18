@@ -1,0 +1,70 @@
+# Owner request of 2026-12-17: one short voice sample per speaker, ready before the owner opens the naming page.
+# Measured on the owner's 19 transcripts: all 54 speakers have a phrase of 3 to 8 s. The longest phrase per speaker, which the page offers first today, has a median of 16 s and a maximum of 30 s.
+
+[[task]]
+key = "voice-samples"
+title = "Prepare one short voice sample per speaker for the naming page"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+body = """
+### What to build
+When a recording starts to wait for speaker names, one short voice clip per Guest label is already cut. The naming page shows it as the first thing on each slide.
+
+- Pipeline: pick one sample line per label and cut its clip in `SpeakersStep`, before the state becomes `AwaitingSpeakers`.
+- Host: `GET /api/recordings/{id}/speakers` returns the sample line per label.
+- Web: each slide starts with a large "Play voice" button that plays the sample. The excerpts with their own play buttons stay below it.
+- `DESIGN.md`: the artifact row of `clip.speakers.<line>.wav` says "Never cut ahead of time". The owner changed this on 2026-12-17 for the one sample per label. All other clips are still cut on a press. Update that row and the speaker naming text.
+
+Files: `src/Tatl.Pipeline/AudioClips.cs`, `ClipHandler.cs`, `SpeakersStep.cs`, `src/Tatl.Host/TatlRecordings.cs`, `web/lib/recording-page.js`, `web/lib/speakers.js`, `web/app.css`, `DESIGN.md` and their tests.
+
+Out of scope: voice recognition, autoplay, samples for the corrections table, a different order of the excerpts, and a change to the Claude proposal.
+
+### Value
+The owner names speakers by ear and no longer reads the excerpts. Today the owner must press play and wait for the cut, and the first excerpt is the longest line, often 16 s or more.
+
+### Program design
+```csharp
+// AudioClips: the one place that picks the sample. The step and the host both call it, so no new artifact is needed.
+public const long SampleMinMs = 3000, SampleMaxMs = 8000;
+
+/// <summary>The 1-based line of the voice sample of a label, or null when the label has no line.
+/// The line with the most text among the lines of 3 to 8 s, else the line with the duration nearest to that range. The lowest line wins a tie.</summary>
+public static int? SampleLine(IReadOnlyList<SpeakerLine> lines, IReadOnlyList<ClipSpan> spans, string label);
+```
+
+- `ClipHandler` holds the code that cuts one line into `ClipKeys.Artifact(purpose, line)`. Move that body to a shared method that takes the artifact store, tenant, recording id, purpose and line. `ClipHandler.Handle` and `SpeakersStep` both call it. It still writes nothing when the clip exists.
+- `SpeakersStep.Run`: after it writes the first `speakers.proposal.json`, and before it returns `AwaitingSpeakers`, cut the sample of each label in `Speakers.GuestLabels(input)`. Read and parse `speech.response.json` one time, not one time per label.
+- A sample is a convenience. When `audio.wav` or `speech.response.json` is missing, or a cut fails, log a warning and continue. The recording must still reach `AwaitingSpeakers`. Do not catch cancellation.
+- Do not change `PromptVersion` or the step fingerprint. A finished recording must not run again because of this change.
+- The line numbers of the raw and the corrected transcript are the same, so a line number is valid in both.
+- Host: add `sample = new { line }` per label, or null when the response file is missing. A recording that waits for names from before this release has no clip yet. The page then uses the normal request: `POST /clips` cuts it on the press.
+- The existing cleanup deletes every `clip.speakers.` artifact when the owner saves or skips the names. Check that it also deletes the samples.
+- Web: reuse `clipPlayer` and the existing play button states. The button needs a text label and an `aria-label` with the speaker label. Hide it when `sample` is null.
+
+### Test plan
+.NET:
+- `SampleLine`: lines of 2 s, 5 s and 20 s -> the 5 s line. Two lines in range -> the one with more text. Only 1 s and 12 s lines -> the 1 s line (2 s from the range, against 4 s). Unknown label -> null.
+- `SpeakersStep` with two labels -> two clip artifacts exist when the state becomes `AwaitingSpeakers`.
+- `SpeakersStep` without `audio.wav` -> `AwaitingSpeakers`, no clip and no failure.
+- A second run for "Ask Claude again" cuts no extra clip.
+- `GET /speakers` returns the sample line. Without the response file it returns null.
+- After the names are saved, no `clip.speakers.` artifact is left.
+Web:
+- The slide shows "Play voice" when there is a sample and hides it when there is none.
+- e2e: a press plays the clip of the sample line without a 202 answer first.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR:
+1. A screenshot of the naming slide at phone width, dark mode, with the "Play voice" button.
+2. The same slide at 1280 px, light mode.
+Use invented names and text. Do not use data of a real recording.
+"""
+acceptance = [
+  "When a recording waits for speaker names, each Guest label has one clip that is already cut",
+  "The sample is a line of 3 to 8 seconds when the speaker has one",
+  "The first control on each naming slide plays the sample",
+  "A missing audio file or a failed cut does not stop the recording",
+  "Finished recordings do not run again because of this change",
+]

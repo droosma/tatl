@@ -1,0 +1,95 @@
+# Owner request of 2026-12-17: show on every page that uploads run, and how far they are.
+
+[[task]]
+key = "upload-bar"
+title = "Show running uploads and their progress on every page"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+An upload bar on every page (`index.html`, `add.html`, `recording.html`, `settings.html`, `types.html`). It is visible while the outbox holds a file that is not uploaded, and hidden otherwise.
+
+- Summary row: "Uploading 3 files · 42%" and one `<progress>`. The percentage is weighted by bytes over the files this page has seen since the bar appeared.
+- Details: a native `<details>` with one row per file: file name, its own `<progress>`, and "Waiting", "Uploading 42%", "Uploaded" or "Upload failed".
+- Not running: "3 files wait for a connection." when offline. "Sign in to continue the upload." with a login link after an auth failure. "3 files are not uploaded yet." with a "Try again" button after any other stop.
+- The home list reloads each time one file lands (dispatch the existing `tatl-uploaded` event), not only when the whole run ends.
+
+Files: new `web/lib/upload-bar.js` and `web/lib/upload-bar.test.js`; changes in `web/lib/tus-fetch.js`, `web/sw.js` (progress and `SHELL_FILES`), `web/lib/sync-boot.js`, the five pages or their boot modules, `web/app.css`, `web/e2e/share.e2e.mjs`, and one Decided bullet in `DESIGN.md` next to the add screen text.
+
+PR #384 (branch `web/upload-and-task-flow`) adds a simpler count line: `#uploading` in `index.html`, `uploadLine` in `upload.js` and `watch()` in `index-boot.js`. This bar replaces it. When #384 is on main at your start or at a rebase, remove those three parts and their tests, and keep the rest of #384.
+
+Out of scope: upload speed, time left, cancel or pause, a new dependency, server changes, and changes to the per-card progress on the add page.
+
+### Value
+The owner adds many files and sees recordings appear one by one. No page says that uploads still run, how many are left, or that one failed. The owner cannot tell if it is safe to close Tatl.
+
+### Program design
+Two uploaders exist: the page (`upload.js`, tus-js-client) and the service worker (`sw.js`, `tusUpload`). The per-file web lock decides which one has a file. The page uploader reports progress only to its own callback, and the service worker reports none. Both must publish to one `BroadcastChannel`, so every open page sees the same progress.
+
+```js
+// Message on new BroadcastChannel('tatl-upload'):
+// { localId, sent, total }  or  { localId, failed: true }
+
+// tus-fetch.js: new optional callback. Call it with the start offset and after each accepted chunk.
+export async function tusUpload({ /* as now */ onProgress })   // onProgress(sent, total)
+
+// sync-boot.js: publish, then call the callback of the page as before.
+export const sync = (onProgress, onError) => startSync({ tus: window.tus, outbox,
+  onProgress: (localId, sent, total) => { channel.postMessage({ localId, sent, total }); onProgress?.(localId, sent, total); },
+  onError: (localId) => { channel.postMessage({ localId, failed: true }); onError?.(localId); } });
+
+// upload-bar.js: pure model, unit tested without a DOM.
+// files: Map(localId -> { name, size, sent, state }), state: 'waiting' | 'uploading' | 'uploaded' | 'failed'
+export function barModel(files, { online, auth, running })
+// -> { hidden, text, percent, action: null | 'login' | 'retry', rows: [{ localId, name, percent, text }] }
+```
+
+Flow:
+1. On load, read `outbox.all()` and keep the records that have a `file`. Render.
+2. A channel message updates one file. A message for an unknown id reads the outbox again, because the share sheet or another tab can add files.
+3. Read the outbox again every 2 s while files are left: the outbox is the truth for "uploaded" (`file` is null), and a lost message must not leave the bar visible. A file that lands dispatches `tatl-uploaded`.
+4. The service worker message `sync-result` already carries `failed` and `auth`. Use it for the stopped states.
+5. "Try again" calls `sync()` when `window.tus` exists, else it posts `{ type: 'sync' }` to the active service worker.
+
+Notes:
+- `settings.html` and `types.html` load neither `sync-boot.js` nor tus. The bar module imports `sync-boot.js`, which already asks the service worker to upload. Do not load tus there.
+- `startSync` joins a running upload and keeps the callbacks of the first caller. Publishing in `sync-boot.js` is correct for every caller; do not add a second callback registry.
+- A `BroadcastChannel` does not deliver to the instance that posts. Use a separate instance in the bar. Create it only in browser code, because an open channel keeps `node --test` alive.
+- `body` is hidden until `guard()` passes on four pages. Start the bar from the boot modules after the guard; on the home page start it from `index-boot.js`.
+- Put the bar in the normal flow directly after `header.top`. `.list-head` and `.day-head` on the home page are sticky at fixed offsets, so do not make the bar sticky. It must not cover `.update-bar` or `.toast`.
+- Screen readers: use `role="status"` only on a text that changes when the number of files or the state changes, not on every percent.
+- File names are user input: set them with `textContent`.
+- Reuse the tokens in `app.css` and the existing `progress` style. Check light and dark.
+
+### Test plan
+Unit (`npm test --prefix web`):
+- `barModel` with no files -> hidden.
+- Two files of 100 and 300 bytes, 100 and 100 sent -> 50%, two rows.
+- One file lands while one is left -> "Uploading 1 file", and the percentage does not go down.
+- Offline, auth, failed and stopped -> the texts above and the right `action`.
+- `tusUpload` calls `onProgress` with the resume offset first, then after each chunk, and ends at `total`. Without the callback it works as before.
+- The `SHELL_FILES` test passes with the new module.
+
+End to end (`npm run e2e --prefix web`):
+- Slow the upload (throttle or delay the PATCH answers), share three files, open `/`: the bar shows a count and a percentage that goes up, the list gains rows while the bar is visible, and the bar hides at the end.
+- With an upload in progress in the service worker, `/settings.html` shows the bar and its percentage goes up.
+- Offline with a waiting file: the bar says that it waits for a connection; online again, the upload ends and the bar hides.
+
+Isolation: the model tests use no DOM, network or IndexedDB.
+
+### PR proof
+Upload with `factory proof` and embed in the PR:
+1. A recording of the home page with three slow uploads: the percentage goes up, rows appear, the bar hides.
+2. A phone-width screenshot of the home page with the file rows open.
+3. A screenshot of `/settings.html` with the bar.
+4. A screenshot of the "Try again" or offline state.
+"""
+acceptance = [
+  "Every page shows the bar while a file waits or uploads, and hides it when all files are uploaded",
+  "The bar shows the number of files left, an overall percentage and the progress of each file",
+  "Progress shows for uploads that run in the page and for uploads that run in the service worker",
+  "Offline, signed-out and failed uploads each have their own text, and a failed upload can be tried again",
+  "The home list adds each recording when its file lands",
+  "The unit tests and the e2e suites pass",
+]

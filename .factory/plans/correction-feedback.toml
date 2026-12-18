@@ -1,0 +1,59 @@
+# Owner report of 2026-12-17: saving a fix for a "Not fixed" correction gives no visible feedback.
+
+[[task]]
+key = "correction-feedback"
+title = "Show what happens when the owner saves a correction"
+type = "fix"
+scope = "web"
+priority = "p0"
+body = """
+### What to build
+The owner fixed a "Not fixed" row in the Corrections table and pressed Save. Nothing visible happened. The page said "Queued", and the owner could not tell if the fix caused that. The fix was lost: the server had stored no edit.
+
+Cause: the recording was already queued or running (the owner had just sent the answers). `ChangeEdit` then returns 409, because `EditableStates` holds no working state. The page shows only "The edit was not saved." in small muted text above the table, away from the row, and gives no reason. A save that works gives no text either.
+
+- **While Tatl works on the recording** (any state outside `EditableStates`): the pencil and Undo buttons are disabled, and one line above the table says "I am working on this recording. You can edit when I am done." The table refreshes to the enabled state by itself when the state changes.
+- **An edit that is open when the state changes** stays open with its text. Save is disabled until the state allows it again.
+- **A refused or failed save** keeps the form open with the typed text. The message is in the same row, next to Save, in the error style, with `role="alert"`. 409: "Not saved. I am working on this recording. Try again when I am done." Other errors and no network: "Not saved. Try again."
+- **A save that works** shows a message in the same row: "Saved." The row mark changes as it does now ("Fixed by you").
+- **After a save on a Done recording** the output still has the old text. The line above the table says "The transcript is updated. The output still has the old text." with the button "Write output again" in that place. The button does the same as the existing Retry button. It shows only when the recording is outdated.
+- Save shows a busy state while the request runs, so a second press does not send a second request.
+
+The owner decision of 2026-12-06 stays: a save makes no Claude call and does not queue the recording. The owner presses the button (`docs/decisions.md`, #325, #326).
+
+Out of scope: edits while a step runs, an automatic rerun after a save, and changes to the edit API.
+
+### Value
+The owner lost a correction without knowing it.
+
+### Program design
+- `web/lib/recording-page.js`: `saveEdit`, `editCell`, `renderCells`, `showCorrections`. `showCorrections` returns early while an `.edit-form` is open: keep that, but still update the enabled state of the open form.
+- Give the editable states to the page without a second list that can drift: add `canEdit` for the recording to the JSON of `GET /api/recordings/{id}/corrections`, from `EditableStates`. The rows already have their own `canEdit`. Use both.
+- `#correctionError` goes away when nothing uses it. The play button also writes to it: give that message a place.
+- "Write output again" reuses the retry handler. Do not copy it.
+
+### Test plan
+.NET:
+- `GET corrections` gives `canEdit` false for a `Queued` and a `Finalizing` recording and true for `Done` and `AwaitingAnswers`.
+Web e2e:
+- Save on a Done recording: the row shows "Saved." and "Fixed by you", the line about the old output shows, and "Write output again" sends the retry request.
+- A 409 on Save: the form stays open with the typed text, and the reason shows in the row.
+- A failed request without a response: the same, with "Not saved. Try again."
+- A `Queued` recording: the pencils are disabled and the line gives the reason. After the state changes to Done they are enabled without a reload.
+- Two fast presses on Save send one request.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented text only:
+1. A screenshot at phone width after a save on a Done recording: "Saved." in the row and "Write output again" above the table.
+2. A screenshot of a refused save with the typed text still in the form.
+3. A screenshot of the table while the recording is queued.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "A save that works says so in the row",
+  "A refused or failed save keeps the typed text and gives the reason in the row",
+  "The owner cannot start an edit while Tatl works on the recording, and the page says why",
+  "After a save on a Done recording the owner can press Write output again at the table",
+  "A save makes no Claude call and does not queue the recording",
+]

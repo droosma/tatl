@@ -1,0 +1,34 @@
+# Owner report of 2026-12-18 on the live v0.2.1: the list column on the home page has a horizontal scroll bar.
+
+[[task]]
+key = "list-no-sideways-scroll"
+title = "No horizontal scroll bar in the list column at wide screens"
+type = "fix"
+scope = "web"
+priority = "p1"
+body = """
+### What is wrong
+Since v0.2.1 (#478) the list column on the home page scrolls on its own: `.home-list { overflow-y: auto; }` in `web/css/index.css`. A box with `overflow-y: auto` also gets `overflow-x: auto`. Something inside the list is wider than the 25rem column, so the owner sees a horizontal scroll bar under the list. Before v0.2.1 the same overflow was invisible, because the page scrolled.
+
+Candidates, not yet checked: the row swipe track and its delete actions (`.swipe .track`, `.actions` in `web/app.css`), the selected-row background, focus rings with negative offsets, the date-group line, the selection circles, the bulk panel (`.bulk-panel` in `web/css/bulk.css`), and long titles, tags or names.
+
+### What to build
+- Find the element that overflows, and fix it at its root, so that the list content fits the column.
+- After that, set `overflow-x: hidden` (or `clip`) on `.home-list` as a guard, but check that focus rings and the hover delete button at the right edge are not cut off.
+- The list still scrolls up and down on its own. The work area does not change. The phone layout does not change.
+
+### Program design
+CSS only, unless the cause is in the markup of a row. No interface changes.
+
+### Test plan
+Web e2e at 1440x900 and 1024x768 with 30 invented recordings, some with long titles, tags and attendee names, one row hovered, and selection mode on with the bulk panel open: `.home-list` has `scrollWidth` equal to `clientWidth`. Also check the work area `#pane` the same way with a Done recording open.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented data only: the home page at 1440x900 with a long list, a hovered row and the bottom of the list column visible, so that no horizontal scroll bar shows. Name the element that overflowed in the PR text. View each image before the upload.
+"""
+acceptance = [
+  "The list column has no horizontal scroll bar at 1440 and 1024 px, also with a hovered row and in selection mode",
+  "The element that overflowed is fixed at its root and named in the PR",
+  "Focus rings and the hover delete button are not cut off",
+]

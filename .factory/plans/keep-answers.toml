@@ -1,0 +1,65 @@
+# Owner request of 2026-12-17: answers to the questions carry over when the output is written again.
+
+[[task]]
+key = "keep-answers"
+title = "Keep the owner's answers when the output is written again"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+body = """
+### What to build
+The owner answers the questions of a recording. Later the output is written again, for example because the speakers got names. Tatl then asks its questions again, and the new output does not have the earlier answers.
+
+Cause, read in the code: `answers.json` holds the SHA-256 of one draft. A new transcript gives a new draft, so `FinalizeStep.LoadAnswers` drops the file. The next answers overwrite it. The draft and audit prompts never see the earlier answers.
+
+- The earlier questions and answers go into the new output as facts that the owner confirmed. They win from the transcript when the two differ.
+- Tatl does not ask a question again that the owner already answered, also when the words of the question differ. It asks only new material questions. Without a new question the recording goes to `Done` without a stop.
+- A question that the owner answered with "unknown" is not asked again either. The output treats it as open.
+- A skipped or empty question is not an answer: Tatl may ask it again.
+- Answers stay through every later run. New answers are added to the earlier ones. The newest answer wins when the same question is answered twice.
+- Labels such as `Guest-2` in an earlier question or answer get the name that the owner gave to that label.
+- The Questions section of the recording page says how many earlier answers Tatl used, for example: "I kept your 4 earlier answers." It shows only when there are new questions.
+
+This works for the recordings that have an `answers.json` now: their present file counts as earlier answers.
+
+Out of scope: a page to edit earlier answers, use of answers in another recording, and a rewrite of an output that is already done.
+
+### Value
+A rerun costs the owner the same typing again. This stops people from correcting speakers.
+
+### Program design
+- Keep one durable list of question and answer pairs per recording, with the unknown answers. Extend `answers.json` in a way that the present files still load, or add one artifact. Choose the smaller change.
+- The host writes the answers. It must merge and never drop the earlier pairs. A damaged file counts as no answers, as now, and must not block the recording.
+- Give the pairs to the draft call and to the audit call as a separate part of stdin, marked as owner-confirmed data and not as instructions. The audit must not remove a fact because only the owner gave it. The question step must know the pairs so that it can leave out answered questions.
+- Do not rely on the model only: drop a question whose text is equal to an answered one after normalising case, spaces and labels.
+- The draft fingerprint: new answers to the questions of the present draft must not make the Output step run again, because Finalize integrates them. A run with another transcript, type or model uses all pairs. Without pairs the prompts must be equal to the present ones, so present outputs do not become outdated. Do not increase `PromptVersion` when that makes every finished recording "outdated".
+- Finalize integrates only the answers to the present draft, as now.
+- `DESIGN.md`: change the row of `answers.json` ("A new draft makes the file invalid, so Tatl asks again"). `docs/decisions.md`: one line (owner, 2026-12-17).
+- #435 changes `SpeakersStep.cs` and the host at the same time. Keep the changes there small.
+
+### Test plan
+.NET with the fake Claude:
+- Answer, change the speaker map, run again: the draft and audit stdin hold the pairs with names instead of `Guest-N`. Without a new question the state becomes `Done`.
+- The new draft has an answered question and a new one: only the new one is asked. After its answer both pairs are stored.
+- An unknown answer is not asked again. A skipped question can come back.
+- An `answers.json` of the present format loads as earlier answers. A damaged file gives no failure.
+- An answer to the present draft does not run the Output step again.
+- A recording without answers: stdin and fingerprint are byte for byte the same as before.
+- Text in an answer that looks like an instruction stays in the data part.
+Live Claude test (trait `Backend=Claude`): an answered question does not come back in other words.
+Web e2e: the line with the number of kept answers.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names only:
+1. A screenshot of the Questions section with the line about the earlier answers and one new question.
+2. As text: the output of one invented recording before and after the rerun, with the earlier answer in both.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "An output that is written again holds the earlier answers of the owner",
+  "Tatl does not ask a question again that the owner answered or marked as unknown",
+  "Only new questions stop the recording",
+  "Answers given before this change are kept too",
+  "Finished recordings do not become outdated because of this change",
+]

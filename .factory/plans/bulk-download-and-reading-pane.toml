@@ -1,0 +1,133 @@
+# Owner request of 2026-12-17: download many outputs at once, and read an output next to the list on a wide screen.
+
+[[task]]
+key = "bulk-download"
+title = "Download the outputs of the selected recordings as one zip"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+In selection mode (#414) the bar gets a "Download" button next to "Add labels".
+
+- It downloads one zip with the Markdown output of each selected recording. The names are the same as for a single download (`OutputFileName`).
+- The button is disabled when no selected recording has an output. When some have none, the toast says how many were left out: "Downloading 4 outputs. 1 has no output yet."
+- With one output in the selection it downloads the `.md` file itself, not a zip.
+- The selection stays after the download, so the owner can add labels next.
+- At phone width (360 px) all buttons of the bar fit on one row with touch targets of at least 44 px. Use an icon with an `aria-label` where the text does not fit.
+
+Out of scope: transcripts, HTML pages or audio in the zip, front matter, and an automatic "Processed" mark after a download.
+
+### Value
+The owner copies outputs into a notes vault, and now opens each recording to download one file.
+
+### Program design
+```
+GET /api/recordings/outputs.zip?id=<guid>&id=<guid>...
+200 application/zip, file name "Tatl outputs <yyyy-MM-dd>.zip", Cache-Control: no-store
+400 no id, an id that is not a GUID, or more than 100 ids
+404 none of the ids has an output that this tenant owns
+```
+- `System.IO.Compression.ZipArchive` on the response stream. No new dependency and no temporary file. Allow the write pattern that Kestrel needs (no synchronous IO on the response body).
+- Read each output in the same way as the single download: `output.md`, then the legacy `summary.md`. Share that code, do not copy it.
+- An id of another tenant, an unknown id and a recording without an output are skipped. The response does not say which.
+- Two outputs with the same name: the second gets " (2)" before the extension. A name never holds a path separator.
+- A plain GET through a link, so the browser streams the file to disk. At most 100 ids: with more, the page shows "Select at most 100." and sends nothing.
+- The service worker must not cache this response.
+- The list already tells the page if a recording has an output. If it does not, use the state `Done`.
+
+### Test plan
+.NET:
+- Two Done recordings -> a zip with two entries, with the right names and bytes.
+- A legacy recording with only `summary.md` is in the zip.
+- The same date, title and type twice -> "x.md" and "x (2).md".
+- An id of another tenant plus an own id -> only the own file. Only an id of another tenant -> 404.
+- No id, a bad id and 101 ids -> 400. Not signed in -> the same answer as the other endpoints.
+Web e2e:
+- Select two Done rows and one Queued row, press Download: the zip downloads with two entries, and the toast names the one that was left out.
+- One Done row -> a `.md` file. Only a Queued row -> the button is disabled.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names only:
+1. A screenshot at 1280 px: the bar with a selection and the toast after the press.
+2. A screenshot of the bar at 360 px in dark mode.
+3. The listing of a downloaded zip (`unzip -l`) as text.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "The owner downloads the outputs of all selected recordings in one press",
+  "The files in the zip have the same names as single downloads, and no file overwrites another",
+  "Recordings without an output are left out, and the page says how many",
+  "A recording of another tenant never gets into the zip",
+]
+
+[[task]]
+key = "reading-pane"
+title = "Read an output in a pane next to the list on a wide screen"
+type = "feat"
+scope = "web"
+priority = "p1"
+body = """
+### What to build
+On a wide screen (1280 px and up) the home page uses the empty space at the right of the list for a reading pane. The pane shows the output of one recording as formatted text.
+
+- The home page gets wider at this size: filters, list, pane. The list keeps a readable width of about 26rem. The pane takes the rest, with a line length of at most about 75 characters. Below 1280 px nothing changes.
+- A click on a row that has an output opens it in the pane and marks the row as current (`aria-current`). The page does not navigate. Ctrl, Cmd, Shift and middle click open the recording page as they do now. Rows without an output open the recording page as they do now.
+- The head of the pane has the title, the date, and the actions "Open" (recording page), "Copy" and "Download".
+- The pane stays in view while the list scrolls, and scrolls by itself when the text is long.
+- Before a choice the pane says: "Pick a finished recording. I read it to you here."
+- The URL keeps the choice (`?open=<id>`), next to the filter values, so a reload shows the same output. Use `history.replaceState`, as the filters do.
+- With the keyboard: Enter on a row does the same as a click. After that the focus goes to the pane head. Escape empties the pane and gives the focus back to the row.
+- A live update that changes the shown recording refreshes the pane. A deleted recording empties it. Selection mode keeps the pane as it is.
+
+Out of scope: a pane on smaller screens, edits in the pane, the transcript in the pane, the Claude-made HTML page in the pane, and a change of the recording page.
+
+### Value
+The owner reads a finished output without a download and without leaving the list.
+
+### Program design
+Render Markdown on the server, without a Claude call. The text comes from a model and from speech, so treat it as hostile.
+
+```
+GET /api/recordings/{id}/output-view
+200 text/html fragment, Cache-Control: no-store
+404 no output, an unknown id, or another tenant
+```
+- Use Markdig with raw HTML disabled, plus pipe tables and task lists. Pin the version. This is the one new dependency: Markdown with tables is too much to write by hand.
+- Links: allow only `http`, `https` and `mailto`. Any other scheme shows as plain text. Links get `target="_blank"` and `rel="noopener noreferrer"`. Images show as their alt text, so no request leaves the page.
+- Headings in the fragment start at `h3`, because the page has its own `h1` and the pane title is an `h2`.
+- The page puts the fragment in one element. This is the only place with `innerHTML` for model text. The Content-Security-Policy of the app stays as it is: `default-src 'self'`.
+- Read the output in the same way as the download does (`output.md`, then the legacy `summary.md`).
+- Page code in a new `web/lib/reading-pane.js`, added to `SHELL_FILES` in `sw.js`. The service worker does not cache the fragment.
+- A slow answer for an earlier row must not replace the text of a later row.
+- `DESIGN.md`: one Decided bullet for the pane and the render rules (owner, 2026-12-17).
+
+### Test plan
+.NET, on the renderer:
+- Headings, nested lists, a table, a task list and bold text give the right HTML.
+- `<script>`, `<img onerror>`, a `javascript:` link, a `data:` link, a link with mixed case or entities in the scheme, and raw HTML inside a table cell give no active HTML.
+- The endpoint: another tenant -> 404, no output -> 404, a legacy `summary.md` -> 200.
+Web e2e at 1440 px:
+- A click on a Done row shows its heading and table in the pane, and the URL has `open`. A reload shows it again.
+- Ctrl click opens the recording page in a new tab. A click on a Queued row goes to its page.
+- Two fast clicks on different rows show the second output.
+- Escape empties the pane and focuses the row.
+- At 1100 px a click on a Done row opens the recording page, and there is no pane.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented text only:
+1. A screenshot at 1440 px in light mode with an output with headings, a list and a table in the pane.
+2. The same in dark mode.
+3. A screenshot at 1440 px before a choice.
+4. A screenshot at 1100 px that shows no change.
+View each image before the upload. Do not add an image and remove it later: the merge check refuses that history.
+"""
+acceptance = [
+  "At 1280 px and wider a click on a finished recording shows its formatted output next to the list",
+  "Below 1280 px the list works as before",
+  "Text in an output can never run as code or load something from another site",
+  "The choice survives a reload, and the pane works with the keyboard",
+  "No Claude call is made to show an output",
+]

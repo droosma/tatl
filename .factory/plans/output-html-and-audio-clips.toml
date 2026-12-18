@@ -1,0 +1,495 @@
+# Owner requests of 2026-12-10. Decisions: DESIGN.md, "Output" (HTML output bullets) and "Audio clips" (after the speaker naming notes).
+
+[[feature]]
+key = "html"
+title = "Download the output as an HTML page on request"
+type = "feat"
+priority = "p1"
+body = """
+### Capability and user flow
+On the recording page of a recording with `output.md`, the owner presses "Make HTML page". Tatl asks Claude to write one self-contained HTML page from `output.md`. The button shows "Making the HTML page…" while the worker runs. When the page is ready, a "Download HTML" link appears next to "Download output". When `output.md` changes later (Write output again), the HTML page is outdated and the button reads "Make HTML page again". A failed request shows the reason and the button again.
+
+### Context and background
+Owner decision 2026-12-10 (DESIGN.md, "Output"): Claude writes the page, only on request, not in the pipeline. Model: the `output` step model (default `sonnet`). The owner accepts a fixed template only if it always renders any output correctly; this plan uses the Claude request.
+The pipeline job queue (`IJobQueue`, `PostgresJobQueue`) runs `PipelineRunner` and changes the recording state. A request on a Done recording must not change its state, and the `pipeline_jobs` index allows one live job per recording. So this feature adds a small side-request queue that the audio clip feature reuses.
+
+### Design and constraints
+- Side requests: table `side_requests`, `ISideRequestQueue` in `Tatl.Core`, `SideRequestWorker` (own `BackgroundService` loop in `Tatl.Worker`) and `ISideRequestHandler` per kind. A side request never changes `RecordingState`.
+- Artifacts: `output.html`, plus `output.html.source` that holds the SHA-256 of the `output.md` it was made from. The HTML page is valid while that hash matches.
+- Security: the transcript can steer Claude, so the page can contain script. The handler injects a `Content-Security-Policy` meta tag that blocks scripts and remote loads. The host serves `output.html` only as an attachment with `X-Content-Type-Options: nosniff` and a `Content-Security-Policy: sandbox` header. Never serve it inline.
+- Claude: reuse `ClaudeCall.Ask` (no tools). A missing or rejected token or a usage limit fails the request with its `FailureCode`; it never blocks the recording.
+- Identity: requests carry `TenantId`; the host authorizes as the existing artifacts endpoint does.
+
+### Out of scope
+- Making the HTML page in the pipeline or automatically.
+- A fixed template renderer.
+- HTML in the home list row download.
+- Retention of `audio.wav` (DESIGN.md open question 4).
+
+### Feature acceptance criteria
+- [ ] A Done recording with `output.md` offers "Make HTML page"; after the worker runs, "Download HTML" downloads a self-contained page with a script-blocking CSP.
+- [ ] The recording state does not change during the request.
+- [ ] A new `output.md` marks the HTML page outdated.
+- [ ] Feature audit is complete with findings resolved or tracked.
+"""
+
+[[feature.task]]
+key = "html.queue"
+title = "Side-request queue and worker loop"
+type = "feat"
+scope = "worker"
+priority = "p1"
+body = """
+### What to build
+A queue for owner requests that run in the worker but are not pipeline steps (HTML page now, audio clips next).
+- `src/Tatl.Core/Pipeline/SideRequests.cs`: records and interfaces below.
+- `src/Tatl.Adapters/Postgres/SideRequestQueue.cs` + EF migration for table `side_requests`.
+- `src/Tatl.Worker/SideRequestWorker.cs`: a `BackgroundService` with its own loop (a long pipeline job must not delay a clip). Register it and `ISideRequestQueue` in `WorkerServices`. Register `ISideRequestQueue` in the host as well.
+No handler is part of this task.
+
+### Value
+HTML pages and audio clips run without touching the recording state or the one-live-job rule of `pipeline_jobs`.
+
+### Program design
+```csharp
+public enum SideRequestStatus { Pending, Leased, Done, Failed }
+public sealed record SideRequest(Guid Id, TenantId Tenant, Guid RecordingId, string Kind, string Key);
+public sealed record SideRequestState(SideRequestStatus Status, string? Reason);
+
+public interface ISideRequestQueue
+{
+    /// <summary>False when a live (Pending or Leased) request with the same recording, kind and key exists.</summary>
+    Task<bool> Enqueue(TenantId tenant, Guid recordingId, string kind, string key, CancellationToken ct);
+    Task<SideRequest?> Lease(TimeSpan duration, CancellationToken ct);   // oldest Pending, or a Leased one whose lease expired
+    Task Complete(SideRequest request, CancellationToken ct);
+    Task Fail(SideRequest request, string reason, CancellationToken ct);
+    /// <summary>The newest request for this recording, kind and key, or null.</summary>
+    Task<SideRequestState?> Latest(TenantId tenant, Guid recordingId, string kind, string key, CancellationToken ct);
+}
+
+public interface ISideRequestHandler
+{
+    string Kind { get; }
+    Task Handle(SideRequest request, Recording recording, CancellationToken ct);
+}
+```
+Table `side_requests`: `id uuid pk, provider, user_id, recording_id, kind text, key text, status text, reason text null, attempts int, enqueued_at, leased_until null`. Partial unique index on `(recording_id, kind, key) WHERE status IN ('Pending','Leased')`; `Enqueue` uses `ON CONFLICT ... DO NOTHING` as `PostgresJobQueue.Insert` does.
+`SideRequestWorker.ProcessOne`: lease (5 min) -> load the recording (missing: `Fail("not-found")`) -> pick the handler by `Kind` (none: `Fail("unknown-kind")`) -> `Handle` -> `Complete`. A `PipelineFailure` or `PipelineBlocked` fails the request with `PipelineFailure.ReasonOf(e)`. Max 3 attempts for expired leases, as `PostgresJobQueue.MaxAttempts`. Deleting a recording deletes its side requests (same place that removes its jobs).
+
+### Test plan
+- Postgres tests (`Backend=Postgres`, like the job queue tests): enqueue twice -> second returns false; lease returns the oldest Pending; an expired lease is leased again; Complete/Fail set status and reason; `Latest` returns the newest; a deleted recording leaves no rows.
+- Worker test with a fake queue and a fake handler: the handler runs for its kind; unknown kind fails with `unknown-kind`; a throwing handler fails the request and the loop goes on; `RecordingState` is not changed.
+- Command: `dotnet build Tatl.slnx && dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`; Postgres tests with the repository's Postgres test setup.
+
+### PR proof
+Internal infrastructure with no user-facing change. Paste the test output (dotnet test summary including the new Postgres queue tests) in the PR Proof section.
+"""
+acceptance = [
+  "ISideRequestQueue, the Postgres adapter, the migration and SideRequestWorker exist and are registered",
+  "A side request never changes the recording state",
+  "Queue and worker tests pass",
+]
+
+[[feature.task]]
+key = "html.render"
+title = "HTML page handler: Claude writes output.html from output.md"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+blocked_by = ["html.queue"]
+body = """
+### What to build
+- `src/Tatl.Pipeline/Prompts/output-html.md`: system prompt. One self-contained HTML5 page, inline CSS only, readable typography, print-friendly, light and dark via `prefers-color-scheme`, no script, no external resources, keep every fact and heading of the Markdown, add nothing.
+- `src/Tatl.Pipeline/HtmlOutput.cs`: the pure parts (reply cleanup, validation, CSP injection, source hash).
+- `src/Tatl.Pipeline/HtmlOutputHandler.cs`: `ISideRequestHandler` with `Kind = "html"`. Register it in `WorkerServices`.
+
+### Value
+The owner gets a readable page to share, made only when asked.
+
+### Program design
+```csharp
+public static class HtmlOutput
+{
+    public const string Kind = "html";
+    public const string Artifact = "output.html";
+    public const string SourceArtifact = "output.html.source"; // SHA-256 hex of the output.md it was made from
+    public const string Csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+
+    /// <summary>Strips a code fence, checks for one &lt;html&gt;...&lt;/html&gt; document, inserts the CSP meta as the first child of &lt;head&gt;.</summary>
+    public static string Prepare(string reply);   // throws PipelineFailure(FailureCode.ClaudeFailed) when no HTML document
+    public static string SourceHash(byte[] outputMd);
+}
+
+public sealed class HtmlOutputHandler(ClaudeCall claude, IClaudeConnectionStore tokens, IStepSettingsStore settings, IArtifactStore artifacts) : ISideRequestHandler
+```
+Flow: read `output.md` (legacy `summary.md` fallback, as the artifacts endpoint) -> if `request.Key` != `SourceHash(md)` complete without work (stale request) -> token and `output` step model as `OutputStep` resolves them -> `claude.Ask("output-html", prompt, request, model, md, token, timeout, ct)` -> truncated reply fails -> `Prepare` -> write `output.html`, then `output.html.source`. A `PipelineBlocked` (no token, auth, quota) propagates so the worker fails the request with its code.
+
+### Test plan
+- `Prepare`: fenced reply -> fence removed; reply with prose around the document -> only the document; no `<html` -> `PipelineFailure`; head without attributes and with attributes -> CSP meta is the first child; a `<meta http-equiv="Content-Security-Policy">` from Claude stays but ours comes first.
+- Handler with a fake `IClaudeCli`: writes both artifacts, `output.html` contains the CSP meta; stale key -> no Claude call; truncated reply -> failure, no artifacts; missing token -> `PipelineBlocked(ClaudeNotConfigured)`.
+- Live test with trait `Backend=Claude` (runs with `TATL_LIVE_CLAUDE=1`): a short sample `output.md` gives a document that passes `Prepare`.
+- Command: `dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`.
+
+### PR proof
+Backend only. Paste the test summary. When a live Claude run is possible, also upload and embed a screenshot of a page from the live test, opened in a browser. When it is not possible, say so in the PR.
+"""
+acceptance = [
+  "The html handler writes output.html with the CSP meta and output.html.source",
+  "A stale request makes no Claude call",
+  "Unit tests for Prepare and the handler pass",
+]
+
+[[feature.task]]
+key = "html.api"
+title = "HTML page API: request, status and download"
+type = "feat"
+scope = "host"
+priority = "p1"
+blocked_by = ["html.queue"]
+body = """
+### What to build
+In `src/Tatl.Host/TatlRecordings.cs`:
+- `POST /api/recordings/{id}/output-html`: 404 unknown recording; 409 when there is no `output.md` (or legacy `summary.md`); 200 when `output.html` is already valid for the current hash; else enqueue `("html", hash)` and return 202.
+- Recording view: add `outputHtml`: `"none" | "pending" | "ready" | "outdated" | "failed"` and `outputHtmlReason` (failure code or null).
+- Serve `output.html` from `GET /api/recordings/{id}/artifacts/output.html` as `text/html; charset=utf-8`, always as attachment, file name `OutputFileName.Of(...)` with `.html`, headers `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
+Constants come from `HtmlOutput` (html.render); if that task is not merged yet, add the constants class in this task and let html.render reuse it.
+
+### Value
+The page can ask for, follow and download the HTML page.
+
+### Program design
+```csharp
+static async Task<string> OutputHtmlStatus(Recording r, IArtifactStore a, ISideRequestQueue q, CancellationToken ct)
+// ready:    output.html.source == SourceHash(output.md)
+// pending:  Latest(r, "html", hash) is Pending or Leased
+// failed:   Latest(r, "html", hash) is Failed (reason in outputHtmlReason)
+// outdated: output.html exists but its source hash differs
+// none:     otherwise
+```
+`OutputFileName.Of` gains an extension parameter (default `.md`) or a sibling method; keep existing callers unchanged.
+
+### Test plan
+Host tests (existing in-memory/fake setup in `tests/Tatl.Host.Tests`):
+- POST without output -> 409; with output -> 202 and one enqueued request; second POST while pending -> 202, still one request; POST when valid -> 200, no request.
+- View: each of the five statuses from fixtures.
+- GET `artifacts/output.html` -> `Content-Disposition: attachment; filename=...html`, `nosniff`, `Content-Security-Policy: sandbox`; other tenant -> 404.
+- Command: `dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`.
+
+### PR proof
+API only. Paste the captured response headers of the download (from the test or `curl -I` against a dev host) and the test summary.
+"""
+acceptance = [
+  "POST output-html enqueues one request and answers 202, 200 or 409 as specified",
+  "The recording view reports outputHtml status",
+  "output.html downloads only as an attachment with nosniff and a sandbox CSP",
+]
+
+[[feature.task]]
+key = "html.web"
+title = "Recording page: Make HTML page and Download HTML"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["html.api"]
+body = """
+### What to build
+In `web/recording.html` and `web/lib/recording-page.js`, in the output area that holds "Download output" and "Copy output":
+- `outputHtml` none -> button "Make HTML page"; outdated -> "Make HTML page again"; pending -> disabled button "Making the HTML page…" and the page polls the recording view (existing `poll()` cadence) until the status changes; ready -> link "Download HTML" to `artifacts/output.html`; failed -> the reason in plain words (reuse the failure text map in `web/lib/status.js`) and the button again.
+- The button POSTs `output-html`; 202 -> pending; 200 -> ready; 409 -> hide the button.
+Pure view logic goes in `web/lib/status.js` (for example `htmlOutputView(recording)`), so it has unit tests.
+
+### Value
+The owner makes and downloads the HTML page without leaving the recording.
+
+### Program design
+```js
+/** What the HTML page control shows: { action: 'make'|'remake'|'wait'|'download'|null, label, reason } */
+export function htmlOutputView(recording)
+```
+
+### Test plan
+- Unit (`web/lib/status.test.js`): each status -> action and label; no output -> null.
+- E2E (`web/e2e/pages.e2e.mjs`, routed API): none -> click -> POST seen, button "Making the HTML page…" -> view switches to ready -> "Download HTML" link has href `.../artifacts/output.html`; failed shows the reason.
+- Command: `npm test --prefix web` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload and embed screenshots (390 px, light and dark) of the output area in the pending and ready states, committed under `docs/pr-proof/<issue>/` and embedded by raw URL with the commit SHA.
+"""
+acceptance = [
+  "The recording page offers Make HTML page, shows progress, and then Download HTML",
+  "Outdated and failed states show the right control",
+]
+
+[[feature.task]]
+key = "html.audit"
+title = "Audit the HTML page feature"
+type = "chore"
+priority = "p1"
+blocked_by = ["html.queue", "html.render", "html.api", "html.web"]
+body = """
+### What to build
+Audit the HTML page feature and fix small findings. Update DESIGN.md: change the HTML output bullets from Proposed to Built where they match the code, and describe the side-request queue in "Pipeline as a state machine".
+
+### Value
+The feature fits the application and is ready to complete.
+
+### Program design
+No interface changes unless small audit fixes require cleanup. Check: integration with the recording view and the worker, duplicated code with the artifacts endpoint and `OutputStep` model resolution, the CSP on both the meta tag and the response header, tests of real behavior rather than prose or ineffective mocks, clear and consistently named interfaces.
+
+### Test plan
+Check that tests exercise real behavior. Fix small findings here; create follow-up tasks for larger findings and keep the feature incomplete until they are resolved. Run `factory verify`.
+
+### PR proof
+Internal audit. If the audit changes user-facing output, embed an uploaded screenshot; otherwise state that no user-facing output changed.
+"""
+acceptance = ["The feature audit is complete and its findings are resolved or tracked"]
+
+[[feature]]
+key = "clips"
+title = "Play the audio of a transcript line for speaker naming and corrections"
+type = "feat"
+priority = "p1"
+body = """
+### Capability and user flow
+On the speaker naming carousel, each excerpt line has a play button: the owner hears the voice before picking an attendee. On the corrections list, each row has a play button: the owner hears what was said before fixing the line. Pressing play asks for the clip; the button shows a short wait, then the clip plays. A second press plays it again without a new cut.
+
+### Context and background
+Owner decisions 2026-12-10 (DESIGN.md, "Audio clips"):
+- Tatl cuts a clip only when the owner asks, asynchronously (not in the request).
+- Times come from `speech.response.json`. Line N of `transcript.raw.txt` is the Nth phrase with text (`TranscriptFormatter.Format`); a phrase with a line break gives several lines, and each plays the whole phrase.
+- Cut from `audio.wav` (16 kHz mono 16-bit: 44-byte header, 32 bytes per ms; no ffmpeg).
+- Speaker clips are deleted when the owner saves or skips the speaker map. Correction clips are deleted when the recording reaches `Done`. A later request cuts again.
+- No limit on number or size. `audio.wav` retention stays Open.
+Correction line numbers and speaker excerpt line numbers both use the raw transcript numbering.
+
+### Design and constraints
+- Uses the side-request queue from the HTML feature (`html.queue`), kind `clip`, key `<purpose>:<line>` with purpose `speakers` or `corrections`.
+- Artifact names: `clip.speakers.<line>.wav`, `clip.corrections.<line>.wav` (flat names; `DiskArtifactStore.Segment` keeps one folder).
+- About 1 s padding before and after, clamped to the audio.
+- The host checks the tenant as the artifacts endpoint does. Clips are sent with `Cache-Control: no-store`; the service worker never caches `/api/`.
+- A recording without `speech.response.json` or `audio.wav` has no clips: the API answers 409 and the page hides the play buttons.
+
+### Out of scope
+- Clips of the corrected or edited text (the clip always plays what was said).
+- Slower playback controls, waveform display.
+- Retention of `audio.wav` and the original upload.
+- Correction clips requested after `Done` are removed only by the next `Done` or by deleting the recording (accepted gap; the owner decided no limit).
+
+### Feature acceptance criteria
+- [ ] The speaker carousel and the corrections list play the audio of a line on request.
+- [ ] Speaker clips are gone after Save or Skip of the names; correction clips are gone when the recording reaches Done.
+- [ ] Feature audit is complete with findings resolved or tracked.
+"""
+
+[[feature.task]]
+key = "clips.map"
+title = "Line-to-time map and WAV cutting"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+body = """
+### What to build
+Pure code in `src/Tatl.Pipeline/AudioClips.cs` (next to `TranscriptFormatter`, which it must match):
+- the map from raw transcript line number to the phrase time range;
+- the WAV cut with padding.
+No I/O beyond streams. No handler, no API.
+
+### Value
+Every clip plays the right part of the audio, with the same line numbers that speakers and corrections already use.
+
+### Program design
+```csharp
+public readonly record struct ClipSpan(long StartMs, long EndMs);
+
+public static class AudioClips
+{
+    public const long PadMs = 1000;
+    /// <summary>Line number (1-based) -> span. Built with the same rules as TranscriptFormatter.Format: skip phrases whose trimmed text is empty, one entry per line of a multi-line phrase.</summary>
+    public static IReadOnlyList<ClipSpan> LineSpans(IReadOnlyList<Phrase> phrases);
+    /// <summary>Writes a 16 kHz mono pcm_s16le WAV of [start - pad, end + pad], clamped to the data chunk. Validates the source format.</summary>
+    public static Task Cut(Stream wav, ClipSpan span, Stream output, CancellationToken ct);
+}
+```
+Reuse `TranscriptFormatter.ParseResponse` for the phrases and the data-chunk search that `WavDuration` uses (extract a shared helper if needed, keep `WavDuration` behavior).
+
+### Test plan
+- `LineSpans`: phrases `["a", "", "b\\nc"]` -> 3 spans: a, b, b (same span for both lines of the third phrase); the count equals the line count of `TranscriptFormatter.Format` for the same phrases (property over fixtures, including `\\r\\n`).
+- `Cut`: synthetic WAV of 10 s; span 2000-3000 ms -> output data length `(3000+1000 - (2000-1000)) * 32` bytes and a valid header; span at 0 ms -> start clamped to 0; span past the end -> clamped; non-16 kHz header -> `PipelineFailure`.
+- Command: `dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`.
+
+### PR proof
+Internal code with no user-facing change; paste the test summary.
+"""
+acceptance = [
+  "LineSpans matches TranscriptFormatter.Format line for line",
+  "Cut writes a valid padded WAV clamped to the audio",
+]
+
+[[feature.task]]
+key = "clips.handler"
+title = "Clip handler and clip cleanup"
+type = "feat"
+scope = "pipeline"
+priority = "p1"
+blocked_by = ["clips.map", "html.queue"]
+body = """
+### What to build
+- `src/Tatl.Pipeline/ClipHandler.cs`: `ISideRequestHandler` with `Kind = "clip"`. Register in `WorkerServices`.
+- `IArtifactStore.DeletePrefix(tenant, recordingId, prefix, ct)` in `Tatl.Core` and `DiskArtifactStore` (and test fakes).
+- `PipelineRunner` (`src/Tatl.Core/Pipeline/Pipeline.cs`): delete `clip.corrections.` artifacts just before `SetState(..., Done, ...)`.
+
+### Value
+Clips exist only when asked for and are cleaned up as the owner decided.
+
+### Program design
+```csharp
+public static class ClipKeys
+{
+    public const string Kind = "clip";
+    public static string Key(string purpose, int line) => $"{purpose}:{line}";
+    public static string Artifact(string purpose, int line) => $"clip.{purpose}.{line}.wav";
+    public static readonly string[] Purposes = ["speakers", "corrections"];
+    public static bool TryParse(string key, out string purpose, out int line);
+}
+// Task DeletePrefix(TenantId tenant, Guid recordingId, string prefix, CancellationToken ct);
+```
+Handler flow: parse key (bad key -> `PipelineFailure(Internal)`) -> clip artifact exists: done -> read `speech.response.json` and `audio.wav` (missing -> failure `no-audio`) -> `AudioClips.LineSpans` -> line out of range -> failure -> `AudioClips.Cut` into `artifacts.TempPath` -> `Write` the artifact.
+
+### Test plan
+- Handler with an in-memory artifact store: writes `clip.speakers.3.wav` for key `speakers:3`; existing clip -> no rewrite; line 0 or past the end -> failure; missing `audio.wav` -> failure.
+- `DiskArtifactStore.DeletePrefix`: deletes only matching names, never another recording's files, no error for a missing folder.
+- `PipelineRunner`: a run that reaches Done removes `clip.corrections.*` and keeps `clip.speakers.*` and other artifacts.
+- Command: `dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`.
+
+### PR proof
+Internal code with no user-facing change; paste the test summary.
+"""
+acceptance = [
+  "The clip handler writes the clip artifact for a valid key and fails clearly otherwise",
+  "Correction clips are deleted when the recording reaches Done",
+]
+
+[[feature.task]]
+key = "clips.api"
+title = "Clip API: request, fetch, and delete speaker clips on Save or Skip"
+type = "feat"
+scope = "host"
+priority = "p1"
+blocked_by = ["clips.handler"]
+body = """
+### What to build
+In `src/Tatl.Host/TatlRecordings.cs`:
+- `POST /api/recordings/{id}/clips` body `{ purpose, line }`: 404 unknown recording; 400 bad purpose or line < 1; 409 without `speech.response.json` or `audio.wav`; 409 for `speakers` unless the state is `AwaitingSpeakers`; 200 when the clip exists; else enqueue `("clip", ClipKeys.Key(...))` and 202.
+- `GET /api/recordings/{id}/clips/{purpose}/{line}`: 200 `audio/wav` with `Cache-Control: no-store` and `nosniff`; 202 while the request is Pending or Leased; 404 when there is no clip and no live request; 422 with the reason when the latest request failed.
+- `POST /speakers` and `POST /speakers/skip`: after `speakers.json` is written, `DeletePrefix("clip.speakers.")`.
+
+### Value
+The page can ask for a clip, wait for it and play it; speaker clips go away when naming is done.
+
+### Program design
+```csharp
+public sealed record ClipPost(string? Purpose, int? Line);
+```
+Use `ClipKeys` and `ISideRequestQueue.Latest` for the GET status.
+
+### Test plan
+Host tests:
+- POST valid -> 202 and one request; again -> 202, still one; clip present -> 200; bad purpose -> 400; no audio -> 409; speakers when Done -> 409.
+- GET: clip present -> 200, `audio/wav`, `no-store`; pending -> 202; failed -> 422; other tenant -> 404.
+- POST `/speakers` and `/speakers/skip` remove `clip.speakers.*` and keep `clip.corrections.*`.
+- Command: `dotnet test Tatl.slnx --no-build --filter "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"`.
+
+### PR proof
+API only. Paste the captured headers of a GET clip response and the test summary.
+"""
+acceptance = [
+  "Clips can be requested and fetched with the specified status codes",
+  "Saving or skipping speaker names deletes the speaker clips",
+]
+
+[[feature.task]]
+key = "clips.speakers-ui"
+title = "Play buttons on the speaker naming excerpts"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["clips.api"]
+body = """
+### What to build
+In the speaker carousel (`web/lib/recording-page.js`, `web/recording.html`, `web/app.css`): a 44 px play button on each excerpt line. Press -> POST clip (`purpose: 'speakers'`) -> poll GET every 500 ms (max 30 s) -> play with one shared `Audio` element; a new press stops the current clip. States: idle, waiting (spinner, `aria-busy`), playing (stop icon). Error -> short text in `#speakersStatus`. A 409 hides the play buttons of this recording.
+Put the request/poll logic in a small module `web/lib/clip-player.js` with injected `fetch` and timer, so both the speakers and the corrections UI use it.
+
+### Value
+The owner hears the voice and picks the right attendee faster.
+
+### Program design
+```js
+/** One player per page. play(url) resolves when playback starts; stop() stops it. */
+export function clipPlayer({ fetch, audio, sleep, timeoutMs = 30000 })
+//   .request({ recordingId, purpose, line }) -> 'ready' | 'unavailable' | 'failed'
+//   .play({ recordingId, purpose, line }) -> plays /api/recordings/{id}/clips/{purpose}/{line}
+```
+Add `/lib/clip-player.js` to `SHELL_FILES` in `web/sw.js` (an existing test requires every lib module there).
+
+### Test plan
+- Unit (`web/lib/clip-player.test.js`): 200 on POST -> ready without polling; 202 then GET 202, 200 -> ready after two polls; timeout -> failed; 409 -> unavailable.
+- E2E (`web/e2e/pages.e2e.mjs`, routed API, the existing `SPEAKING` fixture): play on excerpt line 2 posts `{purpose:'speakers', line:2}`, the button shows waiting, then playing (stub `HTMLMediaElement.prototype.play`); 409 hides the buttons; the button is 44x44 at 390 px.
+- Command: `npm test --prefix web` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload and embed screenshots (390 px, light and dark) of the carousel with play buttons, one in the waiting state, committed under `docs/pr-proof/<issue>/` and embedded by raw URL with the commit SHA.
+"""
+acceptance = [
+  "Each speaker excerpt line has a play button that requests, waits for and plays its clip",
+  "clip-player.js is unit tested and shared",
+]
+
+[[feature.task]]
+key = "clips.corrections-ui"
+title = "Play buttons on the correction rows"
+type = "feat"
+scope = "web"
+priority = "p1"
+blocked_by = ["clips.speakers-ui"]
+body = """
+### What to build
+On the corrections list of the recording page (the rows that `correctionRows` and `doubtRows` in `web/lib/status.js` describe), add the same 44 px play button per row, using `clipPlayer` from `web/lib/clip-player.js` with `purpose: 'corrections'` and the row's raw line number. Place it next to the pencil without moving the existing controls.
+
+### Value
+The owner hears what was actually said before fixing a line.
+
+### Program design
+No new interfaces: reuse `clipPlayer`. Row markup gains one button.
+
+### Test plan
+- E2E (`web/e2e/pages.e2e.mjs` or `blocked.e2e.mjs`, wherever the corrections rows are tested): play on a "Not fixed" row posts `{purpose:'corrections', line:N}` with the row's line; a 409 hides the buttons; the pencil and Undo still work (existing assertions stay green).
+- Command: `npm test --prefix web` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload and embed a screenshot (390 px) of the corrections list with play buttons, committed under `docs/pr-proof/<issue>/` and embedded by raw URL with the commit SHA.
+"""
+acceptance = ["Each correction row has a play button that plays the clip of its line"]
+
+[[feature.task]]
+key = "clips.audit"
+title = "Audit the audio clip feature"
+type = "chore"
+priority = "p1"
+blocked_by = ["clips.map", "clips.handler", "clips.api", "clips.speakers-ui", "clips.corrections-ui"]
+body = """
+### What to build
+Audit the audio clip feature and fix small findings. Update DESIGN.md "Audio clips": Built where the code matches; replace the Proposed request-flow bullet with the side-request queue as built; add the clip artifacts to the artifact table.
+
+### Value
+The feature fits the application and is ready to complete.
+
+### Program design
+No interface changes unless small audit fixes require cleanup. Check: the line map matches `TranscriptFormatter.Format`, cleanup on Save/Skip and Done, tenant checks, `no-store`, duplicated request/poll logic between the two UIs, tests of real behavior rather than prose or ineffective mocks.
+
+### Test plan
+Check that tests exercise real behavior. Fix small findings here; create follow-up tasks for larger findings and keep the feature incomplete until they are resolved. Run `factory verify`.
+
+### PR proof
+Internal audit. If the audit changes user-facing output, embed an uploaded screenshot; otherwise state that no user-facing output changed.
+"""
+acceptance = ["The feature audit is complete and its findings are resolved or tracked"]

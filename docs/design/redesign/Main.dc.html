@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tatl workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.tl{--bg:#F7F5EF;--surface:#FFFFFF;--soft:#F0EEF8;--text:#1B1838;--muted:#55517A;--link:#3A33A8;--border:#76729C;--hair:#DEDAEC;--primary:#2F2A72;--onp:#FFFFFF;--gold:#FFD66B;--attn:#6B4A00;--attnbg:#FFEFC0;--ok:#17603D;--okbg:#DDF3E7;--info:#2F2A72;--infobg:#E7E5FA;--inv:#1B1838;--oninv:#FFFFFF;--bad:#A3262A;--badbg:#FBE4E1;--onbad:#FFFFFF}
+.td{--bg:#121126;--surface:#1C1B3A;--soft:#272650;--text:#F2F0FB;--muted:#B8B4D8;--link:#B8BEFF;--border:#7773B0;--hair:#33315F;--primary:#FFD66B;--onp:#1B1838;--gold:#FFD66B;--attn:#FFD66B;--attnbg:#3D3413;--ok:#7EE0B1;--okbg:#173A2E;--info:#C9C6FF;--infobg:#2D2B66;--inv:#F2F0FB;--oninv:#1B1838;--bad:#FF9C94;--badbg:#3D1C24;--onbad:#1B1838}
+.tl a,.td a{color:var(--link)}.tl a:hover,.td a:hover{color:var(--text)}
+.tl button,.td button,.tl input,.td input{font:inherit;color:inherit}
+.tl button,.td button{cursor:pointer}
+.tl :focus-visible,.td :focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.rowx:hover{background:var(--soft)}
+.fly{animation:fly 2.8s ease-in-out infinite}
+@keyframes fly{50%{transform:translateY(-5px) rotate(-4deg)}}
+@media (prefers-reduced-motion:reduce){.fly{animation:none}}
+</style>
+</helmet>
+<div class="{{theme}}" style="min-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 28px">
+  <div style="display: flex; align-items: center; gap: 6px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; width: 130px">
+    <img src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 38px; height: 38px">Tatl
+  </div>
+  <label style="flex: 1 1 260px; max-width: 520px; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 22px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+    <input type="search" aria-label="Find a recording" placeholder="Find a title, a person or a tag" value="{{query}}" onChange="{{onQuery}}" style="flex: 1; min-width: 0; border: 0; background: none; outline-offset: 6px">
+  </label>
+  <div style="flex: 1"></div>
+  <button type="button" onClick="{{openUpload}}" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; background: none; border: 0; border-radius: 22px; color: var(--muted)">
+    <span style="display: block; width: 72px; height: 6px; border-radius: 3px; background: var(--hair); overflow: hidden"><span style="display: block; width: 58%; height: 6px; background: var(--info)"></span></span>
+    4 files coming in
+  </button>
+  <button type="button" onClick="{{openUpload}}" style="height: 44px; padding: 0 20px; background: var(--primary); color: var(--onp); border: 0; border-radius: 22px; font-weight: 600">Add recordings</button>
+  <a href="Settings.dc.html" aria-label="Settings" style="display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; background: var(--soft)">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"></path><circle cx="16" cy="7" r="3"></circle><circle cx="8" cy="17" r="3"></circle></svg>
+  </a>
+</header>
+
+<div style="flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 8px 28px 28px">
+
+<section aria-label="Recordings" style="flex: 1 1 400px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+  <sc-if value="{{hasQueue}}" hint-placeholder-val="{{ true }}">
+    <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 16px; background: var(--attnbg); color: var(--attn)">
+      <img class="fly" src="/_blob/c9e7f3bfbed6b6054a64a22984024e67" alt="" style="width: 44px; height: 44px">
+      <div style="flex: 1; min-width: 0"><strong style="display: block; font-size: 17px; line-height: 1.25">{{queueText}}</strong><span style="font-size: 14px">{{queueSub}}</span></div>
+      <button type="button" onClick="{{startQueue}}" style="height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--inv); color: var(--oninv); font-weight: 600">Start</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{noQueue}}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0; padding: 12px 4px; font: italic 18px/1.4 ui-serif, Georgia, serif">Nobody needs you. I have it from here.</p>
+  </sc-if>
+
+  <div style="display: flex; gap: 4px" role="group" aria-label="Show">
+    <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+      <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="height: 44px; padding: 0 12px; border: 0; border-radius: 22px; background: {{f.bg}}; color: {{f.fg}}; font-size: 14px; font-weight: 600; white-space: nowrap">{{f.label}}</button>
+    </sc-for>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 2px">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+      <div>
+        <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><h2 style="margin: 12px 0 6px; padding-left: 8px; font-size: 14px; font-weight: 600; color: var(--muted)">{{r.head}}</h2></sc-if>
+        <div class="rowx" style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: 6px; border-radius: 14px; background: {{r.bg}}">
+          <button type="button" onClick="{{r.toggle}}" aria-pressed="{{r.picked}}" aria-label="{{r.pickLabel}}" style="display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: {{r.orbBg}}; color: {{r.orbFg}}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.icon}}"></path></svg>
+          </button>
+          <button type="button" onClick="{{r.open}}" aria-current="{{r.current}}" style="min-width: 0; min-height: 48px; padding: 2px 4px; border: 0; background: none; text-align: left">
+            <span style="display: block; font-weight: 600; line-height: 1.3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">{{r.title}}</span>
+            <span style="display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px"><span style="min-width: 0; color: {{r.metaFg}}; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">{{r.meta}}</span><sc-for list="{{r.tags}}" as="t" hint-placeholder-count="1"><span style="flex: none; padding: 0 7px; border: 1px solid var(--hair); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 18px">{{t}}</span></sc-for></span>
+          </button>
+          <sc-if value="{{r.canTick}}" hint-placeholder-val="{{ true }}">
+            <button type="button" onClick="{{r.tick}}" aria-pressed="{{r.processed}}" aria-label="{{r.tickLabel}}" style="display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none">
+              <span style="display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border-radius: 12px; border: 2px solid {{r.tickLine}}; background: {{r.tickBg}}; color: var(--surface)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l5 5L19 7"></path></svg></span>
+            </button>
+          </sc-if>
+        </div>
+      </div>
+    </sc-for>
+    <sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}"><p style="margin: 16px 8px; color: var(--muted)">Nothing here. Try another filter.</p></sc-if>
+  </div>
+
+  <sc-if value="{{hasPicked}}" hint-placeholder-val="{{ false }}">
+    <section aria-label="Selected recordings" style="position: sticky; bottom: 16px; z-index: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(27, 24, 56, 0.14)">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px">
+        <strong style="flex: 1 1 auto">{{pickedText}}</strong>
+        <sc-if value="{{canSelectAll}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{selectAll}}" style="height: 44px; padding: 0 8px; border: 0; background: none; color: var(--link)">{{selectAllLabel}}</button></sc-if>
+        <button type="button" onClick="{{clearPicked}}" style="height: 44px; padding: 0 8px; border: 0; background: none; color: var(--link)">Clear</button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="Change the selected recordings">
+        <sc-for list="{{bulkActs}}" as="b" hint-placeholder-count="2"><button type="button" onClick="{{b.pick}}" aria-expanded="{{b.on}}" style="height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid {{b.line}}; background: {{b.bg}}; color: {{b.fg}}; font-size: 14px; font-weight: 600">{{b.label}}</button></sc-for>
+        <button type="button" onClick="{{bulkDone}}" style="height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); font-size: 14px; font-weight: 600">Processed</button>
+        <button type="button" onClick="{{bulkDownload}}" aria-label="{{downloadLabel}}" style="display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 22px; background: var(--surface)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></button>
+        <button type="button" onClick="{{pickDelete}}" aria-expanded="{{delOn}}" style="margin-left: auto; height: 44px; padding: 0 14px; border: 1px solid var(--bad); border-radius: 22px; background: {{delBg}}; color: var(--bad); font-size: 14px; font-weight: 600">Delete</button>
+      </div>
+      <sc-if value="{{modePeople}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 14px; color: var(--muted)">Who was there? I add them to every selected recording.</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{bulkPeople}}" as="p" hint-placeholder-count="6"><button type="button" onClick="{{p.toggle}}" aria-pressed="{{p.on}}" style="height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid {{p.line}}; background: {{p.bg}}; color: {{p.fg}}; font-size: 14px; font-weight: 600">{{p.name}}</button></sc-for></div>
+          <sc-if value="{{hasPeopleChoice}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{applyPeople}}" style="align-self: flex-start; height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary); color: var(--onp); font-weight: 600">{{applyPeopleLabel}}</button></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{modeTag}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hair)">
+          <span style="font-size: 14px; color: var(--muted)">Pick a tag, or make a new one.</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{bulkTags}}" as="t" hint-placeholder-count="6"><button type="button" onClick="{{t.toggle}}" aria-pressed="{{t.on}}" style="height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid {{t.line}}; background: {{t.bg}}; color: {{t.fg}}; font-size: 14px; font-weight: 600">{{t.name}}</button></sc-for></div>
+          <form onSubmit="{{addTag}}" style="display: flex; gap: 8px"><input aria-label="New tag" placeholder="New tag" value="{{tagDraft}}" onChange="{{typeTag}}" style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface)"><button type="submit" style="height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: none; font-weight: 600">Add</button></form>
+          <sc-if value="{{hasTagChoice}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{applyTags}}" style="align-self: flex-start; height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary); color: var(--onp); font-weight: 600">{{applyTagsLabel}}</button></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{modeDelete}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--badbg); color: var(--bad)">
+          <strong>{{deleteText}}</strong>
+          <span style="font-size: 14px">The audio, the transcript and the write-up go too.</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px"><button type="button" onClick="{{confirmDelete}}" style="height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--bad); color: var(--onbad); font-weight: 600">{{deleteLabel}}</button><button type="button" onClick="{{keepThem}}" style="height: 44px; padding: 0 14px; border: 0; background: none; color: var(--text); font-weight: 600">{{keepLabel}}</button></div>
+        </div>
+      </sc-if>
+    </section>
+  </sc-if>
+</section>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; border-radius: 24px; background: var(--surface); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 24px">
+
+<sc-if value="{{isRec}}" hint-placeholder-val="{{ true }}">
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px">
+    <div style="flex: 1 1 300px; min-width: 0"><h1 style="margin: 0; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance">{{cur.title}}</h1><p style="margin: 4px 0 0; color: var(--muted)">{{cur.when}}</p></div>
+    <sc-if value="{{isDone}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" onClick="{{copy}}" style="height: 44px; padding: 0 18px; border: 1px solid var(--border); border-radius: 22px; background: none; font-weight: 600">Copy</button>
+        <button type="button" onClick="{{doneNext}}" style="height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: var(--primary); color: var(--onp); font-weight: 600">Processed, next one</button>
+      </div>
+    </sc-if>
+  </div>
+</sc-if>
+
+<sc-if value="{{isDone}}" hint-placeholder-val="{{ true }}">
+  <div style="display: flex; gap: 24px; border-bottom: 1px solid var(--hair)">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2"><button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="height: 44px; padding: 0 2px; border: 0; border-bottom: 3px solid {{t.line}}; background: none; color: {{t.fg}}; font-weight: 600">{{t.label}}</button></sc-for>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; gap: 40px">
+    <div style="flex: 999 1 420px; min-width: 0; max-width: 660px">
+      <sc-if value="{{tabOutput}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; gap: 22px; font-size: 17px; line-height: 1.6">
+          <p style="margin: 0; text-wrap: pretty">{{cur.summary}}</p>
+          <div><h2 style="margin: 0 0 8px; font-size: 20px">Decisions</h2><ul style="margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{cur.decisions}}" as="d" hint-placeholder-count="2"><li>{{d}}</li></sc-for></ul></div>
+          <div><h2 style="margin: 0 0 8px; font-size: 20px">Actions</h2>
+            <div style="display: flex; flex-direction: column"><sc-for list="{{cur.actions}}" as="a" hint-placeholder-count="3"><div style="display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair)"><strong>{{a.who}}</strong><span>{{a.what}}</span><span style="color: var(--muted); font-size: 15px">{{a.by}}</span></div></sc-for></div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{tabTranscript}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0 0 14px; color: var(--muted); font-size: 15px">Underlined words are my corrections. Choose one to see what I heard.</p>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <sc-for list="{{lines}}" as="l" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 44px 64px minmax(0, 1fr); gap: 8px; align-items: start; border-radius: 12px; background: {{l.bg}}">
+              <button type="button" onClick="{{l.play}}" aria-label="{{l.playLabel}}" style="display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--link)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{l.icon}}"></path></svg></button>
+              <strong style="padding-top: 10px">{{l.who}}</strong>
+              <div style="padding: 10px 10px 10px 0">{{l.a}}<sc-if value="{{l.fix}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{l.toggleFix}}" aria-expanded="{{l.open}}" style="padding: 0; border: 0; border-bottom: 2px dotted var(--link); background: none; line-height: 1.4">{{l.fix}}</button></sc-if>{{l.b}}
+                <sc-if value="{{l.open}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 4px 4px 4px 14px; border-radius: 12px; background: var(--infobg); color: var(--info); font-size: 15px"><span style="flex: 1">I heard “{{l.heard}}”.</span><button type="button" onClick="{{l.undo}}" style="height: 44px; padding: 0 12px; border: 0; background: none; font-weight: 600">{{l.undoLabel}}</button></div></sc-if>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+    <aside style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 22px; font-size: 15px">
+      <div><h2 style="margin: 0 0 4px; font-size: 15px">Who spoke</h2>
+        <sc-for list="{{people}}" as="p" hint-placeholder-count="3"><button type="button" onClick="{{p.play}}" aria-label="{{p.label}}" style="display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0; border: 0; background: none; text-align: left"><span style="display: grid; place-items: center; width: 32px; height: 32px; border-radius: 16px; background: {{p.bg}}; color: {{p.fg}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{p.icon}}"></path></svg></span>{{p.name}}</button></sc-for>
+        <button type="button" onClick="{{rematch}}" style="height: 44px; padding: 0; border: 0; background: none; color: var(--link)">Change who is who</button>
+      </div>
+      <div><h2 style="margin: 0 0 4px; font-size: 15px">Take it with you</h2>
+        <div style="display: flex; flex-direction: column"><sc-for list="{{files}}" as="f" hint-placeholder-count="3"><button type="button" onClick="{{f.get}}" style="height: 44px; padding: 0; border: 0; background: none; text-align: left; color: var(--link)">{{f.name}}</button></sc-for></div>
+      </div>
+    </aside>
+  </div>
+</sc-if>
+
+<sc-if value="{{isSpeakers}}" hint-placeholder-val="{{ false }}">
+  <div style="display: flex; align-items: center; gap: 14px"><img class="fly" src="/_blob/78a9e76fff6a00fc74b20c438811fd98" alt="" style="width: 60px; height: 60px"><div><h2 style="margin: 0; font-size: 22px; line-height: 1.25">Who do you hear?</h2><p style="margin: 2px 0 0; font: italic 17px/1.4 ui-serif, Georgia, serif">Pick a name and I play you the next voice.</p></div></div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 16px">
+    <sc-for list="{{voices}}" as="v" hint-placeholder-count="3">
+      <section aria-label="{{v.label}}" style="display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 20px; background: {{v.bg}}; border: 2px solid {{v.line}}">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <button type="button" onClick="{{v.play}}" aria-label="{{v.playLabel}}" style="flex: none; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 30px; background: {{v.playBg}}; color: {{v.playFg}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{v.icon}}"></path></svg></button>
+          <div style="flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 3px" aria-hidden="true"><sc-for list="{{v.bars}}" as="b" hint-placeholder-count="20"><span style="flex: 1; height: {{b.h}}; border-radius: 2px; background: {{b.c}}"></span></sc-for></div>
+        </div>
+        <p style="margin: 0; min-height: 96px; font-size: 16px; line-height: 1.5">“{{v.quote}}”</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{v.names}}" as="n" hint-placeholder-count="4"><button type="button" onClick="{{n.pick}}" aria-pressed="{{n.on}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid {{n.line}}; background: {{n.bg}}; color: {{n.fg}}; font-weight: 600">{{n.name}}</button></sc-for></div>
+      </section>
+    </sc-for>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" onClick="{{saveNames}}" style="height: 52px; padding: 0 26px; border: 0; border-radius: 26px; background: var(--primary); color: var(--onp); font-size: 17px; font-weight: 600">{{saveLabel}}</button><button type="button" onClick="{{saveNames}}" style="height: 52px; padding: 0 14px; border: 0; background: none; color: var(--link)">Go on without names</button></div>
+</sc-if>
+
+<sc-if value="{{isQuestions}}" hint-placeholder-val="{{ false }}">
+  <div style="display: flex; align-items: center; gap: 14px"><img class="fly" src="/_blob/9f8c37cf06484ab206160105a83e8c89" alt="" style="width: 60px; height: 60px"><div><h2 style="margin: 0; font-size: 22px; line-height: 1.25">{{questionsTitle}}</h2><p style="margin: 2px 0 0; font: italic 17px/1.4 ui-serif, Georgia, serif">I kept your 2 earlier answers. These are new.</p></div></div>
+  <div style="display: flex; flex-direction: column; gap: 10px; max-width: 760px">
+    <sc-for list="{{questions}}" as="q" hint-placeholder-count="3">
+      <section style="border-radius: 20px; background: {{q.bg}}; border: 2px solid {{q.line}}; padding: 6px 20px">
+        <button type="button" onClick="{{q.toggle}}" aria-expanded="{{q.open}}" style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; background: none; text-align: left"><span style="flex: 1 1 260px; font-size: 18px; font-weight: 600; line-height: 1.35">{{q.text}}</span><span style="color: var(--ok); font-weight: 600">{{q.answer}}</span></button>
+        <sc-if value="{{q.open}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 14px; padding: 2px 0 14px">
+            <p style="margin: 0; color: var(--muted)">{{q.why}}</p>
+            <div style="display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px 10px 6px; border-radius: 14px; background: var(--surface)">
+              <button type="button" onClick="{{q.play}}" aria-label="{{q.playLabel}}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--link)"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="{{q.icon}}"></path></svg></button>
+              <div style="padding-top: 10px"><sc-for list="{{q.lines}}" as="l" hint-placeholder-count="2"><p style="margin: 0 0 4px"><strong>{{l.who}}</strong> {{l.text}}</p></sc-for></div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{q.options}}" as="o" hint-placeholder-count="3"><button type="button" onClick="{{o.pick}}" style="height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--border); background: var(--surface); font-weight: 600">{{o.label}}</button></sc-for></div>
+            <form onSubmit="{{q.submit}}" style="display: flex; gap: 8px"><input aria-label="{{q.inputLabel}}" placeholder="Or say it in your own words" value="{{q.draft}}" onChange="{{q.type}}" style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface)"><button type="submit" style="height: 44px; padding: 0 18px; border: 1px solid var(--border); border-radius: 22px; background: none; font-weight: 600">Answer</button></form>
+          </div>
+        </sc-if>
+      </section>
+    </sc-for>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" onClick="{{saveAnswers}}" style="height: 52px; padding: 0 26px; border: 0; border-radius: 26px; background: var(--primary); color: var(--onp); font-size: 17px; font-weight: 600">Write the final version</button><span style="color: var(--muted)">{{openText}}</span></div>
+</sc-if>
+
+<sc-if value="{{isWorking}}" hint-placeholder-val="{{ false }}">
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 0; text-align: center"><img class="fly" src="/_blob/9f8c37cf06484ab206160105a83e8c89" alt="" style="width: 132px; height: 132px"><p style="margin: 0; font: italic 26px/1.3 ui-serif, Georgia, serif">{{workLine}}</p><p style="margin: 0; color: var(--muted)">You can leave. I call you when I need you.</p></div>
+  <ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px"><sc-for list="{{steps}}" as="s" hint-placeholder-count="5"><li style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: {{s.weight}}; color: {{s.fg}}"><span style="height: 8px; border-radius: 4px; background: {{s.bar}}"></span>{{s.name}}</li></sc-for></ol>
+</sc-if>
+
+<sc-if value="{{isUpload}}" hint-placeholder-val="{{ false }}">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px"><h1 style="flex: 1 1 300px; margin: 0; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em">4 recordings coming in</h1><button type="button" style="height: 52px; padding: 0 22px; border: 2px dashed var(--border); border-radius: 26px; background: none; font-weight: 600">Drop more here, or choose files</button></div>
+  <section aria-label="For all recordings" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 20px; background: var(--soft)">
+    <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px"><h2 style="margin: 0; font-size: 18px">For all four</h2><span style="color: var(--muted); font-size: 15px">Who was there? One choice fills every recording below.</span></div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{allPeople}}" as="p" hint-placeholder-count="6"><button type="button" onClick="{{p.toggle}}" aria-pressed="{{p.on}}" style="height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--border); background: {{p.bg}}; color: {{p.fg}}; font-weight: 600">{{p.name}}</button></sc-for></div>
+  </section>
+  <div style="display: flex; flex-direction: column">
+    <sc-for list="{{uploads}}" as="u" hint-placeholder-count="4">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 14px 0; border-bottom: 1px solid var(--hair)">
+        <div style="flex: 1 1 250px; min-width: 0"><input aria-label="{{u.label}}" value="{{u.title}}" onChange="{{u.rename}}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; margin-left: -12px; border: 1px solid transparent; border-radius: 10px; background: none; font-size: 17px; font-weight: 600"><span style="display: block; font-size: 14px; color: var(--muted)">{{u.file}}</span></div>
+        <div style="flex: 1 1 260px; display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{u.people}}" as="p" hint-placeholder-count="3"><button type="button" onClick="{{p.toggle}}" aria-pressed="{{p.on}}" style="height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid {{p.line}}; background: {{p.bg}}; color: {{p.fg}}; font-size: 14px; font-weight: 600">{{p.name}}</button></sc-for></div>
+        <div style="flex: 0 0 120px"><span style="display: block; font-size: 14px; font-weight: 600; color: {{u.fg}}">{{u.state}}</span><span style="display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: var(--hair); overflow: hidden"><span style="display: block; width: {{u.pct}}; height: 6px; background: {{u.fg}}"></span></span></div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><button type="button" onClick="{{startAll}}" style="height: 52px; padding: 0 26px; border: 0; border-radius: 26px; background: var(--primary); color: var(--onp); font-size: 17px; font-weight: 600">Start all four</button><span style="color: var(--muted)">They keep uploading while you do something else.</span></div>
+</sc-if>
+
+<sc-if value="{{isClear}}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 480px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center"><img src="/_blob/2bcc71134b9e4aaef31650d05305815d" alt="" style="width: 180px; height: 180px"><p style="margin: 0; font: italic 28px/1.3 ui-serif, Georgia, serif">All told. Nothing left to read.</p><p style="margin: 0; color: var(--muted)">Processed recordings stay in the list under Processed.</p></div>
+</sc-if>
+</main>
+</div>
+
+<div role="status" style="position: fixed; left: 0; right: 0; bottom: 24px; display: flex; justify-content: center; pointer-events: none">
+  <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 20px; border-radius: 24px; background: var(--inv); color: var(--oninv); pointer-events: auto"><span>{{toast}}</span><button type="button" onClick="{{toastAct}}" style="height: 44px; padding: 0 12px; border: 0; background: none; font-weight: 700">{{toastLabel}}</button></div></sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"start":{"editor":"enum","options":["read","transcript","speakers","questions","working","upload","bulk"],"default":"read"},"$preview":{"width":1440,"height":1000}}'>
+const PLAY = 'M7 4.5v15l12-7.5z', STOP = 'M6 6h12v12H6z';
+const PEOPLE = ['Mara', 'Bram', 'Tess', 'Olaf', 'Ines', 'Jonas'];
+const RECS = [
+  { id: 'a', day: 'Today', title: 'Roadmap review', time: '14:05', state: 'speakers', people: ['Mara', 'Bram', 'Tess', 'Olaf'], tags: ['roadmap'] },
+  { id: 'b', day: 'Today', title: 'Supplier call, packaging', time: '11:30', state: 'questions', people: ['Mara', 'Ines'], tags: ['suppliers'] },
+  { id: 'c', day: 'Today', title: 'Weekly sync', time: '09:00', state: 'done', people: ['Mara', 'Bram', 'Tess'], tags: ['release', 'january'],
+    summary: 'The team is on track for the January release. The export still needs real test data, and support wants a short guide before the first customers switch. The second region moves to February, so that the first one can go out complete.',
+    decisions: ['The first region goes live on 12 January.', 'The second region waits until February.'],
+    actions: [{ who: 'Bram', what: 'Send the test data to Mara', by: 'Friday' }, { who: 'Mara', what: 'Check the export with the real data', by: '5 January' }, { who: 'Tess', what: 'Write the short guide for support', by: '8 January' }],
+    lines: [['Mara', 'Let’s start with the ', 'export', 'egg sport', '. Does it run on real data yet?'], ['Bram', 'Not yet. I can send you the test data on Friday.', '', '', ''], ['Tess', 'Support asked for a guide. Two pages, before ', 'go-live', 'goal life', '.'], ['Mara', 'Good. Then I would move the second region to February.', '', '', ''], ['Bram', 'Agreed. One region that works is better than two that almost work.', '', '', '']] },
+  { id: 'd', day: 'Today', title: 'Design critique', time: '08:15', state: 'working', step: 1, people: ['Tess', 'Jonas'], tags: ['design'] },
+  { id: 'e', day: 'Yesterday', title: 'Budget check-in', time: '16:00', state: 'done', people: ['Mara', 'Olaf'], tags: ['finance'],
+    summary: 'Spending is below plan because two hires start later. Olaf keeps the travel budget as it is and looks at tooling costs again in the spring.',
+    decisions: ['The travel budget does not change.'],
+    actions: [{ who: 'Olaf', what: 'Share the new forecast', by: 'Monday' }, { who: 'Mara', what: 'List the tools nobody uses', by: 'January' }],
+    lines: [['Olaf', 'We are under plan, mostly because both hires start later.', '', '', ''], ['Mara', 'Then leave travel alone and look at the ', 'tooling', 'two ling', ' instead.'], ['Olaf', 'Fine. I will share a new forecast on Monday.', '', '', '']] },
+  { id: 'f', day: 'Yesterday', title: 'Team retro', time: '13:30', state: 'done', people: ['Bram', 'Tess', 'Jonas'], tags: ['team'],
+    summary: 'The short planning sessions work well. Reviews take too long when one person is away, so the team will pair on them for a month.',
+    decisions: ['Pair on reviews for one month, then look again.'],
+    actions: [{ who: 'Jonas', what: 'Make the pairs for January', by: 'Thursday' }],
+    lines: [['Jonas', 'Reviews wait too long when one of us is out.', '', '', ''], ['Tess', 'We could ', 'pair', 'pear', ' on them for a month.'], ['Bram', 'Yes, and then see if it helped.', '', '', '']] },
+  { id: 'g', day: 'Yesterday', title: 'Interview, field study', time: '10:00', state: 'done', processed: true, people: ['Ines', 'Jonas'], tags: ['research'],
+    summary: 'The participant records every client visit on a phone and writes notes in the evening. Finding who said what takes the most time.',
+    decisions: ['Invite two more people from the same team.'],
+    actions: [{ who: 'Ines', what: 'Plan the next two interviews', by: 'Next week' }],
+    lines: [['Ines', 'What do you do with the recording after a visit?', '', '', ''], ['Jonas', 'I listen again at night. The ', 'notes', 'boats', ' take longer than the visit.']] }
+];
+const VOICES = ['I can have the export ready by Thursday, if the test data arrives tomorrow.', 'Let’s not promise the second region yet. I would rather ship one that works.', 'I’ll write the release note, and I’ll ask support about the open cases.'];
+const QS = [
+  { text: 'Is the supplier called Northfold or Norvold?', why: 'I heard both names in this call.', options: ['Northfold', 'Norvold'], lines: [['Mara', 'So Northfold sends us the samples first?'], ['Guest-2', 'Yes, Norvold always sends samples.']] },
+  { text: 'Did you agree on the new box size?', why: 'Everybody liked it, but nobody said yes.', options: ['Yes, agreed', 'No, still a proposal'], lines: [['Guest-2', 'The smaller box would save a third of the space.'], ['Mara', 'I like that. Let me look at the numbers.']] },
+  { text: 'Who asks for the new quote?', why: 'The action has no owner yet.', options: ['Mara', 'Ines'], lines: [['Mara', 'Somebody should ask for a new quote.'], ['Guest-2', 'Yes, before the holidays.']] }
+];
+const STEPS = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'];
+const START = { read: 'c', transcript: 'c', speakers: 'a', questions: 'b', working: 'd', upload: 'upload', bulk: 'c' };
+const BARS = [9, 16, 28, 20, 36, 24, 12, 30, 40, 26, 16, 34, 22, 10, 26, 38, 30, 18, 12, 24, 34, 20, 14, 8];
+
+class Component extends DCLogic {
+  state = { sel: null, tab: null, filter: 'open', query: '', status: {}, processed: { g: true }, picked: null, bulk: {}, bulkMode: null, tagPick: {}, newTags: [], tagDraft: '', added: {}, tagged: {}, deleted: {}, playing: 'v1', names: { 0: 'Mara' }, active: 1, answers: {}, drafts: {}, openQ: null, fixOpen: null, undone: {}, toast: '', undo: null, all: { Mara: true, Bram: true }, own: {}, titles: {} };
+
+  chip(on) { return { on, bg: on ? 'var(--primary)' : 'var(--surface)', fg: on ? 'var(--onp)' : 'var(--text)', line: on ? 'var(--primary)' : 'var(--border)' }; }
+
+  renderVals() {
+    const s = this.state, set = (x) => this.setState(x);
+    const start = this.props.start ?? 'read';
+    const ALL = RECS.filter((r) => !s.deleted[r.id]).map((r) => ({ ...r, people: [...new Set([...r.people, ...(s.added[r.id] ?? [])])], tags: [...new Set([...r.tags, ...(s.tagged[r.id] ?? [])])] }));
+    const picked = s.picked ?? (start === 'bulk' ? { c: true, e: true, f: true } : {});
+    const bulkMode = s.bulkMode ?? (start === 'bulk' ? 'tag' : '');
+    const stateOf = (r) => s.status[r.id] ?? r.state;
+    const needs = (r) => ['speakers', 'questions'].includes(stateOf(r));
+    const want = s.sel ?? START[start] ?? 'c';
+    const sel = want === 'upload' || want === 'clear' || ALL.some((r) => r.id === want) ? want : ALL.find((r) => stateOf(r) === 'done' && !s.processed[r.id])?.id ?? ALL[0]?.id ?? 'clear';
+    const tab = s.tab ?? (start === 'transcript' ? 'transcript' : 'output');
+    const queue = ALL.filter(needs);
+    const cur = ALL.find((r) => r.id === sel) ?? ALL[0] ?? RECS[2];
+    const isRec = sel !== 'upload' && sel !== 'clear';
+    const st = isRec ? stateOf(cur) : '';
+    const open = (id) => set({ sel: id, playing: id === 'a' ? 'v' + s.active : '', fixOpen: null });
+    const play = (key) => () => set({ playing: s.playing === key ? '' : key });
+    const icon = (key) => (s.playing === key ? STOP : PLAY);
+    const say = (toast, undo = null) => set({ toast, undo });
+
+    const shown = ALL.filter((r) => ({ open: !s.processed[r.id], needs: needs(r), processed: !!s.processed[r.id], all: true })[s.filter])
+      .filter((r) => (r.title + ' ' + r.people.join(' ') + ' ' + r.tags.join(' ')).toLowerCase().includes(s.query.trim().toLowerCase()));
+    const nextDone = (after) => ALL.find((r) => r.id !== after && stateOf(r) === 'done' && !s.processed[r.id])?.id ?? 'clear';
+    const mark = (r, move) => {
+      const was = !!s.processed[r.id];
+      set({ processed: { ...s.processed, [r.id]: !was }, sel: move ? nextDone(r.id) : sel, playing: '', toast: was ? 'Back in your list.' : r.title + ' is processed.', undo: { processed: s.processed, sel } });
+    };
+    const meta = { speakers: 'Tell me who is who', questions: 'I have 3 questions', working: 'I am working on it' };
+    const icons = { speakers: 'M9 9a3 3 0 1 1 4 2.8c-.7.3-1 .8-1 1.7M12 17.5v.1', questions: 'M9 9a3 3 0 1 1 4 2.8c-.7.3-1 .8-1 1.7M12 17.5v.1', working: 'M5 12h.1M12 12h.1M19 12h.1', done: 'M6 7h12M6 12h12M6 17h7' };
+    let day = '';
+    const rows = shown.map((r) => {
+      const state = stateOf(r), need = needs(r), isPicked = !!picked[r.id], done = !!s.processed[r.id];
+      const head = r.day !== day ? r.day : ''; day = r.day;
+      return { title: r.title, head, picked: isPicked, tags: r.tags.length > 2 ? [...r.tags.slice(0, 2), '+' + (r.tags.length - 2)] : r.tags, processed: done, current: r.id === sel ? 'true' : 'false',
+        meta: r.time + ' · ' + (meta[state] ?? r.people.join(', ')), metaFg: need ? 'var(--attn)' : 'var(--muted)',
+        bg: r.id === sel ? 'var(--infobg)' : isPicked ? 'var(--soft)' : 'transparent', icon: isPicked ? 'M5 12.5l5 5L19 7' : icons[state],
+        orbBg: isPicked ? 'var(--primary)' : need ? 'var(--attnbg)' : state === 'working' ? 'var(--infobg)' : 'var(--soft)',
+        orbFg: isPicked ? 'var(--onp)' : need ? 'var(--attn)' : state === 'working' ? 'var(--info)' : 'var(--muted)',
+        pickLabel: 'Select ' + r.title, toggle: () => set({ picked: { ...picked, [r.id]: !isPicked } }), open: () => open(r.id),
+        canTick: state === 'done', tick: () => mark(r, false), tickLabel: 'Mark ' + r.title + ' as ' + (done ? 'not processed' : 'processed'),
+        tickLine: done ? 'var(--ok)' : 'var(--border)', tickBg: done ? 'var(--ok)' : 'transparent' };
+    });
+    const pickedIds = ALL.filter((r) => picked[r.id]).map((r) => r.id);
+    const n = pickedIds.length, nRec = n === 1 ? '1 recording' : n + ' recordings';
+    const shownIds = shown.map((r) => r.id), allShown = shownIds.length > 0 && shownIds.every((id) => picked[id]);
+    const reset = { picked: {}, bulk: {}, tagPick: {}, bulkMode: '', tagDraft: '' }, keep = { picked, bulkMode: '' };
+    const chosen = PEOPLE.filter((p) => s.bulk[p]);
+    const TAGS = [...new Set([...ALL.flatMap((r) => r.tags), ...s.newTags])];
+    const chosenTags = TAGS.filter((t) => s.tagPick[t]);
+    const addTo = (map, vals) => { const out = { ...map }; pickedIds.forEach((id) => { out[id] = [...(out[id] ?? []), ...vals]; }); return out; };
+    const act = (id, label) => ({ label, on: bulkMode === id, pick: () => set({ bulkMode: bulkMode === id ? '' : id }), ...this.chip(bulkMode === id) });
+    const doneIds = pickedIds.filter((id) => stateOf(ALL.find((r) => r.id === id)) === 'done' && !s.processed[id]);
+    const whoText = chosen.length === 1 ? chosen[0] : chosen.length + ' people';
+    const bulkVals = {
+      hasPicked: n > 0, pickedText: n + ' selected', clearPicked: () => set(reset),
+      canSelectAll: !allShown, selectAllLabel: 'Select all ' + shownIds.length, selectAll: () => set({ picked: { ...picked, ...Object.fromEntries(shownIds.map((id) => [id, true])) } }),
+      bulkActs: [act('people', 'People'), act('tag', 'Tag')],
+      delOn: bulkMode === 'delete', delBg: bulkMode === 'delete' ? 'var(--badbg)' : 'var(--surface)', pickDelete: () => set({ bulkMode: bulkMode === 'delete' ? '' : 'delete' }),
+      modePeople: bulkMode === 'people', modeTag: bulkMode === 'tag', modeDelete: bulkMode === 'delete',
+      bulkPeople: PEOPLE.map((name) => ({ name, ...this.chip(!!s.bulk[name]), toggle: () => set({ bulk: { ...s.bulk, [name]: !s.bulk[name] } }) })),
+      hasPeopleChoice: chosen.length > 0, applyPeopleLabel: 'Add ' + whoText + ' to ' + nRec,
+      applyPeople: () => set({ ...reset, added: addTo(s.added, chosen), toast: whoText + ' added to ' + nRec + '.', undo: { added: s.added, ...keep } }),
+      bulkTags: TAGS.map((name) => ({ name, ...this.chip(!!s.tagPick[name]), toggle: () => set({ tagPick: { ...s.tagPick, [name]: !s.tagPick[name] } }) })),
+      tagDraft: s.tagDraft, typeTag: (e) => set({ tagDraft: e.target.value }),
+      addTag: (e) => { e.preventDefault(); const t = s.tagDraft.trim().toLowerCase(); if (t) set({ newTags: TAGS.includes(t) ? s.newTags : [...s.newTags, t], tagPick: { ...s.tagPick, [t]: true }, tagDraft: '' }); },
+      hasTagChoice: chosenTags.length > 0, applyTagsLabel: 'Tag ' + nRec + ' with ' + (chosenTags.length === 1 ? chosenTags[0] : chosenTags.length + ' tags'),
+      applyTags: () => set({ ...reset, tagged: addTo(s.tagged, chosenTags), toast: 'Tagged ' + nRec + '.', undo: { tagged: s.tagged, ...keep } }),
+      deleteText: n === 1 ? 'Delete this recording?' : 'Delete these ' + n + ' recordings?', deleteLabel: n === 1 ? 'Delete it' : 'Delete ' + n, keepLabel: n === 1 ? 'Keep it' : 'Keep them',
+      confirmDelete: () => set({ ...reset, deleted: { ...s.deleted, ...Object.fromEntries(pickedIds.map((id) => [id, true])) }, toast: nRec + ' deleted.', undo: { deleted: s.deleted, ...keep } }),
+      keepThem: () => set({ bulkMode: '' }),
+      downloadLabel: 'Download ' + nRec, bulkDownload: () => say('Downloading ' + nRec + '.'),
+      bulkDone: () => doneIds.length ? set({ ...reset, processed: { ...s.processed, ...Object.fromEntries(doneIds.map((id) => [id, true])) }, toast: (doneIds.length === 1 ? '1 recording' : doneIds.length + ' recordings') + ' processed.', undo: { processed: s.processed, ...keep } }) : say('None of these are finished yet.')
+    };
+    const finish = (extra, text) => {
+      const status = { ...s.status, [sel]: 'working' };
+      const next = ALL.find((r) => ['speakers', 'questions'].includes(status[r.id] ?? r.state));
+      set({ status, ...extra, sel: next ? next.id : sel, playing: '', toast: next ? text + ' Next: ' + next.title + '.' : text, undo: null });
+    };
+    const firstOpen = QS.findIndex((_, i) => !s.answers[i]);
+    const openQ = s.openQ ?? firstOpen;
+    const answer = (i, a) => set({ answers: { ...s.answers, [i]: a }, openQ: null, playing: '' });
+    const left = QS.filter((_, i) => !s.answers[i]).length;
+    const named = Object.values(s.names).filter(Boolean).length;
+    const filter = (id, label) => ({ label, on: s.filter === id, pick: () => set({ filter: id }), bg: s.filter === id ? 'var(--inv)' : 'transparent', fg: s.filter === id ? 'var(--oninv)' : 'var(--muted)' });
+    const step = cur.step ?? 4;
+    const upl = [['Monday planning', 'Recording 41.m4a · 38 MB', '100%', 'Ready'], ['Customer visit, north', 'Recording 42.m4a · 61 MB', '72%', '72%'], ['Stand-up', 'Recording 43.m4a · 12 MB', '54%', '54%'], ['Hiring talk', 'Recording 44.m4a · 47 MB', '0%', 'Waiting']];
+    const line = cur.lines ?? [];
+
+    return {
+      theme: this.props.theme === 'dark' ? 'td' : 'tl', query: s.query, onQuery: (e) => set({ query: e.target.value }),
+      openUpload: () => set({ sel: 'upload', playing: '' }),
+      hasQueue: queue.length > 0, noQueue: queue.length === 0, queueText: queue.length === 1 ? '1 recording needs you' : queue.length + ' recordings need you',
+      queueSub: queue.length === 1 ? 'One more and you are done.' : 'One after the other, in one go.', startQueue: () => queue[0] && open(queue[0].id),
+      filters: [filter('open', 'Open'), filter('needs', 'Needs you'), filter('processed', 'Processed'), filter('all', 'All')], rows, noRows: rows.length === 0,
+      ...bulkVals,
+      isRec, isClear: sel === 'clear', isUpload: sel === 'upload', isDone: st === 'done', isSpeakers: st === 'speakers', isQuestions: st === 'questions', isWorking: st === 'working',
+      cur: { title: cur.title, when: cur.day + ', ' + cur.time + ' · ' + cur.people.join(', '), summary: cur.summary ?? '', decisions: cur.decisions ?? [], actions: cur.actions ?? [] },
+      copy: () => say('Copied. Paste it where you need it.'), doneNext: () => mark({ ...cur }, true),
+      tabs: [['output', 'What was said'], ['transcript', 'Word for word']].map(([id, label]) => ({ label, on: tab === id, pick: () => set({ tab: id, playing: '' }), line: tab === id ? 'var(--link)' : 'transparent', fg: tab === id ? 'var(--text)' : 'var(--muted)' })),
+      tabOutput: tab === 'output', tabTranscript: tab === 'transcript',
+      lines: line.map(([who, a, fix, heard, b], i) => {
+        const key = 'l' + cur.id + i, isOpen = s.fixOpen === key, undone = !!s.undone[key];
+        return { who, a, b, heard, fix: undone ? heard : fix, open: isOpen, toggleFix: () => set({ fixOpen: isOpen ? null : key }), undo: () => set({ undone: { ...s.undone, [key]: !undone }, fixOpen: null }), undoLabel: undone ? 'Use my correction' : 'Put it back', play: play(key), icon: icon(key), playLabel: (s.playing === key ? 'Stop ' : 'Play ') + who + ', line ' + (i + 1), bg: s.playing === key ? 'var(--attnbg)' : 'transparent' };
+      }),
+      people: cur.people.map((name) => { const key = 'p' + name, on = s.playing === key; return { name, icon: icon(key), play: play(key), label: (on ? 'Stop the voice of ' : 'Play the voice of ') + name, bg: on ? 'var(--gold)' : 'var(--soft)', fg: on ? '#1B1838' : 'var(--link)' }; }),
+      rematch: () => set({ status: { ...s.status, [cur.id]: 'speakers' }, names: {}, active: 0, playing: 'v0' }),
+      files: ['Web page', 'Markdown', 'Transcript, corrected', 'Transcript, as I heard it'].map((name) => ({ name, get: () => say('Your download starts.') })),
+      voices: VOICES.map((quote, i) => {
+        const key = 'v' + i, on = s.playing === key, act = s.active === i, name = s.names[i];
+        return { quote, label: 'Voice ' + (i + 1), playLabel: (on ? 'Stop voice ' : 'Play voice ') + (i + 1), icon: icon(key), play: () => set({ playing: on ? '' : key, active: i }),
+          bg: act ? 'var(--attnbg)' : 'var(--soft)', line: act ? 'var(--gold)' : 'transparent', playBg: on ? 'var(--gold)' : 'var(--primary)', playFg: on ? '#1B1838' : 'var(--onp)',
+          bars: BARS.map((_, b) => ({ h: BARS[(b + i * 7) % BARS.length] + 'px', c: on && b < 11 ? 'var(--link)' : 'var(--border)' })),
+          names: cur.people.map((n) => ({ name: n, ...this.chip(name === n), pick: () => {
+            const names = { ...s.names, [i]: name === n ? '' : n };
+            const next = VOICES.findIndex((_, v) => !names[v]);
+            set({ names, active: next, playing: next >= 0 && name !== n ? 'v' + next : '' });
+          } })) };
+      }),
+      saveLabel: named === 0 ? 'Save names' : named === 1 ? 'Save 1 name' : 'Save ' + named + ' names', saveNames: () => finish({ names: {}, active: 0 }, 'Thank you. I write it up now.'),
+      questionsTitle: left === 0 ? 'That is all I wanted to know' : left === 1 ? 'One question left' : left + ' questions for you',
+      questions: QS.map((q, i) => {
+        const isOpen = openQ === i, key = 'q' + i;
+        return { text: q.text, why: q.why, open: isOpen, answer: isOpen ? '' : s.answers[i] ?? '', bg: isOpen ? 'var(--attnbg)' : 'var(--soft)', line: isOpen ? 'var(--gold)' : 'transparent', toggle: () => set({ openQ: isOpen ? -1 : i, playing: '' }),
+          icon: icon(key), play: play(key), playLabel: (s.playing === key ? 'Stop' : 'Play') + ' this part', lines: q.lines.map(([who, text]) => ({ who, text })),
+          options: [...q.options, 'I don’t know'].map((label) => ({ label, pick: () => answer(i, label) })), inputLabel: 'Your answer to: ' + q.text,
+          draft: s.drafts[i] ?? '', type: (e) => set({ drafts: { ...s.drafts, [i]: e.target.value } }), submit: (e) => { e.preventDefault(); if ((s.drafts[i] ?? '').trim()) answer(i, s.drafts[i].trim()); } };
+      }),
+      openText: left === 0 ? '' : left === 1 ? 'One question stays open.' : left + ' questions stay open.', saveAnswers: () => finish({}, 'Got it. I finish the text.'),
+      workLine: step === 1 ? 'I am writing down every word.' : 'I am writing it up for you.',
+      steps: STEPS.map((name, i) => ({ name, weight: i === step ? '700' : '400', fg: i <= step ? 'var(--text)' : 'var(--muted)', bar: i < step ? 'var(--info)' : i === step ? 'var(--gold)' : 'var(--hair)' })),
+      allPeople: PEOPLE.map((name) => ({ name, ...this.chip(!!s.all[name]), toggle: () => set({ all: { ...s.all, [name]: !s.all[name] }, own: {} }) })),
+      uploads: upl.map(([title, file, pct, state], i) => ({ title: s.titles[i] ?? title, label: 'Title of ' + file, rename: (e) => set({ titles: { ...s.titles, [i]: e.target.value } }), file, pct, state, fg: pct === '100%' ? 'var(--ok)' : 'var(--info)',
+        people: PEOPLE.filter((n) => s.all[n] || s.own[i + n] !== undefined).map((name) => { const on = s.own[i + name] ?? !!s.all[name]; return { name, ...this.chip(on), toggle: () => set({ own: { ...s.own, [i + name]: !on } }) }; }) })),
+      startAll: () => set({ sel: queue[0]?.id ?? 'c', playing: '', toast: 'All four start by themselves when they are in.', undo: null }),
+      toast: s.toast, toastLabel: s.undo ? 'Undo' : 'Close', toastAct: () => set({ ...(s.undo ?? {}), toast: '', undo: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

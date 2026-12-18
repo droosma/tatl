@@ -1,0 +1,40 @@
+# Owner request of 2026-12-18 on the live v0.2.0: the read side is too wide, the text too narrow, and the work area shows two scroll bars.
+
+[[task]]
+key = "work-area-layout"
+title = "Work area at wide screens: narrow read side, wide text, one scroll bar per column"
+type = "fix"
+scope = "web"
+priority = "p1"
+body = """
+### What is wrong
+1. On a finished recording, the side of the read view (Who spoke, Tags, Take it with you) is very wide and the text is narrow. Cause, read in the code: `web/css/read.css` sets `.read-body` to `grid-template-columns: minmax(0, 660px) minmax(200px, 1fr)` and `.output-text` to `max-width: 660px`. The text stops at 660 px and the side takes all the width that is left. The approved design (`docs/design/redesign/Main.dc.html`, aside `flex: 1 1 200px`) did the same. The owner now changes the design.
+2. On the home page at wide screens the owner sees two scroll bars. Cause, read in the code: `web/css/index.css` gives `.pane` `position: sticky; top: var(--s2); max-height: calc(100vh - 2 * var(--s2)); overflow-y: auto`, under the top bar. The pane is as tall as the viewport but starts below the top bar, so the page scrolls as well as the pane.
+
+### What to build
+- The read side is a narrow fixed column of about 220 px on the right. The text (the rendered output, Word for word and Details) takes all the other width. `.output-text` has no 660 px cap. Under 680 px container width the side stays below the text, as now.
+- At wide screens (the work-area layout) the home page is an app shell, as in Outlook. The top bar stays. The page itself does not scroll. The list column scrolls on its own and the work area scrolls on its own. Use `100dvh`.
+- Keyboard focus, Escape, Ctrl+Enter, scroll to a question, and the sticky foot of the add sheet keep working.
+- The phone layout and the layout without the work area do not change.
+
+Out of scope: other changes to the read view, the who-is-who card width, and the full-page layout of `recording.html` other than the side width.
+
+### Program design
+CSS only, in `web/css/read.css` and `web/css/index.css`, unless a scroll-into-view call must target the list or the pane instead of the window. No interface changes.
+
+### Test plan
+Web e2e at 1440x900 with 30 invented recordings and a Done recording open in the work area:
+- `document.scrollingElement.scrollHeight` equals its `clientHeight`: the page does not scroll.
+- The list scrolls, and the pane scrolls, each on its own.
+- The read side is at most 240 px wide, and the text column is wider than the side.
+- At 390 px the read view looks as before (the existing phone tests pass).
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented data only: the work area at 1440x900 with a long list and a Done recording, the full page of a Done recording at 1440 px, and the work area at 1920 px. View each image before the upload.
+"""
+acceptance = [
+  "The read side is a narrow column of about 220 px and the text takes the rest of the width",
+  "At wide screens the page does not scroll: the list and the work area each have their own scroll bar",
+  "The phone layout does not change",
+]

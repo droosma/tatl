@@ -1,0 +1,41 @@
+# Owner request of 2026-12-17: the voice sample stops when the owner goes to the next speaker.
+
+[[task]]
+key = "stop-voice-sample"
+title = "Stop the voice sample when the owner goes to another speaker"
+type = "fix"
+scope = "web"
+priority = "p1"
+body = """
+### What is wrong
+On the "who is who" question the owner plays a voice sample, chooses the attendee and goes on. The sample of the earlier speaker keeps playing while the next speaker shows.
+
+Cause, read in the code: `showLabel` in `web/lib/recording-page.js` changes the slide and never calls `player.stop()`. `sendNames` does not call it either.
+
+### What to build
+- The audio stops at once when the slide changes: Next, Back, a swipe and Ctrl+Enter.
+- The audio stops at once on "Save names and finish" and on Skip, before the request goes out.
+- The play button of the earlier speaker goes back to its rest state.
+- A sample that still loads does not start after the slide changed.
+- A change of the attendee in the select does not stop the audio: the owner can listen while choosing.
+
+Out of scope: automatic play of the next sample, and the play buttons of the corrections table.
+
+### Program design
+One small function that stops the player and rests the active button, as the second press on a play button does now. Call it from `showLabel` and `sendNames`. `player.stop()` already cancels a request that is on its way.
+
+### Test plan
+Web e2e:
+- Play, then Next: the audio is paused and the button is at rest. The same for Back, Skip and Save.
+- Press play with a delayed clip answer, then Next: no audio starts.
+- Play, then change the select: the audio goes on.
+Command: `factory verify` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed in the PR, with invented names only: one animated GIF at phone width with play on speaker 1, Next, and speaker 2 with the button at rest. Put the result of the audio test in the PR as text, because an image has no sound.
+"""
+acceptance = [
+  "The voice sample stops when the owner goes to another speaker, saves or skips",
+  "A sample that still loads does not start on the next speaker",
+  "The owner can choose a name while the sample plays",
+]

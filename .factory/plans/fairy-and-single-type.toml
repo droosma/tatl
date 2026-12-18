@@ -1,0 +1,90 @@
+# Owner reports of 2026-12-17: the fairy blocks the Start button, and a choice of one output type must not be asked.
+
+[[task]]
+key = "fairy-press"
+title = "Let presses go through the fairy on the recording page"
+type = "fix"
+scope = "web"
+priority = "p0"
+body = """
+### What to build
+On the recording page the fairy flies over the status card. She lies above the controls (`.status .fairy-host { z-index: 1 }`) and takes the press, so the owner cannot press "Start" in the type row.
+
+- `web/app.css`: give `.status .fairy-host` `pointer-events: none`. She has no press action of her own. This covers every control on the card: the type select, Start, Retry and Accept anyway.
+- `web/e2e/reactions.e2e.mjs`: a test that fails without the fix.
+
+Out of scope: the flight path, the tug animation and the fairy on the add page.
+
+### Value
+The owner cannot start the output of a recording, because the fairy is over the button.
+
+### Program design
+No interface changes.
+```css
+.status .fairy-host { position: relative; z-index: 1; pointer-events: none; }
+```
+
+### Test plan
+- e2e: open a recording in `AwaitingType`, place the fairy over the centre of `#start` with a fixed transform, and check that `document.elementFromPoint` at that centre is the button. A mouse click there sends the PATCH with the type.
+- The same check for `#startType`.
+- The test fails when the CSS change is removed. State this in the PR.
+- Commands: `npm test --prefix web` and `npm run e2e --prefix web`.
+
+### PR proof
+Upload with `factory proof` and embed one screenshot at phone width with the fairy over the Start button, and paste the output of the new test.
+"""
+acceptance = [
+  "A press on Start, the type select, Retry or Accept anyway works while the fairy is over it",
+  "An e2e test covers it and fails without the fix",
+]
+
+[[task]]
+key = "single-type"
+title = "Use the only output type without asking"
+type = "feat"
+scope = "host"
+priority = "p1"
+body = """
+### What to build
+When the owner has exactly one output type, a new recording gets that type at once.
+
+- Host: set `TypeId` when the upload creates the recording (`src/Tatl.Host/TatlUploads.cs`), if the tenant has exactly one type.
+- Web: the type select on the add page has the only type selected instead of "Choose later" (`typeChoices` in `web/lib/recording-form.js`), so the page shows what the host does.
+- `docs/decisions.md`: the output type entry says that a default type is out of scope. Add the owner decision of 2026-12-17: the only type is used without asking; with two or more types Tatl still asks.
+
+Out of scope: a default among several types, a change to recordings that already wait for a type, and a change to `OutputStep`. A recording with no type or a deleted type still waits there.
+
+### Value
+The owner has one type and must still choose it for each recording. A recording that the owner does not open stops at "Waiting for a type".
+
+### Program design
+```csharp
+// TatlUploads, where the Recording is created:
+// the only type of the tenant, or null for none or for several
+var all = await types.List(tenant, ct);
+Guid? typeId = all is [var only] ? only.Id : null;
+```
+```js
+// typeChoices(types, current): value is current, else the only type, else ''
+```
+- `IOutputTypeRepository` can be missing in the host services, as in the PATCH endpoint. Treat that as no type.
+- A tenant with no types yet gets "Meeting" from the existing seed code. Check where `EnsureSeeded` runs. If a first upload can come before the seed, call the same seed code first.
+- `typeChoices` is also used on the recording page. There, a recording with no type must keep "Choose later" selected: the page must show the stored value. Give the add page the new behavior only.
+- A type that a recording before Writing uses cannot be deleted (409). This now also applies to recordings that got the type automatically. That is correct.
+
+### Test plan
+- Host: an upload with one type -> the recording has that type. With two types -> null. With none -> the seeded "Meeting", or null when no seed applies.
+- Host: the types of another tenant do not count.
+- A recording with the automatic type passes Output without `AwaitingType`.
+- Web: the add form with one type selects it, with two types "Choose later" is selected, and the recording page with no stored type shows "Choose later".
+- Command: `factory verify`.
+
+### PR proof
+Upload with `factory proof` and embed a screenshot of the add page at phone width with the only type selected.
+"""
+acceptance = [
+  "With exactly one output type, a new recording gets it without a choice",
+  "With two or more types nothing changes",
+  "The add page shows the only type as selected",
+  "The recording page still shows the stored value",
+]
