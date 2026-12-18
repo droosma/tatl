@@ -110,7 +110,7 @@ test('Corrections are underlined in the text, with no strike-through and a summa
   assert.deepEqual(await page.locator('#lines .fix').allTextContents(), ['Tatl', 'mine']); // only the changed words
   assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).borderBottomStyle), 'dotted');
   assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).textDecorationLine), 'none');
-  assert.deepEqual((await page.locator('#lines .wline .who').allTextContents()).slice(0, 4), ['Guest-1', '', '', 'Guest-2'], 'one speaker in a row shows the name once');
+  assert.deepEqual((await page.locator('#lines .wline .spk').allTextContents()).slice(0, 4), ['Guest-1', '', '', 'Guest-2'], 'one speaker in a row shows the name once');
   assert.ok((await fix(page, 'Tatl').evaluate((e) => e.getBoundingClientRect().height)) > 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-390-dark.png` });

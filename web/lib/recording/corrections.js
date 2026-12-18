@@ -180,7 +180,7 @@ export const corrections = (ctx) => {
     for (const l of list) {
       const div = node('div', '', 'wline');
       div.dataset.line = l.line;
-      const who = node('strong', l.who === last ? '' : l.who, 'who');
+      const who = node('strong', l.who === last ? '' : l.who, 'spk');
       if (l.who === last) who.setAttribute('aria-hidden', 'true');
       last = l.who;
       const body = node('div', '', 'wbody');
