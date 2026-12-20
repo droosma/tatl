@@ -5,7 +5,7 @@ namespace Tatl.Core;
 /// <summary>One candidate for a join: the recording, the size of its converted WAV, and whether it is already a joined recording or a part of one (joins are one level only).</summary>
 public sealed record JoinCandidate(Recording Recording, long WavBytes, bool IsJoinedOrPart);
 
-/// <summary>Why a join is refused. <see cref="JoinPlan.Check"/> returns the first one in this order.</summary>
+/// <summary>Why a join is refused. <see cref="JoinPlan.Check"/> returns the first one in the order TooFew, OtherTenant, NotConverted, Nested, TooLong.</summary>
 public enum JoinRefusal { TooFew, NotConverted, Nested, TooLong, OtherTenant }
 
 /// <summary>The details of the joined recording, built from its parts (owner decision 3, #421 interview 2026-12-20).</summary>
@@ -15,8 +15,11 @@ public sealed record JoinDetails(string Title, DateTimeOffset? RecordedAt, IRead
 /// <summary>The one tested rule for who may be joined and what the joined recording looks like. Pure: no I/O.</summary>
 public static class JoinPlan
 {
-    /// <summary>The same as ConvertStep.MaxJoinedDuration: the total audio of a joined recording is at most 5 hours.</summary>
+    /// <summary>The total audio of a joined recording is at most 5 hours. ConvertStep.MaxJoinedDuration in Tatl.Pipeline is this value.</summary>
     public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(5);
+
+    /// <summary>The joined WAV is at most 500 MB. This is the tighter Fast limit: 5 h of 16 kHz mono WAV is about 576 MB, so it binds at about 4.3 h. ConvertStep.MaxJoinedBytes in Tatl.Pipeline is this value.</summary>
+    public const long MaxBytes = 500L * 1024 * 1024;
 
     private const int WavHeaderBytes = 44;
     private const int WavBytesPerMs = 32; // 16 kHz mono 16-bit: 32000 bytes per second
@@ -25,18 +28,19 @@ public static class JoinPlan
     public static long DurationMs(long wavBytes) => Math.Max(0, wavBytes - WavHeaderBytes) / WavBytesPerMs;
 
     private static bool IsConverted(JoinCandidate part) =>
-        part.WavBytes > 0 &&
+        part.WavBytes > WavHeaderBytes && // a header-only or truncated WAV has no audio
         part.Recording.State is not (RecordingState.Uploaded or RecordingState.Queued or RecordingState.Converting);
 
-    /// <summary>The first refusal in the order TooFew, OtherTenant, NotConverted, Nested, TooLong. Null when the parts may be joined.</summary>
+    /// <summary>The first refusal in the order TooFew, OtherTenant, NotConverted, Nested, TooLong. Null when the parts may be joined. TooFew covers fewer than two distinct recordings, so the same recording twice is refused.</summary>
     public static JoinRefusal? Check(TenantId tenant, IReadOnlyList<JoinCandidate> parts)
     {
-        if (parts.Count < 2) return JoinRefusal.TooFew;
+        if (parts.Select(p => p.Recording.Id).Distinct().Count() < 2) return JoinRefusal.TooFew;
         if (parts.Any(p => p.Recording.Tenant != tenant)) return JoinRefusal.OtherTenant;
         if (parts.Any(p => !IsConverted(p))) return JoinRefusal.NotConverted;
         if (parts.Any(p => p.IsJoinedOrPart)) return JoinRefusal.Nested;
         long dataBytes = parts.Sum(p => Math.Max(0, p.WavBytes - WavHeaderBytes));
         if (dataBytes / WavBytesPerMs > (long)MaxDuration.TotalMilliseconds) return JoinRefusal.TooLong;
+        if (WavHeaderBytes + dataBytes > MaxBytes) return JoinRefusal.TooLong; // the joined WAV has one header
         return null;
     }
 
@@ -83,12 +87,16 @@ public static class JoinManifest
 {
     public const string Name = "join.json";
 
+    /// <summary>The file shape of DESIGN.md's artifact table: an object with one <c>parts</c> property.</summary>
+    private sealed record Document(IReadOnlyList<JoinPart> Parts);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static byte[] Serialize(IReadOnlyList<JoinPart> parts) => JsonSerializer.SerializeToUtf8Bytes(parts, Json);
+    public static byte[] Serialize(IReadOnlyList<JoinPart> parts) =>
+        JsonSerializer.SerializeToUtf8Bytes(new Document(parts), Json);
 
     public static IReadOnlyList<JoinPart> Parse(ReadOnlySpan<byte> json) =>
-        JsonSerializer.Deserialize<List<JoinPart>>(json, Json) ?? throw new JsonException($"'{Name}' is null.");
+        JsonSerializer.Deserialize<Document>(json, Json)?.Parts ?? throw new JsonException($"'{Name}' is null.");
 }
 
 /// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Every method takes the tenant; a recording of another tenant is never read or changed.</summary>
