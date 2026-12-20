@@ -55,6 +55,12 @@ public class JoinPlanTests
     public void Check_ZeroWavBytes_IsNotConverted_EvenWhenDone() =>
         Assert.Equal(JoinRefusal.NotConverted, JoinPlan.Check(Tenant, [Cand(Rec(), wavBytes: 0), Cand(Rec())]));
 
+    [Theory]
+    [InlineData(44)]  // header only, no audio
+    [InlineData(10)]  // truncated
+    public void Check_WavWithoutAudioData_IsNotConverted(long wavBytes) =>
+        Assert.Equal(JoinRefusal.NotConverted, JoinPlan.Check(Tenant, [Cand(Rec(), wavBytes: wavBytes), Cand(Rec())]));
+
     [Fact]
     public void Check_JoinedOrPart_IsNested() =>
         Assert.Equal(JoinRefusal.Nested, JoinPlan.Check(Tenant, [Cand(Rec(), joined: true), Cand(Rec())]));
@@ -74,11 +80,35 @@ public class JoinPlanTests
     }
 
     [Fact]
-    public void Check_ExactlyFiveHours_Passes()
+    public void Check_FiveHours_IsTooLong_BecauseThe500MB_LimitBindsFirst()
     {
+        // 5 h of 16 kHz mono 16-bit is about 576 MB, over the 500 MB Fast limit (DESIGN.md).
         long half = 5 * 60 * 60_000L * 32 / 2;
         var parts = new[] { Cand(Rec(), wavBytes: 44 + half), Cand(Rec(), wavBytes: 44 + half) };
+        Assert.Equal(JoinRefusal.TooLong, JoinPlan.Check(Tenant, parts));
+    }
+
+    [Fact]
+    public void Check_JoinedWavAt500MB_Passes()
+    {
+        long data = JoinPlan.MaxBytes - 44; // the joined WAV has one header; about 4.55 h, under 5 h
+        var parts = new[] { Cand(Rec(), wavBytes: 44 + data / 2), Cand(Rec(), wavBytes: 44 + (data - data / 2)) };
         Assert.Null(JoinPlan.Check(Tenant, parts));
+    }
+
+    [Fact]
+    public void Check_JoinedWavOneByteOver500MB_IsTooLong()
+    {
+        long data = JoinPlan.MaxBytes - 44 + 1; // still under 5 h of audio, so only the byte limit catches it
+        var parts = new[] { Cand(Rec(), wavBytes: 44 + data / 2), Cand(Rec(), wavBytes: 44 + (data - data / 2)) };
+        Assert.Equal(JoinRefusal.TooLong, JoinPlan.Check(Tenant, parts));
+    }
+
+    [Fact]
+    public void Check_SameRecordingTwice_IsTooFew()
+    {
+        var rec = Rec();
+        Assert.Equal(JoinRefusal.TooFew, JoinPlan.Check(Tenant, [Cand(rec), Cand(rec)]));
     }
 
     [Fact]
@@ -155,6 +185,7 @@ public class JoinPlanTests
         };
         var bytes = JoinManifest.Serialize(parts);
         Assert.Equal("join.json", JoinManifest.Name);
+        Assert.StartsWith("""{"parts":[""", Encoding.UTF8.GetString(bytes)); // the shape of DESIGN.md's artifact table
         Assert.Equal(parts, JoinManifest.Parse(bytes));
     }
 
@@ -166,5 +197,5 @@ public class JoinPlanTests
     }
 
     private static string JsonManifestText() =>
-        """[{"recordingId":"11111111-1111-1111-1111-111111111111","number":1,"offsetMs":0,"durationMs":61000}]""";
+        """{"parts":[{"recordingId":"11111111-1111-1111-1111-111111111111","number":1,"offsetMs":0,"durationMs":61000}]}""";
 }

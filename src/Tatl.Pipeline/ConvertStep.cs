@@ -79,9 +79,9 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     /// <summary>ffmpeg demuxers for the upload types: m4a, mp3, wav, ogg, aac, opus (ogg), webm. Both the full names and their parts are listed.</summary>
     public const string InputFormats = "mov,mp4,m4a,3gp,3g2,mj2,mp3,wav,ogg,aac,matroska,webm";
 
-    /// <summary>The Fast transcription limits of DESIGN.md. The WAV is 32000 bytes per second, so the size limit is the tighter one.</summary>
-    public const long MaxJoinedBytes = 500L * 1024 * 1024;
-    public static readonly TimeSpan MaxJoinedDuration = TimeSpan.FromHours(5);
+    /// <summary>The Fast transcription limits of DESIGN.md, held once in JoinPlan so the pre-check and the step cannot drift apart. The WAV is 32000 bytes per second, so the size limit is the tighter one.</summary>
+    public const long MaxJoinedBytes = JoinPlan.MaxBytes;
+    public static readonly TimeSpan MaxJoinedDuration = JoinPlan.MaxDuration;
     private const int WavHeaderBytes = 44, WavBytesPerSecond = 32000;
 
     public string Name => "convert";
