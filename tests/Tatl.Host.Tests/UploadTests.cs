@@ -477,15 +477,18 @@ public class UploadTests : IDisposable
         var sweeper = short_.Services.GetRequiredService<UploadSweeper>();
         var deadline = DateTime.UtcNow.AddSeconds(30);
         HttpStatusCode status;
+        string[] leftover;
         do
         {
             await Task.Delay(250);
             await sweeper.Sweep(default);
             status = (await client.SendAsync(Tus(HttpMethod.Head, url))).StatusCode;
-        } while (status != HttpStatusCode.NotFound && DateTime.UtcNow < deadline);
+            // The HEAD answer can turn 404 while the store still deletes the upload's files: wait for the directory to empty.
+            leftover = Directory.GetFiles(Path.Combine(root, ".tus"));
+        } while ((status != HttpStatusCode.NotFound || leftover.Length > 0) && DateTime.UtcNow < deadline);
 
         Assert.Equal(HttpStatusCode.NotFound, status);
-        Assert.Empty(Directory.GetFiles(Path.Combine(root, ".tus")));
+        Assert.Empty(leftover);
     }
 
     private static async Task<string> CreateWith(HttpClient client, int length, string fileName, string? lastModified = null)
