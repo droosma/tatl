@@ -1,0 +1,113 @@
+using System.Text.Json;
+
+namespace Tatl.Core;
+
+/// <summary>One candidate for a join: the recording, the size of its converted WAV, and whether it is already a joined recording or a part of one (joins are one level only).</summary>
+public sealed record JoinCandidate(Recording Recording, long WavBytes, bool IsJoinedOrPart);
+
+/// <summary>Why a join is refused. <see cref="JoinPlan.Check"/> returns the first one in this order.</summary>
+public enum JoinRefusal { TooFew, NotConverted, Nested, TooLong, OtherTenant }
+
+/// <summary>The details of the joined recording, built from its parts (owner decision 3, #421 interview 2026-12-20).</summary>
+public sealed record JoinDetails(string Title, DateTimeOffset? RecordedAt, IReadOnlyList<string> Attendees,
+    IReadOnlyList<string> Tags, string Locales, Guid? TypeId, IReadOnlyList<Guid> Order);
+
+/// <summary>The one tested rule for who may be joined and what the joined recording looks like. Pure: no I/O.</summary>
+public static class JoinPlan
+{
+    /// <summary>The same as ConvertStep.MaxJoinedDuration: the total audio of a joined recording is at most 5 hours.</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(5);
+
+    private const int WavHeaderBytes = 44;
+    private const int WavBytesPerMs = 32; // 16 kHz mono 16-bit: 32000 bytes per second
+
+    /// <summary>16 kHz mono 16-bit WAV: 44-byte header, 32 bytes per ms.</summary>
+    public static long DurationMs(long wavBytes) => Math.Max(0, wavBytes - WavHeaderBytes) / WavBytesPerMs;
+
+    private static bool IsConverted(JoinCandidate part) =>
+        part.WavBytes > 0 &&
+        part.Recording.State is not (RecordingState.Uploaded or RecordingState.Queued or RecordingState.Converting);
+
+    /// <summary>The first refusal in the order TooFew, OtherTenant, NotConverted, Nested, TooLong. Null when the parts may be joined.</summary>
+    public static JoinRefusal? Check(TenantId tenant, IReadOnlyList<JoinCandidate> parts)
+    {
+        if (parts.Count < 2) return JoinRefusal.TooFew;
+        if (parts.Any(p => p.Recording.Tenant != tenant)) return JoinRefusal.OtherTenant;
+        if (parts.Any(p => !IsConverted(p))) return JoinRefusal.NotConverted;
+        if (parts.Any(p => p.IsJoinedOrPart)) return JoinRefusal.Nested;
+        long dataBytes = parts.Sum(p => Math.Max(0, p.WavBytes - WavHeaderBytes));
+        if (dataBytes / WavBytesPerMs > (long)MaxDuration.TotalMilliseconds) return JoinRefusal.TooLong;
+        return null;
+    }
+
+    /// <summary>
+    /// Builds the joined recording's details. Parts are ordered by <c>RecordedAt ?? UploadedAt</c>, then by <c>UploadedAt</c>.
+    /// Attendees and tags are a union over the parts (owner decision 3): case-insensitive, first spelling kept, order of first appearance.
+    /// <see cref="JoinDetails.RecordedAt"/> is the earliest part's date. Title and locales come from the first part.
+    /// The type id is kept only when every part has the same one.
+    /// </summary>
+    public static JoinDetails Build(IReadOnlyList<JoinCandidate> parts)
+    {
+        var ordered = parts
+            .OrderBy(p => p.Recording.RecordedAt ?? p.Recording.UploadedAt)
+            .ThenBy(p => p.Recording.UploadedAt)
+            .ToList();
+        var first = ordered[0].Recording;
+        return new JoinDetails(
+            first.Title,
+            ordered.Select(p => p.Recording.RecordedAt ?? p.Recording.UploadedAt).Min(),
+            Union(ordered, p => p.Recording.Attendees, StringComparer.OrdinalIgnoreCase),
+            Union(ordered, p => p.Recording.Tags, StringComparer.OrdinalIgnoreCase),
+            first.Locales,
+            ordered.Select(p => p.Recording.TypeId).Distinct().Count() == 1 ? first.TypeId : null,
+            [.. ordered.Select(p => p.Recording.Id)]);
+    }
+
+    private static IReadOnlyList<string> Union(IReadOnlyList<JoinCandidate> ordered,
+        Func<JoinCandidate, IReadOnlyList<string>> values, StringComparer comparer)
+    {
+        var seen = new HashSet<string>(comparer);
+        var result = new List<string>();
+        foreach (var part in ordered)
+            foreach (var value in values(part))
+                if (seen.Add(value)) result.Add(value);
+        return result;
+    }
+}
+
+/// <summary>One part of a joined recording in the <c>join.json</c> artifact: where it sits in the joined audio.</summary>
+public sealed record JoinPart(Guid RecordingId, int Number, long OffsetMs, long DurationMs);
+
+/// <summary>The <c>join.json</c> artifact: the ordered parts of a joined recording, used to propose speaker names by time overlap (#494).</summary>
+public static class JoinManifest
+{
+    public const string Name = "join.json";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static byte[] Serialize(IReadOnlyList<JoinPart> parts) => JsonSerializer.SerializeToUtf8Bytes(parts, Json);
+
+    public static IReadOnlyList<JoinPart> Parse(ReadOnlySpan<byte> json) =>
+        JsonSerializer.Deserialize<List<JoinPart>>(json, Json) ?? throw new JsonException($"'{Name}' is null.");
+}
+
+/// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Every method takes the tenant; a recording of another tenant is never read or changed.</summary>
+public interface IRecordingJoins
+{
+    Task Add(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct);
+
+    /// <summary>The part ids of a joined recording, in position order.</summary>
+    Task<IReadOnlyList<Guid>> PartsOf(TenantId tenant, Guid joinedId, CancellationToken ct);
+
+    /// <summary>The joined recording a part belongs to. Null when the part is not part of a join.</summary>
+    Task<Guid?> JoinedOf(TenantId tenant, Guid partId, CancellationToken ct);
+
+    /// <summary>Joined id to part count, for every joined recording of the tenant.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> JoinedCounts(TenantId tenant, CancellationToken ct);
+
+    /// <summary>Every part id of the tenant that is part of a join.</summary>
+    Task<IReadOnlySet<Guid>> AllParts(TenantId tenant, CancellationToken ct);
+
+    /// <summary>Un-joins: removes the relation. The parts stay as their own recordings, unchanged.</summary>
+    Task Remove(TenantId tenant, Guid joinedId, CancellationToken ct);
+}
