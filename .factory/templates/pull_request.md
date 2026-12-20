@@ -16,7 +16,7 @@
 
 ## Issue
 
-Closes #{issue.number}
+{issue.link}
 
 ## Verification
 

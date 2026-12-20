@@ -30,3 +30,4 @@ dist/
 
 # Live test output
 TestResults/
+/factory.local.toml
