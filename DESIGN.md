@@ -132,6 +132,18 @@ Parts (Decided, #336): one recording can hold several uploaded files.
 - A recording with an unfinished part is never queued: `QueueUploaded`, `TryMarkQueuedForRetry`, `ConfirmDetails` and the 10-minute sweeper all wait. The last part to finish queues the recording.
 - Convert, with parts, runs one ffmpeg call: each part to 16 kHz mono, then the concat filter in order (audio only, PATH-only environment, same demuxer whitelist as a single file). The step fingerprint holds the ordered part hashes, so a new order converts again. The joined WAV must stay within the Fast limits (500 MB, 5 hours), else the recording fails with `audio-too-long`. A single-file recording has no part rows and converts as before.
 
+Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner selects 2 or more recordings in the home list's selection mode and joins them into one new joined recording. The rule lives in Tatl.Core (#491): `JoinPlan` decides eligibility and builds the joined recording's details, `IRecordingJoins` is the store port, `JoinManifest` is the `join.json` model. The store (#492), the endpoint (#493) and the list and view changes (#495, #496) build on it. Owner decisions:
+
+1. Result: glue the parts' `audio.wav` together and run the whole pipeline again (not a combination of existing transcripts, not a folder only).
+2. List: hide the parts. Filters and search match only the joined recording. The joined view lists the parts.
+3. Details: no confirm step. Attendees and tags are the union over the parts (first spelling kept, order of first appearance). `RecordedAt` is the earliest part's date. Title and locales come from the first part. `TypeId` is set only when every part has the same one; otherwise the pipeline stops at `AwaitingType` as usual. Parts are ordered by `RecordedAt`, then by `UploadedAt`.
+4. Parts after a join: the joined recording keeps its own copy of the audio. Deleting the joined recording un-joins it. A part stays openable, editable and deletable, and changes to it never touch the joined recording.
+5. Eligibility (`JoinPlan.Check`): 2 or more recordings. Every part has `audio.wav` and is not in `Uploaded`, `Queued` or `Converting`. No part is itself a joined recording or a part of one (one level only). Total audio is 5 h at most (`JoinPlan.MaxDuration`, the same as `ConvertStep.MaxJoinedDuration`).
+6. The "Join into one recording" switch on the add screen (#336, #337) stays as it is.
+7. Speaker names: the joined recording proposes names from the parts by time overlap, takes the majority per label, falls back to the Claude proposal, and the owner still confirms on the speakers card (#494).
+
+The relation lives in a new table `recording_joins (joined_id, part_id, position)`; `Recording` stays as it is, so no positional record change ripples through the code. The join endpoint copies each part's `audio.wav` into the new recording as `original.N.wav` and registers it as a `RecordingPart`, so Convert runs unchanged, and writes `join.json` (part id, number, offset ms, duration ms) for the speaker match. Authorization is on the tenant `(provider, userId)` only; every part must belong to the caller's tenant. The join adds no new pipeline step.
+
 Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 
 - One live job (Pending or Leased) per recording. A second enqueue is a no-op.
@@ -145,6 +157,7 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 |----------|---------|------------|
 | Original audio | Upload | Kept until the owner deletes it (retention: open). |
 | `original.<n>.<ext>` | Upload of part N (N from 2) | An extra part of one recording. The first upload is part 1 and keeps `original.<ext>`. Delete removes every part. |
+| `join.json` | The join endpoint (#493) | The ordered parts of a joined recording: `{parts:[{recordingId, number, offsetMs, durationMs}]}` (`JoinManifest` in Tatl.Core). Written once at the join, for the speaker name match by time overlap (#494). The joined recording runs the normal pipeline on its own copied audio. Deleted with the joined recording, which un-joins it. |
 | `audio.wav` | Converting | Valid while the hash of the original (or the ordered hashes of all parts) is the same. Can be deleted after Transcribing to save disk. |
 | `transcript.raw.txt` | Transcribing | Valid for the same audio hash and locales. This is the expensive Azure call. Never redo it without need. |
 | `correct.state.json` | Correcting | Holds the finished chunks. Valid for the same fingerprint: raw transcript hash, model, prompt version and chunk settings. A rerun after a stop or a usage limit skips the finished chunks. A damaged or outdated file is discarded. |
