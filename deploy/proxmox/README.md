@@ -1,11 +1,13 @@
 # Tatl on Proxmox (self-hosted target)
 
-One command on the Proxmox VE host creates an unprivileged Alpine LXC and installs Tatl in it from a local release tarball.
-The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. It needs no `curl`, no GitHub access and no token.
+One command on the Proxmox VE host creates an unprivileged Alpine LXC and installs Tatl in it from a GitHub release.
+The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. Without `--tarball` it downloads the newest
+release itself with `curl`: no PC, no `gh`, no `scp`. With `--tarball` it installs a local release tarball (an offline
+install) and downloads nothing. Both paths need an x86_64 host.
 
 | File | Runs on | Does |
 |---|---|---|
-| `ct/tatl.sh` | Proxmox host | Checks the tarball, asks for the config, creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` runs `tatl-update --from` in the LXC |
+| `ct/tatl.sh` | Proxmox host | Checks the release, asks for the config, creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` updates the release in the LXC |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
 | `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
@@ -14,18 +16,28 @@ The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. It nee
 
 1. Create a GitHub OAuth app. Callback URL: `https://<host>/signin-github`. Keep the client id and the client secret.
 2. Know the nginx IP address. The firewall in the LXC lets only this address in, and the app trusts forwarded headers only from it.
-3. Get the release files on your PC, then copy them to the host:
+3. Only for an offline install with `--tarball`: get the release files on your PC, then copy them to the host:
 
    ```bash
    gh release download v0.1.0 --repo droosma/tatl --pattern 'tatl-0.1.0-linux-musl-x64.tar.gz*'
    scp tatl-0.1.0-linux-musl-x64.tar.gz* root@<proxmox host>:/root/
    ```
 
-   You need the tarball, its `.sha256` and, for releases from v0.2.3 on, its `.sigstore.json`. The host script takes the install scripts out of the tarball.
+   You need the tarball, its `.sha256` and, for releases from v0.2.3 on, its `.sigstore.json`. With `--tarball` the host script takes the install scripts out of the tarball.
 4. Create a Claude token on a machine where you are logged in to Claude: `claude setup-token`. It is valid for **1 year**. Note the expiry date.
-5. Get `tatl.sh` for the host from the same release (`deploy/proxmox/ct/tatl.sh` is also in the tarball: `tar -xzf <tarball> deploy/proxmox/ct/tatl.sh`).
+5. Only for an offline install: get `tatl.sh` for the host from the same release (`deploy/proxmox/ct/tatl.sh` is also in the tarball: `tar -xzf <tarball> deploy/proxmox/ct/tatl.sh`).
 
 ## Install
+
+The host gets the newest release itself. Pipe the script from GitHub, no PC involved:
+
+```bash
+var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" --
+var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --dry-run   # print the commands only
+var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --version v0.3.0   # a specific release
+```
+
+Or install from a local tarball you copied to the host:
 
 ```bash
 var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.1.0-linux-musl-x64.tar.gz            # install
@@ -34,12 +46,13 @@ var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.1.0-linux-musl-x64.tar.gz --dr
 
 The script does these steps:
 
-1. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created.
-2. It refuses a `var_ctid` that is in use. It never picks "the next free id".
-3. It creates and starts the LXC, tagged `tatl`.
-4. It pushes the tarball, its `.sha256` and, when the release has one, its `.sigstore.json`, the two install scripts and the answers file. The container checks the tarball again.
-5. It runs the installer and shows `tatl-status`.
-6. It offers a vzdump job.
+1. It gets the release: it downloads the tarball, its `.sha256` and its `.sigstore.json` of the newest release (or of `--version <tag>`) into its temporary folder, or takes the local `--tarball`.
+2. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created. It requires `<tarball>.sigstore.json` next to the tarball: `--skip-provenance` is the only way past it.
+3. It refuses a `var_ctid` that is in use. It never picks "the next free id".
+4. It creates and starts the LXC, tagged `tatl`.
+5. It pushes the tarball, its `.sha256` and its `.sigstore.json`, the two install scripts and the answers file. With a download the scripts come from `raw.githubusercontent.com` at the same tag, not from the tarball that they check; with `--tarball` they come out of the tarball. The container checks the tarball again.
+6. It runs the installer and shows `tatl-status`.
+7. It offers a vzdump job.
 
 If the install fails, the script prints how to remove the LXC (`pct stop <ctid> && pct destroy <ctid>`).
 `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none.
@@ -99,7 +112,15 @@ two system users without a login shell (`tatl` for the web host, `tatl-worker` f
 
 ## Update and rollback
 
-From the Proxmox host, push the new release files and run `/usr/local/bin/tatl-update --from` in the container:
+From the Proxmox host, without a PC: the host downloads the newest release, pushes the `tatl.sh` of the new release
+and runs its `release` command, so a container with an older `tatl-update` also gets the provenance check:
+
+```bash
+bash tatl.sh --update 9201
+bash tatl.sh --update 9201 --version v0.2.0
+```
+
+Or push the new release files yourself and run `/usr/local/bin/tatl-update --from` in the container:
 
 ```bash
 bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
@@ -127,8 +148,10 @@ Before anything in a tarball runs, the container checks it with `cosign` against
 release workflow of this repository at `refs/tags/v<version>`, from the GitHub Actions issuer. A tarball that this repository's
 workflow did not build does not install.
 
-`--skip-provenance` on `tatl.sh check`, `tatl.sh release`, `tatl-update` and `tatl-install.sh` skips only this check and prints a
-warning. Use it for a tarball you built and checked yourself (a test tarball) or for releases up to v0.2.2, which have no bundle:
+`--skip-provenance` skips only this check and prints a warning: on the host script `tatl.sh` (with `--tarball`, the
+missing `.sigstore.json` is then allowed), and on `tatl.sh check`, `tatl.sh release`, `tatl-update` and
+`tatl-install.sh` in the container. Use it for a tarball you built and checked yourself (a test tarball) or for
+releases up to v0.2.2, which have no bundle:
 
 ```bash
 pct exec <ctid> -- /usr/local/bin/tatl-update --from /root/tatl-0.2.2-linux-musl-x64.tar.gz --skip-provenance
@@ -174,7 +197,7 @@ Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported:
 
 | Part | Reason |
 |---|---|
-| Download of a GitHub release (`curl`, `jq`, token-less API calls) | The host pushes a local tarball. No script downloads code from the network. Only `apk` packages, the Claude Code apk repository (key checked by SHA-256), the cosign binary of the provenance check and the Alpine template (`pveam`) come from the network |
+| Download of a GitHub release (`jq`, token-less API calls) | `ct/tatl.sh` downloads the newest release (or `--version <tag>`) when no `--tarball` is given: it follows `/releases/latest` with `curl -w '%{url_effective}'`, no API call, no `jq`, no token. The checksum and the provenance bundle still gate the download. The remaining parts stay out: only `apk` packages, the Claude Code apk repository (key checked by SHA-256), the cosign binary of the provenance check and the Alpine template (`pveam`) come from the network in the container |
 | Browser extension origins (`SQUIRREL_EXTENSION_ORIGINS`) and `build-extension.sh` | Tatl has no browser extension |
 | Microsoft login settings | Tatl has GitHub login only |
 | Claude token question | Each user saves their own token in Settings (per-tenant). No token is in the env files |
@@ -227,5 +250,6 @@ Check from outside: `https://<host>/health` returns 200.
 
 ## Limits of the local test
 
-`deploy/test/test-host-script.sh` runs `ct/tatl.sh` with stub `pct`, `pveam` and `pvesh`. `shellcheck -x deploy/proxmox/ct/tatl.sh` checks the rest.
+`deploy/test/test-host-script.sh` runs `ct/tatl.sh` with stub `pct`, `pveam`, `pvesh`, `id`, `uname` and `curl` (the
+curl stub serves local release files and logs the URLs). `shellcheck -x deploy/proxmox/ct/tatl.sh` checks the rest.
 The real host is not part of the test: the first install on the dev host is the acceptance check.

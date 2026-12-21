@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Tatl: Proxmox VE host script. Creates an unprivileged Alpine LXC and installs Tatl in it from a local release tarball.
+# Tatl: Proxmox VE host script. Creates an unprivileged Alpine LXC and installs Tatl in it from a GitHub release.
 # Run on the Proxmox host as root.
 #
-#   var_ctid=9201 tatl.sh --tarball <file> [--dry-run]     create the container and install
-#   tatl.sh --update <ctid> --tarball <file> [--dry-run]   update the release in a container
+#   var_ctid=9201 tatl.sh [--tarball <file> | --version <tag>] [--dry-run]     create the container and install
+#   tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]   update the release in a container
 #
-# The host needs only bash, coreutils, tar, pct, pveam and pvesh. No curl, no GitHub access, no token.
-# The host checks <file>.sha256 first. The two install scripts come out of the tarball. The container checks the
-# tarball again. Answers go in with 'pct push' (mode 0600), never as an argument.
+# Without --tarball it downloads the newest release (or --version <tag>) from GitHub: the host needs curl and network
+# access, and the release must be an x86_64 one. With --tarball it installs a local release tarball (an offline
+# install) and needs no download. The host needs bash, coreutils, tar, pct, pveam and pvesh.
+# The host checks <file>.sha256 and requires <file>.sigstore.json; --skip-provenance is passed to the container and
+# skips only its build provenance check. With --tarball the two install scripts come out of the tarball; with a
+# download they come from raw.githubusercontent.com at the same tag, not from the tarball that they check. The
+# container checks the tarball again. Answers go in with 'pct push' (mode 0600), never as an argument.
 # --dry-run prints every pct/pveam/pvesh command and runs none.
 set -euo pipefail
 
 APP="Tatl"
+TATL_REPO="${TATL_REPO:-droosma/tatl}"               # the release repository
 var_tags="${var_tags:-tatl}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
@@ -33,6 +38,9 @@ var_otel_endpoint="${var_otel_endpoint:-}"       # OTLP endpoint, for example ht
 
 DRY_RUN=0
 TARBALL=""
+VERSION=""                                           # --version <tag>: download this release instead of the newest
+TAG=""                                               # the tag of a downloaded release
+SKIP_PROVENANCE=0
 UPDATE_CTID=""
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -52,8 +60,10 @@ pve() {
 }
 
 usage() {
-    echo "usage: var_ctid=<id> tatl.sh --tarball <file> [--dry-run]"
-    echo "       tatl.sh --update <ctid> --tarball <file> [--dry-run]"
+    echo "usage: var_ctid=<id> tatl.sh [--tarball <file> | --version <tag>] [--dry-run]"
+    echo "       tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]"
+    echo "Without --tarball it downloads the newest release (or --version <tag>) from GitHub with curl."
+    echo "--skip-provenance installs without the build provenance check in the container."
     echo "Overrides: var_ctid (required) var_cpu var_ram var_swap var_disk var_version var_storage var_bridge var_net var_gateway var_backup var_otel_endpoint ..."
     exit "${1:-0}"
 }
@@ -63,27 +73,89 @@ parse_args() {
         case "$1" in
             --dry-run) DRY_RUN=1; shift ;;
             --tarball) TARBALL="${2:?--tarball needs a file}"; shift 2 ;;
+            --version) VERSION="${2:?--version needs a tag}"; shift 2 ;;
             --update) UPDATE_CTID="${2:?--update needs a container id}"; shift 2 ;;
+            --skip-provenance) SKIP_PROVENANCE=1; shift ;;
             -h | --help) usage ;;
             *) echo "unknown option: $1" >&2; usage 1 ;;
         esac
     done
-    [ -n "$TARBALL" ] || die "give --tarball <file>, for example --tarball /root/tatl-0.1.0-linux-musl-x64.tar.gz"
+    if [ -n "$TARBALL" ] && [ -n "$VERSION" ]; then die "give --tarball or --version, not both"; fi
+    if [ -n "$VERSION" ]; then check_tag "$VERSION"; fi
     if [ -z "$UPDATE_CTID" ] && [ -z "$var_ctid" ]; then die "var_ctid is required: set the container id, for example var_ctid=9201"; fi
 }
 
-# The checksum is checked on the host before anything is created.
+# The release is linux-musl-x64: stop at once on another architecture.
+check_arch() {
+    local arch
+    arch="$(uname -m 2>/dev/null)" || die "cannot read the machine architecture (uname -m)"
+    [ "$arch" = x86_64 ] || die "this release is x86_64: the machine is $arch"
+}
+
+# A release tag: vMAJOR.MINOR.PATCH, the form the release workflow names it.
+check_tag() {
+    [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "tag '$1' is not a release tag vMAJOR.MINOR.PATCH"
+}
+
+# The tag of the newest release: follows the redirect of /releases/latest. No API call, no jq.
+latest_tag() {
+    local url
+    url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$TATL_REPO/releases/latest")" \
+        || die "cannot read the newest release of $TATL_REPO: check the network, or give --version <tag>"
+    case "$url" in
+        */releases/tag/*) printf '%s' "${url##*/releases/tag/}" ;;
+        *) die "unexpected answer from github.com: $url" ;;
+    esac
+}
+
+# Sets TAG and TARBALL: downloads the tarball, its .sha256 and its .sigstore.json of $TAG (or of the newest
+# release) into $WORK, then checks the checksum on the host before anything is created.
+get_release() {
+    command -v curl >/dev/null || die "the download needs curl: for an offline install give --tarball <file>"
+    if [ -n "$VERSION" ]; then
+        TAG="$VERSION"
+    else
+        TAG="$(latest_tag)"
+    fi
+    check_tag "$TAG"
+    local version="${TAG#v}" name base suffix
+    name="tatl-$version-linux-musl-x64"
+    base="https://github.com/$TATL_REPO/releases/download/$TAG"
+    TARBALL="$WORK/$name.tar.gz"
+    msg "Downloading release $TAG"
+    for suffix in "" ".sha256" ".sigstore.json"; do
+        curl -fsSL --retry 3 --max-time 600 -o "$TARBALL$suffix" "$base/$name.tar.gz$suffix" \
+            || die "download of $name.tar.gz$suffix failed: the release $TAG has no $name.tar.gz$suffix"
+    done
+    check_tarball
+}
+
+# The checksum is checked on the host before anything is created. The provenance bundle must sit next to the
+# tarball, because the container checks it; --skip-provenance is the only way past it.
 check_tarball() {
     [ -f "$TARBALL" ] || die "$TARBALL does not exist"
     [ -f "$TARBALL.sha256" ] || die "$TARBALL.sha256 is missing: the checksum cannot be checked"
     (cd "$(dirname "$TARBALL")" && sha256sum -c "$(basename "$TARBALL").sha256" >/dev/null) || die "checksum mismatch for $TARBALL"
+    if [ "$SKIP_PROVENANCE" = 0 ] && [ ! -f "$TARBALL.sigstore.json" ]; then
+        die "$TARBALL.sigstore.json is missing: give --skip-provenance to install without the build provenance check"
+    fi
 }
 
-# The install scripts come from the tarball that was just checked, not from the network.
+# The install scripts. With --tarball they come from the tarball that was just checked; with a downloaded
+# release they come from raw.githubusercontent.com at the same tag, not from the tarball that they check.
 get_scripts() {
-    tar -xzf "$TARBALL" -C "$WORK" deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh \
-        || die "$TARBALL holds no deploy/proxmox/install scripts"
-    cp "$WORK/deploy/proxmox/install/tatl-install.sh" "$WORK/deploy/proxmox/install/tatl.sh" "$WORK/"
+    local base script
+    if [ -n "$TAG" ]; then
+        base="https://raw.githubusercontent.com/$TATL_REPO/$TAG/deploy/proxmox/install"
+        for script in tatl.sh tatl-install.sh; do
+            curl -fsSL --retry 3 --max-time 300 -o "$WORK/$script" "$base/$script" \
+                || die "download of $base/$script failed"
+        done
+    else
+        tar -xzf "$TARBALL" -C "$WORK" deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh \
+            || die "$TARBALL holds no deploy/proxmox/install scripts"
+        cp "$WORK/deploy/proxmox/install/tatl-install.sh" "$WORK/deploy/proxmox/install/tatl.sh" "$WORK/"
+    fi
 }
 
 # prompt VAR "question" [default] [secret]: env value wins, then the answer, then the default.
@@ -176,9 +248,9 @@ install_in_container() {
     pve pct push "$CTID" "$WORK/tatl-install.sh" "$dir/tatl-install.sh" --perms 0700
     pve pct push "$CTID" "$WORK/answers" "$dir/answers" --perms 0600
     push_tarball "$dir"
-    # shellcheck disable=SC2016 # $1, $2 and $? expand in the container's sh
-    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; apk add -q --no-cache bash && bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; rc=$?; rm -rf "$dir"; exit $rc' \
-        sh "$dir" "$(basename "$TARBALL")"; then
+    # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
+    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
+        sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
         die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
     pve pct exec "$CTID" -- /usr/local/bin/tatl-status
@@ -188,8 +260,19 @@ update_container() {
     local dir=/root/tatl-update
     pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
     push_tarball "$dir"
-    # shellcheck disable=SC2016 # $1, $2 and $? expand in the container's sh
-    pve pct exec "$CTID" -- sh -c 'dir="$1"; /usr/local/bin/tatl-update --from "$dir/$2"; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")"
+    # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
+    pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then /usr/local/bin/tatl-update --from "$dir/$tgz" --skip-provenance; else /usr/local/bin/tatl-update --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"
+}
+
+# A downloaded release: push the tatl.sh of the new release and run its release command, so that a container with
+# an older tatl-update also gets the provenance check.
+update_from_download() {
+    local dir=/root/tatl-update
+    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
+    push_tarball "$dir"
+    pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
+    # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
+    pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"
 }
 
 # A Proxmox backup job for the container. The backups hold secrets: keep them on trusted storage.
@@ -208,12 +291,23 @@ backup_job() {
 }
 
 start() {
+    parse_args "$@"
+    check_arch
     [ "$DRY_RUN" = 1 ] || { command -v pct >/dev/null || die "run this on a Proxmox VE host"; [ "$(id -u)" = 0 ] || die "run as root"; }
-    check_tarball
+    if [ -n "$TARBALL" ]; then
+        check_tarball
+    else
+        get_release
+    fi
     if [ -n "$UPDATE_CTID" ]; then
         CTID="$UPDATE_CTID"
         msg "Updating $APP in LXC $CTID"
-        update_container
+        if [ -n "$TAG" ]; then
+            get_scripts
+            update_from_download
+        else
+            update_container
+        fi
         return
     fi
     CTID="$var_ctid"
@@ -230,5 +324,4 @@ start() {
     echo "    Point nginx at the container address, port ${TATL_PORT}. See deploy/proxmox/README.md."
 }
 
-parse_args "$@"
-start
+start "$@"
