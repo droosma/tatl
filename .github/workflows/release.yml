@@ -1,9 +1,12 @@
 name: release
 
-# One GitHub Release per tag v* holds tatl-<version>-linux-musl-x64.tar.gz and its .sha256 file.
-# A manual run builds the same files and uploads them as a workflow artifact. It publishes no release.
-# Cut from the Squirrel workflow: the arm64 matrix entry, the extension job, the attestation steps and the
-# release notes script. The repository is private, so attestations are not available.
+# One GitHub Release per tag v* holds tatl-<version>-linux-musl-x64.tar.gz, its .sha256 file and its .sigstore.json file
+# (the build provenance attestation, a Sigstore bundle). The LXC checks the tarball with cosign against the .sigstore.json
+# file (deploy/proxmox/install/tatl.sh): the certificate must name this workflow at refs/tags/v<version>. On a tag the
+# workflow runs that check on the signed tarball in an alpine:3.23 container before anything is published. A manual run
+# builds and attests the same files and uploads them as a workflow artifact. It publishes no release, and its attestation
+# names refs/heads/<branch>, so the LXC refuses it: manual runs skip the check here too.
+# Cut from the Squirrel workflow: the arm64 matrix entry and the release notes script.
 on:
   push:
     tags: ["v*"]
@@ -20,6 +23,10 @@ jobs:
   build:
     name: tarball
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +60,31 @@ jobs:
             cd /dist && sha256sum -c "tatl-$VERSION-linux-musl-x64.tar.gz.sha256"
             mkdir /r && tar -xzf "tatl-$VERSION-linux-musl-x64.tar.gz" -C /r
             test "$(cat /r/VERSION)" = "$VERSION"'
+      - name: Attest the tarball
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/tatl-${{ steps.version.outputs.version }}-linux-musl-x64.tar.gz
+      # The bundle goes next to the file, so a download needs no GitHub API call to get it.
+      - name: Save the attestation bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" "dist/tatl-$VERSION-linux-musl-x64.tar.gz.sigstore.json"
+          ls -l dist
+      # On a tag the signed tarball must pass the checks of tatl.sh (checksum, VERSION, provenance) in an Alpine
+      # container before anything is published. A manual run skips it: its certificate names refs/heads/<branch>.
+      - name: Check the signed tarball with tatl.sh
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker run --rm -e VERSION -v "$PWD/dist:/dist:ro" alpine:3.23 sh -ec '
+            apk add -q bash
+            mkdir /r
+            tar -xzf "/dist/tatl-$VERSION-linux-musl-x64.tar.gz" -C /r VERSION deploy/proxmox/install/tatl.sh
+            bash /r/deploy/proxmox/install/tatl.sh check "/dist/tatl-$VERSION-linux-musl-x64.tar.gz"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tatl-${{ steps.version.outputs.version }}
@@ -60,6 +92,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.sha256
+            dist/*.sigstore.json
 
   release:
     name: GitHub release
@@ -79,5 +112,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 dist/*.sigstore.json \
             --title "Tatl $GITHUB_REF_NAME" --generate-notes --verify-tag

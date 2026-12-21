@@ -89,11 +89,37 @@ version_mismatch_refused() {
 check "a VERSION that does not match the file name is refused" version_mismatch_refused
 check "no postgresql package and no /opt/tatl after the wrong version" nothing_installed
 
+echo "== Provenance check before the install (the tarball must come from the release workflow)"
+# other-artifact.sigstore.json: the real attestation bundle of a Squirrel extension zip from a manual release run.
+# cosign must refuse it for the test tarballs (another digest and another certificate ref).
+docker cp deploy/test/other-artifact.sigstore.json "$LXC:/root/"
+installer() { timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh $* </dev/null" 2>&1; }
+refused_with() { local out; if out="$(installer "$2")"; then echo "$out"; return 1; fi; [[ "$out" == *"$1"* && "$out" != *"command not found"* ]] || { echo "$out"; return 1; }; }
+check "the install refuses a tarball without its .sigstore.json" refused_with "sigstore.json is missing" "--from $V1_FILE"
+check "no postgresql package and no /opt/tatl after the missing-bundle refusal" nothing_installed
+# The tarball and its checksum are good; the bundle is a real GitHub attestation, but of another file.
+lxc "mkdir -p /root/wrong && cp $V1_FILE $V1_FILE.sha256 /root/wrong/ && cp /root/other-artifact.sigstore.json /root/wrong/$(basename "$V1_FILE").sigstore.json"
+check "the install refuses a real attestation of another file (cosign)" refused_with "has no valid build provenance" "--from /root/wrong/$(basename "$V1_FILE")"
+check "no postgresql package and no /opt/tatl after the cosign refusal" nothing_installed
+check "cosign is the pinned v2.6.6 (--new-bundle-format)" lxc "cosign version 2>&1 | grep -qE 'GitVersion: +v2\.6\.6'"
+# --skip-provenance skips only the provenance check: the checksum still stops the install.
+bad_checksum_refused_skip() {
+    local out status=0
+    out="$(timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") --skip-provenance </dev/null" 2>&1)" || status=$?
+    if [ "$status" != 1 ] || [[ "$out" != *"checksum mismatch"* ]]; then echo "exit $status: $out"; return 1; fi
+}
+check "a wrong .sha256 with --skip-provenance exits 1" bad_checksum_refused_skip
+check "no postgresql package and no /opt/tatl after the wrong checksum with --skip-provenance" nothing_installed
+
 echo "== Installing $V1 (unattended, answers file, ps sampled)"
+# The test tarballs are built here, so they have no attestation: --skip-provenance (the checks above cover cosign).
+# The install prints a warning for it and still exits 0.
 lxc "printf \"TATL_HOSTNAME='$HOST'\nTATL_NGINX_IP='$NGINX_IP'\nTATL_PORT='8080'\nTATL_ALLOWED_USERS='github:42'\nTATL_GH_CLIENT_ID='test-client-id'\nTATL_GH_CLIENT_SECRET='test-client-secret'\n\" > /root/answers.env"
 # Every 0.2 s: the full command line of every process (the port of the old test-no-password-in-argv.sh).
 docker exec -d "$LXC" sh -c 'while :; do ps -o args >> /tmp/ps.log; sleep 0.2; done'
-timeout 1200 docker exec "$LXC" sh -c "bash /root/tatl-install.sh --from $V1_FILE --answers /root/answers.env </dev/null" 2>&1 || fail "install exits 0"
+install_out="$(timeout 1200 docker exec "$LXC" sh -c "bash /root/tatl-install.sh --from $V1_FILE --answers /root/answers.env --skip-provenance </dev/null" 2>&1)" || { fail "install exits 0"; printf '%s\n' "$install_out" | tail -n 20 | sed 's/^/      /'; }
+skip_warning_printed() { [[ "$install_out" == *"warning: --skip-provenance"* ]]; }
+check "the install with --skip-provenance prints a warning" skip_warning_printed
 lxc "pkill -f '[w]hile :; do ps' || true"
 
 web() { from_nginx "curl -s -H 'Host: $HOST' $*"; }
@@ -175,14 +201,14 @@ releases() { lxc "ls -1 /opt/tatl/releases | wc -l"; }
 status_row() { lxc "tatl-status | grep -qx 'release:  $1'"; }
 update_ok() {
     psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Uploaded', '{}', 'before-update', now(), '42')" >/dev/null
-    lxc "tatl-update --from /root/$(basename "$(tarball "$V2")")" >/dev/null && status_row "$V2" && healthy \
+    lxc "tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && status_row "$V2" && healthy \
         && [ "$(psql_tatl "SELECT count(*) FROM recordings WHERE title = 'before-update'")" = 1 ]
 }
 check "update from $V1 to $V2: tatl-status shows $V2, /health is 200, the recording row is kept" update_ok
 
 update_unhealthy() {
     local status=0
-    lxc "tatl-update --from /root/$(basename "$(tarball "$VNOHOST")")" >/dev/null 2>&1 || status=$?
+    lxc "tatl-update --from /root/$(basename "$(tarball "$VNOHOST")") --skip-provenance" >/dev/null 2>&1 || status=$?
     [ "$status" = 1 ] && [ "$(current)" = "$V2" ] && healthy
 }
 check "an update to a release without Tatl.Host.dll exits 1, current stays $V2 and /health is 200" update_unhealthy
@@ -191,7 +217,7 @@ wrong_sha() {
     local before status=0
     before="$(releases)"
     lxc "cp /root/$(basename "$(tarball "$V2")") /root/tatl-0.0.4-badsha-$rid.tar.gz && printf '%064d  %s\n' 0 tatl-0.0.4-badsha-$rid.tar.gz > /root/tatl-0.0.4-badsha-$rid.tar.gz.sha256"
-    lxc "tatl-update --from /root/tatl-0.0.4-badsha-$rid.tar.gz" >/dev/null 2>&1 || status=$?
+    lxc "tatl-update --from /root/tatl-0.0.4-badsha-$rid.tar.gz --skip-provenance" >/dev/null 2>&1 || status=$?
     [ "$status" = 1 ] && [ "$(releases)" = "$before" ]
 }
 check "an update with a wrong .sha256 exits 1 and adds no release folder" wrong_sha
@@ -221,7 +247,7 @@ five_updates() {
     for n in 4 5 6 7 8; do
         v="0.0.$n-test$n"
         repack "$v"; push "$v"
-        lxc "tatl-update --from /root/$(basename "$(tarball "$v")")" >/dev/null || return 1
+        lxc "tatl-update --from /root/$(basename "$(tarball "$v")") --skip-provenance" >/dev/null || return 1
     done
     [ "$(releases)" -le 5 ] && [ "$(current)" = "0.0.8-test8" ]
 }

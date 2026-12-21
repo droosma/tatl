@@ -2,10 +2,11 @@
 # Tatl operations inside the LXC. Installed as /usr/local/lib/tatl/tatl.sh. tatl-install.sh uses it.
 # Run it as: tatl.sh <check|runtime|release|update|restart|status> [args], or through the link tatl-status.
 #
-#   tatl.sh check <tarball>     checks <tarball>.sha256, then VERSION against the file name (nothing is installed)
+#   tatl.sh check <tarball> [--skip-provenance]   checks <tarball>.sha256, VERSION against the file name, then the build
+#                               provenance in <tarball>.sigstore.json (nothing is installed)
 #   tatl.sh runtime             installs the .NET runtime of this release
-#   tatl.sh release <tarball>   the same as update --from (tatl-install.sh uses it)
-#   tatl.sh update --from <tarball>   (tatl-update) checks, installs, migrates, switches, restarts, waits up to 90 s for
+#   tatl.sh release <tarball> [--skip-provenance]   the same as update --from (tatl-install.sh uses it)
+#   tatl.sh update --from <tarball> [--skip-provenance]   (tatl-update) checks, installs, migrates, switches, restarts, waits up to 90 s for
 #                               /health. When it is not healthy: switches back to the previous release and exits 1.
 #   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
 #   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
@@ -16,7 +17,13 @@
 #   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
-# There is no download code: the host pushes the tarball and its .sha256 into the LXC.
+# There is no download code: the host pushes the tarball, its .sha256 and its .sigstore.json into the LXC.
+# Every release is checked before anything in it runs:
+#   1. checksum:   <tarball>.sha256 must be there and match.
+#   2. version:    VERSION in the tarball must match the file name tatl-<version>-<rid>.tar.gz.
+#   3. provenance: cosign checks <tarball>.sigstore.json, the GitHub build provenance attestation (verify_provenance).
+# --skip-provenance skips step 3 only and prints a warning. Use it only for a tarball that you checked yourself
+# (a test tarball) or for releases up to v0.2.2, which have no bundle.
 set -euo pipefail
 
 ROOT=/opt/tatl
@@ -33,6 +40,11 @@ COMMANDS="update rollback status backup os-upgrade otel"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
+OIDC_ISSUER=https://token.actions.githubusercontent.com
+# cosign 2.6.6 (https://github.com/sigstore/cosign/releases/tag/v2.6.6, cosign_checksums.txt): the same pin as Squirrel.
+COSIGN_URL=https://github.com/sigstore/cosign/releases/download/v2.6.6
+COSIGN_SHA256_AMD64=5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
+COSIGN_SHA256_ARM64=542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7
 
 die() { echo "error: $*" >&2; exit 1; }
 log() { echo "==> $*"; }
@@ -54,10 +66,11 @@ verify_checksum() {
     (cd "$(dirname "$tarball")" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null) || die "checksum mismatch for $tarball"
 }
 
-# The checksum, then VERSION against the file name tatl-<version>-<rid>.tar.gz. Sets RELEASE_VERSION.
-# Only reads VERSION: nothing in the tarball runs before the checks.
+# The checksum, then VERSION against the file name tatl-<version>-<rid>.tar.gz, then the build provenance. Sets RELEASE_VERSION.
+# <skip> is 0 or 1: 1 skips only the provenance check, with a warning. Only reads VERSION: nothing in the tarball runs
+# before the checks.
 check_tarball() {
-    local tarball="$1" name
+    local tarball="$1" skip="$2" name
     [ -f "$tarball" ] || die "$tarball does not exist"
     verify_checksum "$tarball"
     RELEASE_VERSION="$(tar -xzf "$tarball" -O VERSION 2>/dev/null)" || die "$tarball has no VERSION file"
@@ -67,6 +80,64 @@ check_tarball() {
         "tatl-$RELEASE_VERSION-"*.tar.gz) ;;
         *) die "$name does not match its VERSION $RELEASE_VERSION" ;;
     esac
+    if [ "$skip" = 1 ]; then
+        echo "warning: --skip-provenance: the build provenance of $name is not checked" >&2
+    else
+        verify_provenance "$tarball" "$RELEASE_VERSION"
+    fi
+}
+
+# Downloads <url> and installs it as <dest> (root, 0755) only when its SHA-256 is <sha>. Fails closed. Does nothing when <dest> already matches.
+install_pinned() {
+    local url="$1" sha="$2" dest="$3" tmp have
+    if [ -x "$dest" ] && [ "$(sha256sum "$dest" | cut -d ' ' -f 1)" = "$sha" ]; then return 0; fi
+    tmp="$(mktemp)"
+    if ! curl -fsSL --retry 3 --max-time 300 -o "$tmp" "$url"; then rm -f "$tmp"; die "download of $url failed"; fi
+    have="$(sha256sum "$tmp" | cut -d ' ' -f 1)"
+    if [ "$have" != "$sha" ]; then rm -f "$tmp"; die "SHA-256 of $url is $have, expected $sha"; fi
+    install -o root -g root -m 0755 "$tmp" "$dest"
+    rm -f "$tmp"
+}
+
+# cosign: the pin of this machine (uname -m) decides the asset.
+ensure_cosign() {
+    case "$(uname -m)" in
+        x86_64) install_pinned "$COSIGN_URL/cosign-linux-amd64" "$COSIGN_SHA256_AMD64" /usr/local/bin/cosign ;;
+        aarch64) install_pinned "$COSIGN_URL/cosign-linux-arm64" "$COSIGN_SHA256_ARM64" /usr/local/bin/cosign ;;
+        *) die "no cosign binary for $(uname -m)" ;;
+    esac
+}
+
+# Installs the download and check tools when they are missing (the first check runs this before the cosign download).
+need_tools() {
+    local missing=""
+    command -v curl >/dev/null || missing="$missing curl"
+    [ -f /etc/ssl/certs/ca-certificates.crt ] || missing="$missing ca-certificates"
+    if [ -n "$missing" ]; then
+        log "Installing$missing"
+        apk update -q
+        # shellcheck disable=SC2086 # one package name per word
+        apk add -q $missing
+    fi
+    ensure_cosign
+}
+
+# The build provenance check. cosign verifies the Sigstore bundle against the Sigstore public-good trust root
+# (from its TUF repository): the certificate chain (Fulcio), the transparency log entry (Rekor), the signature over the
+# in-toto statement, the SHA-256 of the tarball in the statement's subjects, the SLSA provenance v1 predicate type, and
+# the certificate identity: this repository's release workflow at the tag of this version, from the GitHub Actions issuer.
+# --new-bundle-format: the legacy JSON bundle path of cosign before 2.6.5 had an identity bypass (GHSA-fx35-mq7g-6g98).
+verify_provenance() {
+    local tarball="$1" version="$2" bundle="$1.sigstore.json" identity out
+    identity="https://github.com/droosma/tatl/.github/workflows/release.yml@refs/tags/v$version"
+    [ -f "$bundle" ] || die "$bundle is missing: the build provenance cannot be checked"
+    need_tools
+    log "Checking the build provenance of $(basename "$tarball")"
+    if ! out="$(HOME="${HOME:-/root}" cosign verify-blob-attestation --new-bundle-format --bundle "$bundle" --type slsaprovenance1 \
+        --certificate-oidc-issuer "$OIDC_ISSUER" --certificate-identity "$identity" "$tarball" 2>&1)"; then
+        printf '%s\n' "$out" | tail -n 5 >&2
+        die "$tarball has no valid build provenance from $identity"
+    fi
 }
 
 ensure_runtime() {
@@ -146,16 +217,17 @@ restart_quiet() { restart_services || echo "warning: a service did not restart" 
 # Installs a release. The first install uses it too (no old release: a failed start is an error without a switch back).
 # The checks run before anything changes. The old release keeps working on the new schema (expand/contract), so a switch back is safe.
 cmd_update() {
-    local from="" new old
+    local from="" skip=0 new old
     while [ $# -gt 0 ]; do
         case "$1" in
             --from) from="${2:?--from needs a path}"; shift 2 ;;
-            *) die "usage: tatl-update --from <tarball>" ;;
+            --skip-provenance) skip=1; shift ;;
+            *) die "usage: tatl-update --from <tarball> [--skip-provenance]" ;;
         esac
     done
-    [ -n "$from" ] || die "usage: tatl-update --from <tarball>"
+    [ -n "$from" ] || die "usage: tatl-update --from <tarball> [--skip-provenance]"
     load_env
-    check_tarball "$from"
+    check_tarball "$from" "$skip"
     new="$RELEASE_VERSION"
     old="$(current_version)"
     if [ "$new" = "$old" ]; then
@@ -334,16 +406,31 @@ cmd_status() {
 }
 
 main() {
-    local cmd
+    local cmd arg
     cmd="$(basename "$0")"
     case "$cmd" in
         tatl-*) cmd="${cmd#tatl-}" ;;
         *) cmd="${1:-}"; shift || true ;;
     esac
     case "$cmd" in
-        check) check_tarball "${1:?usage: tatl.sh check <tarball>}"; log "Release $RELEASE_VERSION passed the checks" ;;
+        check)
+            local tarball skip
+            tarball="${1:?usage: tatl.sh check <tarball> [--skip-provenance]}"
+            shift
+            skip=0
+            for arg in "$@"; do
+                case "$arg" in --skip-provenance) skip=1 ;; *) die "usage: tatl.sh check <tarball> [--skip-provenance]" ;; esac
+            done
+            check_tarball "$tarball" "$skip"
+            log "Release $RELEASE_VERSION passed the checks"
+            ;;
         runtime) ensure_runtime ;;
-        release) cmd_update --from "${1:?usage: tatl.sh release <tarball>}" ;;
+        release)
+            local tarball
+            tarball="${1:?usage: tatl.sh release <tarball> [--skip-provenance]}"
+            shift
+            cmd_update --from "$tarball" "$@"
+            ;;
         update) cmd_update "$@" ;;
         tools) install_tools "${1:?usage: tatl.sh tools <release-dir>}" ;;
         rollback) cmd_rollback ;;
@@ -353,7 +440,7 @@ main() {
         otel) cmd_otel "$@" ;;
         otel-firewall) cmd_otel_firewall ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|otel|otel-firewall|restart|status> [args]" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|otel|otel-firewall|restart|status> [args] (--skip-provenance only on check, release and update)" ;;
     esac
 }
 main "$@"

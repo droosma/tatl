@@ -2,9 +2,11 @@
 # Installs Tatl in an Alpine LXC from a release tarball. Runs inside the container as root. Idempotent:
 # run it again to repair the install or to change the config.
 #
-# Usage: tatl-install.sh [--from <tatl-<version>-<rid>.tar.gz>] [--answers <file>]
-# The first install needs --from (a local tarball with its .sha256 next to it). tatl.sh must be next to this script.
-# It checks the checksum and the VERSION before any package is installed. A failed check stops the install.
+# Usage: tatl-install.sh [--from <tatl-<version>-<rid>.tar.gz>] [--answers <file>] [--skip-provenance]
+# The first install needs --from (a local tarball with its .sha256 and, since v0.2.3, its .sigstore.json next to it).
+# tatl.sh must be next to this script. It checks the checksum, the VERSION and the build provenance before any package
+# is installed. A failed check stops the install. --skip-provenance skips only the provenance check (a warning prints):
+# use it for a test tarball or for a release up to v0.2.2, which has no bundle.
 # Without --from, a second run only applies the config (the installer is kept in /usr/local/lib/tatl/).
 #
 # Config, first match wins: environment variables or the answers file (KEY='value' lines, deleted after reading),
@@ -354,12 +356,13 @@ setup_cron() {
 }
 
 main() {
-    local from="" answers="" ops
+    local from="" answers="" skip=0 ops
     while [ $# -gt 0 ]; do
         case "$1" in
             --from) from="${2:?}"; shift 2 ;;
             --answers) answers="${2:?}"; shift 2 ;;
-            *) die "usage: tatl-install.sh [--from <tarball>] [--answers <file>]" ;;
+            --skip-provenance) skip=1; shift ;;
+            *) die "usage: tatl-install.sh [--from <tarball>] [--answers <file>] [--skip-provenance]" ;;
         esac
     done
     [ "$(id -u)" = 0 ] || die "run as root"
@@ -379,7 +382,7 @@ main() {
     ops="$(dirname "$(readlink -f "$0")")/tatl.sh"
     if [ -n "$from" ]; then
         [ -f "$ops" ] || die "$ops is missing: keep tatl.sh next to tatl-install.sh"
-        bash "$ops" check "$from"
+        if [ "$skip" = 1 ]; then bash "$ops" check "$from" --skip-provenance; else bash "$ops" check "$from"; fi
     fi
 
     configure
@@ -394,7 +397,9 @@ main() {
     setup_logrotate
     setup_cron
 
-    if [ -n "$from" ]; then bash "$ops" release "$from"; fi
+    if [ -n "$from" ]; then
+        if [ "$skip" = 1 ]; then bash "$ops" release "$from" --skip-provenance; else bash "$ops" release "$from"; fi
+    fi
     rc-update add tatl-web default >/dev/null
     rc-update add tatl-worker default >/dev/null
     # A changed config takes effect only after a restart (the release step restarts on --from only).
