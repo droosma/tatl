@@ -21,7 +21,7 @@ The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. It nee
    scp tatl-0.1.0-linux-musl-x64.tar.gz* root@<proxmox host>:/root/
    ```
 
-   You need the tarball and its `.sha256`. The host script takes the install scripts out of the tarball.
+   You need the tarball, its `.sha256` and, for releases from v0.2.3 on, its `.sigstore.json`. The host script takes the install scripts out of the tarball.
 4. Create a Claude token on a machine where you are logged in to Claude: `claude setup-token`. It is valid for **1 year**. Note the expiry date.
 5. Get `tatl.sh` for the host from the same release (`deploy/proxmox/ct/tatl.sh` is also in the tarball: `tar -xzf <tarball> deploy/proxmox/ct/tatl.sh`).
 
@@ -37,7 +37,7 @@ The script does these steps:
 1. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created.
 2. It refuses a `var_ctid` that is in use. It never picks "the next free id".
 3. It creates and starts the LXC, tagged `tatl`.
-4. It pushes the tarball, its `.sha256`, the two install scripts and the answers file. The container checks the tarball again.
+4. It pushes the tarball, its `.sha256` and, when the release has one, its `.sigstore.json`, the two install scripts and the answers file. The container checks the tarball again.
 5. It runs the installer and shows `tatl-status`.
 6. It offers a vzdump job.
 
@@ -105,7 +105,7 @@ From the Proxmox host, push the new release files and run `/usr/local/bin/tatl-u
 bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
 ```
 
-The container checks the checksum and the version, migrates the database, switches to the new release and waits for `/health`.
+The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations.
@@ -118,6 +118,23 @@ bash tatl-safe-update.sh 9201 /root/tatl-0.2.0-linux-musl-x64.tar.gz
 
 It waits up to 500 s until no recording, pipeline job or side request runs, then runs `tatl-backup`, the update and a health check, and prints the recordings per state.
 If work does not stop, or starts during the backup, it exits 1 and updates nothing. The quiet check reads the database tables, so change it when those tables change.
+
+### Release signatures
+
+Every release tarball carries a build provenance attestation: the release workflow (`.github/workflows/release.yml`) attests the
+ tarball with `actions/attest-build-provenance`, and the release holds `<tarball>.sigstore.json` next to the `<tarball>.sha256`.
+Before anything in a tarball runs, the container checks it with `cosign` against that bundle: the certificate must name the
+release workflow of this repository at `refs/tags/v<version>`, from the GitHub Actions issuer. A tarball that this repository's
+workflow did not build does not install.
+
+`--skip-provenance` on `tatl.sh check`, `tatl.sh release`, `tatl-update` and `tatl-install.sh` skips only this check and prints a
+warning. Use it for a tarball you built and checked yourself (a test tarball) or for releases up to v0.2.2, which have no bundle:
+
+```bash
+pct exec <ctid> -- /usr/local/bin/tatl-update --from /root/tatl-0.2.2-linux-musl-x64.tar.gz --skip-provenance
+```
+
+The checksum and the version checks run before this check and are never skipped.
 
 ## Change the config
 
@@ -157,8 +174,7 @@ Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported:
 
 | Part | Reason |
 |---|---|
-| Download of a GitHub release (`curl`, `jq`, token-less API calls) | The host pushes a local tarball. No script downloads code from the network. Only `apk` packages, the Claude Code apk repository (key checked by SHA-256) and the Alpine template (`pveam`) come from the network |
-| `cosign` check of the build provenance (`.sigstore.json`) | The repository is private, so attestations are not available. The `.sha256` file and the `VERSION` check remain |
+| Download of a GitHub release (`curl`, `jq`, token-less API calls) | The host pushes a local tarball. No script downloads code from the network. Only `apk` packages, the Claude Code apk repository (key checked by SHA-256), the cosign binary of the provenance check and the Alpine template (`pveam`) come from the network |
 | Browser extension origins (`SQUIRREL_EXTENSION_ORIGINS`) and `build-extension.sh` | Tatl has no browser extension |
 | Microsoft login settings | Tatl has GitHub login only |
 | Claude token question | Each user saves their own token in Settings (per-tenant). No token is in the env files |

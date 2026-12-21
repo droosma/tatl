@@ -157,12 +157,15 @@ build_container() {
     done
 }
 
-# Pushes the tarball and its .sha256 into a folder in the container.
+# Pushes the tarball, its .sha256 and, when the release has one, its .sigstore.json (since v0.2.3) into a folder in the container.
 push_tarball() {
     local dir="$1" file
     for file in "$TARBALL" "$TARBALL.sha256"; do
         pve pct push "$CTID" "$file" "$dir/$(basename "$file")" --perms 0600
     done
+    if [ -f "$TARBALL.sigstore.json" ]; then
+        pve pct push "$CTID" "$TARBALL.sigstore.json" "$dir/$(basename "$TARBALL.sigstore.json")" --perms 0600
+    fi
 }
 
 # File names go to sh as arguments, never into the command text.
