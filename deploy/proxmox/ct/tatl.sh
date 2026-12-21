@@ -215,7 +215,7 @@ start() {
     fi
     CTID="$var_ctid"
     case "$CTID" in '' | *[!0-9]*) die "var_ctid must be a number" ;; esac
-    if [ "$DRY_RUN" = 0 ] && pct list | awk 'NR>1 {print $1}' | grep -qx "$CTID"; then die "var_ctid $CTID is in use"; fi
+    if [ "$DRY_RUN" = 0 ] && grep -qx "$CTID" <<< "$(pct list | awk 'NR>1 {print $1}')"; then die "var_ctid $CTID is in use"; fi
     get_scripts
     ask_config
     select_template
