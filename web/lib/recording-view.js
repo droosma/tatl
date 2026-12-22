@@ -18,11 +18,11 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
 
 /**
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
- * onDeleted({ title }), onSaved() (names, answers or a type were saved), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
  * Returns { refresh(), dirty(), unmount() }. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
-export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onLater = null, onProcessed = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
+export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
   const { signal } = ac;
   const timers = new Set();
@@ -59,6 +59,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     toast: (text) => { $('recStatus').textContent = text; },
     saved: () => { if (!unmounted) onSaved(); },
     onLater,
+    detailsSaved: onDetailsSaved,
     changePeople: () => { sections.read.showDetails(); sections.details.focusAttendees(); },
     poll: () => poll(),
     apply: (r, o) => apply(r, o),

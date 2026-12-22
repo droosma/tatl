@@ -198,7 +198,8 @@ test('The right name is not here: the link opens Details with focus in attendees
   });
   await page.route('**/api/recordings/w1/speakers', (route) => route.fulfill({ json: { attendees: rec.attendees, asking: null, labels: labels() } }));
   await page.routeWebSocket('**/api/live', (ws) => ws.close()); // no live push: the 5 s poll brings the new state
-  await page.reload();
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] }));
+  await page.goto(`${base}/?open=w1`); // the work pane: on recording.html, Save of the details returns to the list
   await page.locator('.who-card').first().waitFor();
   const shot = (name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
   await shot('who-change-card-1440');

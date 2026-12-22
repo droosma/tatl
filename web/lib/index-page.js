@@ -320,6 +320,11 @@ if (deleted !== null) {
   sessionStorage.removeItem('tatl.deleted');
   toast(`Deleted "${deleted}".`);
 }
+const saved = sessionStorage.getItem('tatl.saved'); // Save on the recording page before this one
+if (saved) {
+  sessionStorage.removeItem('tatl.saved');
+  toast(saved);
+}
 
 // The sheet for the files of an upload: in the work area on a wide screen, on add.html below it.
 function openSheet(ids, files = [], refused = []) {
