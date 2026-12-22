@@ -156,7 +156,8 @@ is named, with the `pct start` command. Without a terminal, `--update <ctid>` st
 
 Every update refuses a container without `/opt/tatl/current` before it writes anything in it, says so and exits 0
 when the release is already current, and shows the old and the new release and asks `Continue?` (`--yes` skips
-it). Then, in order:
+it). `--update <ctid>` reads `pct status` first: a stopped container is named with the `pct start` command, and a
+wrong id is told it does not exist, so neither is reported as a container that holds no Tatl. Then, in order:
 
 1. It waits up to 500 s until no recording, pipeline job or side request runs (`tatl-wait-quiet` in the
    container, with a progress line). Still busy: it lists the recordings and exits 1, change nothing.
@@ -165,8 +166,8 @@ it). Then, in order:
    on, the database backup exists.
 4. It runs the `release` command of the new `tatl.sh`. It switches back when the new release is not healthy.
 5. Healthy: it deletes the snapshot and prints the release and `tatl-rollback`. Failed: it keeps the snapshot and
-   prints the `pct rollback` command, with the warning that it also removes everything recorded after the
-   snapshot.
+   prints `pct rollback <ctid> <snap> && pct start <ctid>` (a rollback leaves the container stopped), with the
+   warning that it also removes everything recorded after the snapshot.
 
 The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.

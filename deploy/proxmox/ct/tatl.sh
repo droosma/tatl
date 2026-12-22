@@ -680,9 +680,10 @@ pct_rows() {
     '
 }
 
-# True when the container carries the tag $var_tags.
+# True when the container carries the tag $var_tags. Proxmox prints the tags of a container separated by
+# commas or semicolons (for example 'tags: prod;tatl'): split on both, and on spaces.
 has_tatl_tag() {
-    pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',' '\n' | grep -qxF "$var_tags"
+    pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',; ' '\n' | grep -qxF "$var_tags"
 }
 
 # True when the container holds Tatl: /opt/tatl/current is a link to a release.
@@ -778,6 +779,14 @@ wait_quiet() {
     pve pct exec "$CTID" -- bash /root/tatl-update/tatl.sh wait-quiet "$1" </dev/null
 }
 
+# Stops the update before the release step and removes the pushed files from the container: the release step
+# removes the directory itself, and every earlier exit must leave nothing behind, because an update that
+# stops before the release changes nothing in the container.
+abort_update() {
+    pve pct exec "$CTID" -- rm -rf /root/tatl-update </dev/null || true
+    die "$1"
+}
+
 # The one update path, and the only caller of the release command:
 #   1. wait up to 500 s until no recording, pipeline job or side request runs;
 #   2. run tatl-backup, then check again that it is quiet;
@@ -791,10 +800,10 @@ safe_update() {
     push_tarball "$dir"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
     msg "Waiting until $APP is quiet (up to 500 s)"
-    wait_quiet 500 || die "$APP is not quiet after 500 s: no update (the list above)"
+    wait_quiet 500 || abort_update "$APP is not quiet after 500 s: no update (the list above)"
     msg "Backing up"
-    pve pct exec "$CTID" -- /usr/local/bin/tatl-backup </dev/null || die "tatl-backup failed: no update"
-    wait_quiet 0 || die "Work started during the backup: no update (the list above)"
+    pve pct exec "$CTID" -- /usr/local/bin/tatl-backup </dev/null || abort_update "tatl-backup failed: no update"
+    wait_quiet 0 || abort_update "Work started during the backup: no update (the list above)"
     stamp="$(date +%Y%m%d%H%M%S)"
     snap="tatl_$stamp"
     if ! pve pct snapshot "$CTID" "$snap" </dev/null; then
@@ -807,7 +816,7 @@ safe_update() {
         if [ -n "$snap" ]; then
             echo "warning: the release $new is not healthy: the snapshot $snap stays" >&2
             echo "warning: rolling back removes everything recorded after the snapshot. Go back with:" >&2
-            echo "    pct rollback $CTID $snap" >&2
+            echo "    pct rollback $CTID $snap && pct start $CTID" >&2
         fi
         die "update to $new failed. Logs: pct exec $CTID -- /usr/local/bin/tatl-status, /var/log/tatl/web.log"
     fi
@@ -849,6 +858,7 @@ backup_job() {
 }
 
 start() {
+    local state
     parse_args "$@"
     check_arch
     if [ "$DRY_RUN" = 0 ]; then
@@ -862,6 +872,16 @@ start() {
     if [ "$YES" = 1 ] || [ ! -t 0 ]; then INTERACTIVE=0; else INTERACTIVE=1; fi
     if [ -n "$UPDATE_CTID" ]; then
         CTID="$UPDATE_CTID"
+        # pct exec fails the same way for a stopped container and for a wrong id, and 'does not hold Tatl'
+        # would mislead for both: read the state first. --dry-run prints the commands and goes on.
+        if [ "$DRY_RUN" = 0 ]; then
+            state="$(pct status "$CTID" 2>/dev/null | awk '{print $2}')" || state=""
+            case "$state" in
+                stopped) die "LXC $CTID is stopped: start it with 'pct start $CTID' and run the update again. Nothing changed." ;;
+                running) ;;
+                *) die "LXC $CTID does not exist: check the id with 'pct list'. Nothing changed." ;;
+            esac
+        fi
         # Refuse a container without Tatl before anything is written in it, and before the download.
         is_tatl "$CTID" || die "LXC $CTID does not hold $APP: /opt/tatl/current is not a link. Nothing changed."
     elif [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" = 0 ]; then
