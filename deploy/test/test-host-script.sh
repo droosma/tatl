@@ -38,24 +38,26 @@ echo "qm $*" >> "$LOG"
 if [ "$1" = list ]; then printf 'VMID Name Status\n9300 running vm-one\n'; fi
 exit 0
 S
-# Stub pvesm: sizes in KiB, the unit the real 'pvesm status' prints, with the real 'Available' header.
-# STUB_PVESM_SMALL makes every rootdir storage smaller than var_disk (32 GiB): 5 and 10 GiB free.
+# Stub pvesm: sizes in KiB, the unit the real 'pvesm status' prints. The normal case prints the exact
+# header and row format of a PVE 9.3.1 host, whose column names hold a space ('Available (KiB)'); the
+# short header ('Free', no unit in the name) stays in the STUB_PVESM_SMALL case, so both header forms
+# are tested. STUB_PVESM_SMALL makes every rootdir storage smaller than var_disk (32 GiB): 5 and 10 GiB.
 cat > "$T/bin/pvesm" <<'S'
 #!/usr/bin/env bash
 echo "pvesm $*" >> "$LOG"
 case "$*" in
     *rootdir*)
-        printf 'Name Type Status Total Used Available Use%%\n'
         if [ -n "${STUB_PVESM_SMALL:-}" ]; then
+            printf 'Name Type Status Total Used Free Use%%\n'
             printf 'local dir active 10485760 5242880 5242880 50%%\n'
             printf 'local-lvm lvmthin active 20971520 10485760 10485760 50%%\n'
         else
-            printf 'local dir active 104857600 10485760 94371840 10%%\n'
-            printf 'local-lvm lvmthin active 209715200 52428800 157286400 25%%\n'
+            printf 'Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %%\n'
+            printf 'local-lvm     lvmthin     active       354275328       129948190       224327137   36.68%%\n'
         fi ;;
     *backup*)
-        printf 'Name Type Status Total Used Available Use%%\n'
-        printf 'backup-nas nfs active 1073741824 107374183 966367641 10%%\n' ;;
+        printf 'Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %%\n'
+        printf 'backup-nas     nfs     active       1073741824       107374183       966367641   10.00%%\n' ;;
 esac
 exit 0
 S
@@ -301,6 +303,7 @@ answers_file "$T/answers-defaults" \
 run_tty "$T/answers-defaults" --tarball "$tgz" || fail "guided install failed: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
 grep -q -- "--rootfs local-lvm:32" "$LOG" || fail "pct create lacks the default storage: $(cat "$LOG")"
+grep -q "local-lvm (213 GiB free)" "$T/out" || fail "the storage list does not offer local-lvm with 213 GiB free under the PVE 9 header: $(cat "$T/out")"
 grep -q "Container id \[9202\]" "$T/out" || fail "the container id question lacks the next free id: $(cat "$T/out")"
 grep -q "Continue? \[y/N\]" "$T/out" || fail "no Continue question: $(cat "$T/out")"
 grep -q "warning: the allow-list is empty" "$T/out" || fail "no warning for an empty allow-list: $(cat "$T/out")"
