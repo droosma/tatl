@@ -29,6 +29,12 @@ test('confirmed metadata is sent as PATCH, then confirm, then cleared', async ()
   assert.deepEqual(log, ['upload A', 'mark A R-A', 'patch R-A', 'confirm R-A', 'clear A']);
 });
 
+test('a Save with no field filled in still sends the confirm', async () => {
+  const { log, run } = setup([rec('A', 1)], { metadata: { A: { confirmed: true } } });
+  await run();
+  assert.deepEqual(log.filter((l) => /patch|confirm/i.test(String(l))).length, 1);
+});
+
 test('an uploaded record with details left sends only the details', async () => {
   const { log, run } = setup([{ localId: 'A', recordingId: 'R9', file: null }], { metadata: { A: { title: 'T' } } });
   assert.equal((await run()).uploaded, 0);

@@ -4,6 +4,7 @@ import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes }
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
+import { saveDetails, keepDetails } from '/lib/recording-save.js';
 import { html } from '/lib/recording/dom.js';
 
 const MARKUP = `<div class="rec-details">
@@ -29,6 +30,8 @@ const MARKUP = `<div class="rec-details">
 </section>
 </div>`;
 
+export const START_FAILED = 'The start failed. Press Save again.';
+
 const FIELDS = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
 
 export const details = (ctx) => {
@@ -43,7 +46,7 @@ export const details = (ctx) => {
     $('locales').value = value;
   };
   setLocales();
-  let deletedTypeId = null, recordingTitle = '', shownState = null;
+  let deletedTypeId = null, recordingTitle = '', state = null;
   const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...chips.get() });
   // A deleted type is not a valid typeId: leave the type as it is.
   const payload = () => {
@@ -56,10 +59,10 @@ export const details = (ctx) => {
 
   // fill: the first show and a save put the recording's values into the form; a poll must not wipe what the owner types.
   const update = (r, { fill = false } = {}) => {
+    state = r.state;
     $('form').hidden = viewModel(r).showQuestions;
     $('typeRow').hidden = r.state === 'AwaitingType'; // the status card already asks for the type
     if (!fill) return;
-    shownState = r.state;
     recordingTitle = r.title;
     $('remove').hidden = false;
     const form = toForm(r);
@@ -76,19 +79,22 @@ export const details = (ctx) => {
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!ctx.id()) {
-      await outbox.setMetadata(ctx.localId, patchOf());
+      await keepDetails(ctx.localId, patchOf(), outbox);
       done('Kept. It is saved when the upload is done.');
       return;
     }
-    const res = await ctx.patch(payload());
+    const was = state;
+    const { res, saved, start } = await saveDetails({ state: was, payload: payload(), patch: ctx.patch, confirm: () => ctx.api.confirm(ctx.id()) });
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
-    const was = shownState;
-    if (res.ok) ctx.apply(await res.json(), { fill: true });
+    if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    ctx.apply(saved, { fill: true });
+    if (start === 'failed') return ctx.toast(START_FAILED);
+    if (start === 'ok') await ctx.poll().catch(() => {}); // confirm has no body: read the new state
+    // The save started a recording that waited for it: this page stays and shows the progress.
+    if (start === 'ok' && was === 'AwaitingDetails') return ctx.toast('Saved.');
     // A Done recording that the save put in the queue starts the who-is-who step (#435).
-    const asks = res.ok && was === 'Done' && shownState === 'Queued';
-    if (res.ok) done(asks ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
-    else ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    done(was === 'Done' && saved.state === 'Queued' ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
   }, { signal });
 
   $('deleteRecording').addEventListener('click', () => {

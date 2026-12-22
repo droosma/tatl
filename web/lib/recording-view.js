@@ -2,13 +2,13 @@
 import { viewModel, htmlOutputView, stateView, loadError, contextTranscript, formatWhen } from '/lib/status.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
-import { sendJoin, recordingApi } from '/lib/sync.js';
+import { sendMetadata, recordingApi } from '/lib/sync.js';
 import { status } from '/lib/recording/status.js';
 import { questions } from '/lib/recording/questions.js';
 import { speakers } from '/lib/recording/speakers.js';
 import { files } from '/lib/recording/files.js';
 import { corrections } from '/lib/recording/corrections.js';
-import { details } from '/lib/recording/details.js';
+import { details, START_FAILED } from '/lib/recording/details.js';
 import { read } from '/lib/recording/read.js';
 import { playback } from '/lib/recording/playback.js';
 
@@ -53,7 +53,9 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   const $ = (name) => wrapper.querySelector('#' + name);
   const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
   const patch = (body) => request(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const api = recordingApi((method, path, body) => request(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); }));
   const ctx = {
+    api,
     $, url, get, patch, wait, later, signal, localId, fetch: request,
     id: () => recordingId,
     toast: (text) => { $('recStatus').textContent = text; },
@@ -143,13 +145,11 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     const record = await outbox.get(localId);
     if (signal.aborted) return;
     // A joined file: the details go out with the order once every part is uploaded.
-    if (record?.join) await sendJoin(record.join.lead, outbox, recordingApi((method, path, body) => request(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); }))).catch(() => {});
-    const typed = record?.join ? null : record?.metadata;
-    if (typed && Object.keys(typed).length) {
-      const res = await patch(typed);
-      if (res.ok) { await outbox.remove(localId); ctx.toast('Saved.'); apply(await res.json(), { fill: true }); return; }
-    }
+    const failed = await sendMetadata(localId, newId, outbox, api).then(() => false, () => true);
     await load();
+    // What did not go out stays in the outbox for the next sync.
+    if (failed) ctx.toast(record?.metadata?.confirmed ? START_FAILED : 'Save failed.');
+    else if (record?.metadata && !record.join) ctx.toast('Saved.');
   }
 
   async function start() {

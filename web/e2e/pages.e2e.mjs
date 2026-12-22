@@ -496,6 +496,7 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
     if (route.request().method() === 'PATCH') { patched = route.request().postDataJSON(); return route.fulfill({ json: rec(patched.locales) }); }
     return route.fulfill({ json: rec('en-US,de-DE') });
   });
+  await page.route('**/api/recordings/r1/confirm', (route) => route.fulfill({ status: 204 }));
   await page.goto(`${base}/recording.html?id=r1`);
   const select = page.locator('select#locales');
   await page.locator('select#locales option[value="en-US,de-DE"]').waitFor({ state: 'attached' });
@@ -521,6 +522,7 @@ for (const scheme of ['light', 'dark']) {
       if (route.request().method() === 'PATCH') { patched = route.request().postDataJSON(); return route.fulfill({ json: { ...rec, attendees: patched.attendees } }); }
       return route.fulfill({ json: rec });
     });
+    await page.route('**/api/recordings/r1/confirm', (route) => route.fulfill({ status: 204 }));
     await page.goto(`${base}/recording.html?id=r1`);
     await page.locator('#attendees').fill('an');
     await page.getByRole('option', { name: 'Ann', exact: true }).click(); // the list closes on blur, so pick before moving on
@@ -683,6 +685,37 @@ test('Match speakers shows on a Done recording that never ran the step and posts
   await page.getByRole('button', { name: 'Match speakers', exact: true }).click();
   await page.getByText('Queued', { exact: true }).first().waitFor();
   assert.equal(started, 1);
+  await context.close();
+});
+
+test('Save on a recording that waits for details confirms it; a failed start can be saved again (#537)', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  let rec = { id: 'wd1', state: 'AwaitingDetails', title: 'Weekly sync', uploadedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: {} };
+  const calls = [];
+  await page.route('**/api/recordings/wd1', (route) => {
+    if (route.request().method() === 'PATCH') { calls.push('PATCH'); rec = { ...rec, attendees: route.request().postDataJSON().attendees }; }
+    return route.fulfill({ json: rec });
+  });
+  await page.route('**/api/recordings/wd1/confirm', (route) => {
+    calls.push('confirm');
+    if (calls.filter((c) => c === 'confirm').length === 1) return route.fulfill({ status: 500 });
+    rec = { ...rec, state: 'Queued' };
+    return route.fulfill({ status: 202 });
+  });
+  await page.goto(`${base}/recording.html?id=wd1`);
+  await page.getByText('I am waiting for you to save the details.').waitFor();
+  await page.locator('#attendees').fill('Ann');
+  await page.locator('#attendees').press('Enter');
+  await shot(page, 'save-starts-before');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('The start failed. Press Save again.').waitFor();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Saved.').waitFor();
+  await page.getByText('In line. I start in a moment.').waitFor();
+  assert.equal(await page.getByText('I am waiting for you to save the details.').count(), 0);
+  assert.deepEqual(calls, ['PATCH', 'confirm', 'PATCH', 'confirm']);
+  assert.equal(new URL(page.url()).pathname, '/recording.html', 'the page stays and shows the new state');
+  await shot(page, 'save-starts-after');
   await context.close();
 });
 
@@ -1460,6 +1493,7 @@ const savePage = async (options, { status = 200 } = {}) => {
     rec = { ...rec, title: route.request().postDataJSON().title };
     return route.fulfill({ json: rec });
   });
+  await page.route('**/api/recordings/sv1/confirm', (route) => route.fulfill({ status: 204 }));
   return { context, page };
 };
 const save = async (page, title) => {

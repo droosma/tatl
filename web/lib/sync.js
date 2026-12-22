@@ -39,8 +39,8 @@ export async function sendMetadata(localId, id, outbox, api) {
   const record = await outbox.get(localId);
   if (record?.join) return void await sendJoin(record.join.lead, outbox, api);
   const { confirmed, ...payload } = record?.metadata ?? {};
-  if (!Object.keys(payload).length) return;
-  await api.patch(id, payload);
+  if (!Object.keys(payload).length && !confirmed) return;
+  if (Object.keys(payload).length) await api.patch(id, payload);
   if (confirmed) await api.confirm(id);
   await outbox.setMetadata(localId, null);
 }
