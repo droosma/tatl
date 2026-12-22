@@ -4,7 +4,7 @@ import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes }
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
-import { saveDetails, keepDetails, dropSent } from '/lib/recording-save.js';
+import { saveDetails, keepDetails, dropSent, withKept, pendingJoin, confirmJoin } from '/lib/recording-save.js';
 import { html } from '/lib/recording/dom.js';
 
 const MARKUP = `<div class="rec-details">
@@ -66,11 +66,14 @@ export const details = (ctx) => {
     if (!fill) return;
     recordingTitle = r.title;
     $('remove').hidden = false;
+    deletedTypeId = r.typeDeleted ? r.typeId : null;
+    return withKept(ctx.id(), r, outbox).catch(() => r).then((shown) => { if (!signal.aborted) fillForm(shown); });
+  };
+  const fillForm = (r) => {
     const form = toForm(r);
     for (const f of ['recordedAt', 'title']) $(f).value = form[f];
     chips.set(form);
     setLocales(form.locales);
-    deletedTypeId = r.typeDeleted ? r.typeId : null;
     if (document.activeElement !== $('type')) fillTypes($('type'), form.type);
   };
 
@@ -87,13 +90,17 @@ export const details = (ctx) => {
       return;
     }
     const was = state;
-    const { res, saved, start } = await saveDetails({ state: was, payload: payload(), patch: ctx.patch, confirm: () => ctx.api.confirm(ctx.id()) });
+    const join = await pendingJoin(ctx.id(), outbox);
+    let waits = false; // a part of the join still uploads
+    const confirm = join ? async () => { waits = !(await confirmJoin(join, outbox, ctx.api)); } : () => ctx.api.confirm(ctx.id());
+    const { res, saved, start } = await saveDetails({ state: was, payload: payload(), patch: ctx.patch, confirm });
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
     await dropSent(ctx.id(), start, outbox);
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
+    if (waits) return ctx.toast('Saved. It starts when all files are uploaded.');
     if (start === 'ok') await ctx.poll().catch(() => {}); // confirm has no body: read the new state
     // The save started a recording that waited for it: this page stays and shows the progress.
     if (start === 'ok' && was === 'AwaitingDetails') return ctx.toast('Saved.');
