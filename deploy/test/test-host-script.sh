@@ -501,8 +501,12 @@ fi
 grep -Eq "pct snapshot 9101 tatl_[0-9]{14}$" "$LOG" || fail "the snapshot is not named tatl_<yyyymmddHHMMSS>: $(cat "$LOG")"
 grep -q "Tatl 0.2.0 is running in LXC 9101" "$T/out" || fail "the new release is not printed: $(cat "$T/out")"
 grep -q "tatl-rollback" "$T/out" || fail "tatl-rollback is not printed: $(cat "$T/out")"
-# With PROOF_UPDATE_SESSION set, the whole session is saved there: the proof of the pull request.
-if [ -n "${PROOF_UPDATE_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_UPDATE_SESSION"; fi
+# With PROOF_UPDATE_SESSION set, the whole session is saved there, and the stub call log next to it:
+# the proof of the pull request.
+if [ -n "${PROOF_UPDATE_SESSION:-}" ]; then
+    tr -d '\r' < "$T/out" > "$PROOF_UPDATE_SESSION"
+    cp "$LOG" "${PROOF_UPDATE_SESSION}.calls"
+fi
 echo "ok: guided update"
 
 # 2. --update 9100 on a container without Tatl: exit 1, no pct push, no mkdir, no download.
