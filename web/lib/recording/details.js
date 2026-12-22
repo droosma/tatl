@@ -70,11 +70,14 @@ export const details = (ctx) => {
     if (document.activeElement !== $('type')) fillTypes($('type'), form.type);
   };
 
+  // The phone page leaves for the list, which shows the text; the work pane stays and shows it here.
+  const done = (text) => (ctx.detailsSaved ? ctx.detailsSaved(text) : ctx.toast(text));
+
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!ctx.id()) {
       await outbox.setMetadata(ctx.localId, patchOf());
-      ctx.toast('Kept. It is saved when the upload is done.');
+      done('Kept. It is saved when the upload is done.');
       return;
     }
     const res = await ctx.patch(payload());
@@ -84,7 +87,8 @@ export const details = (ctx) => {
     if (res.ok) ctx.apply(await res.json(), { fill: true });
     // A Done recording that the save put in the queue starts the who-is-who step (#435).
     const asks = res.ok && was === 'Done' && shownState === 'Queued';
-    ctx.toast(res.ok ? (asks ? 'Saved. I look who is who, then I ask you.' : 'Saved.') : res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    if (res.ok) done(asks ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
+    else ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
   }, { signal });
 
   $('deleteRecording').addEventListener('click', () => {

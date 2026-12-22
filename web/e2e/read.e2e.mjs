@@ -101,13 +101,13 @@ test('a failed web page shows its reason above the text', async () => {
 });
 
 test('Details: a new title and people are saved and the head follows', async () => {
-  const { context, page, seen } = await open({ width: 1440, height: 900 });
+  const { context, page, seen } = await open({ width: 1440, height: 900 }, {}, { path: '/?open=r1' });
   await page.getByRole('tab', { name: 'Details' }).click();
   await page.locator('#title').fill('Planning, week 51');
   await page.locator('#form button[type=submit]').click();
   await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
   assert.equal(seen.patches.at(-1).title, 'Planning, week 51');
-  assert.equal(await page.locator('#heading').innerText(), 'Planning, week 51');
+  assert.equal(await page.locator('#paneTitle').innerText(), 'Planning, week 51');
   await context.close();
 });
 

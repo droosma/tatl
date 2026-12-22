@@ -41,6 +41,11 @@ if (await guard()) {
       sessionStorage.setItem('tatl.thanks', thanks(next));
       location.href = '/recording.html?id=' + encodeURIComponent(next.id);
     },
+    // Save on the details form: back to the list, which shows the text.
+    onDetailsSaved(text) {
+      sessionStorage.setItem('tatl.saved', text);
+      location.href = '/';
+    },
     // Mark it processed, then back to the list.
     async onProcessed() {
       const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed: true }) }).catch(() => null);

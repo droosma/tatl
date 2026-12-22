@@ -501,11 +501,12 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
   await page.locator('select#locales option[value="en-US,de-DE"]').waitFor({ state: 'attached' });
   assert.equal(await select.inputValue(), 'en-US,de-DE');
   assert.equal(await select.locator('option').count(), 7);
+  await select.selectOption('nl-NL,en-US');
+  assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
+  await select.selectOption('en-US,de-DE');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText('Saved.').waitFor();
   assert.equal(patched.locales, 'en-US,de-DE');
-  await select.selectOption('nl-NL,en-US');
-  assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
   await context.close();
 });
 
@@ -645,7 +646,7 @@ const liveSocket = async (page) => {
 };
 
 test('Save of a new attendee on a Done recording says so, and the live update shows the Speakers section', async () => {
-  const { context, page } = await signedIn({ viewport: { width: 390, height: 900 }, colorScheme: 'dark' });
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
   let rec = { id: 'ds1', state: 'Done', title: 'Weekly sync', attendees: [], tags: [], locales: 'nl-NL', speakersCanStart: false, artifacts: { raw: true, corrected: true, output: true } };
   await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [] } }));
   await page.route('**/api/recordings/ds1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
@@ -654,9 +655,10 @@ test('Save of a new attendee on a Done recording says so, and the live update sh
     if (route.request().method() === 'PATCH') { rec = { ...rec, state: 'Queued', attendees: route.request().postDataJSON().attendees }; return route.fulfill({ json: rec }); }
     return route.fulfill({ json: rec });
   });
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] }));
   const send = await liveSocket(page);
-  await page.goto(`${base}/recording.html?id=ds1`);
-  await page.getByText('Done', { exact: true }).first().waitFor();
+  await page.goto(`${base}/?open=ds1`);
+  await page.getByRole('tab', { name: 'Details' }).waitFor();
   await page.getByRole('tab', { name: 'Details' }).click();
   await page.fill('#attendees', 'Ann');
   await page.press('#attendees', 'Enter');
@@ -1444,5 +1446,76 @@ test('selection mode at 1280 px, dark: Select all, then Tag', async () => {
   await page.locator('#bulkTag').click();
   await page.locator('#bulkPart').waitFor();
   await shot(page, 'bulk-dialog');
+  await context.close();
+});
+
+// Save on the phone recording page returns to the list; the work pane stays (#499).
+const savePage = async (options, { status = 200 } = {}) => {
+  const { context, page } = await signedIn(options);
+  let rec = { id: 'sv1', state: 'Queued', title: 'Weekly sync', uploadedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'nl-NL' };
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] })); // the list shows the saved title
+  await page.route('**/api/recordings/sv1', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill({ json: rec });
+    if (status !== 200) return route.fulfill({ status, json: { errors: { title: ['Title is too long.'] } } });
+    rec = { ...rec, title: route.request().postDataJSON().title };
+    return route.fulfill({ json: rec });
+  });
+  return { context, page };
+};
+const save = async (page, title) => {
+  await page.locator('#title').fill(title);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+};
+const PHONE = { viewport: { width: 390, height: 844 } };
+
+test('phone recording page: Save returns to the list, which shows Saved.', async () => {
+  const { context, page } = await savePage(PHONE);
+  await page.goto(`${base}/recording.html?id=sv1`);
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await page.locator('#title').fill('Planning');
+  await shot(page, 'save-1-details');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForURL(`${base}/`);
+  await page.locator('#status', { hasText: 'Saved.' }).waitFor();
+  await page.getByRole('link', { name: 'Planning' }).waitFor();
+  await sleep(500); // the toast fades in
+  await shot(page, 'save-2-list');
+  await context.close();
+});
+
+test('phone recording page: a 400 on Save stays on the page with the field error', async () => {
+  const { context, page } = await savePage(PHONE, { status: 400 });
+  await page.goto(`${base}/recording.html?id=sv1`);
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await page.locator('#e-title', { hasText: 'Title is too long.' }).waitFor();
+  await page.locator('#recStatus', { hasText: 'Fix the errors above.' }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/recording.html');
+  await context.close();
+});
+
+test('phone recording page: Save before the upload is done returns to the list, which says it is kept', async () => {
+  const { context, page } = await signedIn({ ...PHONE, serviceWorkers: 'block' });
+  await page.route('**/api/uploads**', (route) => route.abort()); // the upload never finishes
+  const localId = await page.evaluate(async () => (await import('/lib/outbox.js')).addToOutbox(new File(['x'], 'a.m4a', { type: 'audio/mp4' })));
+  await page.goto(`${base}/recording.html?local=${localId}`);
+  await page.locator('#upload').waitFor({ state: 'visible' });
+  await save(page, 'On the train');
+  await page.waitForURL(`${base}/`);
+  await page.locator('#status', { hasText: 'Kept. It is saved when the upload is done.' }).waitFor();
+  const kept = await page.evaluate(async (id) => (await (await import('/lib/outbox.js')).get(id)).metadata, localId);
+  assert.equal(kept.title, 'On the train');
+  await context.close();
+});
+
+test('work pane at 1280 px: Save stays on the list with the pane open and shows Saved.', async () => {
+  const { context, page } = await savePage({ viewport: { width: 1280, height: 800 } });
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Weekly sync' }).click();
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/');
+  assert.equal(await page.locator('#pane').getAttribute('data-open'), 'true');
   await context.close();
 });
