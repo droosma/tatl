@@ -5,6 +5,15 @@
 #   tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]         create the container and install
 #   tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run] update the release in a container
 #
+# Without --update on a terminal the script finds the running containers with the tag tatl that hold Tatl and
+# offers to update one (the default), to install a new one or to cancel. A stopped container with the tag is
+# named, with the pct start command. Every update refuses a container without /opt/tatl/current before it writes
+# anything in it, says so and exits 0 when the release is already current, shows the old and the new release and
+# asks "Continue?" (--yes skips it), and then: waits up to 500 s until no recording, pipeline job or side request
+# runs, runs tatl-backup and checks again that it is quiet, makes a snapshot tatl_<yyyymmddHHMMSS>, runs the
+# release of the new tatl.sh (it switches back when the new release is not healthy) and deletes the snapshot
+# when the release is healthy. A failed release keeps the snapshot and prints the pct rollback command.
+#
 # With a terminal the install is guided: it asks every question (container id, storage, network, host name,
 # proxy IP, app port, GitHub login, allowed users, backup job), Enter takes the default, a bad answer is
 # asked again with the reason, and it shows a summary and asks "Continue? [y/N]" before it changes anything.
@@ -81,6 +90,7 @@ usage() {
     echo "usage: tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]"
     echo "       tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]"
     echo "With a terminal it asks the questions and shows a summary before it changes anything."
+    echo "Without --update on a terminal it offers to update a running Tatl container, install a new one or cancel."
     echo "--yes takes every answer from the environment and confirms without a terminal."
     echo "Without --tarball it downloads the newest release (or --version <tag>) from GitHub with curl."
     echo "--skip-provenance installs without the build provenance check in the container."
@@ -574,7 +584,7 @@ summary() {
     echo "  No secret is shown."
 }
 
-# confirm: --yes, or y on the terminal. Anything else ends the install without a change.
+# confirm [what-to-run-again]: --yes, or y on the terminal. Anything else ends without a change.
 confirm() {
     if [ "$YES" = 1 ]; then return 0; fi
     local answer
@@ -582,7 +592,7 @@ confirm() {
     case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in
         y | yes) return 0 ;;
     esac
-    echo "Nothing changed. Run the script again to install."
+    echo "Nothing changed. Run the script again to ${1:-install}."
     exit 0
 }
 
@@ -653,23 +663,179 @@ install_in_container() {
     pve pct exec "$CTID" -- /usr/local/bin/tatl-status
 }
 
-update_container() {
-    local dir=/root/tatl-update
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
-    push_tarball "$dir"
-    # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
-    pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then /usr/local/bin/tatl-update --from "$dir/$tgz" --skip-provenance; else /usr/local/bin/tatl-update --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"
+# --- The update ---
+# The containers of pct list, one per line: "<ctid> <state> <name>". The header names the VMID and Status
+# columns, because the Lock column is empty for most containers and the name is the last field.
+pct_rows() {
+    pct list 2>/dev/null | awk '
+        NR == 1 {
+            for (i = 1; i <= NF; i++) {
+                if ($i == "VMID") v = i
+                else if ($i == "Status") s = i
+            }
+            if (!v || !s) { print "pct list has no VMID and Status columns" > "/dev/stderr"; exit 1 }
+            next
+        }
+        { print $v, $s, $NF }
+    '
 }
 
-# A downloaded release: push the tatl.sh of the new release and run its release command, so that a container with
-# an older tatl-update also gets the provenance check.
-update_from_download() {
-    local dir=/root/tatl-update
+# True when the container carries the tag $var_tags.
+has_tatl_tag() {
+    pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',' '\n' | grep -qxF "$var_tags"
+}
+
+# True when the container holds Tatl: /opt/tatl/current is a link to a release.
+is_tatl() {
+    if [ "$DRY_RUN" = 1 ]; then
+        pve pct exec "$1" -- test -L /opt/tatl/current
+    else
+        pve pct exec "$1" -- test -L /opt/tatl/current >/dev/null 2>&1
+    fi
+}
+
+# The release a container runs: the VERSION file of /opt/tatl/current.
+container_release() {
+    local out
+    out="$(pve pct exec "$1" -- cat /opt/tatl/current/VERSION </dev/null 2>/dev/null)" || out=""
+    printf '%s\n' "${out:-unknown}" | head -n 1
+}
+
+# Prints "<ctid> <hostname> <release>" for every running container with the tag $var_tags that holds Tatl.
+find_tatl() {
+    local ctid state name
+    while read -r ctid state name; do
+        [ -n "$ctid" ] || continue
+        [ "$state" = running ] || continue
+        has_tatl_tag "$ctid" || continue
+        is_tatl "$ctid" || continue
+        printf '%s %s %s\n' "$ctid" "$name" "$(container_release "$ctid")"
+    done < <(pct_rows)
+}
+
+# Finds the containers that run Tatl and, on a terminal, offers to update one (the default), to install a new
+# one or to cancel; a bad answer is asked again with the reason. A stopped container with the tag is named,
+# with the command that starts it. When the owner picks update it sets UPDATE_CTID; the install flow goes on
+# otherwise. Without a terminal --update <ctid> stays required for an update (start checks).
+offer_existing() {
+    local ctid state name line choice which
+    local -a ids=() names=() releases=()
+    # A stopped container with the tag is named, with the command that starts it.
+    while read -r ctid state name; do
+        [ -n "$ctid" ] || continue
+        if [ "$state" = running ]; then continue; fi
+        has_tatl_tag "$ctid" || continue
+        echo "LXC $ctid ($name) is $state and tagged $var_tags: start it with 'pct start $ctid' to update it"
+    done < <(pct_rows)
+    while read -r ctid name line; do
+        [ -n "$ctid" ] || continue
+        ids+=("$ctid"); names+=("$name"); releases+=("$line")
+    done < <(find_tatl)
+    [ "${#ids[@]}" -gt 0 ] || return 0
+    echo ""
+    echo "Containers that run $APP:"
+    for which in "${!ids[@]}"; do
+        printf '  %d) %s  %s  release %s\n' "$((which + 1))" "${ids[$which]}" "${names[$which]}" "${releases[$which]}"
+    done
+    while true; do
+        read -r -p "What now? [1] update, [2] new install, [3] cancel: " choice
+        choice="${choice:-1}"
+        case "$choice" in
+            1) break ;;
+            2) echo "Installing a new container: the questions go on."; return 0 ;;
+            3) echo "Nothing changed."; exit 0 ;;
+            *) echo "'$choice' is not 1, 2 or 3: answer 1, 2 or 3, Enter takes the default 1" ;;
+        esac
+    done
+    if [ "${#ids[@]}" -gt 1 ]; then
+        while true; do
+            read -r -p "Update which container? [1]: " which
+            which="${which:-1}"
+            case "$which" in
+                *[!0-9]*) echo "'$which' is not a number from 1 to ${#ids[@]}"; continue ;;
+            esac
+            [ "$which" -ge 1 ] && [ "$which" -le "${#ids[@]}" ] && break
+            echo "'$which' is not a number from 1 to ${#ids[@]}"
+        done
+    else
+        which=1
+    fi
+    UPDATE_CTID="${ids[$((which - 1))]}"
+}
+
+# The version of the release an update installs: the tag of a download, the VERSION file of a tarball.
+new_release_version() {
+    if [ -n "$TAG" ]; then
+        printf '%s' "${TAG#v}"
+    else
+        tar -xzf "$TARBALL" -O VERSION 2>/dev/null || die "$TARBALL has no VERSION file"
+    fi
+}
+
+# One quiet wait inside the container: the wait-quiet command comes from the pushed copy of the new tatl.sh,
+# so a container with an older install has it too.
+wait_quiet() {
+    pve pct exec "$CTID" -- bash /root/tatl-update/tatl.sh wait-quiet "$1" </dev/null
+}
+
+# The one update path, and the only caller of the release command:
+#   1. wait up to 500 s until no recording, pipeline job or side request runs;
+#   2. run tatl-backup, then check again that it is quiet;
+#   3. snapshot tatl_<yyyymmddHHMMSS>; a storage that cannot do it only gets a warning, the backup exists;
+#   4. run the release of the new tatl.sh; it switches back when the new release is not healthy;
+#   5. healthy: delete the snapshot and print the release and tatl-rollback; failed: keep the snapshot and
+#      print the pct rollback command, with the warning that it removes everything after the snapshot.
+safe_update() {
+    local new="$1" dir=/root/tatl-update snap="" stamp
     pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
     push_tarball "$dir"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
+    msg "Waiting until $APP is quiet (up to 500 s)"
+    wait_quiet 500 || die "$APP is not quiet after 500 s: no update (the list above)"
+    msg "Backing up"
+    pve pct exec "$CTID" -- /usr/local/bin/tatl-backup </dev/null || die "tatl-backup failed: no update"
+    wait_quiet 0 || die "Work started during the backup: no update (the list above)"
+    stamp="$(date +%Y%m%d%H%M%S)"
+    snap="tatl_$stamp"
+    if ! pve pct snapshot "$CTID" "$snap" </dev/null; then
+        echo "warning: the storage cannot make the snapshot $snap: the update goes on, the database backup exists" >&2
+        snap=""
+    fi
+    msg "Updating to release $new"
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
-    pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"
+    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
+        if [ -n "$snap" ]; then
+            echo "warning: the release $new is not healthy: the snapshot $snap stays" >&2
+            echo "warning: rolling back removes everything recorded after the snapshot. Go back with:" >&2
+            echo "    pct rollback $CTID $snap" >&2
+        fi
+        die "update to $new failed. Logs: pct exec $CTID -- /usr/local/bin/tatl-status, /var/log/tatl/web.log"
+    fi
+    if [ -n "$snap" ]; then
+        pve pct delsnapshot "$CTID" "$snap" </dev/null \
+            || echo "warning: the snapshot $snap stays: delete it with 'pct delsnapshot $CTID $snap'" >&2
+    fi
+    msg "$APP $new is running in LXC $CTID"
+    echo "    Go back to the previous release with: pct exec $CTID -- /usr/local/bin/tatl-rollback"
+}
+
+# The update after the release is chosen: refuse a container without Tatl, say so and exit 0 when the release
+# is already current, show the old and the new release, ask (a terminal only) and run the safe update.
+update_flow() {
+    local old new
+    msg "Updating $APP in LXC $CTID"
+    is_tatl "$CTID" || die "LXC $CTID does not hold $APP: /opt/tatl/current is not a link. Nothing changed."
+    old="$(container_release "$CTID")"
+    new="$(new_release_version)"
+    if [ "$DRY_RUN" = 0 ] && [ "$new" = "$old" ]; then
+        msg "Tatl $new is already the current release in LXC $CTID"
+        return 0
+    fi
+    echo "  release: ${old} -> ${new}"
+    if [ "$INTERACTIVE" = 1 ]; then
+        confirm "update"
+    fi
+    safe_update "$new"
 }
 
 # A Proxmox backup job for the container. The backups hold secrets: keep them on trusted storage.
@@ -693,24 +859,26 @@ start() {
     if [ -z "$UPDATE_CTID" ] && [ "$YES" = 0 ] && [ ! -t 0 ]; then
         die "no terminal: give --yes and set the required variables (see --help), or run with a terminal"
     fi
+    if [ "$YES" = 1 ] || [ ! -t 0 ]; then INTERACTIVE=0; else INTERACTIVE=1; fi
+    if [ -n "$UPDATE_CTID" ]; then
+        CTID="$UPDATE_CTID"
+        # Refuse a container without Tatl before anything is written in it, and before the download.
+        is_tatl "$CTID" || die "LXC $CTID does not hold $APP: /opt/tatl/current is not a link. Nothing changed."
+    elif [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" = 0 ]; then
+        # A terminal without --update: offer to update a running Tatl container, or install a new one.
+        offer_existing
+        if [ -n "$UPDATE_CTID" ]; then CTID="$UPDATE_CTID"; fi
+    fi
     if [ -n "$TARBALL" ]; then
         check_tarball
     else
         get_release
     fi
+    get_scripts
     if [ -n "$UPDATE_CTID" ]; then
-        CTID="$UPDATE_CTID"
-        msg "Updating $APP in LXC $CTID"
-        if [ -n "$TAG" ]; then
-            get_scripts
-            update_from_download
-        else
-            update_container
-        fi
+        update_flow
         return
     fi
-    if [ "$YES" = 1 ]; then INTERACTIVE=0; else INTERACTIVE=1; fi
-    get_scripts
     guide_config
     CTID="$var_ctid"
     summary

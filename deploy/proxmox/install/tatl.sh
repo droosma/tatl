@@ -10,6 +10,9 @@
 #                               /health. When it is not healthy: switches back to the previous release and exits 1.
 #   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
 #   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
+#   tatl.sh wait-quiet [seconds] (tatl-wait-quiet) waits until no recording, pipeline job or side request runs, with a
+#                               progress line; exit 0 when quiet, 1 with the list of the recordings that are not Done.
+#                               Default 500 seconds, 0: one check. The host update runs it before and after the backup.
 #   tatl.sh os-upgrade          (tatl-os-upgrade) apk upgrade, restarts the services when a package changed
 #   tatl.sh tools <release-dir> installs the scripts and services of a release folder
 #   tatl.sh otel <endpoint|off>  (tatl-otel) sets or clears the OTLP endpoint in both env files, then restarts. The headers
@@ -36,7 +39,7 @@ DATA_ROOT=/var/lib/tatl/data # the same path as in tatl-install.sh
 LIB_DIR=/usr/local/lib/tatl
 KEEP_RELEASES=3
 KEEP_BACKUPS="${TATL_KEEP_BACKUPS:-14}"
-COMMANDS="update rollback status backup os-upgrade otel"
+COMMANDS="update rollback status backup wait-quiet os-upgrade otel"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
@@ -312,6 +315,42 @@ cmd_backup() {
     log "Backup $dump and $etc"
 }
 
+# The number of recordings, pipeline jobs and side requests that still run. The tables and the states are the
+# ones of tatl-safe-update.sh: the host runs the check before the migration, on the old schema. Change the
+# query when those tables or states change.
+quiet_busy_count() {
+    su -s /bin/sh postgres -c "psql -d tatl -Atc \"select (select count(*) from recordings where state in ('Uploaded','Queued','Converting','Transcribing','Correcting','Writing','Finalizing')) + (select count(*) from pipeline_jobs where status in ('Pending','Leased')) + (select count(*) from side_requests where status in ('Pending','Leased','Running'))\""
+}
+
+# The recordings that are not Done, one per line.
+quiet_pending_recordings() {
+    su -s /bin/sh postgres -c "psql -d tatl -Atc \"select title || ' [' || state || ']' from recordings where state <> 'Done'\""
+}
+
+# wait-quiet [seconds]: waits until Tatl is quiet, with a progress line every 10 s. 0 seconds: one check.
+# Exit 0 when quiet; exit 1 with the list of the recordings that are not Done.
+cmd_wait_quiet() {
+    local seconds="${1:-500}" busy waited step
+    case "$seconds" in '' | *[!0-9]*) die "usage: tatl.sh wait-quiet [seconds]" ;; esac
+    waited=0
+    while true; do
+        if ! busy="$(quiet_busy_count)"; then busy=""; fi
+        if [ "$busy" = 0 ]; then
+            log "Tatl is quiet: no recording, pipeline job or side request runs"
+            return 0
+        fi
+        if [ "$waited" -ge "$seconds" ]; then break; fi
+        log "Still busy (${busy:-unknown}): ${waited}s of ${seconds}s"
+        step=$((seconds - waited))
+        if [ "$step" -gt 10 ]; then step=10; fi
+        sleep "$step"
+        waited=$((waited + step))
+    done
+    echo "Not quiet after $seconds s: Recordings that are not Done:" >&2
+    quiet_pending_recordings >&2 || true
+    return 1
+}
+
 # Both services need postgresql, so OpenRC stops them when postgresql restarts and starts them again in the background.
 # A restart_services at the same time then fails. So: stop them first, then restart postgresql. The caller starts them after it.
 restart_postgresql_alone() {
@@ -435,12 +474,13 @@ main() {
         tools) install_tools "${1:?usage: tatl.sh tools <release-dir>}" ;;
         rollback) cmd_rollback ;;
         backup) cmd_backup ;;
+        wait-quiet) cmd_wait_quiet "$@" ;;
         os-upgrade) cmd_os_upgrade ;;
         restart) cmd_restart ;;
         otel) cmd_otel "$@" ;;
         otel-firewall) cmd_otel_firewall ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|os-upgrade|otel|otel-firewall|restart|status> [args] (--skip-provenance only on check, release and update)" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|wait-quiet|os-upgrade|otel|otel-firewall|restart|status> [args] (--skip-provenance only on check, release and update)" ;;
     esac
 }
 main "$@"

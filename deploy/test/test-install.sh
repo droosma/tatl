@@ -27,6 +27,7 @@ check() {
 }
 lxc() { timeout 300 docker exec "$LXC" sh -c "$*"; }
 from_nginx() { timeout 60 docker exec "$NGINX" sh -c "$*"; }
+psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
 cleanup() { docker rm -f "$LXC" "$NGINX" "$OTHER" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
 if [ "${KEEP:-0}" != 1 ]; then trap cleanup EXIT; fi
 
@@ -189,13 +190,23 @@ only_allowed_users_changed() {
 check "the second run changes only Auth__AllowedUsers (database passwords and PFX are the same)" only_allowed_users_changed
 check "/health is 200 after the second run" healthy
 
+echo "== wait-quiet (the host update runs it before and after the backup)"
+psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Transcribing', '{}', 'wait-quiet-busy', now(), '42')" >/dev/null
+wait_quiet_busy() {
+    local out status=0
+    out="$(lxc "tatl-wait-quiet 1" 2>&1)" || status=$?
+    if [ "$status" != 1 ] || [[ "$out" != *"wait-quiet-busy"* ]]; then echo "exit $status: $out"; return 1; fi
+}
+check "wait-quiet 1 exits 1 and lists the recording in state Transcribing" wait_quiet_busy
+psql_tatl "UPDATE recordings SET state = 'Done' WHERE title = 'wait-quiet-busy'" >/dev/null
+check "wait-quiet 1 exits 0 when every recording is Done" lxc "tatl-wait-quiet 1"
+
 echo "== Update, rollback, backup, prune"
 V2=0.0.2-test2 VNOHOST=0.0.3-nohost
 repack "$V2"
 repack "$VNOHOST" app/Tatl.Host.dll
 push() { docker cp "$(tarball "$1")" "$LXC:/root/"; docker cp "$(tarball "$1").sha256" "$LXC:/root/"; }
 push "$V2"; push "$VNOHOST"
-psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
 current() { lxc "basename \$(readlink /opt/tatl/current)"; }
 releases() { lxc "ls -1 /opt/tatl/releases | wc -l"; }
 status_row() { lxc "tatl-status | grep -qx 'release:  $1'"; }
