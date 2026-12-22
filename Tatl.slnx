@@ -13,6 +13,10 @@
     <Project Path="tests/Tatl.Host.Tests/Tatl.Host.Tests.csproj" />
     <Project Path="tests/Tatl.Pipeline.Tests/Tatl.Pipeline.Tests.csproj" />
     <Project Path="tests/Tatl.TestSupport/Tatl.TestSupport.csproj" />
+    <Project Path="tests/Tatl.VoiceTrial.Tests/Tatl.VoiceTrial.Tests.csproj" />
     <Project Path="tests/Tatl.Worker.Tests/Tatl.Worker.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Tatl.VoiceTrial/Tatl.VoiceTrial.csproj" />
   </Folder>
 </Solution>
