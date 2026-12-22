@@ -22,12 +22,20 @@ case "$(basename "$0") $1" in
         # STUB_PCT_LIST replaces the whole list: the header and the rows, one line each.
         if [ -n "${STUB_PCT_LIST:-}" ]; then printf '%b\n' "$STUB_PCT_LIST"; else printf 'VMID Status Name\n9100 running other\n'; fi ;;
     "pct config")
-        # STUB_TAGS: lines "<ctid> <tags>" (comma separated), the tags of those containers.
+        # STUB_TAGS: lines "<ctid> <tags>" (comma or semicolon separated, the form 'pct config' prints),
+        # the tags of those containers.
         if [ -n "${STUB_TAGS:-}" ]; then
             while read -r id tags; do
                 [ "$id" = "$2" ] && printf 'vmid: %s\nhostname: stub\ntags: %s\n' "$id" "$tags"
             done <<< "$STUB_TAGS"
         fi ;;
+    "pct status")
+        # STUB_STATUS: the state 'pct status' reports for the asked container, "running" by default.
+        # STUB_STATUS=missing: the id is unknown and pct status fails, as for a wrong id.
+        if [ "${STUB_STATUS:-running}" = missing ]; then
+            echo "pct status: lxc '$2' does not exist" >&2; exit 1
+        fi
+        printf 'status: %s\n' "${STUB_STATUS:-running}" ;;
     "pct snapshot" | "pct delsnapshot")
         if [ "$1" = snapshot ] && [ -n "${STUB_SNAPSHOT_FAIL:-}" ]; then
             echo "pct snapshot: the storage does not support snapshots (stub)" >&2; exit 1
@@ -48,6 +56,10 @@ case "$(basename "$0") $1" in
                 if [ -n "${STUB_WAITQUIET_FAIL:-}" ]; then
                     echo "Not quiet after 500 s: Recordings that are not Done:" >&2
                     echo "stub recording [Transcribing]" >&2; exit 1
+                fi ;;
+            *"/usr/local/bin/tatl-backup"*)
+                if [ -n "${STUB_BACKUP_FAIL:-}" ]; then
+                    echo "tatl-backup: the backup failed (stub)" >&2; exit 1
                 fi ;;
             *"tatl.sh\" release"*)
                 if [ -n "${STUB_RELEASE_FAIL:-}" ]; then
@@ -517,14 +529,42 @@ grep -q "mkdir" "$LOG" && fail "mkdir ran on a container without Tatl"
 [ ! -s "$CURL_LOG" ] || fail "a download ran for a container without Tatl: $(cat "$CURL_LOG")"
 echo "ok: --update refuses a container without Tatl"
 
+# 2b. --update on a stopped container: pct status says stopped, the message names the pct start command
+#     and not 'does not hold Tatl', and nothing is written or downloaded.
+STUB_STATUS=stopped run --update 9102 && fail "--update 9102 on a stopped container was accepted"
+grep -q "is stopped: start it with 'pct start 9102'" "$T/out" || fail "the message lacks the pct start hint: $(cat "$T/out")"
+grep -q "does not hold Tatl" "$T/out" && fail "a stopped container is called one that does not hold Tatl"
+grep -q "pct push" "$LOG" && fail "pct push ran on a stopped container"
+grep -q "mkdir" "$LOG" && fail "mkdir ran on a stopped container"
+[ ! -s "$CURL_LOG" ] || fail "a download ran for a stopped container: $(cat "$CURL_LOG")"
+echo "ok: --update on a stopped container names the pct start command"
+
+# 2c. --update on a wrong id: pct status does not know it, and the message says the container does not
+#     exist, not that it holds no Tatl.
+STUB_STATUS=missing run --update 9999 && fail "--update 9999 on a wrong id was accepted"
+grep -q "does not exist" "$T/out" || fail "the message does not say the container does not exist: $(cat "$T/out")"
+grep -q "does not hold Tatl" "$T/out" && fail "a wrong id is called a container that holds no Tatl"
+grep -q "pct push" "$LOG" && fail "pct push ran for a wrong id"
+[ ! -s "$CURL_LOG" ] || fail "a download ran for a wrong id: $(cat "$CURL_LOG")"
+echo "ok: --update on a wrong id says the container does not exist"
+
 # 3. wait-quiet fails: exit 1, no backup, no snapshot, no release.
 STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=1 run --update 9101 && fail "the update went on when wait-quiet failed"
 grep -q "not quiet after 500 s" "$T/out" || fail "the message does not say it is not quiet: $(cat "$T/out")"
 grep -q "tatl-backup" "$LOG" && fail "the backup ran when wait-quiet failed"
 grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when wait-quiet failed"
 grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when wait-quiet failed"
+grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay in the container when wait-quiet fails: $(cat "$LOG")"
 STUB_WAITQUIET_FAIL=
 echo "ok: a failed wait-quiet changes nothing"
+
+# 3b. tatl-backup fails: exit 1, no snapshot, no release, and the pushed update files are removed.
+STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_BACKUP_FAIL=1 run --update 9101 && fail "the update went on when tatl-backup failed"
+grep -q "tatl-backup failed" "$T/out" || fail "the message does not say the backup failed: $(cat "$T/out")"
+grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when tatl-backup failed"
+grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when tatl-backup failed"
+grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay in the container when tatl-backup fails: $(cat "$LOG")"
+echo "ok: a failed backup changes nothing and removes the pushed files"
 
 # 4. pct snapshot fails: a warning, and the update goes on.
 STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_SNAPSHOT_FAIL=1 run --update 9101 || fail "the update stopped when the snapshot failed: $(cat "$T/out")"
@@ -540,6 +580,7 @@ STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_RELEASE_FAIL=1 run --update 9
 grep -qF 'tatl.sh" release' "$LOG" || fail "the release did not run: $(cat "$LOG")"
 grep -q "pct delsnapshot" "$LOG" && fail "delsnapshot ran after a failed release"
 grep -Eq "pct rollback 9101 tatl_[0-9]{14}" "$T/out" || fail "the rollback command is not shown: $(cat "$T/out")"
+grep -q "&& pct start 9101" "$T/out" || fail "the recovery command does not start the container again: $(cat "$T/out")"
 grep -q "rolling back removes everything recorded after the snapshot" "$T/out" || fail "the warning lacks the data loss: $(cat "$T/out")"
 # With PROOF_RELEASE_SESSION set, the session is saved there: the proof of the failed release case.
 if [ -n "${PROOF_RELEASE_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_RELEASE_SESSION"; fi
@@ -554,3 +595,14 @@ grep -q "pct snapshot" "$LOG" && fail "the snapshot ran for an already current r
 grep -q "pct push" "$LOG" && fail "a push ran for an already current release"
 grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran for an already current release"
 echo "ok: an already current release exits 0"
+
+# 7. Semicolon tags: 'pct config' prints multiple tags separated by semicolons ('tags: prod;tatl'). A
+#    container with a second tag is still offered for update, and a stopped one is still named.
+STUB_TAGS='9101 prod;tatl
+9102 tatl;legacy'
+answers_file "$T/answers-update-semicolons" 'What now?\t3'
+run_tty "$T/answers-update-semicolons" || fail "the guided update with semicolon tags failed: $(cat "$T/out")"
+grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the container with the second tag is not offered for update: $(cat "$T/out")"
+grep -q "9102 (tatl-old) is stopped and tagged tatl: start it with 'pct start 9102' to update it" "$T/out" || fail "the stopped container with the second tag is not named: $(cat "$T/out")"
+grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
+echo "ok: semicolon tags are split"
