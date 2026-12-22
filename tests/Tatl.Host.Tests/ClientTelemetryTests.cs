@@ -4,8 +4,10 @@ using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Xunit.Abstractions;
 
 namespace Tatl.Host.Tests;
@@ -26,6 +28,8 @@ public sealed class ClientTelemetryTests : IDisposable
     private readonly CaptureLogs logs = new();
     private readonly ConcurrentBag<(string Name, string Tag, long Value)> measures = [];
     private readonly MeterListener listener = new();
+    // Frozen, so the rate limit window never rolls over unless a test advances it.
+    private readonly FakeTimeProvider time = new(DateTimeOffset.UtcNow);
     private readonly WebApplicationFactory<Program> host;
 
     public ClientTelemetryTests(ITestOutputHelper output)
@@ -36,9 +40,10 @@ public sealed class ClientTelemetryTests : IDisposable
         listener.Start();
         host = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseEnvironment("Development")
-            .UseSetting("Auth:AllowedUsers", "github:1, github:2")
+            .UseSetting("Auth:AllowedUsers", "github:1, github:2, github:3")
             .UseSetting("Auth:FakeLogin:Enabled", "true")
-            .ConfigureLogging(l => l.AddProvider(logs)));
+            .ConfigureLogging(l => l.AddProvider(logs))
+            .ConfigureTestServices(s => s.AddSingleton<TimeProvider>(time)));
     }
 
     public void Dispose() { listener.Dispose(); host.Dispose(); }
@@ -93,12 +98,24 @@ public sealed class ClientTelemetryTests : IDisposable
         Assert.DoesNotContain(measures, m => m.Name == "tatl.client.errors");
     }
 
-    [Fact]
-    public async Task More_than_30_posts_a_minute_is_429()
+    private static async Task<HttpStatusCode> Post31Times(HttpClient client)
     {
-        var client = await SignedIn(2); // the window is per user and static, so use a user no other test uses
         HttpStatusCode last = default;
         for (var i = 0; i < 31; i++) last = (await client.PostAsync("/api/telemetry/client", Body("error"))).StatusCode;
-        Assert.Equal(HttpStatusCode.TooManyRequests, last);
+        return last;
+    }
+
+    // The window is per user and static, so each of these tests uses a user that no other test uses.
+    [Fact]
+    public async Task More_than_30_posts_a_minute_is_429() =>
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post31Times(await SignedIn(2)));
+
+    [Fact]
+    public async Task The_rate_limit_resets_after_a_minute()
+    {
+        var client = await SignedIn(3);
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post31Times(client));
+        time.Advance(TimeSpan.FromSeconds(60));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/telemetry/client", Body("error"))).StatusCode);
     }
 }
