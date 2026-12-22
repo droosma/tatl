@@ -156,8 +156,21 @@ get_release() {
     TARBALL="$WORK/$name.tar.gz"
     msg "Downloading release $TAG"
     for suffix in "" ".sha256" ".sigstore.json"; do
-        curl -fsSL --retry 3 --max-time 600 -o "$TARBALL$suffix" "$base/$name.tar.gz$suffix" \
-            || die "download of $name.tar.gz$suffix failed: the release $TAG has no $name.tar.gz$suffix"
+        if curl -fsSL --retry 3 --max-time 600 -o "$TARBALL$suffix" "$base/$name.tar.gz$suffix"; then
+            continue
+        fi
+        # A release from before the build provenance check (up to v0.2.2) carries no bundle. With
+        # --skip-provenance the download goes on without it; the install script of such a release has no
+        # check to skip, and install_in_container runs it without the flag.
+        if [ "$suffix" = ".sigstore.json" ] && [ "$SKIP_PROVENANCE" = 1 ]; then
+            echo "warning: the release $TAG has no $name.tar.gz.sigstore.json: installing without the build provenance check" >&2
+            rm -f "$TARBALL.sigstore.json"
+            continue
+        fi
+        if [ "$suffix" = ".sigstore.json" ]; then
+            die "the release $TAG has no $name.tar.gz.sigstore.json: give --skip-provenance to install without the build provenance check"
+        fi
+        die "download of $name.tar.gz$suffix failed: the release $TAG has no $name.tar.gz$suffix"
     done
     check_tarball
 }
@@ -209,10 +222,11 @@ valid_ctid() {
     case "$1" in
         *[!0-9]*) echo "the container id must be a number, for example 9201"; return 1 ;;
     esac
-    # The digit count goes first: [ cannot compare a number beyond the 64-bit integer range.
-    [ "${#1}" -le 10 ] || { echo "the container id $1 is out of range 100-2147483647"; return 1; }
-    if [ "$1" -lt 100 ] || [ "$1" -gt 2147483647 ]; then
-        echo "the container id $1 is out of range 100-2147483647"
+    # Proxmox VE accepts ids up to 999999999. The digit count goes first: [ cannot compare a number
+    # beyond the 64-bit integer range.
+    [ "${#1}" -le 9 ] || { echo "the container id $1 is out of range 100-999999999"; return 1; }
+    if [ "$1" -lt 100 ] || [ "$1" -gt 999999999 ]; then
+        echo "the container id $1 is out of range 100-999999999"
         return 1
     fi
     if [ "$DRY_RUN" = 0 ] && in_use "$1"; then
@@ -261,6 +275,11 @@ valid_net() {
     [ "$1" = dhcp ] && return 0
     case "$1" in
         */*)
+            # Match the whole value before splitting it: two slashes ('192.168.1.50/24/24') are not an
+            # address, and the two splits below would ignore the part between the slashes.
+            case "$1" in
+                */*/*) echo "'$1' is not dhcp or an address such as 192.168.1.50/24"; return 1 ;;
+            esac
             local ip="${1%%/*}" prefix="${1##*/}"
             if ! valid_ipv4 "$ip" >/dev/null; then
                 echo "'$1' is not dhcp or an address such as 192.168.1.50/24"
@@ -345,9 +364,10 @@ pvesm_free() {
 # least <min GiB> free. The environment value wins and is checked against the list. On a terminal it shows
 # a numbered list; Enter takes the default: local-lvm when it is in the list, else the storage with the
 # most free space. The backup storage has no default, because up to 11 archives can fill the system disk.
-# Without a terminal it takes the default and stops when no storage fits.
+# Without a terminal it takes the default and stops when no storage fits. With soft, a list without a
+# match prints its reason and returns 1 instead of stopping, so the caller can go on without the job.
 choose_storage() {
-    local var="$1" content="$2" min_gib="$3"
+    local var="$1" content="$2" min_gib="$3" soft="${4:-}"
     local value="${!var:-}" name free list best="" best_free=-1 default="" entry i resolved
     # pvesm status prints its sizes in KiB.
     local min_kib=$(( min_gib * 1024 * 1024 ))
@@ -375,7 +395,9 @@ choose_storage() {
         if [ "$free" -gt "$best_free" ]; then best="$name"; best_free="$free"; fi
     done <<< "$list"
     if [ "${#names[@]}" = 0 ]; then
-        die "no storage with '$content' content has at least $min_gib GiB free: free space on the storages, or add a storage that has (pvesm status --content $content)"
+        local reason="no storage with '$content' content has at least $min_gib GiB free: free space on the storages, or add a storage that has (pvesm status --content $content)"
+        if [ "$soft" = soft ]; then echo "$reason" >&2; return 1; fi
+        die "$reason"
     fi
     if [ -n "$value" ]; then
         for i in "${!names[@]}"; do
@@ -535,7 +557,12 @@ guide_config() {
     case "$a" in
         y | yes)
             BACKUP_JOB=1
-            choose_storage var_backup_storage backup 0
+            # A list without a backup storage would stop the guided install and lose every answer:
+            # print the reason and go on without the job.
+            if ! choose_storage var_backup_storage backup 0 soft; then
+                echo "warning: the install goes on without a backup job: add one later in Datacenter > Backup" >&2
+                BACKUP_JOB=0
+            fi
             ;;
         n | no) BACKUP_JOB=0 ;;
         *) die "var_backup must be yes or no, not '$answer'" ;;
@@ -606,12 +633,14 @@ select_template() {
         pve pveam download "$var_template_storage" "$TEMPLATE"
         return
     fi
-    TEMPLATE="$(pveam list "$var_template_storage" | grep -oE "alpine-$var_version-default_[^ ]+" | sort -V | tail -n 1 || true)"
+    # Only amd64 names in all three lookups: 'pveam available' lists arm64 templates too, and an arm64
+    # name sorts after the amd64 one, so the last line is not always the amd64 one.
+    TEMPLATE="$(pveam list "$var_template_storage" | grep -oE "alpine-$var_version-default_[^ ]+" | grep -E '_amd64\.tar\.xz$' | sort -V | tail -n 1 || true)"
     if [ -z "$TEMPLATE" ]; then
         pveam update >/dev/null
-        TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^alpine-$var_version-" | sort -V | tail -n 1 || true)"
+        TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^alpine-$var_version-.*_amd64\.tar\.xz$" | sort -V | tail -n 1 || true)"
         if [ -z "$TEMPLATE" ]; then
-            TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E '^alpine-' | sort -V | tail -n 1 || true)"
+            TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E '^alpine-.*_amd64\.tar\.xz$' | sort -V | tail -n 1 || true)"
             [ -n "$TEMPLATE" ] || die "no Alpine template available"
             echo "warning: no Alpine $var_version template, using $TEMPLATE" >&2
         fi
@@ -652,7 +681,12 @@ push_tarball() {
 
 # File names go to sh as arguments, never into the command text.
 install_in_container() {
-    local dir=/root/tatl-setup
+    local dir=/root/tatl-setup skip="$SKIP_PROVENANCE"
+    # The install script knows --skip-provenance only since the build provenance check: an older script
+    # has no check to skip and would refuse the flag, so it runs without it.
+    if [ "$SKIP_PROVENANCE" = 1 ] && ! grep -q -- '--skip-provenance' "$WORK/tatl-install.sh"; then
+        skip=0
+    fi
     pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
     pve pct push "$CTID" "$WORK/tatl-install.sh" "$dir/tatl-install.sh" --perms 0700
@@ -660,7 +694,7 @@ install_in_container() {
     push_tarball "$dir"
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
     if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
-        sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
+        sh "$dir" "$(basename "$TARBALL")" "$skip"; then
         die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
     pve pct exec "$CTID" -- /usr/local/bin/tatl-status
@@ -732,7 +766,7 @@ offer_existing() {
         [ -n "$ctid" ] || continue
         if [ "$state" = running ]; then continue; fi
         has_tatl_tag "$ctid" || continue
-        echo "LXC $ctid ($name) is $state and tagged $var_tags: start it with 'pct start $ctid' to update it"
+        echo "LXC $ctid ($name) is $state and tagged tatl: start it with 'pct start $ctid' to update it"
     done < <(pct_rows)
     while read -r ctid name line; do
         [ -n "$ctid" ] || continue
@@ -873,11 +907,12 @@ safe_update() {
     # anything is written in the container.
     grep -Eq '^[[:space:]]*wait-quiet\)' "$WORK/tatl.sh" \
         || die "release $new is too old for this update: it has no wait-quiet command. Use a newer release"
-    # INT and TERM remove the pushed files until the release step starts (on_signal).
+    # INT and TERM remove the pushed files until the release step starts (on_signal). The flag is set
+    # before the mkdir: an interrupt during the mkdir is no release step, because no release started.
     trap 'on_signal INT' INT
     trap 'on_signal TERM' TERM
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" || abort_update "cannot create $dir in LXC $CTID: no update"
     UPDATE_PUSHED="$dir"
+    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" || abort_update "cannot create $dir in LXC $CTID: no update"
     push_tarball "$dir" || abort_update "the push of the release into LXC $CTID failed: no update"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700 || abort_update "the push of the new tatl.sh into LXC $CTID failed: no update"
     msg "Waiting until $APP is quiet (up to 500 s)"

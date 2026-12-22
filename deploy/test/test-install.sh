@@ -100,7 +100,16 @@ check "the install refuses a tarball without its .sigstore.json" refused_with "s
 check "no postgresql package and no /opt/tatl after the missing-bundle refusal" nothing_installed
 # The tarball and its checksum are good; the bundle is a real GitHub attestation, but of another file.
 lxc "mkdir -p /root/wrong && cp $V1_FILE $V1_FILE.sha256 /root/wrong/ && cp /root/other-artifact.sigstore.json /root/wrong/$(basename "$V1_FILE").sigstore.json"
-check "the install refuses a real attestation of another file (cosign)" refused_with "has no valid build provenance" "--from /root/wrong/$(basename "$V1_FILE")"
+# The assertion holds the reason cosign gives too: "has no valid build provenance" prints for every
+# cosign failure, also for a network failure. The bundle is of another file, so cosign names the digest.
+wrong_bundle_refused() {
+    local out
+    if out="$(installer "--from /root/wrong/$(basename "$V1_FILE")")"; then echo "$out"; return 1; fi
+    [[ "$out" == *"has no valid build provenance"* \
+        && "$out" == *"provided artifact digest does not match any digest in statement"* \
+        && "$out" != *"command not found"* ]] || { echo "$out"; return 1; }
+}
+check "the install refuses a real attestation of another file (cosign gives the digest reason)" wrong_bundle_refused
 check "no postgresql package and no /opt/tatl after the cosign refusal" nothing_installed
 check "cosign is the pinned v2.6.6 (--new-bundle-format)" lxc "cosign version 2>&1 | grep -qE 'GitVersion: +v2\.6\.6'"
 # --skip-provenance skips only the provenance check: the checksum still stops the install.
