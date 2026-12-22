@@ -3,6 +3,27 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>tatl-voice-trial</AssemblyName>
+    <RootNamespace>Tatl.VoiceTrial</RootNamespace>
+    <!-- The tool formats with the invariant culture only, so the LXC needs no ICU for it. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Tatl.Pipeline\Tatl.Pipeline.csproj" />
+  </ItemGroup>
+
+  <!-- The package's native libraries are glibc builds. The Dockerfile passes a musl build of the C API, which uses
+       the onnxruntime of the system, so both glibc libraries leave the publish. -->
+  <Target Name="UseMuslSherpa" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SherpaCApi)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libsherpa-onnx-c-api.so' Or '%(Filename)%(Extension)' == 'libonnxruntime.so'" />
+      <ResolvedFileToPublish Include="$(SherpaCApi)" RelativePath="libsherpa-onnx-c-api.so" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>
