@@ -186,7 +186,7 @@ for (const scheme of ['light', 'dark']) {
     await page.getByRole('button', { name: 'More for Weekly sync 2026-12-01.m4a' }).click();
     await page.fill('.more-fields [id$="-tags"]', 'Weekly');
     await page.press('.more-fields [id$="-tags"]', 'Enter');
-    await page.getByRole('button', { name: 'Remove weekly' }).waitFor();
+    await page.getByRole('button', { name: 'Remove weekly', exact: true }).waitFor();
     assert.equal(page.url().includes('/add.html'), true, 'Enter does not leave the page');
     await page.selectOption('.more-fields select[id$="-lang"]', 'nl-NL');
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/add-${scheme}.png`, fullPage: true });
