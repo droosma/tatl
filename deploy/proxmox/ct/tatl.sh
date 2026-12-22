@@ -311,10 +311,13 @@ prompt_valid() {
 }
 
 # Prints "name free-KiB" for every active storage in the pvesm status output on stdin. The free column
-# is named Free or Available, depending on the PVE version. pvesm prints Total, Used and Available in KiB.
+# is named Free or Available, depending on the PVE version. PVE 9 names the columns "Total (KiB)" and
+# "Available (KiB)": the name holds a space, so " (KiB)" leaves the header before the columns are
+# counted and both header forms number the columns as the rows do. pvesm prints the sizes in KiB.
 pvesm_free() {
     awk '
         NR == 1 {
+            gsub(/ \(KiB\)/, "")
             for (i = 1; i <= NF; i++) {
                 if ($i == "Name") n = i
                 else if ($i == "Status") s = i
