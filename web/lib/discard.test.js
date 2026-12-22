@@ -98,6 +98,52 @@ test('the upload of a removed file stops, and it does not start again', async ()
   assert.equal(aborted, 1);
 });
 
+// The last upload answer was lost: the record still has its file.
+const lost = async (id) => { await setUploadUrl(id, 'https://old.example/api/uploads/abc'); return import('./outbox.js'); };
+
+test('a single file that the server has is marked uploaded, not removed', async () => {
+  await clear();
+  const id = await add('a.m4a');
+  const outbox = await lost(id);
+  const asked = [];
+  globalThis.fetch = async (url) => { asked.push(url); return { ok: true, json: async () => ({ id: 'rec-1' }) }; };
+  assert.equal(await discardUpload(id, outbox), 'uploaded');
+  assert.deepEqual(asked, ['/api/upload-result/abc']);
+  assert.equal((await get(id)).file, null);
+  assert.equal((await get(id)).recordingId, 'rec-1');
+});
+
+test('a part that the server has stays in the join, and the order keeps it', async () => {
+  const [a, b] = await joined(2);
+  await markUploaded(a, 'rec-1');
+  const outbox = await lost(b);
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith('/api/upload-result/')) return { ok: true, json: async () => ({ id: 'rec-1' }) };
+    sent.push([init.method, url, init.body]);
+    return { ok: true };
+  };
+  assert.equal(await discardUpload(b, outbox), 'uploaded');
+  assert.equal((await get(b)).file, null);
+  assert.deepEqual((await get(b)).join, { lead: a, part: 2 });
+  assert.deepEqual(sent[0], ['PUT', '/api/recordings/rec-1/parts', '{"parts":[1,2]}']);
+});
+
+for (const [name, fetch] of [
+  ['the server answers 404', async () => ({ ok: false, status: 404 })],
+  ['there is no connection', async () => { throw new TypeError('network'); }],
+  ['there is no answer in time', () => new Promise(() => {})],
+]) {
+  test(`a failed file with an upload url is removed when ${name}`, async () => {
+    await clear();
+    const id = await add('a.m4a');
+    const outbox = await lost(id);
+    globalThis.fetch = fetch;
+    assert.equal(await discardUpload(id, outbox, 20), true);
+    assert.equal(await get(id), undefined);
+  });
+}
+
 const bar = () => new Map([['a', { name: 'a', size: 100, sent: 0, state: 'failed' }], ['b', { name: 'b', size: 100, sent: 50, state: 'uploading' }]]);
 
 test('a removed file leaves the bar and does not count as uploaded', () => {

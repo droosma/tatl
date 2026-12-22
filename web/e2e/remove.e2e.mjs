@@ -65,3 +65,84 @@ test('removing the lead in the joined add sheet leaves the other file as a norma
   assert.deepEqual(joins, [null]);
   await context.close();
 });
+
+// The service worker uploads and the server never answers the PATCH, so only an abort ends the run.
+async function held() {
+  const context = await browser.newContext();
+  const requests = [];
+  await context.route('**/api/uploads**', (route) => {
+    const request = route.request();
+    requests.push({ method: request.method(), worker: !!request.serviceWorker(), metadata: request.headers()['upload-metadata'] });
+    if (request.method() === 'POST') return route.fulfill({ status: 201, headers: { Location: '/api/uploads/held', 'Tus-Resumable': '1.0.0' } });
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue()));
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.evaluate(async () => {
+    window.messages = [];
+    window.results = [];
+    new BroadcastChannel('tatl-upload').onmessage = (e) => window.messages.push(e.data);
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'sync-result') window.results.push(e.data); });
+    await navigator.serviceWorker.ready;
+  });
+  return { context, page, requests };
+}
+const syncWorker = (page) => page.evaluate(async () => (await navigator.serviceWorker.ready).active.postMessage({ type: 'sync' }));
+const until = async (check, what) => {
+  for (let i = 0; !(await check()); i++) { assert.ok(i < 100, what); await sleep(100); }
+};
+const addFiles = (page, names) => page.evaluate(async (files) => {
+  const outbox = await import('/lib/outbox.js');
+  const ids = [];
+  for (const name of files) ids.push(await outbox.addToOutbox(new File([new Uint8Array(4096)], name, { type: 'audio/mp4' })));
+  if (ids.length > 1) for (const [i, id] of ids.entries()) await outbox.setJoin(id, { lead: ids[0], part: i + 1 });
+  return ids;
+}, names);
+const records = (page) => page.evaluate(async () => (await (await import('/lib/outbox.js')).all()).map((r) => ({ localId: r.localId, join: r.join, file: !!r.file, recordingId: r.recordingId })));
+
+test('removing a file stops the service worker upload, and the next sync does not bring it back', async () => {
+  const { context, page, requests } = await held();
+  await addFiles(page, [NAME]);
+  await syncWorker(page);
+  await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
+  assert.ok(requests.every((r) => r.worker), 'the service worker must be the uploader');
+
+  await page.locator('.upload-bar summary').click();
+  await page.locator('.upload-bar').getByRole('button', { name: `Remove ${NAME}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await until(() => page.evaluate(() => window.results.length > 0), 'the worker run did not end');
+  const count = requests.length;
+
+  await syncWorker(page);
+  await until(() => page.evaluate(() => window.results.length > 1), 'no second run');
+  assert.equal(requests.length, count);
+  assert.deepEqual(await records(page), []);
+  assert.deepEqual(await page.evaluate(() => window.results.map((r) => [r.uploaded, r.failed])), [[0, 0], [0, 0]]);
+  assert.equal(await page.evaluate(() => window.messages.some((m) => m.failed)), false);
+  await context.close();
+});
+
+test('a restart stops the service worker upload, and the next sync starts it from the changed record', async () => {
+  const { context, page, requests } = await held();
+  const [lead, part] = await addFiles(page, ['One.m4a', 'Two.m4a']);
+  await syncWorker(page);
+  await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
+  assert.match(requests[0].metadata, /(^|,)join /);
+
+  // Not through the bar: it starts the page uploader after a removal, and the worker must do the next upload.
+  await page.evaluate(async (id) => (await import('/lib/discard.js')).discardUpload(id, await import('/lib/outbox.js'), 100), part);
+  await until(() => page.evaluate(() => window.results.length > 0), 'the worker run did not end');
+  assert.deepEqual(await records(page), [{ localId: lead, join: null, file: true, recordingId: null }]);
+  assert.equal(await page.evaluate(() => window.messages.some((m) => m.failed)), false);
+
+  const count = requests.length;
+  await syncWorker(page);
+  await until(() => requests.slice(count).some((r) => r.method === 'PATCH'), 'the upload did not start again');
+  const [created] = requests.slice(count);
+  assert.equal(created.method, 'POST');
+  assert.equal(created.worker, true);
+  assert.doesNotMatch(created.metadata, /(^|,)join /);
+  await context.close();
+});

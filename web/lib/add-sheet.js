@@ -3,7 +3,7 @@ import * as outbox from './outbox.js';
 import { recordingApi } from './sync.js';
 import { sync } from './sync-boot.js';
 import { abortUploads } from './upload.js';
-import { discardUpload, confirmRemove } from './discard.js';
+import { discardUpload, confirmRemove, tellUploaded } from './discard.js';
 import { createChipEditor } from './chip-editor.js';
 import { loadSuggestions, normalizeAttendee, normalizeTag } from './chips.js';
 import { localeChoices } from './recording-form.js';
@@ -258,7 +258,12 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   async function askRemove(id) {
     const row = rows.get(id);
     if (!row || !(await confirmRemove(row.name))) return;
-    if (!(await discardUpload(id, outbox))) return paint(id); // uploaded while the question was open
+    const removed = await discardUpload(id, outbox);
+    if (removed !== true) {
+      await paint(id); // uploaded while the question was open, or before it
+      if (removed === 'uploaded') await tellUploaded(row.name);
+      return;
+    }
     await dropRow(id);
     status.textContent = `Removed ${row.name}.`;
     upload();
