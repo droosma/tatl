@@ -381,6 +381,8 @@ ffmpeg must be on the server in all options.
 
 Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as Squirrel. See [`deploy/proxmox/README.md`](deploy/proxmox/README.md) (feature `dep`).
 
+Decided (owner, 2026-12-21, #507): install and update with one pasted line on the Proxmox host. The host script downloads the newest release itself from the public repository and checks it; the release workflow signs every tarball with a build provenance attestation, and the container checks the bundle with `cosign` before anything runs. This replaces the download rule of 2026-12-04 (#96, when the repository was private): install from a release tarball copied to the host. The `--tarball` route stays for an offline install; releases up to v0.2.2 carry no bundle and need `--skip-provenance`.
+
 ## Look and voice
 
 **Decided (owner, 2026-12-04).**
