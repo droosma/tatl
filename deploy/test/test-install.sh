@@ -26,7 +26,9 @@ check() {
     local name="$1" out; shift
     if out="$("$@" 2>&1)"; then pass "$name"; else fail "$name"; printf '%s\n' "$out" | tail -n 20 | sed 's/^/      /'; fi
 }
-lxc() { timeout 300 docker exec "$LXC" sh -c "$*"; }
+# Every command in the LXC stand-in gets the PATH of a real 'pct exec': no /usr/local/bin (Docker has it).
+lxc_exec=(docker exec -e PATH=/sbin:/bin:/usr/sbin:/usr/bin)
+lxc() { timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "$*"; }
 from_nginx() { timeout 60 docker exec "$NGINX" sh -c "$*"; }
 psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
 cleanup() { docker rm -f "$LXC" "$NGINX" "$OTHER" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
@@ -75,7 +77,7 @@ lxc "mkdir -p /root/bad && cp $V1_FILE /root/bad/ && printf '%064d  %s\n' 0 $(ba
 lxc "apk add -q bash"
 bad_checksum_refused() {
     local out status=0
-    out="$(timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") </dev/null" 2>&1)" || status=$?
+    out="$(timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") </dev/null" 2>&1)" || status=$?
     if [ "$status" != 1 ] || [[ "$out" != *"checksum mismatch"* ]]; then echo "exit $status: $out"; return 1; fi
 }
 nothing_installed() { lxc "[ -z \"\$(apk info -e postgresql18 postgresql18-client ffmpeg)\" ] && [ ! -e /opt/tatl ]"; }
@@ -85,7 +87,7 @@ check "no postgresql package and no /opt/tatl after the wrong checksum" nothing_
 lxc "cd /root/bad && cp $V1_FILE tatl-9.9.9-$rid.tar.gz && sha256sum tatl-9.9.9-$rid.tar.gz > tatl-9.9.9-$rid.tar.gz.sha256"
 version_mismatch_refused() {
     local out
-    if out="$(timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/tatl-9.9.9-$rid.tar.gz </dev/null" 2>&1)"; then echo "$out"; return 1; fi
+    if out="$(timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/tatl-9.9.9-$rid.tar.gz </dev/null" 2>&1)"; then echo "$out"; return 1; fi
     [[ "$out" == *"does not match its VERSION"* ]] || { echo "$out"; return 1; }
 }
 check "a VERSION that does not match the file name is refused" version_mismatch_refused
@@ -104,7 +106,7 @@ echo "== Provenance check before the install (the tarball must come from the rel
 # other-artifact.sigstore.json: the real attestation bundle of a Squirrel extension zip from a manual release run.
 # cosign must refuse it for the test tarballs (another digest and another certificate ref).
 docker cp deploy/test/other-artifact.sigstore.json "$LXC:/root/"
-installer() { timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh $* </dev/null" 2>&1; }
+installer() { timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh $* </dev/null" 2>&1; }
 refused_with() { local out; if out="$(installer "$2")"; then echo "$out"; return 1; fi; [[ "$out" == *"$1"* && "$out" != *"command not found"* ]] || { echo "$out"; return 1; }; }
 check "the install refuses a tarball without its .sigstore.json" refused_with "sigstore.json is missing" "--from $V1_FILE"
 check "no postgresql package and no /opt/tatl after the missing-bundle refusal" nothing_installed
@@ -117,15 +119,15 @@ wrong_bundle_refused() {
     if out="$(installer "--from /root/wrong/$(basename "$V1_FILE")")"; then echo "$out"; return 1; fi
     [[ "$out" == *"has no valid build provenance"* \
         && "$out" == *"provided artifact digest does not match any digest in statement"* \
-        && "$out" != *"command not found"* ]] || { echo "$out"; return 1; }
+        && "$out" != *"not found"* ]] || { echo "$out"; return 1; }
 }
 check "the install refuses a real attestation of another file (cosign gives the digest reason)" wrong_bundle_refused
 check "no postgresql package and no /opt/tatl after the cosign refusal" nothing_installed
-check "cosign is the pinned v2.6.6 (--new-bundle-format)" lxc "cosign version 2>&1 | grep -qE 'GitVersion: +v2\.6\.6'"
+check "cosign is the pinned v2.6.6 (--new-bundle-format)" lxc "/usr/local/bin/cosign version 2>&1 | grep -qE 'GitVersion: +v2\.6\.6'"
 # --skip-provenance skips only the provenance check: the checksum still stops the install.
 bad_checksum_refused_skip() {
     local out status=0
-    out="$(timeout 300 docker exec "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") --skip-provenance </dev/null" 2>&1)" || status=$?
+    out="$(timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "env TATL_HOSTNAME=$HOST TATL_NGINX_IP=$NGINX_IP bash /root/tatl-install.sh --from /root/bad/$(basename "$V1_FILE") --skip-provenance </dev/null" 2>&1)" || status=$?
     if [ "$status" != 1 ] || [[ "$out" != *"checksum mismatch"* ]]; then echo "exit $status: $out"; return 1; fi
 }
 check "a wrong .sha256 with --skip-provenance exits 1" bad_checksum_refused_skip
@@ -136,8 +138,8 @@ echo "== Installing $V1 (unattended, answers file, ps sampled)"
 # The install prints a warning for it and still exits 0.
 lxc "printf \"TATL_HOSTNAME='$HOST'\nTATL_NGINX_IP='$NGINX_IP'\nTATL_PORT='8080'\nTATL_ALLOWED_USERS='github:42'\nTATL_GH_CLIENT_ID='test-client-id'\nTATL_GH_CLIENT_SECRET='test-client-secret'\n\" > /root/answers.env"
 # Every 0.2 s: the full command line of every process (the port of the old test-no-password-in-argv.sh).
-docker exec -d "$LXC" sh -c 'while :; do ps -o args >> /tmp/ps.log; sleep 0.2; done'
-install_out="$(timeout 1200 docker exec "$LXC" sh -c "bash /root/tatl-install.sh --from $V1_FILE --answers /root/answers.env --skip-provenance </dev/null" 2>&1)" || { fail "install exits 0"; printf '%s\n' "$install_out" | tail -n 20 | sed 's/^/      /'; }
+"${lxc_exec[@]}" -d "$LXC" sh -c 'while :; do ps -o args >> /tmp/ps.log; sleep 0.2; done'
+install_out="$(timeout 1200 "${lxc_exec[@]}" "$LXC" sh -c "bash /root/tatl-install.sh --from $V1_FILE --answers /root/answers.env --skip-provenance </dev/null" 2>&1)" || { fail "install exits 0"; printf '%s\n' "$install_out" | tail -n 20 | sed 's/^/      /'; }
 skip_warning_printed() { [[ "$install_out" == *"warning: --skip-provenance"* ]]; }
 check "the install with --skip-provenance prints a warning" skip_warning_printed
 lxc "pkill -f '[w]hile :; do ps' || true"
@@ -193,13 +195,13 @@ no_password_in_ps() {
         for s in \$secrets; do ! grep -qF -- \"\$s\" /tmp/ps.log || { echo 'a secret is in /tmp/ps.log'; exit 1; }; done"
 }
 check "no password in a process argument during the install" no_password_in_ps
-lxc "tatl-status" || fail "tatl-status exits 0"
-check "tatl-status shows the OAuth callback URL" lxc "tatl-status | grep -qx 'OAuth callback: https://$HOST/signin-github'"
+lxc "/usr/local/bin/tatl-status" || fail "tatl-status exits 0"
+check "tatl-status shows the OAuth callback URL" lxc "/usr/local/bin/tatl-status | grep -qx 'OAuth callback: https://$HOST/signin-github'"
 
 echo "== Second run: only the given value changes"
 snapshot() { lxc "cat /etc/tatl/tatl.env /etc/tatl/worker.env /etc/tatl/migrate.env; sha256sum /etc/tatl/dp.pfx"; }
 before="$(snapshot)"
-timeout 600 docker exec "$LXC" sh -c "env TATL_ALLOWED_USERS=github:2 bash /usr/local/lib/tatl/tatl-install.sh </dev/null" >/dev/null || fail "second install exits 0"
+timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "env TATL_ALLOWED_USERS=github:2 bash /usr/local/lib/tatl/tatl-install.sh </dev/null" >/dev/null || fail "second install exits 0"
 after="$(snapshot)"
 only_allowed_users_changed() {
     local diff
@@ -213,12 +215,12 @@ echo "== wait-quiet (the host update runs it before and after the backup)"
 psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Transcribing', '{}', 'wait-quiet-busy', now(), '42')" >/dev/null
 wait_quiet_busy() {
     local out status=0
-    out="$(lxc "tatl-wait-quiet 1" 2>&1)" || status=$?
+    out="$(lxc "/usr/local/bin/tatl-wait-quiet 1" 2>&1)" || status=$?
     if [ "$status" != 1 ] || [[ "$out" != *"wait-quiet-busy"* ]]; then echo "exit $status: $out"; return 1; fi
 }
 check "wait-quiet 1 exits 1 and lists the recording in state Transcribing" wait_quiet_busy
 psql_tatl "UPDATE recordings SET state = 'Done' WHERE title = 'wait-quiet-busy'" >/dev/null
-check "wait-quiet 1 exits 0 when every recording is Done" lxc "tatl-wait-quiet 1"
+check "wait-quiet 1 exits 0 when every recording is Done" lxc "/usr/local/bin/tatl-wait-quiet 1"
 
 echo "== Update, rollback, backup, prune"
 V2=0.0.2-test2 VNOHOST=0.0.3-nohost
@@ -228,17 +230,17 @@ push() { docker cp "$(tarball "$1")" "$LXC:/root/"; docker cp "$(tarball "$1").s
 push "$V2"; push "$VNOHOST"
 current() { lxc "basename \$(readlink /opt/tatl/current)"; }
 releases() { lxc "ls -1 /opt/tatl/releases | wc -l"; }
-status_row() { lxc "tatl-status | grep -qx 'release:  $1'"; }
+status_row() { lxc "/usr/local/bin/tatl-status | grep -qx 'release:  $1'"; }
 update_ok() {
     psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Uploaded', '{}', 'before-update', now(), '42')" >/dev/null
-    lxc "tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && status_row "$V2" && healthy \
+    lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && status_row "$V2" && healthy \
         && [ "$(psql_tatl "SELECT count(*) FROM recordings WHERE title = 'before-update'")" = 1 ]
 }
 check "update from $V1 to $V2: tatl-status shows $V2, /health is 200, the recording row is kept" update_ok
 
 update_unhealthy() {
     local status=0
-    lxc "tatl-update --from /root/$(basename "$(tarball "$VNOHOST")") --skip-provenance" >/dev/null 2>&1 || status=$?
+    lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$VNOHOST")") --skip-provenance" >/dev/null 2>&1 || status=$?
     [ "$status" = 1 ] && [ "$(current)" = "$V2" ] && healthy
 }
 check "an update to a release without Tatl.Host.dll exits 1, current stays $V2 and /health is 200" update_unhealthy
@@ -247,29 +249,29 @@ wrong_sha() {
     local before status=0
     before="$(releases)"
     lxc "cp /root/$(basename "$(tarball "$V2")") /root/tatl-0.0.4-badsha-$rid.tar.gz && printf '%064d  %s\n' 0 tatl-0.0.4-badsha-$rid.tar.gz > /root/tatl-0.0.4-badsha-$rid.tar.gz.sha256"
-    lxc "tatl-update --from /root/tatl-0.0.4-badsha-$rid.tar.gz --skip-provenance" >/dev/null 2>&1 || status=$?
+    lxc "/usr/local/bin/tatl-update --from /root/tatl-0.0.4-badsha-$rid.tar.gz --skip-provenance" >/dev/null 2>&1 || status=$?
     [ "$status" = 1 ] && [ "$(releases)" = "$before" ]
 }
 check "an update with a wrong .sha256 exits 1 and adds no release folder" wrong_sha
 
 rollback_both_ways() {
-    lxc "tatl-rollback" >/dev/null && [ "$(current)" = "$V1" ] && healthy && lxc "tatl-rollback" >/dev/null && [ "$(current)" = "$V2" ] && healthy
+    lxc "/usr/local/bin/tatl-rollback" >/dev/null && [ "$(current)" = "$V1" ] && healthy && lxc "/usr/local/bin/tatl-rollback" >/dev/null && [ "$(current)" = "$V2" ] && healthy
 }
 check "tatl-rollback switches back, and again forward" rollback_both_ways
 
 backup_files() {
-    lxc "tatl-backup" >/dev/null
+    lxc "/usr/local/bin/tatl-backup" >/dev/null
     lxc "d=\$(ls /var/backups/tatl/tatl-*.dump) e=\$(ls /var/backups/tatl/etc-*.tar.gz)
         [ \"\$(stat -c '%a' \$d \$e | sort -u)\" = 600 ] && [ \"\$(stat -c %U \$d)\" = postgres ] && [ \"\$(stat -c %U \$e)\" = root ] \
         && [ \"\$(stat -c '%a %U' /var/backups/tatl)\" = '700 postgres' ] \
         && su -s /bin/sh postgres -c \"pg_restore --list \$d\" | grep -q recordings && tar -tzf \$e | grep -q 'tatl/dp.pfx'"
 }
 check "tatl-backup makes a 0600 dump and etc archive; pg_restore --list reads the dump; the archive holds dp.pfx" backup_files
-check "16 backups: 14 of each kind stay" lxc "for i in \$(seq 15); do tatl-backup >/dev/null; sleep 1; done
+check "16 backups: 14 of each kind stay" lxc "for i in \$(seq 15); do /usr/local/bin/tatl-backup >/dev/null; sleep 1; done
     [ \$(ls /var/backups/tatl/tatl-*.dump | wc -l) = 14 ] && [ \$(ls /var/backups/tatl/etc-*.tar.gz | wc -l) = 14 ]"
 check "cron runs tatl-backup before tatl-os-upgrade" lxc "[ -x /etc/periodic/daily/tatl-backup ] && [ -x /etc/periodic/daily/tatl-os-upgrade ] && [ tatl-backup \< tatl-os-upgrade ] && rc-service crond status"
 check "logrotate keeps 8 weekly logs of /var/log/tatl" lxc "grep -q weekly /etc/logrotate.d/tatl && grep -q 'rotate 8' /etc/logrotate.d/tatl"
-os_upgrade_ok() { lxc "tatl-os-upgrade" >/dev/null && healthy; }
+os_upgrade_ok() { lxc "/usr/local/bin/tatl-os-upgrade" >/dev/null && healthy; }
 check "tatl-os-upgrade exits 0 and the app is healthy" os_upgrade_ok
 
 five_updates() {
@@ -277,7 +279,7 @@ five_updates() {
     for n in 4 5 6 7 8; do
         v="0.0.$n-test$n"
         repack "$v"; push "$v"
-        lxc "tatl-update --from /root/$(basename "$(tarball "$v")") --skip-provenance" >/dev/null || return 1
+        lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$v")") --skip-provenance" >/dev/null || return 1
     done
     [ "$(releases)" -le 5 ] && [ "$(current)" = "0.0.8-test8" ]
 }

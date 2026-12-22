@@ -46,6 +46,8 @@ SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
 OIDC_ISSUER=https://token.actions.githubusercontent.com
+# Always the full path: the PATH of 'pct exec' has no /usr/local/bin.
+COSIGN=/usr/local/bin/cosign
 # cosign 2.6.6 (https://github.com/sigstore/cosign/releases/tag/v2.6.6, cosign_checksums.txt): the same pin as Squirrel.
 COSIGN_URL=https://github.com/sigstore/cosign/releases/download/v2.6.6
 COSIGN_SHA256_AMD64=5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
@@ -115,8 +117,8 @@ install_pinned() {
 # cosign: the pin of this machine (uname -m) decides the asset.
 ensure_cosign() {
     case "$(uname -m)" in
-        x86_64) install_pinned "$COSIGN_URL/cosign-linux-amd64" "$COSIGN_SHA256_AMD64" /usr/local/bin/cosign ;;
-        aarch64) install_pinned "$COSIGN_URL/cosign-linux-arm64" "$COSIGN_SHA256_ARM64" /usr/local/bin/cosign ;;
+        x86_64) install_pinned "$COSIGN_URL/cosign-linux-amd64" "$COSIGN_SHA256_AMD64" "$COSIGN" ;;
+        aarch64) install_pinned "$COSIGN_URL/cosign-linux-arm64" "$COSIGN_SHA256_ARM64" "$COSIGN" ;;
         *) die "no cosign binary for $(uname -m)" ;;
     esac
 }
@@ -146,7 +148,7 @@ verify_provenance() {
     [ -f "$bundle" ] || die "$bundle is missing: the build provenance cannot be checked"
     need_tools
     log "Checking the build provenance of $(basename "$tarball")"
-    if ! out="$(HOME="${HOME:-/root}" cosign verify-blob-attestation --new-bundle-format --bundle "$bundle" --type slsaprovenance1 \
+    if ! out="$(HOME="${HOME:-/root}" "$COSIGN" verify-blob-attestation --new-bundle-format --bundle "$bundle" --type slsaprovenance1 \
         --certificate-oidc-issuer "$OIDC_ISSUER" --certificate-identity "$identity" "$tarball" 2>&1)"; then
         printf '%s\n' "$out" | tail -n 5 >&2
         die "$tarball has no valid build provenance from $identity"

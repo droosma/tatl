@@ -88,6 +88,16 @@ pve() {
     fi
 }
 
+# Runs a command in a container. Every pct exec goes through here: with a terminal on any of its standard
+# streams, pct exec opens a pseudo terminal in the container. A script there then asks questions, also with
+# --yes, or the command dies with SIGHUP (129). So standard input is /dev/null, and standard output and error
+# go through a pipe. pipefail keeps the exit code of pct.
+pct_exec() {
+    local ctid="$1"
+    shift
+    pve pct exec "$ctid" -- "$@" </dev/null 2>&1 | cat
+}
+
 usage() {
     echo "usage: tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]"
     echo "       tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]"
@@ -677,7 +687,7 @@ build_container() {
         || die "cannot start LXC $CTID (see above). Look with 'pct start $CTID --debug', or remove it with 'pct destroy $CTID'"
     msg "Waiting for the network"
     for i in $(seq 1 30); do
-        if pve pct exec "$CTID" -- sh -c 'nslookup dl-cdn.alpinelinux.org >/dev/null 2>&1' </dev/null; then break; fi
+        if pct_exec "$CTID" sh -c 'nslookup dl-cdn.alpinelinux.org >/dev/null 2>&1'; then break; fi
         [ "$i" = 30 ] && die "LXC $CTID has no network: look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
         sleep 2
     done
@@ -704,19 +714,17 @@ install_in_container() {
     if [ "$SKIP_PROVENANCE" = 1 ] && ! grep -q -- '--skip-provenance' "$WORK/tatl-install.sh"; then
         skip=0
     fi
-    # Every pct exec reads /dev/null: it would else hand the terminal to the container, and a script in it
-    # would ask questions there, also with --yes.
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" </dev/null
+    pct_exec "$CTID" mkdir -p -m 0700 "$dir"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
     pve pct push "$CTID" "$WORK/tatl-install.sh" "$dir/tatl-install.sh" --perms 0700
     pve pct push "$CTID" "$WORK/answers" "$dir/answers" --perms 0600
     push_tarball "$dir"
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
-    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
-        sh "$dir" "$(basename "$TARBALL")" "$skip" </dev/null; then
+    if ! pct_exec "$CTID" sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
+        sh "$dir" "$(basename "$TARBALL")" "$skip"; then
         die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
-    pve pct exec "$CTID" -- /usr/local/bin/tatl-status </dev/null
+    pct_exec "$CTID" /usr/local/bin/tatl-status
 }
 
 # --- The update ---
@@ -743,22 +751,23 @@ has_tatl_tag() {
     pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',; ' '\n' | grep -qxF tatl
 }
 
-# True when the container holds Tatl: /opt/tatl/current is a link to a release. The exec reads /dev/null:
-# inside the while-read loop of find_tatl it would otherwise read the rows that are left and miss the next
-# container.
+# True when the container holds Tatl: /opt/tatl/current is a link to a release. pct_exec reads /dev/null:
+# inside the while-read loop of find_tatl the exec would otherwise read the rows that are left and miss the
+# next container.
 is_tatl() {
     if [ "$DRY_RUN" = 1 ]; then
-        pve pct exec "$1" -- test -L /opt/tatl/current </dev/null
+        pct_exec "$1" test -L /opt/tatl/current
     else
-        pve pct exec "$1" -- test -L /opt/tatl/current </dev/null >/dev/null 2>&1
+        pct_exec "$1" test -L /opt/tatl/current >/dev/null
     fi
 }
 
 # The release a container runs: the VERSION file of /opt/tatl/current.
 container_release() {
     local out
-    out="$(pve pct exec "$1" -- cat /opt/tatl/current/VERSION </dev/null 2>/dev/null)" || out=""
-    printf '%s\n' "${out:-unknown}" | head -n 1
+    out="$(pct_exec "$1" cat /opt/tatl/current/VERSION)" || out=""
+    # The last line: pct_exec merges the warnings of pct, which come first, into the output.
+    printf '%s\n' "${out:-unknown}" | tail -n 1
 }
 
 # Prints "<ctid> <hostname> <release>" for every running container with the tag tatl that holds Tatl.
@@ -853,7 +862,7 @@ release_guidance() {
 # before it writes anything. The exit codes: 0 quiet; 1 is the real not-quiet result with the list; any
 # other code means the quiet command itself failed, which is not a busy container.
 wait_quiet() {
-    pve pct exec "$CTID" -- bash /root/tatl-update/tatl.sh wait-quiet "$1" </dev/null
+    pct_exec "$CTID" bash /root/tatl-update/tatl.sh wait-quiet "$1"
 }
 
 # One quiet wait that stops the update on its failure: exit 1 is the real not-quiet result (the list above
@@ -878,7 +887,7 @@ UPDATE_SNAPSHOT=""
 
 remove_pushed_update() {
     [ -n "$UPDATE_PUSHED" ] || return 0
-    pve pct exec "$CTID" -- rm -rf "$UPDATE_PUSHED" </dev/null || true
+    pct_exec "$CTID" rm -rf "$UPDATE_PUSHED" || true
     UPDATE_PUSHED=""
 }
 
@@ -931,13 +940,13 @@ safe_update() {
     trap 'on_signal INT' INT
     trap 'on_signal TERM' TERM
     UPDATE_PUSHED="$dir"
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" </dev/null || abort_update "cannot create $dir in LXC $CTID: no update"
+    pct_exec "$CTID" mkdir -p -m 0700 "$dir" || abort_update "cannot create $dir in LXC $CTID: no update"
     push_tarball "$dir" || abort_update "the push of the release into LXC $CTID failed: no update"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700 || abort_update "the push of the new tatl.sh into LXC $CTID failed: no update"
     msg "Waiting until $APP is quiet (up to 500 s)"
     quiet_wait_or_abort 500 "$APP is not quiet after 500 s: no update (the list above)"
     msg "Backing up"
-    pve pct exec "$CTID" -- /usr/local/bin/tatl-backup </dev/null || abort_update "tatl-backup failed: no update"
+    pct_exec "$CTID" /usr/local/bin/tatl-backup || abort_update "tatl-backup failed: no update"
     quiet_wait_or_abort 0 "Work started during the backup: no update (the list above)"
     stamp="$(date +%Y%m%d%H%M%S)"
     snap="tatl_$stamp"
@@ -952,7 +961,7 @@ safe_update() {
     # must not remove files the release still reads.
     UPDATE_PUSHED=""
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
-    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE" </dev/null; then
+    if ! pct_exec "$CTID" sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
         if [ -n "$UPDATE_SNAPSHOT" ]; then
             release_guidance "the release $new failed"
         fi
