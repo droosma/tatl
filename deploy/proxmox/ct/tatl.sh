@@ -683,18 +683,21 @@ pct_rows() {
     '
 }
 
-# True when the container carries the tag $var_tags. Proxmox prints the tags of a container separated by
-# commas or semicolons (for example 'tags: prod;tatl'): split on both, and on spaces.
+# True when the container carries the tag tatl. Every container of this script must have it, so the fixed
+# tag is the match, not $var_tags. Proxmox prints the tags of a container separated by commas or
+# semicolons (for example 'tags: prod;tatl'): split on both, and on spaces.
 has_tatl_tag() {
-    pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',; ' '\n' | grep -qxF "$var_tags"
+    pct config "$1" 2>/dev/null | awk -F': ' '$1 == "tags" { print $2 }' | tr ',; ' '\n' | grep -qxF tatl
 }
 
-# True when the container holds Tatl: /opt/tatl/current is a link to a release.
+# True when the container holds Tatl: /opt/tatl/current is a link to a release. The exec reads /dev/null:
+# inside the while-read loop of find_tatl it would otherwise read the rows that are left and miss the next
+# container.
 is_tatl() {
     if [ "$DRY_RUN" = 1 ]; then
-        pve pct exec "$1" -- test -L /opt/tatl/current
+        pve pct exec "$1" -- test -L /opt/tatl/current </dev/null
     else
-        pve pct exec "$1" -- test -L /opt/tatl/current >/dev/null 2>&1
+        pve pct exec "$1" -- test -L /opt/tatl/current </dev/null >/dev/null 2>&1
     fi
 }
 
@@ -705,7 +708,7 @@ container_release() {
     printf '%s\n' "${out:-unknown}" | head -n 1
 }
 
-# Prints "<ctid> <hostname> <release>" for every running container with the tag $var_tags that holds Tatl.
+# Prints "<ctid> <hostname> <release>" for every running container with the tag tatl that holds Tatl.
 find_tatl() {
     local ctid state name
     while read -r ctid state name; do
@@ -776,56 +779,28 @@ new_release_version() {
     fi
 }
 
-# The quiet queries of the container script, for a target release whose tatl.sh has no wait-quiet command:
-# the same queries as quiet_busy_count and quiet_pending_recordings in install/tatl.sh, run in the container
-# as the postgres user. Change them together when those tables or states change.
-quiet_busy_count() {
-    pve pct exec "$CTID" -- su -s /bin/sh postgres -c "psql -d tatl -Atc \"select (select count(*) from recordings where state in ('Uploaded','Queued','Converting','Transcribing','Correcting','Writing','Finalizing')) + (select count(*) from pipeline_jobs where status in ('Pending','Leased')) + (select count(*) from side_requests where status in ('Pending','Leased','Running'))\"" </dev/null
+# The guidance of a release step that did not end healthy: the failed-release path and an interrupt during
+# the release step both call it. The snapshot stays: the release command switches back by itself when the
+# new release is not healthy, so check the state first and roll back only when the container is still
+# broken. A rollback removes everything recorded after the snapshot.
+release_guidance() {
+    local what="$1"
+    echo "warning: $what: the snapshot $UPDATE_SNAPSHOT stays" >&2
+    echo "warning: the release command checks the checksum, the version and the provenance before" >&2
+    echo "warning: it changes anything, and it switches back by itself when the new release is not" >&2
+    echo "warning: healthy: check the state first with" >&2
+    echo "    pct exec $CTID -- /usr/local/bin/tatl-status" >&2
+    echo "warning: roll back only when the container is still broken: rolling back removes" >&2
+    echo "warning: everything recorded after the snapshot. Go back with:" >&2
+    echo "    pct rollback $CTID $UPDATE_SNAPSHOT && pct start $CTID" >&2
 }
 
-quiet_pending_recordings() {
-    pve pct exec "$CTID" -- su -s /bin/sh postgres -c "psql -d tatl -Atc \"select title || ' [' || state || ']' from recordings where state <> 'Done'\"" </dev/null
-}
-
-# The wait of the host script for a target release without the wait-quiet command: the same steps as
-# cmd_wait_quiet in the container script. Exit 0 when quiet; exit 1 with the list of the recordings that
-# are not Done.
-wait_quiet_host() {
-    local seconds="$1" waited=0 busy step
-    if [ "$DRY_RUN" = 1 ]; then
-        # --dry-run: show the query and take the container as quiet; there is no state to read.
-        quiet_busy_count
-        return 0
-    fi
-    while true; do
-        busy="$(quiet_busy_count)" || busy=""
-        if [ "$busy" = 0 ]; then
-            msg "Tatl is quiet: no recording, pipeline job or side request runs"
-            return 0
-        fi
-        if [ "$waited" -ge "$seconds" ]; then break; fi
-        msg "Still busy (${busy:-unknown}): ${waited}s of ${seconds}s"
-        step=$((seconds - waited))
-        if [ "$step" -gt 10 ]; then step=10; fi
-        sleep "$step"
-        waited=$((waited + step))
-    done
-    echo "Not quiet after $seconds s: Recordings that are not Done:" >&2
-    quiet_pending_recordings >&2 || true
-    return 1
-}
-
-# One quiet wait inside the container. The wait-quiet command comes from the pushed copy of the new tatl.sh,
-# so a container with an older install has it too. A target release published before the command has no
-# wait-quiet branch and would exit through its usage error, so the host script runs the quiet query itself.
-# The exit codes: 0 quiet; 1 is the real not-quiet result with the list; any other code means the quiet
-# command itself failed, which is not a busy container.
+# One quiet wait inside the container: the wait-quiet command of the pushed copy of the new tatl.sh, so a
+# container with an older install has it too. safe_update refuses a target release without the command
+# before it writes anything. The exit codes: 0 quiet; 1 is the real not-quiet result with the list; any
+# other code means the quiet command itself failed, which is not a busy container.
 wait_quiet() {
-    if grep -Eq '^[[:space:]]*wait-quiet\)' "$WORK/tatl.sh"; then
-        pve pct exec "$CTID" -- bash /root/tatl-update/tatl.sh wait-quiet "$1" </dev/null
-    else
-        wait_quiet_host "$1"
-    fi
+    pve pct exec "$CTID" -- bash /root/tatl-update/tatl.sh wait-quiet "$1" </dev/null
 }
 
 # One quiet wait that stops the update on its failure: exit 1 is the real not-quiet result (the list above
@@ -844,6 +819,9 @@ quiet_wait_or_abort() {
 # starts, because the release step removes the directory itself. Every exit before it must leave nothing
 # behind, because an update that stops before the release changes nothing in the container.
 UPDATE_PUSHED=""
+# The snapshot of the container: it is set before pct snapshot runs and cleared when the snapshot fails or
+# is deleted, so on_signal knows whether a snapshot exists.
+UPDATE_SNAPSHOT=""
 
 remove_pushed_update() {
     [ -n "$UPDATE_PUSHED" ] || return 0
@@ -857,13 +835,26 @@ abort_update() {
     die "$1"
 }
 
-# On INT or TERM before the release step: remove the pushed files and stop. From the release step on the
-# container command owns the directory and removes it itself, so the handler only stops.
+# On INT or TERM: before the release step the pushed files go and nothing was updated, with the snapshot
+# name and the delsnapshot command when the signal lands after the snapshot. During the release step the
+# container command owns the directory: the snapshot stays and gets the guidance of the failed-release
+# path.
 on_signal() {
     trap - INT TERM
     if [ -n "$UPDATE_PUSHED" ]; then
         remove_pushed_update
+        if [ -n "$UPDATE_SNAPSHOT" ]; then
+            echo "interrupted by SIG$1: the pushed update files are removed, no update" >&2
+            echo "interrupted by SIG$1: the snapshot $UPDATE_SNAPSHOT is not needed, delete it with:" >&2
+            echo "    pct delsnapshot $CTID $UPDATE_SNAPSHOT" >&2
+            exit 1
+        fi
         die "interrupted by SIG$1: the pushed update files are removed, no update"
+    fi
+    if [ -n "$UPDATE_SNAPSHOT" ]; then
+        echo "interrupted by SIG$1 during the release step" >&2
+        release_guidance "the update was interrupted by SIG$1 during the release step"
+        exit 1
     fi
     die "interrupted by SIG$1 during the release step: check the state with 'pct exec $CTID -- /usr/local/bin/tatl-status'"
 }
@@ -878,6 +869,10 @@ on_signal() {
 #      the pct rollback command for a container that is still broken, with its warning about the data.
 safe_update() {
     local new="$1" dir=/root/tatl-update snap="" stamp
+    # A target release whose tatl.sh has no wait-quiet command cannot be waited for: stop before
+    # anything is written in the container.
+    grep -Eq '^[[:space:]]*wait-quiet\)' "$WORK/tatl.sh" \
+        || die "release $new is too old for this update: it has no wait-quiet command. Use a newer release"
     # INT and TERM remove the pushed files until the release step starts (on_signal).
     trap 'on_signal INT' INT
     trap 'on_signal TERM' TERM
@@ -892,9 +887,11 @@ safe_update() {
     quiet_wait_or_abort 0 "Work started during the backup: no update (the list above)"
     stamp="$(date +%Y%m%d%H%M%S)"
     snap="tatl_$stamp"
+    UPDATE_SNAPSHOT="$snap"
     if ! pve pct snapshot "$CTID" "$snap" </dev/null; then
         echo "warning: the storage cannot make the snapshot $snap: the update goes on, the database backup exists" >&2
         snap=""
+        UPDATE_SNAPSHOT=""
     fi
     msg "Updating to release $new"
     # The release command removes the directory itself: from here on the container owns it, and a signal
@@ -902,23 +899,17 @@ safe_update() {
     UPDATE_PUSHED=""
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
     if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
-        if [ -n "$snap" ]; then
-            echo "warning: the release $new failed: the snapshot $snap stays" >&2
-            echo "warning: the release command checks the checksum, the version and the provenance before" >&2
-            echo "warning: it changes anything, and it switches back by itself when the new release is not" >&2
-            echo "warning: healthy: check the state first with" >&2
-            echo "    pct exec $CTID -- /usr/local/bin/tatl-status" >&2
-            echo "warning: roll back only when the container is still broken: rolling back removes" >&2
-            echo "warning: everything recorded after the snapshot. Go back with:" >&2
-            echo "    pct rollback $CTID $snap && pct start $CTID" >&2
+        if [ -n "$UPDATE_SNAPSHOT" ]; then
+            release_guidance "the release $new failed"
         fi
         die "update to $new failed. Logs: pct exec $CTID -- /usr/local/bin/tatl-status, /var/log/tatl/web.log"
     fi
     trap - INT TERM
-    if [ -n "$snap" ]; then
-        pve pct delsnapshot "$CTID" "$snap" </dev/null \
-            || echo "warning: the snapshot $snap stays: delete it with 'pct delsnapshot $CTID $snap'" >&2
+    if [ -n "$UPDATE_SNAPSHOT" ]; then
+        pve pct delsnapshot "$CTID" "$UPDATE_SNAPSHOT" </dev/null \
+            || echo "warning: the snapshot $UPDATE_SNAPSHOT stays: delete it with 'pct delsnapshot $CTID $UPDATE_SNAPSHOT'" >&2
     fi
+    UPDATE_SNAPSHOT=""
     msg "$APP $new is running in LXC $CTID"
     echo "    Go back to the previous release with: pct exec $CTID -- /usr/local/bin/tatl-rollback"
 }

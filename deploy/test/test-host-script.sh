@@ -49,6 +49,10 @@ case "$(basename "$0") $1" in
         fi
         case "$*" in
             *"test -L /opt/tatl/current"*)
+                # The real pct exec forwards its standard input into the container: read it here, so a
+                # caller in a while-read loop without </dev/null loses the rows that are left. Not on a
+                # terminal: there is no end of input to reach there.
+                [ -t 0 ] || cat >/dev/null 2>&1 || true
                 # STUB_TATL_CTS: the ids of the containers that hold Tatl.
                 case " ${STUB_TATL_CTS:-} " in *" $2 "*) exit 0 ;; *) exit 1 ;; esac ;;
             *"cat /opt/tatl/current/VERSION"*) printf '%s\n' "${STUB_CURRENT_VERSION:-0.1.0}" ;;
@@ -68,30 +72,16 @@ case "$(basename "$0") $1" in
                     fi
                     exit "$STUB_WAITQUIET_FAIL"
                 fi ;;
-            *"select count(*) from recordings"*)
-                # The quiet query of the host script, for a target release without the wait-quiet command.
-                # STUB_BUSY_FILE: a file that counts the queries, so a case can make a later query busy.
-                # STUB_BUSY_QUIET_CALLS: the number of the first queries that answer quiet; the later ones
-                # answer STUB_BUSY_COUNT. STUB_BUSY_QUERY_FAIL: the query fails.
-                if [ -n "${STUB_BUSY_QUERY_FAIL:-}" ]; then
-                    echo "psql: error: connection to server failed (stub)" >&2; exit 1
-                fi
-                n=0
-                if [ -n "${STUB_BUSY_FILE:-}" ] && [ -f "$STUB_BUSY_FILE" ]; then n="$(cat "$STUB_BUSY_FILE")"; fi
-                n=$((n + 1))
-                if [ -n "${STUB_BUSY_FILE:-}" ]; then echo "$n" > "$STUB_BUSY_FILE"; fi
-                if [ -z "${STUB_BUSY_FILE:-}" ] || [ "$n" -le "${STUB_BUSY_QUIET_CALLS:-99}" ]; then
-                    printf '0\n'
-                else
-                    printf '%s\n' "${STUB_BUSY_COUNT:-2}"
-                fi ;;
-            *"recordings where state <> 'Done'"*)
-                if [ -n "${STUB_PENDING_RECORDINGS:-}" ]; then printf '%s\n' "$STUB_PENDING_RECORDINGS"; fi ;;
             *"/usr/local/bin/tatl-backup"*)
                 if [ -n "${STUB_BACKUP_FAIL:-}" ]; then
                     echo "tatl-backup: the backup failed (stub)" >&2; exit 1
                 fi ;;
             *"tatl.sh\" release"*)
+                if [ -n "${STUB_RELEASE_GATE:-}" ]; then
+                    # Hold the release until the test removes the gate file, so the host script stays in
+                    # the release step.
+                    while [ -e "$STUB_RELEASE_GATE" ]; do sleep 0.1; done
+                fi
                 if [ -n "${STUB_RELEASE_FAIL:-}" ]; then
                     echo "error: the release failed (stub)" >&2; exit 1
                 fi ;;
@@ -609,6 +599,9 @@ echo "ok: a failed wait-quiet changes nothing"
 STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=2 run --update 9101 && fail "the update went on when the quiet check failed"
 grep -q "the quiet check failed in LXC 9101" "$T/out" || fail "the message does not say the quiet check failed: $(cat "$T/out")"
 grep -q "not quiet after 500 s" "$T/out" && fail "a command failure is reported as not quiet"
+grep -q "tatl-backup" "$LOG" && fail "the backup ran when the quiet check failed"
+grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when the quiet check failed"
+grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when the quiet check failed"
 grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay when the quiet check fails: $(cat "$LOG")"
 STUB_WAITQUIET_FAIL=
 echo "ok: a failed quiet check command is not a not-quiet result"
@@ -665,34 +658,16 @@ grep -q "9102 (tatl-old) is stopped and tagged tatl: start it with 'pct start 91
 grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
 echo "ok: semicolon tags are split"
 
-# 8. A target release published before the wait-quiet command: its tatl.sh has no wait-quiet branch, so the
-#    host script runs the quiet query itself and the update goes on.
+# 8. A target release published before the wait-quiet command: the update stops before it writes
+#    anything in the container, and the message names the release and says to use a newer one.
 make_old_release 0.1.5
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9101 --version v0.1.5 || fail "the update to a release without wait-quiet failed: $(cat "$T/out")"
-grep -q "su -s /bin/sh postgres -c psql -d tatl" "$LOG" || fail "the host script did not run the quiet query: $(cat "$LOG")"
-grep -q "tatl.sh wait-quiet" "$LOG" && fail "the update ran the wait-quiet command of a release without it"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release did not run: $(cat "$LOG")"
-grep -q "Tatl 0.1.5 is running in LXC 9101" "$T/out" || fail "the new release is not printed: $(cat "$T/out")"
-echo "ok: a target release without wait-quiet gets the quiet query from the host script"
-
-# 9. The host-script quiet query of an old target release: work started during the backup. The first query
-#    answers quiet, the second busy: the update stops with the list and the pushed files are removed.
-rm -f "$T/busy-b"
-STUB_BUSY_FILE="$T/busy-b" STUB_BUSY_QUIET_CALLS=1 STUB_BUSY_COUNT=2 STUB_PENDING_RECORDINGS='stub recording [Transcribing]' \
-    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9101 --version v0.1.5 \
-    && fail "the update went on when the second quiet check was busy"
-grep -q "Work started during the backup" "$T/out" || fail "the message does not say the work started: $(cat "$T/out")"
-grep -q "Not quiet after 0 s" "$T/out" || fail "the not-quiet message lacks the seconds: $(cat "$T/out")"
-grep -q "stub recording \[Transcribing\]" "$T/out" || fail "the pending recordings are not listed: $(cat "$T/out")"
-grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed files stay: $(cat "$LOG")"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when the second quiet check was busy"
-echo "ok: a busy second check stops the update of an old release"
-
-# 10. --dry-run with an old target release: the host shows the quiet query and goes on, it runs nothing.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9101 --version v0.1.5 --dry-run --yes || fail "the dry-run update of an old release failed: $(cat "$T/out")"
-grep -q "su -s /bin/sh postgres" "$T/out" || fail "the dry run does not show the quiet query: $(cat "$T/out")"
-[ ! -s "$LOG" ] || fail "the dry run called a stub: $(cat "$LOG")"
-echo "ok: the dry-run update of an old release shows the quiet query"
+STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9101 --version v0.1.5 && fail "an update to a release without wait-quiet was accepted"
+grep -q "release 0.1.5 is too old for this update: it has no wait-quiet command" "$T/out" || fail "the message does not say the release is too old: $(cat "$T/out")"
+grep -q "Use a newer release" "$T/out" || fail "the message does not say to use a newer release: $(cat "$T/out")"
+grep -q "pct push" "$LOG" && fail "a push ran for a release without wait-quiet"
+grep -q "mkdir" "$LOG" && fail "mkdir ran for a release without wait-quiet"
+grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran for a release without wait-quiet"
+echo "ok: a target release without wait-quiet stops the update"
 
 # 11. INT and TERM during the first quiet wait: the pushed files are removed and the update stops. The
 #     script runs as a job of a shell with job control (as in a terminal): without it a background command
@@ -717,3 +692,68 @@ for sig in INT TERM; do
     grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran after SIG$sig"
 done
 echo "ok: INT and TERM during the quiet wait remove the pushed files"
+
+# 12. INT and TERM during the release step: the message names the kept snapshot and prints the same
+#     guidance as the failed-release path, and the snapshot stays (no delsnapshot).
+for sig in INT TERM; do
+    : > "$LOG"; : > "$CURL_LOG"
+    gate="$T/gate-release-$sig"; : > "$gate"
+    set -m
+    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.0.9 STUB_RELEASE_GATE="$gate" \
+        bash "$script" --update 9101 --tarball "$tgz" > "$T/out" 2>&1 < /dev/null &
+    update_pid=$!
+    set +m
+    for _ in $(seq 1 200); do grep -qF 'tatl.sh" release' "$LOG" 2>/dev/null && break; sleep 0.1; done
+    grep -qF 'tatl.sh" release' "$LOG" || fail "the update did not reach the release step"
+    kill -"$sig" "$update_pid"
+    rm -f "$gate"
+    if wait "$update_pid"; then fail "the update went on after SIG$sig during the release"; fi
+    grep -q "interrupted by SIG$sig during the release step" "$T/out" || fail "no message for SIG$sig during the release: $(cat "$T/out")"
+    grep -Eq "pct rollback 9101 tatl_[0-9]{14}" "$T/out" || fail "the rollback command is not shown: $(cat "$T/out")"
+    grep -q "&& pct start 9101" "$T/out" || fail "the recovery command does not start the container again: $(cat "$T/out")"
+    grep -q "the snapshot tatl_" "$T/out" || fail "the message does not name the snapshot: $(cat "$T/out")"
+    grep -q "check the state first with" "$T/out" || fail "the message does not say to check the state first: $(cat "$T/out")"
+    grep -q "pct delsnapshot" "$LOG" && fail "delsnapshot ran after an interrupt during the release"
+done
+echo "ok: INT and TERM during the release step keep the snapshot and show the rollback command"
+
+# 13. Two running Tatl containers: the pct exec stub reads its standard input, like the real pct exec that
+#     forwards it. Without </dev/null in is_tatl, the first exec reads the rows that are left and
+#     find_tatl misses the second container.
+STUB_PCT_LIST='VMID Status Lock Name
+9101       running                tatl-prod
+9102       running                tatl-two'
+STUB_TAGS='9101 tatl
+9102 tatl'
+STUB_TATL_CTS='9101 9102'
+STUB_CURRENT_VERSION=0.1.0
+answers_file "$T/answers-two" 'What now?\t3'
+run_tty "$T/answers-two" || fail "the guided update with two Tatl containers failed: $(cat "$T/out")"
+grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the first container is not offered: $(cat "$T/out")"
+grep -q "2) 9102  tatl-two  release 0.1.0" "$T/out" || fail "find_tatl missed the second container: $(cat "$T/out")"
+grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
+echo "ok: two Tatl containers are both found"
+
+# 14. The wait-quiet command of the container script (install/tatl.sh): a failed query (psql error,
+#     PostgreSQL down) is not a busy count. The su stub fails like psql when the database is down. With
+#     0 seconds one failed query exits 2; with a wait it keeps trying until the wait ends and then exits
+#     2. It never reports "Not quiet".
+cat > "$T/bin/su" <<'S'
+#!/usr/bin/env bash
+echo "su $*" >> "$LOG"
+echo "psql: error: connection to server failed (stub)" >&2
+exit 1
+S
+chmod +x "$T/bin/su"
+container_script="$repo/deploy/proxmox/install/tatl.sh"
+rc=0
+bash "$container_script" wait-quiet 0 > "$T/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "wait-quiet 0 exits $rc on a failed query, expected 2: $(cat "$T/out")"
+grep -q "the quiet check failed" "$T/out" || fail "the message does not say the check failed: $(cat "$T/out")"
+grep -q "Not quiet" "$T/out" && fail "a failed query is reported as not quiet"
+rc=0
+bash "$container_script" wait-quiet 1 > "$T/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "wait-quiet 1 exits $rc on a failed query, expected 2: $(cat "$T/out")"
+grep -q "The quiet query failed" "$T/out" || fail "the wait does not report the failed query: $(cat "$T/out")"
+grep -q "Not quiet" "$T/out" && fail "a failed query is reported as not quiet"
+echo "ok: a failed quiet query of the container script exits 2, not 1"
