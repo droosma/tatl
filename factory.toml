@@ -57,9 +57,6 @@ steps = [
   { name = "test-web",    run = ["npm", "test", "--prefix", "web"] },
 ]
 
-[verify.review]
-blocking_severities = ["high", "critical"]
-
 [submit]
 template = ".factory/templates/pull_request.md"
 title_template = "{issue.title} (#{issue.number})"
@@ -70,3 +67,4 @@ merge_method = "rebase"
 # approval when CI is green and no review feedback is open.
 approval = "bypass_when_green"
 max_review_rounds = 3
+blocking_severities = ["high", "critical"]
