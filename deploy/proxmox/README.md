@@ -12,9 +12,9 @@ install) and downloads nothing. Both paths need an x86_64 host.
 
 | File | Runs on | Does |
 |---|---|---|
-| `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` updates the release in the LXC |
+| `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). Without `--update` on a terminal it offers to update a running Tatl container; `--update` (or that choice) updates the release in the LXC safely: quiet wait, backup, snapshot, `release`, snapshot cleanup |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
-| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-os-upgrade`, `tatl-status` and the release checks |
+| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
 
 ## Before you start
@@ -144,25 +144,35 @@ bash tatl.sh --update 9201
 bash tatl.sh --update 9201 --version v0.2.0
 ```
 
-Or push the new release files yourself and run `/usr/local/bin/tatl-update --from` in the container:
+With a local tarball (an offline update, no download):
 
 ```bash
 bash tatl.sh --update 9201 --tarball /root/tatl-0.2.0-linux-musl-x64.tar.gz
 ```
 
+Without `--update` and with a terminal, the script finds the running containers with the tag `tatl` that hold
+Tatl and offers to update one (the default), to install a new one or to cancel; a stopped container with the tag
+is named, with the `pct start` command. Without a terminal, `--update <ctid>` stays required for an update.
+
+Every update refuses a container without `/opt/tatl/current` before it writes anything in it, says so and exits 0
+when the release is already current, and shows the old and the new release and asks `Continue?` (`--yes` skips
+it). Then, in order:
+
+1. It waits up to 500 s until no recording, pipeline job or side request runs (`tatl-wait-quiet` in the
+   container, with a progress line). Still busy: it lists the recordings and exits 1, change nothing.
+2. It runs `tatl-backup`, then checks again that it is quiet.
+3. It makes a snapshot `tatl_<yyyymmddHHMMSS>`. A storage that cannot do it only gets a warning: the update goes
+   on, the database backup exists.
+4. It runs the `release` command of the new `tatl.sh`. It switches back when the new release is not healthy.
+5. Healthy: it deletes the snapshot and prints the release and `tatl-rollback`. Failed: it keeps the snapshot and
+   prints the `pct rollback` command, with the warning that it also removes everything recorded after the
+   snapshot.
+
 The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
-A rollback does not undo migrations.
-
-To update only when no recording runs, use `ct/tatl-safe-update.sh` with `tatl.sh` in the same folder:
-
-```bash
-bash tatl-safe-update.sh 9201 /root/tatl-0.2.0-linux-musl-x64.tar.gz
-```
-
-It waits up to 500 s until no recording, pipeline job or side request runs, then runs `tatl-backup`, the update and a health check, and prints the recordings per state.
-If work does not stop, or starts during the backup, it exits 1 and updates nothing. The quiet check reads the database tables, so change it when those tables change.
+A rollback does not undo migrations. The quiet check reads the database tables (the three tables and states of
+`tatl-wait-quiet` in `install/tatl.sh`), so change it when those tables change.
 
 ### Release signatures
 
