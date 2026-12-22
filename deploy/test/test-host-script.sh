@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests deploy/proxmox/ct/tatl.sh with stub pct, pveam, pvesh, pvesm, qm, id, uname and curl on the PATH.
-# The guided install runs in a pseudo terminal (script -qec) with paced answers: a line must arrive while
-# its read is active, so a secret typed with read -s stays hidden. No Proxmox, no Docker.
+# The guided install runs in a pseudo terminal (script -qec): every answer waits for its question in the
+# output, so a line arrives only while its read is active and a secret typed with read -s stays hidden.
+# No Proxmox, no Docker.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 repo="$PWD"
@@ -37,23 +38,24 @@ echo "qm $*" >> "$LOG"
 if [ "$1" = list ]; then printf 'VMID Name Status\n9300 running vm-one\n'; fi
 exit 0
 S
-# Stub pvesm: STUB_PVESM_SMALL makes every rootdir storage smaller than var_disk (32 GiB).
+# Stub pvesm: sizes in KiB, the unit the real 'pvesm status' prints, with the real 'Available' header.
+# STUB_PVESM_SMALL makes every rootdir storage smaller than var_disk (32 GiB): 5 and 10 GiB free.
 cat > "$T/bin/pvesm" <<'S'
 #!/usr/bin/env bash
 echo "pvesm $*" >> "$LOG"
 case "$*" in
     *rootdir*)
-        printf 'Name Type Status Total Used Free Use%%\n'
+        printf 'Name Type Status Total Used Available Use%%\n'
         if [ -n "${STUB_PVESM_SMALL:-}" ]; then
-            printf 'local dir active 10737418240 5368709120 5368709120 50%%\n'
-            printf 'local-lvm lvmthin active 21474836480 10737418240 10737418240 50%%\n'
+            printf 'local dir active 10485760 5242880 5242880 50%%\n'
+            printf 'local-lvm lvmthin active 20971520 10485760 10485760 50%%\n'
         else
-            printf 'local dir active 107374182400 10737418240 96636764160 10%%\n'
-            printf 'local-lvm lvmthin active 214748364800 53687091200 161061273600 25%%\n'
+            printf 'local dir active 104857600 10485760 94371840 10%%\n'
+            printf 'local-lvm lvmthin active 209715200 52428800 157286400 25%%\n'
         fi ;;
     *backup*)
-        printf 'Name Type Status Total Used Free Use%%\n'
-        printf 'backup-nas nfs active 1099511627776 109951162777 989560465000 10%%\n' ;;
+        printf 'Name Type Status Total Used Available Use%%\n'
+        printf 'backup-nas nfs active 1073741824 107374183 966367641 10%%\n' ;;
 esac
 exit 0
 S
@@ -125,13 +127,34 @@ run() { : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"; bash "$script" "$@" >
 # The form the issue describes: the script piped from GitHub, with bash -c.
 run_pipe() { : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"; bash -c "$(cat "$script")" -- "$@" > "$T/out" 2>&1 < /dev/null; }
 
-# Feeds the answers to a pseudo terminal one line at a time, so a secret typed with read -s stays hidden.
+# Feeds the answers to a pseudo terminal, one line at a time. Each line of the answers file is
+# 'question<TAB>answer': the script waits until the question shows up in the output before it sends the
+# answer, so a secret typed with read -s always arrives while echo is off. A question asked again (a bad
+# answer) waits for its next occurrence. The timeout is 20 s per question.
 feed_answers() {
-    local line
-    while IFS= read -r line; do
-        printf '%s\n' "$line"
-        sleep 0.2
-    done
+    local file="$1" pattern answer count seen_count waited
+    declare -A seen=()
+    while IFS=$'\t' read -r pattern answer; do
+        count="${seen[$pattern]:-0}"
+        if [ -n "$pattern" ]; then
+            waited=0
+            while true; do
+                seen_count="$(grep -cF -- "$pattern" "$T/out" 2>/dev/null)" || seen_count=0
+                if [ "$seen_count" -gt "$count" ]; then break; fi
+                sleep 0.05
+                waited=$((waited + 1))
+                [ "$waited" -lt 400 ] || fail "timed out waiting for the question '$pattern'"
+            done
+        fi
+        seen[$pattern]=$((count + 1))
+        printf '%s\n' "$answer"
+    done < "$file"
+}
+# Writes an answers file: every argument is one 'question<TAB>answer' line, \t is a tab.
+answers_file() {
+    local file="$1"
+    shift
+    printf '%b\n' "$@" > "$file"
 }
 # Runs the script in a pseudo terminal with a clean environment, so every question is asked, and feeds it
 # the answers from the file. The whole session lands in $T/out, with the secret input hidden.
@@ -139,7 +162,7 @@ run_tty() {
     local answers="$1"
     shift
     : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"
-    feed_answers < "$answers" | env -i PATH="$PATH" LOG="$LOG" CURL_LOG="$CURL_LOG" \
+    feed_answers "$answers" | env -i PATH="$PATH" LOG="$LOG" CURL_LOG="$CURL_LOG" \
         STUB_ROOT="$STUB_ROOT" STUB_RAW="$STUB_RAW" \
         script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1
 }
@@ -271,7 +294,10 @@ echo "ok: backup job"
 # --- The guided install on a pseudo terminal ---
 
 # Enter on each default, then y: pct create with the next free id and the default storage
-printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-defaults"
+answers_file "$T/answers-defaults" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-defaults" --tarball "$tgz" || fail "guided install failed: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
 grep -q -- "--rootfs local-lvm:32" "$LOG" || fail "pct create lacks the default storage: $(cat "$LOG")"
@@ -281,7 +307,10 @@ grep -q "warning: the allow-list is empty" "$T/out" || fail "no warning for an e
 echo "ok: guided install with the defaults"
 
 # Answer n at "Continue?": exit 0 and no changing pct, pveam or pvesh call
-printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'n' > "$T/answers-no"
+answers_file "$T/answers-no" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\tn'
 run_tty "$T/answers-no" --tarball "$tgz" || fail "answering n must exit 0: $(cat "$T/out")"
 grep -q "Nothing changed" "$T/out" || fail "no message after 'n': $(cat "$T/out")"
 if grep -Eq 'pct (create|start|push|exec|stop|destroy)|pveam |pvesh create' "$LOG"; then
@@ -290,14 +319,21 @@ fi
 echo "ok: answering n changes nothing"
 
 # A bad proxy IP is asked again with the reason, then the install goes on
-printf '%s\n' '' '' '' 'tatl.example.com' '999.1.1.1' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-badip"
+answers_file "$T/answers-badip" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t999.1.1.1' 'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' \
+    'Allowed users: \t' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-badip" --tarball "$tgz" || fail "guided install with a bad IP failed: $(cat "$T/out")"
 grep -q "999 is above 255" "$T/out" || fail "the reason for 999.1.1.1 is not shown: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "the install did not go on: $(cat "$LOG")"
 echo "ok: a bad proxy IP is asked again"
 
 # The guided install with a GitHub login: the secret input is hidden, the summary and the log hold no secret
-printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' 'guided-client-id' 'guided-secret-42' 'github:12345678' '' 'y' > "$T/answers-secret"
+answers_file "$T/answers-secret" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\tguided-client-id' \
+    'GitHub client secret\tguided-secret-42' 'Allowed users: \tgithub:12345678' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-secret" --tarball "$tgz" || fail "guided install with a secret failed: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
 grep -q "guided-secret-42" "$T/out" && fail "the session shows the secret"
@@ -312,7 +348,11 @@ if [ -n "${PROOF_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_SESSION"; f
 echo "ok: guided install hides the secret"
 
 # A static address asks for the gateway; the summary, pct create and the final message carry the network
-printf '%s\n' '' '' '192.168.1.50/24' '192.168.1.1' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-static"
+answers_file "$T/answers-static" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t192.168.1.50/24' \
+    'Gateway for 192.168.1.50/24\t192.168.1.1' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-static" --tarball "$tgz" || fail "guided static install failed: $(cat "$T/out")"
 grep -q "Gateway for 192.168.1.50/24" "$T/out" || fail "no gateway question: $(cat "$T/out")"
 grep -q "bridge vmbr0, 192.168.1.50/24, gateway 192.168.1.1" "$T/out" || fail "the summary lacks the network: $(cat "$T/out")"
@@ -321,13 +361,38 @@ grep -q "Container address: 192.168.1.50:8080" "$T/out" || fail "the final messa
 echo "ok: guided static network"
 
 # Yes at the backup job: a numbered list of the backup storages, without a default, and the job on the choice
-printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' 'y' '1' 'y' > "$T/answers-backup"
+answers_file "$T/answers-backup" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\ty' 'backup-nas (921 GiB free)\t1' 'Continue? [y/N]\ty'
 run_tty "$T/answers-backup" --tarball "$tgz" || fail "guided backup install failed: $(cat "$T/out")"
 grep -q "backup-nas (921 GiB free)" "$T/out" || fail "the backup storage list is wrong: $(cat "$T/out")"
 grep -q "pvesh create /cluster/backup --vmid 9202" "$LOG" || fail "no backup job created: $(cat "$LOG")"
 grep -q -- "--storage backup-nas" "$LOG" || fail "the backup job lacks the storage: $(cat "$LOG")"
 grep -q "backup:        daily at 03:00 to storage backup-nas" "$T/out" || fail "the summary lacks the backup: $(cat "$T/out")"
 echo "ok: guided backup job"
+
+# A bad answer to the backup question is asked again with the reason, and the install goes on
+answers_file "$T/answers-badbackup" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\tx' 'Create a daily vzdump backup job\tn' 'Continue? [y/N]\ty'
+run_tty "$T/answers-badbackup" --tarball "$tgz" || fail "guided install with a bad backup answer failed: $(cat "$T/out")"
+grep -q "'x' is not yes or no" "$T/out" || fail "the reason for the bad backup answer is not shown: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "the install did not go on after a bad backup answer: $(cat "$LOG")"
+echo "ok: a bad backup answer is asked again"
+
+# Numbers beyond the integer range are refused with the range, not with a shell error
+var_ctid=99999999999999999999 run --tarball "$tgz" --yes && fail "a container id beyond the range was accepted"
+grep -q "out of range 100-2147483647" "$T/out" || fail "the message does not name the id range: $(cat "$T/out")"
+TATL_PORT=99999999999999999999 var_ctid=9201 run --tarball "$tgz" --yes && fail "a port beyond the range was accepted"
+grep -q "out of range 1-65535" "$T/out" || fail "the message does not name the port range: $(cat "$T/out")"
+var_net='192.168.1.50/99999999999999999999' var_gateway=192.168.1.1 var_ctid=9201 run --tarball "$tgz" --yes && fail "a prefix beyond the range was accepted"
+grep -q "prefix in '192.168.1.50/99999999999999999999' is out of range 0-32" "$T/out" || fail "the message does not name the prefix range: $(cat "$T/out")"
+# An IPv4 address with a trailing dot is refused: read -ra would drop the empty field and see four octets
+TATL_NGINX_IP='192.168.1.10.' var_ctid=9201 run --tarball "$tgz" --yes && fail "an IPv4 address with a trailing dot was accepted"
+grep -q "'192.168.1.10.' is not an IPv4 address" "$T/out" || fail "the message does not refuse the trailing dot: $(cat "$T/out")"
+echo "ok: overlong numbers and a trailing-dot address are refused"
 
 # A bad allowed user in the environment: --yes stops and the message shows the right form
 TATL_ALLOWED_USERS=duncan var_ctid=9201 run --tarball "$tgz" --yes && fail "TATL_ALLOWED_USERS=duncan was accepted"
