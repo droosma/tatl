@@ -1,5 +1,6 @@
 // Remove a file that is not uploaded yet: the upload bar and the add sheet both use this.
-import { stopUpload, finishJoin } from './upload.js';
+import { stopUpload, finish, finishJoin } from './upload.js';
+import { finishedRecording } from './tus-fetch.js';
 
 /**
  * What must change in the other outbox records when this one goes. Returns null when there is nothing to remove
@@ -36,36 +37,64 @@ export function withoutFile(records, localId) {
   return change;
 }
 
+// The recording id when the server has the whole file (the last answer was lost). No answer in time counts as
+// no: without a connection, or with an earlier server, the owner must still be able to remove the file.
+const onServer = (uploadUrl, wait) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, wait, null);
+  finishedRecording(uploadUrl).catch(() => null).then((id) => { clearTimeout(timer); resolve(id); });
+});
+
+const announce = (...messages) => {
+  const channel = new BroadcastChannel('tatl-upload'); // the bar, the sheet and the other uploaders
+  for (const message of messages) channel.postMessage(message);
+  channel.close();
+};
+
 /**
  * Stops the upload of the file (this page, other tabs, the service worker), deletes its record and repairs the join
- * of the other files. Returns false when there was nothing to remove. The caller starts the next sync.
+ * of the other files. Returns true, or false when there was nothing to remove. When the server has the file
+ * already, it marks the file uploaded instead and returns 'uploaded'. The caller starts the next sync.
  */
-export async function discardUpload(localId, outbox) {
+export async function discardUpload(localId, outbox, wait = 5000) {
+  const record = await outbox.get(localId);
+  const recordingId = record?.file && record.uploadUrl && await onServer(record.uploadUrl, wait);
+  if (recordingId) {
+    await finish(localId, recordingId, outbox);
+    stopUpload(localId); // a retry of the lost answer would upload the file again
+    announce({ localId, removed: true }); // the same for the other uploaders
+    return 'uploaded';
+  }
   const change = await outbox.discard(localId, withoutFile);
   if (!change) return false;
   stopUpload(localId);
   for (const id of change.restart) stopUpload(id, true);
-  const channel = new BroadcastChannel('tatl-upload'); // the bar, the sheet and the other uploaders
-  channel.postMessage({ localId, removed: true });
-  for (const id of change.restart) channel.postMessage({ localId: id, restart: true });
-  channel.close();
+  announce({ localId, removed: true }, ...change.restart.map((id) => ({ localId: id, restart: true })));
   if (change.lead) await finishJoin(change.lead, outbox);
   return true;
 }
 
-/** Asks in the page. Resolves true only for Remove; Cancel and Escape resolve false. */
-export function confirmRemove(name) {
+// A question or a notice in the page. Resolves the value of the pressed button, '' for Escape.
+function ask(title, lines, buttons) {
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
   const dialog = el('dialog', { className: 'confirm-remove' });
-  const title = el('h2', { id: 'confirm-remove-title', textContent: 'Remove this file?' });
+  const heading = el('h2', { id: 'confirm-remove-title', textContent: title });
   const form = el('form', { method: 'dialog', className: 'actions' });
-  form.append(el('button', { className: 'btn', value: 'keep', textContent: 'Cancel', autofocus: true }), el('button', { className: 'btn yes', value: 'remove', textContent: 'Remove' }));
-  dialog.setAttribute('aria-labelledby', title.id);
-  dialog.append(title, el('p', { className: 'name', textContent: name }), el('p', { textContent: 'This device may hold the only copy of the recording. You cannot undo this.' }), form);
-  dialog.addEventListener('keydown', (e) => e.stopPropagation()); // Escape closes the question, not the pane behind it
+  form.append(...buttons.map((props) => el('button', props)));
+  dialog.setAttribute('aria-labelledby', heading.id);
+  dialog.append(heading, ...lines.map((props) => el('p', props)), form);
+  dialog.addEventListener('keydown', (e) => e.stopPropagation()); // Escape closes the dialog, not the pane behind it
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue === 'remove'); });
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue); });
     document.body.append(dialog);
     dialog.showModal();
   });
 }
+
+/** Asks in the page. Resolves true only for Remove; Cancel and Escape resolve false. */
+export const confirmRemove = async (name) => 'remove' === await ask('Remove this file?',
+  [{ className: 'name', textContent: name }, { textContent: 'This device may hold the only copy of the recording. You cannot undo this.' }],
+  [{ className: 'btn', value: 'keep', textContent: 'Cancel', autofocus: true }, { className: 'btn yes', value: 'remove', textContent: 'Remove' }]);
+
+/** Says why a file was not removed: discardUpload returned 'uploaded'. */
+export const tellUploaded = (name) => ask('This file is already uploaded. You can delete it in the list.',
+  [{ className: 'name', textContent: name }], [{ className: 'btn', value: 'ok', textContent: 'OK', autofocus: true }]);

@@ -46,7 +46,7 @@ export async function startUploadBar() {
   if (!header) return;
   const outbox = await import('/lib/outbox.js');
   const { sync } = await import('/lib/sync-boot.js'); // it also asks the service worker to upload
-  const { discardUpload, confirmRemove } = await import('/lib/discard.js');
+  const { discardUpload, confirmRemove, tellUploaded } = await import('/lib/discard.js');
   const files = new Map();
   const state = { online: navigator.onLine, auth: false, running: true };
 
@@ -112,8 +112,10 @@ export async function startUploadBar() {
   }
 
   async function ask(localId, name) {
-    if (!(await confirmRemove(name)) || !(await discardUpload(localId, outbox))) return refresh();
+    const removed = (await confirmRemove(name)) && (await discardUpload(localId, outbox));
+    if (!removed) return refresh();
     await refresh();
+    if (removed === 'uploaded') await tellUploaded(name); // the bar hides when this was the last file
     $('summary').focus();
     if (window.tus) sync().then(refresh);
   }

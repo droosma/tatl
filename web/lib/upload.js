@@ -84,7 +84,8 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   });
 }
 
-async function finish(localId, id, outbox) {
+/** Marks the file uploaded as recording id and sends the details that wait for it. */
+export async function finish(localId, id, outbox) {
   try {
     await outbox.markUploaded(localId, id);
     await sendMetadata(localId, id, outbox, recordingApi(send));
