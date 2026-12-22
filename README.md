@@ -8,7 +8,17 @@ Pipeline: Convert, Transcribe, Correct, Output, then `AwaitingAnswers` (a pause 
 
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
-Install on a Proxmox host with one command: see [deploy/proxmox/README.md](deploy/proxmox/README.md).
+## Install on Proxmox
+
+One line pasted in the shell of a Proxmox VE host creates an unprivileged Alpine LXC and installs
+the newest signed Tatl release in it, after it checks the release and asks a few questions, and the
+same line updates an existing Tatl container:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
+```
+
+The prerequisites, the overrides and the offline `--tarball` route: [deploy/proxmox/README.md](deploy/proxmox/README.md).
 
 ## Run locally
 
