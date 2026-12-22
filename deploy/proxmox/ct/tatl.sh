@@ -22,8 +22,9 @@
 # terminal the script needs --yes and the required variables, else it stops and names what is missing.
 #
 # Without --tarball it downloads the newest release (or --version <tag>) from GitHub: the host needs curl and network
-# access, and the release must be an x86_64 one. With --tarball it installs a local release tarball (an offline
-# install) and needs no download. The host needs bash, coreutils, tar, pct, pveam, pvesh and pvesm.
+# access. x86_64 takes the linux-musl-x64 release file, aarch64 the linux-musl-arm64 one; another architecture
+# stops. With --tarball it installs a local release tarball (an offline install) and needs no download; a tarball
+# of the other architecture is refused. The host needs bash, coreutils, tar, pct, pveam, pvesh and pvesm.
 # The host checks <file>.sha256 and requires <file>.sigstore.json; --skip-provenance is passed to the container and
 # skips only its build provenance check. With --tarball the two install scripts come out of the tarball; with a
 # download they come from raw.githubusercontent.com at the same tag, not from the tarball that they check. The
@@ -38,7 +39,7 @@ var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
 var_swap="${var_swap:-1024}"
 var_disk="${var_disk:-32}"
-var_version="${var_version:-3.23}"
+var_version="${var_version:-}"                     # Alpine: empty is 3.23 on x86_64, 3.24 on aarch64 (detect_arch)
 var_unprivileged="${var_unprivileged:-1}"
 var_hostname="${var_hostname:-tatl}"
 var_ctid="${var_ctid:-}"                             # asked with the next free id as default; required without a terminal
@@ -117,11 +118,16 @@ parse_args() {
     if [ -n "$VERSION" ]; then check_tag "$VERSION"; fi
 }
 
-# The release is linux-musl-x64: stop at once on another architecture.
-check_arch() {
+# Sets RID (the release file) and TEMPLATE_ARCH (the Alpine template) for this machine, and the default
+# var_version: Proxmox offers no Alpine 3.23 template for arm64. Another architecture stops at once.
+detect_arch() {
     local arch
     arch="$(uname -m 2>/dev/null)" || die "cannot read the machine architecture (uname -m)"
-    [ "$arch" = x86_64 ] || die "this release is x86_64: the machine is $arch"
+    case "$arch" in
+        x86_64) RID=linux-musl-x64; TEMPLATE_ARCH=amd64; var_version="${var_version:-3.23}" ;;
+        aarch64) RID=linux-musl-arm64; TEMPLATE_ARCH=arm64; var_version="${var_version:-3.24}" ;;
+        *) die "Tatl has releases for x86_64 and aarch64 only: the machine is $arch" ;;
+    esac
 }
 
 # A release tag: vMAJOR.MINOR.PATCH, the form the release workflow names it.
@@ -151,7 +157,7 @@ get_release() {
     fi
     check_tag "$TAG"
     local version="${TAG#v}" name base suffix code
-    name="tatl-$version-linux-musl-x64"
+    name="tatl-$version-$RID"
     base="https://github.com/$TATL_REPO/releases/download/$TAG"
     TARBALL="$WORK/$name.tar.gz"
     msg "Downloading release $TAG"
@@ -173,6 +179,7 @@ get_release() {
         if [ "$suffix" = ".sigstore.json" ]; then
             die "the release $TAG has no $name.tar.gz.sigstore.json: give --skip-provenance to install without the build provenance check"
         fi
+        [ -n "$suffix" ] || die "the release $TAG has no file for this machine ($(uname -m)): no $name.tar.gz"
         die "download of $name.tar.gz$suffix failed: the release $TAG has no $name.tar.gz$suffix"
     done
     check_tarball
@@ -182,6 +189,11 @@ get_release() {
 # tarball, because the container checks it; --skip-provenance is the only way past it.
 check_tarball() {
     [ -f "$TARBALL" ] || die "$TARBALL does not exist"
+    case "$(basename "$TARBALL")" in
+        *-"$RID".tar.gz) ;;
+        *-linux-musl-x64.tar.gz | *-linux-musl-arm64.tar.gz)
+            die "$TARBALL is for another architecture: this machine is $(uname -m) and needs the $RID file" ;;
+    esac
     [ -f "$TARBALL.sha256" ] || die "$TARBALL.sha256 is missing: the checksum cannot be checked"
     (cd "$(dirname "$TARBALL")" && sha256sum -c "$(basename "$TARBALL").sha256" >/dev/null) || die "checksum mismatch for $TARBALL"
     if [ "$SKIP_PROVENANCE" = 0 ] && [ ! -f "$TARBALL.sigstore.json" ]; then
@@ -632,18 +644,18 @@ select_template() {
     if [ "$DRY_RUN" = 1 ]; then
         pve pveam update
         pve pveam available --section system
-        TEMPLATE="alpine-$var_version-default_<date>_amd64.tar.xz"
+        TEMPLATE="alpine-$var_version-default_<date>_$TEMPLATE_ARCH.tar.xz"
         pve pveam download "$var_template_storage" "$TEMPLATE"
         return
     fi
-    # Only amd64 names in all three lookups: 'pveam available' lists arm64 templates too, and an arm64
-    # name sorts after the amd64 one, so the last line is not always the amd64 one.
-    TEMPLATE="$(pveam list "$var_template_storage" | grep -oE "alpine-$var_version-default_[^ ]+" | grep -E '_amd64\.tar\.xz$' | sort -V | tail -n 1 || true)"
+    # Only names of this architecture in all three lookups: 'pveam available' lists amd64 and arm64 templates,
+    # so the last line is not always one that runs on this machine.
+    TEMPLATE="$(pveam list "$var_template_storage" | grep -oE "alpine-$var_version-default_[^ ]+" | grep -E "_${TEMPLATE_ARCH}\.tar\.xz$" | sort -V | tail -n 1 || true)"
     if [ -z "$TEMPLATE" ]; then
         pveam update >/dev/null
-        TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^alpine-$var_version-.*_amd64\.tar\.xz$" | sort -V | tail -n 1 || true)"
+        TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^alpine-$var_version-.*_${TEMPLATE_ARCH}\.tar\.xz$" | sort -V | tail -n 1 || true)"
         if [ -z "$TEMPLATE" ]; then
-            TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E '^alpine-.*_amd64\.tar\.xz$' | sort -V | tail -n 1 || true)"
+            TEMPLATE="$(pveam available --section system | awk '{print $2}' | grep -E "^alpine-.*_${TEMPLATE_ARCH}\.tar\.xz$" | sort -V | tail -n 1 || true)"
             [ -n "$TEMPLATE" ] || die "no Alpine template available"
             echo "warning: no Alpine $var_version template, using $TEMPLATE" >&2
         fi
@@ -988,7 +1000,7 @@ backup_job() {
 start() {
     local state
     parse_args "$@"
-    check_arch
+    detect_arch
     if [ "$DRY_RUN" = 0 ]; then
         command -v pct >/dev/null || die "run this on a Proxmox VE host"
         command -v pvesm >/dev/null || die "run this on a Proxmox VE host: pvesm is missing"

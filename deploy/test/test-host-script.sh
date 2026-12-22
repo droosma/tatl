@@ -54,14 +54,12 @@ case "$(basename "$0") $1" in
     "pveam available")
         # A real 'pveam available' prints a section, a name and an architecture column; the name holds
         # the architecture too. STUB_PVEAM_AVAILABLE replaces the whole list (header and rows, one line
-        # each). The default lists arm64 templates next to the amd64 ones: an arm64 name sorts after the
-        # amd64 one, so a lookup that takes the last line picks an ARM template (PVE 9.3.1).
+        # each). The default is the real list of the Alpine 3.23 and 3.24 lines: arm64 has 3.24 only.
         if [ -n "${STUB_PVEAM_AVAILABLE:-}" ]; then printf '%b\n' "$STUB_PVEAM_AVAILABLE"; else
             printf 'section        name                                                        arch\n'
-            printf 'system         alpine-3.24-default_20261105_amd64.tar.xz               amd64\n'
-            printf 'system         alpine-3.24-default_20261105_arm64.tar.xz               arm64\n'
-            printf 'system         alpine-3.23-default_20260101_amd64.tar.xz               amd64\n'
-            printf 'system         alpine-3.23-default_20260101_arm64.tar.xz               arm64\n'
+            printf 'system          alpine-3.23-default_20261105_amd64.tar.xz                    amd64\n'
+            printf 'system          alpine-3.24-default_20261105_amd64.tar.xz                    amd64\n'
+            printf 'system          alpine-3.24-default_20261105_arm64.tar.xz                    arm64\n'
         fi ;;
     "pvesh get") if [ "$2" = /cluster/nextid ]; then echo "${STUB_NEXTID:-9202}"; fi ;;
     "pct create")
@@ -235,6 +233,10 @@ make_release() {
     (cd "$dir" && sha256sum "tatl-$v-linux-musl-x64.tar.gz" > "tatl-$v-linux-musl-x64.tar.gz.sha256")
     echo '{"stub":true}' > "$dir/tatl-$v-linux-musl-x64.tar.gz.sigstore.json"
     cp deploy/proxmox/install/tatl.sh deploy/proxmox/install/tatl-install.sh "$STUB_RAW/v$v/deploy/proxmox/install/"
+    # The arm64 file of the same release: the stubs never unpack it for its content, so it is a copy.
+    cp "$dir/tatl-$v-linux-musl-x64.tar.gz" "$dir/tatl-$v-linux-musl-arm64.tar.gz"
+    (cd "$dir" && sha256sum "tatl-$v-linux-musl-arm64.tar.gz" > "tatl-$v-linux-musl-arm64.tar.gz.sha256")
+    echo '{"stub":true}' > "$dir/tatl-$v-linux-musl-arm64.tar.gz.sigstore.json"
 }
 make_release 0.2.0
 make_release 0.3.0
@@ -452,12 +454,70 @@ grep -qF 'tatl.sh" release' "$LOG" || fail "the release command did not run"
 grep -q "pct create" "$LOG" && fail "update created a container"
 echo "ok: update from the newest release"
 
-# a host that is not x86_64
-STUB_ARCH=aarch64 var_ctid=9201 run_pipe --dry-run && fail "aarch64 was accepted"
-grep -q "x86_64" "$T/out" || fail "the message does not name x86_64: $(cat "$T/out")"
-[ ! -s "$CURL_LOG" ] || fail "aarch64 downloaded something: $(cat "$CURL_LOG")"
-grep -q "pct create" "$LOG" && fail "pct create ran on aarch64"
-echo "ok: aarch64 refused"
+# --- The architectures (issue #522) ---
+# A storage without a template, so the script looks in 'pveam available'.
+empty_storage='NAME                                                        SIZE'
+
+# A1. aarch64, no --tarball: the arm64 release and the Alpine 3.24 arm64 template.
+STUB_ARCH=aarch64 STUB_PVEAM_LIST="$empty_storage" var_ctid=9201 run_pipe --yes || fail "the aarch64 install failed: $(cat "$T/out")"
+grep -q "releases/download/v0.2.0/tatl-0.2.0-linux-musl-arm64.tar.gz" "$CURL_LOG" || fail "the arm64 release is not downloaded: $(cat "$CURL_LOG")"
+grep -q "linux-musl-x64" "$CURL_LOG" && fail "aarch64 downloaded an x64 file"
+grep -q "pct create 9201 local:vztmpl/alpine-3.24-default_20261105_arm64.tar.xz" "$LOG" || fail "aarch64 does not create with the 3.24 arm64 template: $(cat "$LOG")"
+echo "ok: aarch64 downloads linux-musl-arm64, creates with alpine-3.24-default_20261105_arm64.tar.xz"
+
+# A2. x86_64, no --tarball: the x64 release and the Alpine 3.23 amd64 template.
+STUB_PVEAM_LIST="$empty_storage" var_ctid=9201 run_pipe --yes || fail "the x86_64 install failed: $(cat "$T/out")"
+grep -q "releases/download/v0.2.0/tatl-0.2.0-linux-musl-x64.tar.gz" "$CURL_LOG" || fail "the x64 release is not downloaded: $(cat "$CURL_LOG")"
+grep -q "linux-musl-arm64" "$CURL_LOG" && fail "x86_64 downloaded an arm64 file"
+grep -q "pct create 9201 local:vztmpl/alpine-3.23-default_20261105_amd64.tar.xz" "$LOG" || fail "x86_64 does not create with the 3.23 amd64 template: $(cat "$LOG")"
+echo "ok: x86_64 downloads linux-musl-x64, creates with alpine-3.23-default_20261105_amd64.tar.xz"
+
+# A3. aarch64 with only an amd64 template on the storage (of the same version): it is not used.
+STUB_ARCH=aarch64 STUB_PVEAM_LIST='NAME SIZE\nlocal:vztmpl/alpine-3.24-default_20261105_amd64.tar.xz 4.4MB' var_ctid=9201 \
+    run --tarball "$STUB_ROOT/v0.2.0/tatl-0.2.0-linux-musl-arm64.tar.gz" --yes || fail "the aarch64 tarball install failed: $(cat "$T/out")"
+grep -q "pveam download local alpine-3.24-default_20261105_arm64.tar.xz" "$LOG" || fail "the arm64 template is not downloaded: $(cat "$LOG")"
+grep -q "pct create 9201 local:vztmpl/alpine-3.24-default_20261105_arm64.tar.xz" "$LOG" || fail "aarch64 does not create with the arm64 template: $(cat "$LOG")"
+grep -q "pct create.*amd64" "$LOG" && fail "aarch64 used the amd64 template"
+echo "ok: aarch64 does not use an amd64 template on the storage"
+
+# A var_version that the owner sets is kept on aarch64: with no such arm64 template, the arm64 fallback.
+STUB_ARCH=aarch64 var_version=3.23 STUB_PVEAM_LIST="$empty_storage" var_ctid=9201 run_pipe --yes || fail "aarch64 with var_version=3.23 failed: $(cat "$T/out")"
+grep -q "no Alpine 3.23 template, using alpine-3.24-default_20261105_arm64.tar.xz" "$T/out" || fail "the set var_version is not kept: $(cat "$T/out")"
+echo "ok: a set var_version is kept on aarch64"
+
+# A4. aarch64, the release has no arm64 file (with and without --skip-provenance).
+make_release 0.6.0
+rm "$STUB_ROOT/v0.6.0/"*linux-musl-arm64*
+for flag in "" --skip-provenance; do
+    STUB_ARCH=aarch64 STUB_LATEST_TAG=v0.6.0 var_ctid=9201 run_pipe --yes $flag && fail "a release without an arm64 file was accepted $flag"
+    grep -q "the release v0.6.0 has no file for this machine (aarch64): no tatl-0.6.0-linux-musl-arm64.tar.gz" "$T/out" || fail "the message does not name the architecture: $(cat "$T/out")"
+    grep -q "pct create" "$LOG" && fail "pct create ran without a release file"
+done
+echo "ok: a release without an arm64 file stops aarch64 before pct create"
+
+# A5. A --tarball of the other architecture, both ways.
+STUB_ARCH=x86_64 var_ctid=9201 run --tarball "$STUB_ROOT/v0.2.0/tatl-0.2.0-linux-musl-arm64.tar.gz" --yes && fail "x86_64 accepted an arm64 tarball"
+grep -q "is for another architecture: this machine is x86_64" "$T/out" || fail "no message for the arm64 tarball: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran with an arm64 tarball on x86_64"
+STUB_ARCH=aarch64 var_ctid=9201 run --tarball "$tgz" --yes && fail "aarch64 accepted an x64 tarball"
+grep -q "is for another architecture: this machine is aarch64" "$T/out" || fail "no message for the x64 tarball: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran with an x64 tarball on aarch64"
+echo "ok: a --tarball of the other architecture is refused, both ways"
+
+# A6. riscv64: stops at once.
+STUB_ARCH=riscv64 var_ctid=9201 run_pipe --yes && fail "riscv64 was accepted"
+grep -q "x86_64 and aarch64 only: the machine is riscv64" "$T/out" || fail "the message does not name the architectures: $(cat "$T/out")"
+[ ! -s "$CURL_LOG" ] || fail "riscv64 downloaded something: $(cat "$CURL_LOG")"
+grep -q "pct create" "$LOG" && fail "pct create ran on riscv64"
+echo "ok: riscv64 refused without a download"
+
+# A7. Update on aarch64.
+STUB_ARCH=aarch64 STUB_TATL_CTS=9201 run_pipe --update 9201 || fail "the aarch64 update failed: $(cat "$T/out")"
+grep -q "releases/download/v0.2.0/tatl-0.2.0-linux-musl-arm64.tar.gz" "$CURL_LOG" || fail "the update does not download the arm64 release: $(cat "$CURL_LOG")"
+grep -q "linux-musl-x64" "$CURL_LOG" && fail "the aarch64 update downloaded an x64 file"
+grep -q "pct push 9201 .*/tatl-0.2.0-linux-musl-arm64.tar.gz /root/tatl-update/" "$LOG" || fail "the arm64 tarball is not pushed: $(cat "$LOG")"
+grep -qF 'tatl.sh" release' "$LOG" || fail "the release command did not run"
+echo "ok: update on aarch64 downloads linux-musl-arm64"
 
 # --tarball without its .sigstore.json
 cp "$tgz" "$T/rel/nosig.tar.gz"
@@ -613,11 +673,11 @@ grep -q "backup:        no" "$T/out" || fail "the summary does not say the backu
 STUB_PVESM_NOBACKUP=
 echo "ok: a missing backup storage ends the job, not the install"
 
-# The template lookups take amd64 names only: 'pveam available' lists arm64 templates too, and an arm64
-# name sorts after the amd64 one (the PVE 9.3.1 list).
+# The template lookups take the names of the host architecture only: 'pveam available' lists arm64
+# templates too.
 STUB_PVEAM_LIST='NAME                                                        SIZE' var_ctid=9201 run --tarball "$tgz" --yes || fail "the amd64 template install failed: $(cat "$T/out")"
-grep -q "pveam download local alpine-3.23-default_20260101_amd64.tar.xz" "$LOG" || fail "the template lookup does not take the amd64 template: $(cat "$LOG")"
-grep -q -- "vztmpl/alpine-3.23-default_20260101_amd64.tar.xz" "$LOG" || fail "pct create does not use the amd64 template: $(cat "$LOG")"
+grep -q "pveam download local alpine-3.23-default_20261105_amd64.tar.xz" "$LOG" || fail "the template lookup does not take the amd64 template: $(cat "$LOG")"
+grep -q -- "vztmpl/alpine-3.23-default_20261105_amd64.tar.xz" "$LOG" || fail "pct create does not use the amd64 template: $(cat "$LOG")"
 if grep -q "arm64" "$LOG"; then fail "an arm64 template was chosen: $(cat "$LOG")"; fi
 echo "ok: the template lookup takes amd64 only"
 
