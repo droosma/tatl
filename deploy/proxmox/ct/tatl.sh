@@ -659,11 +659,13 @@ build_container() {
     pve pct create "$CTID" "$var_template_storage:vztmpl/$TEMPLATE" \
         --hostname "$var_hostname" --cores "$var_cpu" --memory "$var_ram" --swap "$var_swap" \
         --rootfs "$var_storage:$var_disk" --net0 "$net" --unprivileged "$var_unprivileged" --features nesting=0 \
-        --ostype alpine --onboot 1 --timezone host --tags "$var_tags"
-    pve pct start "$CTID"
+        --ostype alpine --onboot 1 --timezone host --tags "$var_tags" \
+        || die "cannot create LXC $CTID (see above). Look with 'pct config $CTID'; if it shows the half-made container of this run, remove it with 'pct destroy $CTID'"
+    pve pct start "$CTID" \
+        || die "cannot start LXC $CTID (see above). Look with 'pct start $CTID --debug', or remove it with 'pct destroy $CTID'"
     msg "Waiting for the network"
     for i in $(seq 1 30); do
-        if pve pct exec "$CTID" -- sh -c 'nslookup dl-cdn.alpinelinux.org >/dev/null 2>&1'; then break; fi
+        if pve pct exec "$CTID" -- sh -c 'nslookup dl-cdn.alpinelinux.org >/dev/null 2>&1' </dev/null; then break; fi
         [ "$i" = 30 ] && die "LXC $CTID has no network: look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
         sleep 2
     done
@@ -690,17 +692,19 @@ install_in_container() {
     if [ "$SKIP_PROVENANCE" = 1 ] && ! grep -q -- '--skip-provenance' "$WORK/tatl-install.sh"; then
         skip=0
     fi
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir"
+    # Every pct exec reads /dev/null: it would else hand the terminal to the container, and a script in it
+    # would ask questions there, also with --yes.
+    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" </dev/null
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700
     pve pct push "$CTID" "$WORK/tatl-install.sh" "$dir/tatl-install.sh" --perms 0700
     pve pct push "$CTID" "$WORK/answers" "$dir/answers" --perms 0600
     push_tarball "$dir"
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
     if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
-        sh "$dir" "$(basename "$TARBALL")" "$skip"; then
+        sh "$dir" "$(basename "$TARBALL")" "$skip" </dev/null; then
         die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
-    pve pct exec "$CTID" -- /usr/local/bin/tatl-status
+    pve pct exec "$CTID" -- /usr/local/bin/tatl-status </dev/null
 }
 
 # --- The update ---
@@ -915,7 +919,7 @@ safe_update() {
     trap 'on_signal INT' INT
     trap 'on_signal TERM' TERM
     UPDATE_PUSHED="$dir"
-    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" || abort_update "cannot create $dir in LXC $CTID: no update"
+    pve pct exec "$CTID" -- mkdir -p -m 0700 "$dir" </dev/null || abort_update "cannot create $dir in LXC $CTID: no update"
     push_tarball "$dir" || abort_update "the push of the release into LXC $CTID failed: no update"
     pve pct push "$CTID" "$WORK/tatl.sh" "$dir/tatl.sh" --perms 0700 || abort_update "the push of the new tatl.sh into LXC $CTID failed: no update"
     msg "Waiting until $APP is quiet (up to 500 s)"
@@ -936,7 +940,7 @@ safe_update() {
     # must not remove files the release still reads.
     UPDATE_PUSHED=""
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
-    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE"; then
+    if ! pve pct exec "$CTID" -- sh -c 'dir="$1"; tgz="$2"; skip="$3"; if [ "$skip" = 1 ]; then bash "$dir/tatl.sh" release "$dir/$tgz" --skip-provenance; else bash "$dir/tatl.sh" release "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' sh "$dir" "$(basename "$TARBALL")" "$SKIP_PROVENANCE" </dev/null; then
         if [ -n "$UPDATE_SNAPSHOT" ]; then
             release_guidance "the release $new failed"
         fi
