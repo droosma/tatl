@@ -4,8 +4,9 @@ name: release
 # (the build provenance attestation, a Sigstore bundle). The LXC checks the tarball with cosign against the .sigstore.json
 # file (deploy/proxmox/install/tatl.sh): the certificate must name this workflow at refs/tags/v<version>. On a tag the
 # workflow runs that check on the signed tarball in an alpine:3.23 container before anything is published. A manual run
-# builds and attests the same files and uploads them as a workflow artifact. It publishes no release, and its attestation
-# names refs/heads/<branch>, so the LXC refuses it: manual runs skip the check here too.
+# builds and attests the same files, uploads them as a workflow artifact and publishes no release. On a branch its
+# attestation names refs/heads/<branch>, so the LXC refuses it. On a tag it names refs/tags/v<version>, which the LXC
+# accepts: the check that the tagged commit is on main therefore runs for every run on a tag.
 # Cut from the Squirrel workflow: the arm64 matrix entry and the release notes script.
 on:
   push:
@@ -31,10 +32,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # A tag on a commit that is not on main must not become a release. A manual run skips it: it
-      # publishes no release (the release job needs a push on a tag too).
+      # A tag on a commit that is not on main must not get a release or a provenance that the LXC accepts.
+      # This holds for a manual run on a tag too, because it signs the tarball for that tag.
       - name: Tag is a version on main
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -75,7 +76,7 @@ jobs:
           cp "$BUNDLE" "dist/tatl-$VERSION-linux-musl-x64.tar.gz.sigstore.json"
           ls -l dist
       # On a tag the signed tarball must pass the checks of tatl.sh (checksum, VERSION, provenance) in an Alpine
-      # container before anything is published. A manual run skips it: its certificate names refs/heads/<branch>.
+      # container before anything is published. A manual run skips it, because it publishes nothing.
       # The condition needs the event name too: github.ref_type is 'tag' for a manual run on a tag as well.
       - name: Check the signed tarball with tatl.sh
         if: github.event_name == 'push' && github.ref_type == 'tag'
