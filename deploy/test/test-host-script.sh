@@ -64,7 +64,18 @@ case "$(basename "$0") $1" in
             printf 'system         alpine-3.23-default_20260101_arm64.tar.xz               arm64\n'
         fi ;;
     "pvesh get") if [ "$2" = /cluster/nextid ]; then echo "${STUB_NEXTID:-9202}"; fi ;;
+    "pct create")
+        if [ -n "${STUB_CREATE_FAIL:-}" ]; then
+            echo "pct create: unable to create the container (stub)" >&2; exit 1
+        fi ;;
+    "pct start")
+        if [ -n "${STUB_START_FAIL:-}" ]; then
+            echo "pct start: startup for container failed (stub)" >&2; exit 1
+        fi ;;
     "pct exec")
+        # Real pct exec hands a terminal on its standard input into the container, where a script then asks
+        # questions. Record it: run_tty fails on any record.
+        if [ -t 0 ]; then echo "$*" >> "$LOG.tty"; fi
         # Real pct exec has PATH=/sbin:/bin:/usr/sbin:/usr/bin: a bare tatl-* command is not found (exit 127).
         if printf '%s\n' "$*" | grep -Eq '(^|[ ;"'"'"'])tatl-(status|update|rollback|backup)( |$)'; then
             echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
@@ -287,7 +298,8 @@ answers_file() {
 run_tty() {
     local answers="$1"
     shift
-    : > "$LOG"; : > "$CURL_LOG"; : > "$T/out"; rm -f "$LOG.answers"
+    : > "$LOG"; : > "$CURL_LOG"; : > "$T/out"; rm -f "$LOG.answers" "$LOG.tty"
+    local rc=0
     feed_answers "$answers" | env -i PATH="$PATH" LOG="$LOG" CURL_LOG="$CURL_LOG" \
         STUB_ROOT="$STUB_ROOT" STUB_RAW="$STUB_RAW" \
         STUB_TATL_CTS="${STUB_TATL_CTS:-}" STUB_PCT_LIST="${STUB_PCT_LIST:-}" STUB_TAGS="${STUB_TAGS:-}" \
@@ -295,9 +307,13 @@ run_tty() {
         STUB_WAITQUIET_FAIL="${STUB_WAITQUIET_FAIL:-}" STUB_RELEASE_FAIL="${STUB_RELEASE_FAIL:-}" \
         STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" STUB_PVESM_NOBACKUP="${STUB_PVESM_NOBACKUP:-}" \
         STUB_PVEAM_LIST="${STUB_PVEAM_LIST:-}" STUB_PVEAM_AVAILABLE="${STUB_PVEAM_AVAILABLE:-}" \
-        var_tags="${var_tags:-tatl}" \
-        script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1
+        var_tags="${var_tags:-tatl}" "${RUN_TTY_ENV[@]}" \
+        script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1 || rc=$?
+    [ ! -s "$LOG.tty" ] || fail "pct exec got the terminal as standard input: $(cat "$LOG.tty")"
+    return "$rc"
 }
+# Extra VAR=value words for the environment of run_tty.
+RUN_TTY_ENV=()
 
 # dry run
 var_ctid=9201 run --tarball "$tgz" --dry-run --yes || fail "dry run failed: $(cat "$T/out")"
@@ -491,6 +507,29 @@ grep -q "Container id \[9202\]" "$T/out" || fail "the container id question lack
 grep -q "Continue? \[y/N\]" "$T/out" || fail "no Continue question: $(cat "$T/out")"
 grep -q "warning: the allow-list is empty" "$T/out" || fail "no warning for an empty allow-list: $(cat "$T/out")"
 echo "ok: guided install with the defaults"
+
+# --yes on a terminal: no question, and no pct exec gets the terminal (#520)
+RUN_TTY_ENV=(var_ctid=9201 var_backup=no TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10)
+: > "$T/answers-none"
+run_tty "$T/answers-none" --tarball "$tgz" --yes || fail "--yes on a terminal failed: $(cat "$T/out")"
+RUN_TTY_ENV=()
+grep -q "Tatl is installed in LXC 9201" "$T/out" || fail "--yes on a terminal did not finish: $(cat "$T/out")"
+echo "ok: --yes on a terminal gives the container no terminal"
+
+# A failed pct create or pct start names how to look and how to remove the container
+rc=0
+STUB_CREATE_FAIL=1 var_ctid=9201 run --tarball "$tgz" --yes || rc=$?
+[ "$rc" != 0 ] || fail "a failed pct create exits 0"
+grep -q "pct config 9201" "$T/out" || fail "no look hint after a failed pct create: $(cat "$T/out")"
+grep -q "pct destroy 9201" "$T/out" || fail "no remove hint after a failed pct create: $(cat "$T/out")"
+grep -q "pct start" "$LOG" && fail "pct start ran after a failed pct create"
+rc=0
+STUB_START_FAIL=1 var_ctid=9201 run --tarball "$tgz" --yes || rc=$?
+[ "$rc" != 0 ] || fail "a failed pct start exits 0"
+grep -q "pct start 9201 --debug" "$T/out" || fail "no look hint after a failed pct start: $(cat "$T/out")"
+grep -q "pct destroy 9201" "$T/out" || fail "no remove hint after a failed pct start: $(cat "$T/out")"
+grep -q "pct exec" "$LOG" && fail "pct exec ran after a failed pct start"
+echo "ok: a failed create or start names the hints"
 
 # Answer n at "Continue?": exit 0 and no changing pct, pveam or pvesh call
 answers_file "$T/answers-no" \
