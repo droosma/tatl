@@ -160,20 +160,27 @@ it). `--update <ctid>` reads `pct status` first: a stopped container is named wi
 wrong id is told it does not exist, so neither is reported as a container that holds no Tatl. Then, in order:
 
 1. It waits up to 500 s until no recording, pipeline job or side request runs (`tatl-wait-quiet` in the
-   container, with a progress line). Still busy: it lists the recordings and exits 1, change nothing.
+   container, with a progress line). A target release published before `tatl-wait-quiet` has no `wait-quiet`
+   command: the host script then runs the same psql query in the container itself. Still busy: it lists the
+   recordings and exits 1, change nothing. A quiet check that fails as a command, not as a busy container,
+   stops the update with its own message.
 2. It runs `tatl-backup`, then checks again that it is quiet.
 3. It makes a snapshot `tatl_<yyyymmddHHMMSS>`. A storage that cannot do it only gets a warning: the update goes
    on, the database backup exists.
 4. It runs the `release` command of the new `tatl.sh`. It switches back when the new release is not healthy.
 5. Healthy: it deletes the snapshot and prints the release and `tatl-rollback`. Failed: it keeps the snapshot and
-   prints `pct rollback <ctid> <snap> && pct start <ctid>` (a rollback leaves the container stopped), with the
-   warning that it also removes everything recorded after the snapshot.
+   says the release failed. The release command can fail before it changes anything (the checksum, the version and
+   the provenance checks) and it switches back by itself when the new release is not healthy, so check the state
+   with `pct exec <ctid> -- /usr/local/bin/tatl-status` first, and roll back only when the container is still
+   broken: `pct rollback <ctid> <snap> && pct start <ctid>` (a rollback leaves the container stopped and removes
+   everything recorded after the snapshot).
 
 The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations. The quiet check reads the database tables (the three tables and states of
-`tatl-wait-quiet` in `install/tatl.sh`), so change it when those tables change.
+`tatl-wait-quiet` in `install/tatl.sh`), so change it when those tables change; the host script holds the same
+query for a target release without `wait-quiet`.
 
 ### Release signatures
 
