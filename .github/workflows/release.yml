@@ -31,9 +31,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # A tag on a commit that is not on main must not become a release.
+      # A tag on a commit that is not on main must not become a release. A manual run skips it: it
+      # publishes no release (the release job needs a push on a tag too).
       - name: Tag is a version on main
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -75,8 +76,9 @@ jobs:
           ls -l dist
       # On a tag the signed tarball must pass the checks of tatl.sh (checksum, VERSION, provenance) in an Alpine
       # container before anything is published. A manual run skips it: its certificate names refs/heads/<branch>.
+      # The condition needs the event name too: github.ref_type is 'tag' for a manual run on a tag as well.
       - name: Check the signed tarball with tatl.sh
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -96,7 +98,9 @@ jobs:
 
   release:
     name: GitHub release
-    if: github.ref_type == 'tag'
+    # A manual run on a tag publishes no release: the event name is part of the condition, because
+    # github.ref_type is 'tag' for a manual run on a tag as well.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
     permissions:

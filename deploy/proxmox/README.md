@@ -86,7 +86,7 @@ var_ctid=9201 TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10 \
 The script does these steps:
 
 1. It gets the release: it downloads the tarball, its `.sha256` and its `.sigstore.json` of the newest release (or of `--version <tag>`) into its temporary folder.
-2. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created. It requires `<tarball>.sigstore.json` next to the tarball: `--skip-provenance` is the only way past it. Releases up to v0.2.2 carry no bundle: a download needs a tag from v0.2.3 on, an older release installs from a local tarball with `--skip-provenance` (see Offline install and update).
+2. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created. It requires `<tarball>.sigstore.json` next to the tarball: `--skip-provenance` is the only way past it. Releases up to v0.2.2 carry no bundle: with `--skip-provenance` the download goes on without it (their install script has no check to skip, so the host runs it without the flag); an older release also installs from a local tarball with `--skip-provenance` (see Offline install and update).
 3. With a terminal it asks the questions (see Questions below); an environment variable skips its question, but its value is checked too. It refuses a `var_ctid` that is in use (container or VM). Without a terminal it needs `--yes` and the required variables.
 4. It shows a summary and asks `Continue? [y/N]`. Before a yes, no `pveam`, `pct` or `pvesh` command changes anything. Answering `n` ends the script without a change.
 5. It creates and starts the LXC, tagged `tatl`.
@@ -170,7 +170,8 @@ scp tatl-0.2.3-linux-musl-x64.tar.gz* root@<proxmox host>:/root/
 You need the tarball and its `.sha256`; releases from v0.2.3 on also carry the `.sigstore.json`.
 Releases up to v0.2.2 carry no `.sigstore.json`: add `--skip-provenance` to the commands below for
 those (the host script then allows the missing bundle, and the container skips only its build
-provenance check). With `--tarball` the host script takes the two install scripts out of the
+provenance check; an install script from before the check does not know the flag, and the host
+script runs it without it). With `--tarball` the host script takes the two install scripts out of the
 tarball.
 
 The host script itself must sit on the host. Take it out of the same tarball and copy it too:
@@ -206,9 +207,10 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy
 ```
 
 The pasted form runs the script from `main` every time; it never saves `tatl.sh` on the host. A
-download names a release tag: releases up to v0.2.2 carry no `.sigstore.json`, so a download needs
-a tag from v0.2.3 on. An older release updates from a local tarball with `--tarball` and
-`--skip-provenance` (see Offline install and update above).
+download names a release tag: releases up to v0.2.2 carry no `.sigstore.json`, and with
+`--skip-provenance` they install. They cannot be an update target, though: the update stops with
+"too old" for a release whose container script has no `wait-quiet` command, which is every release up
+to v0.2.2.
 
 Without `--update` and with a terminal, the script finds the running containers with the tag `tatl` that hold
 Tatl and offers to update one (the default), to install a new one or to cancel; a stopped container with the tag
@@ -249,10 +251,11 @@ Before anything in a tarball runs, the container checks it with `cosign` against
 release workflow of this repository at `refs/tags/v<version>`, from the GitHub Actions issuer. A tarball that this repository's
 workflow did not build does not install.
 
-`--skip-provenance` skips only this check and prints a warning: on the host script `tatl.sh` (with `--tarball`, the
-missing `.sigstore.json` is then allowed), and on `tatl.sh check`, `tatl.sh release`, `tatl-update` and
-`tatl-install.sh` in the container. Use it for a tarball you built and checked yourself (a test tarball) or for
-releases up to v0.2.2, which have no bundle:
+`--skip-provenance` skips only this check and prints a warning: on the host script `tatl.sh` (the
+missing `.sigstore.json` is then allowed, also for a downloaded release), and on `tatl.sh check`,
+`tatl.sh release`, `tatl-update` and `tatl-install.sh` in the container. An install script from before
+the check does not know the flag: the host script runs it without it. Use it for a tarball you built
+and checked yourself (a test tarball) or for releases up to v0.2.2, which have no bundle:
 
 ```bash
 pct exec <ctid> -- /usr/local/bin/tatl-update --from /root/tatl-0.2.2-linux-musl-x64.tar.gz --skip-provenance

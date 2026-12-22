@@ -19,8 +19,12 @@ for cmd in pct pveam pvesh; do
 echo "$(basename "$0") $*" >> "$LOG"
 case "$(basename "$0") $1" in
     "pct list")
-        # STUB_PCT_LIST replaces the whole list: the header and the rows, one line each.
-        if [ -n "${STUB_PCT_LIST:-}" ]; then printf '%b\n' "$STUB_PCT_LIST"; else printf 'VMID Status Name\n9100 running other\n'; fi ;;
+        # STUB_PCT_LIST replaces the whole list: the header and the rows, one line each. The default has
+        # the header and the row of a real 'pct list': the Lock column is there and empty for most rows.
+        if [ -n "${STUB_PCT_LIST:-}" ]; then printf '%b\n' "$STUB_PCT_LIST"; else
+            printf 'VMID       Status     Lock         Name\n'
+            printf '  9100       running          other\n'
+        fi ;;
     "pct config")
         # STUB_TAGS: lines "<ctid> <tags>" (comma or semicolon separated, the form 'pct config' prints),
         # the tags of those containers.
@@ -40,7 +44,25 @@ case "$(basename "$0") $1" in
         if [ "$1" = snapshot ] && [ -n "${STUB_SNAPSHOT_FAIL:-}" ]; then
             echo "pct snapshot: the storage does not support snapshots (stub)" >&2; exit 1
         fi ;;
-    "pveam list") echo "local:vztmpl/alpine-3.23-default_20260101_amd64.tar.xz" ;;
+    "pveam list")
+        # A real 'pveam list' prints a NAME SIZE header and one volume per line. STUB_PVEAM_LIST replaces
+        # the whole list (header and rows, one line each); a header-only value offers no local template.
+        if [ -n "${STUB_PVEAM_LIST:-}" ]; then printf '%b\n' "$STUB_PVEAM_LIST"; else
+            printf 'NAME                                                        SIZE\n'
+            printf 'local:vztmpl/alpine-3.23-default_20260101_amd64.tar.xz      4.4MB (4640768 bytes)\n'
+        fi ;;
+    "pveam available")
+        # A real 'pveam available' prints a section, a name and an architecture column; the name holds
+        # the architecture too. STUB_PVEAM_AVAILABLE replaces the whole list (header and rows, one line
+        # each). The default lists arm64 templates next to the amd64 ones: an arm64 name sorts after the
+        # amd64 one, so a lookup that takes the last line picks an ARM template (PVE 9.3.1).
+        if [ -n "${STUB_PVEAM_AVAILABLE:-}" ]; then printf '%b\n' "$STUB_PVEAM_AVAILABLE"; else
+            printf 'section        name                                                        arch\n'
+            printf 'system         alpine-3.24-default_20261105_amd64.tar.xz               amd64\n'
+            printf 'system         alpine-3.24-default_20261105_arm64.tar.xz               arm64\n'
+            printf 'system         alpine-3.23-default_20260101_amd64.tar.xz               amd64\n'
+            printf 'system         alpine-3.23-default_20260101_arm64.tar.xz               arm64\n'
+        fi ;;
     "pvesh get") if [ "$2" = /cluster/nextid ]; then echo "${STUB_NEXTID:-9202}"; fi ;;
     "pct exec")
         # Real pct exec has PATH=/sbin:/bin:/usr/sbin:/usr/bin: a bare tatl-* command is not found (exit 127).
@@ -48,6 +70,12 @@ case "$(basename "$0") $1" in
             echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
         fi
         case "$*" in
+            *"mkdir -p -m 0700 /root/tatl-update"*)
+                # STUB_MKDIR_GATE holds the mkdir of the update folder, so a test can send a signal
+                # during it.
+                if [ -n "${STUB_MKDIR_GATE:-}" ]; then
+                    while [ -e "$STUB_MKDIR_GATE" ]; do sleep 0.1; done
+                fi ;;
             *"test -L /opt/tatl/current"*)
                 # The real pct exec forwards its standard input into the container: read it here, so a
                 # caller in a while-read loop without </dev/null loses the rows that are left. Not on a
@@ -91,11 +119,15 @@ esac
 exit 0
 S
 done
-# Stub qm: the id 9300 belongs to a VM, so a container id equal to it is in use.
+# Stub qm: the id 9300 belongs to a VM, so a container id equal to it is in use. The list has the header
+# and the row of a real 'qm list'.
 cat > "$T/bin/qm" <<'S'
 #!/usr/bin/env bash
 echo "qm $*" >> "$LOG"
-if [ "$1" = list ]; then printf 'VMID Name Status\n9300 running vm-one\n'; fi
+if [ "$1" = list ]; then
+    printf 'VMID NAME STATUS MEM(MiB) BOOTDISK(GiB) PID\n'
+    printf ' 9300 vm-one running     512      0.50 12345\n'
+fi
 exit 0
 S
 # Stub pvesm: sizes in KiB, the unit the real 'pvesm status' prints. The normal case prints the exact
@@ -116,8 +148,13 @@ case "$*" in
             printf 'local-lvm     lvmthin     active       354275328       129948190       224327137   36.68%%\n'
         fi ;;
     *backup*)
-        printf 'Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %%\n'
-        printf 'backup-nas     nfs     active       1073741824       107374183       966367641   10.00%%\n' ;;
+        # STUB_PVESM_NOBACKUP prints the header without a row: no storage has backup content.
+        if [ -n "${STUB_PVESM_NOBACKUP:-}" ]; then
+            printf 'Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %%\n'
+        else
+            printf 'Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %%\n'
+            printf 'backup-nas     nfs     active       1073741824       107374183       966367641   10.00%%\n'
+        fi ;;
 esac
 exit 0
 S
@@ -186,7 +223,8 @@ make_release 0.2.0
 make_release 0.3.0
 
 # A release published before the wait-quiet command: its container script has no wait-quiet branch, as the
-# releases of this repository before the command. The host script must then run the quiet query itself.
+# releases of this repository before the command. The host update must stop with "too old" before it
+# writes anything in the container.
 make_old_release() {
     local v="$1" dir stage
     dir="$STUB_ROOT/v$v"; stage="$T/rel/stage-$v"
@@ -238,17 +276,20 @@ answers_file() {
     printf '%b\n' "$@" > "$file"
 }
 # Runs the script in a pseudo terminal with a clean environment, so every question is asked, and feeds it
-# the answers from the file. The whole session lands in $T/out, with the secret input hidden.
+# the answers from the file. The whole session lands in $T/out, with the secret input hidden. $T/out is
+# cleared before the pipeline starts: feed_answers matches the prompts of the run, not of the run before.
 run_tty() {
     local answers="$1"
     shift
-    : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"
+    : > "$LOG"; : > "$CURL_LOG"; : > "$T/out"; rm -f "$LOG.answers"
     feed_answers "$answers" | env -i PATH="$PATH" LOG="$LOG" CURL_LOG="$CURL_LOG" \
         STUB_ROOT="$STUB_ROOT" STUB_RAW="$STUB_RAW" \
         STUB_TATL_CTS="${STUB_TATL_CTS:-}" STUB_PCT_LIST="${STUB_PCT_LIST:-}" STUB_TAGS="${STUB_TAGS:-}" \
         STUB_CURRENT_VERSION="${STUB_CURRENT_VERSION:-}" STUB_LATEST_TAG="${STUB_LATEST_TAG:-}" \
         STUB_WAITQUIET_FAIL="${STUB_WAITQUIET_FAIL:-}" STUB_RELEASE_FAIL="${STUB_RELEASE_FAIL:-}" \
-        STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" \
+        STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" STUB_PVESM_NOBACKUP="${STUB_PVESM_NOBACKUP:-}" \
+        STUB_PVEAM_LIST="${STUB_PVEAM_LIST:-}" STUB_PVEAM_AVAILABLE="${STUB_PVEAM_AVAILABLE:-}" \
+        var_tags="${var_tags:-tatl}" \
         script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1
 }
 
@@ -330,6 +371,20 @@ grep -q "releases/latest" "$CURL_LOG" && fail "--version still looked up the new
 grep -q "raw.githubusercontent.com/droosma/tatl/v0.3.0/deploy/proxmox/install/tatl.sh" "$CURL_LOG" || fail "the scripts do not come from v0.3.0"
 echo "ok: --version download"
 
+# A cut-off download of the pasted script runs no host command: bash -c parses the text line by line, so
+# a truncation stops with a syntax error or runs the top lines only (the assignments, the temp folder and
+# the function definitions). Every changing call sits in a function that the last line calls.
+start_line="$(grep -n '^start' "$script" | tail -n 1 | cut -d: -f1)"
+for frac in 1 2; do
+    cut_at=$(( start_line * frac / 3 ))
+    head -n "$cut_at" "$script" > "$T/trunc.sh"
+    : > "$LOG"; : > "$CURL_LOG"
+    bash -c "$(cat "$T/trunc.sh")" -- --yes > "$T/out" 2>&1 < /dev/null || true
+    [ ! -s "$LOG" ] || fail "a truncated script ran a stub call: $(cat "$LOG")"
+    [ ! -s "$CURL_LOG" ] || fail "a truncated script downloaded: $(cat "$CURL_LOG")"
+done
+echo "ok: a truncated script runs no host command"
+
 # a downloaded file with a wrong checksum
 make_release 0.4.0
 echo "0000000000000000000000000000000000000000000000000000000000000000  tatl-0.4.0-linux-musl-x64.tar.gz" > "$STUB_ROOT/v0.4.0/tatl-0.4.0-linux-musl-x64.tar.gz.sha256"
@@ -344,6 +399,13 @@ rm "$STUB_ROOT/v0.5.0/tatl-0.5.0-linux-musl-x64.tar.gz.sigstore.json"
 STUB_LATEST_TAG=v0.5.0 var_ctid=9201 run_pipe --yes && fail "a release without .sigstore.json was accepted"
 grep -q "sigstore.json" "$T/out" || fail "the message does not name .sigstore.json: $(cat "$T/out")"
 grep -q "pct create" "$LOG" && fail "pct create ran without the provenance bundle"
+# The same release with --skip-provenance: the download goes on without the bundle, and the container
+# runs the current install script with the flag.
+STUB_LATEST_TAG=v0.5.0 var_ctid=9201 run_pipe --yes --skip-provenance || fail "a release without the bundle with --skip-provenance was refused: $(cat "$T/out")"
+grep -q "installing without the build provenance check" "$T/out" || fail "no warning for the missing bundle: $(cat "$T/out")"
+grep -qE "tatl-0\.5\.0-linux-musl-x64\.tar\.gz 1$" "$LOG" || fail "the container command lacks --skip-provenance: $(tail -n 2 "$LOG")"
+grep -q "sigstore.json /root/tatl-setup/" "$LOG" && fail "a bundle was pushed although the release has none"
+grep -q -- "tatl-install.sh\" --answers" "$LOG" || fail "the installer did not run"
 echo "ok: missing .sigstore.json refused"
 
 # --update without --tarball: the new tatl.sh and its release command
@@ -369,9 +431,24 @@ cp "$tgz" "$T/rel/nosig.tar.gz"
 var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --yes && fail "--tarball without .sigstore.json was accepted"
 grep -q -- "--skip-provenance" "$T/out" || fail "the message does not name --skip-provenance: $(cat "$T/out")"
 grep -q "pct create" "$LOG" && fail "pct create ran without the provenance bundle"
-var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --skip-provenance --dry-run --yes || fail "--skip-provenance was refused"
-grep -qF -- "--skip-provenance" "$T/out" || fail "the container command lacks --skip-provenance"
+# --skip-provenance reaches the container command as its last argument: 1 with the flag, 0 without. A
+# check on the command text alone always matches: the sh -c text holds the literal flag.
+var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --skip-provenance --yes || fail "--skip-provenance was refused"
+grep -qE "nosig\.tar\.gz 1$" "$LOG" || fail "the container command lacks --skip-provenance as its last argument: $(tail -n 2 "$LOG")"
+var_ctid=9201 run --tarball "$tgz" --yes || fail "the install without the flag failed"
+grep -qE "tatl-0\.1\.0-linux-musl-x64\.tar\.gz 0$" "$LOG" || fail "the container command runs with --skip-provenance without the flag: $(tail -n 2 "$LOG")"
 echo "ok: --tarball provenance bundle"
+
+# A tarball from before the build provenance check: its install script knows no --skip-provenance flag.
+# The host runs it without the flag, because there is no check to skip.
+rm -rf "$T/rel/oldstage"; mkdir -p "$T/rel/oldstage"
+tar -xzf "$tgz" -C "$T/rel/oldstage"
+printf '#!/usr/bin/env bash\necho "usage: tatl-install.sh [--from <tarball>] [--answers <file>]" >&2\nexit 1\n' > "$T/rel/oldstage/deploy/proxmox/install/tatl-install.sh"
+tar -C "$T/rel/oldstage" -czf "$T/rel/old.tar.gz" VERSION deploy
+(cd "$T/rel" && sha256sum old.tar.gz > old.tar.gz.sha256)
+var_ctid=9201 run --tarball "$T/rel/old.tar.gz" --skip-provenance --yes || fail "an install script without the flag was refused: $(cat "$T/out")"
+grep -qE "old\.tar\.gz 0$" "$LOG" || fail "the host passes --skip-provenance to a script that does not know it: $(tail -n 2 "$LOG")"
+echo "ok: a container script without the flag runs without it"
 
 # backup
 var_backup=yes var_backup_storage=backup-nas var_ctid=9201 run --tarball "$tgz" --yes || fail "install with backup failed"
@@ -463,6 +540,36 @@ grep -q -- "--storage backup-nas" "$LOG" || fail "the backup job lacks the stora
 grep -q "backup:        daily at 03:00 to storage backup-nas" "$T/out" || fail "the summary lacks the backup: $(cat "$T/out")"
 echo "ok: guided backup job"
 
+# Yes at the backup job but no backup storage: the reason prints and the install goes on without a job,
+# instead of ending the guided install and losing every answer.
+STUB_PVESM_NOBACKUP=1
+answers_file "$T/answers-nobackup" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\ty' 'Continue? [y/N]\ty'
+run_tty "$T/answers-nobackup" --tarball "$tgz" || fail "guided install without a backup storage failed: $(cat "$T/out")"
+grep -q "no storage with 'backup' content" "$T/out" || fail "the reason for the missing backup storage is not shown: $(cat "$T/out")"
+grep -q "the install goes on without a backup job" "$T/out" || fail "the message does not say the install goes on: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "the install did not go on: $(cat "$LOG")"
+if grep -q "pvesh create /cluster/backup" "$LOG"; then fail "a backup job was created without a storage: $(cat "$LOG")"; fi
+grep -q "backup:        no" "$T/out" || fail "the summary does not say the backup is off: $(cat "$T/out")"
+STUB_PVESM_NOBACKUP=
+echo "ok: a missing backup storage ends the job, not the install"
+
+# The template lookups take amd64 names only: 'pveam available' lists arm64 templates too, and an arm64
+# name sorts after the amd64 one (the PVE 9.3.1 list).
+STUB_PVEAM_LIST='NAME                                                        SIZE' var_ctid=9201 run --tarball "$tgz" --yes || fail "the amd64 template install failed: $(cat "$T/out")"
+grep -q "pveam download local alpine-3.23-default_20260101_amd64.tar.xz" "$LOG" || fail "the template lookup does not take the amd64 template: $(cat "$LOG")"
+grep -q -- "vztmpl/alpine-3.23-default_20260101_amd64.tar.xz" "$LOG" || fail "pct create does not use the amd64 template: $(cat "$LOG")"
+if grep -q "arm64" "$LOG"; then fail "an arm64 template was chosen: $(cat "$LOG")"; fi
+echo "ok: the template lookup takes amd64 only"
+
+# No Alpine $var_version template: the fallback takes the newest amd64 template, not the arm64 one.
+var_version=9.99 STUB_PVEAM_LIST='NAME                                                        SIZE' var_ctid=9201 run --tarball "$tgz" --yes || fail "the fallback template install failed: $(cat "$T/out")"
+grep -q "no Alpine 9.99 template, using alpine-3.24-default_20261105_amd64.tar.xz" "$T/out" || fail "the fallback does not warn and name the amd64 template: $(cat "$T/out")"
+grep -q "pveam download local alpine-3.24-default_20261105_amd64.tar.xz" "$LOG" || fail "the fallback does not take the newest amd64 template: $(cat "$LOG")"
+echo "ok: the template fallback takes amd64 only"
+
 # A bad answer to the backup question is asked again with the reason, and the install goes on
 answers_file "$T/answers-badbackup" \
     'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
@@ -475,11 +582,18 @@ echo "ok: a bad backup answer is asked again"
 
 # Numbers beyond the integer range are refused with the range, not with a shell error
 var_ctid=99999999999999999999 run --tarball "$tgz" --yes && fail "a container id beyond the range was accepted"
-grep -q "out of range 100-2147483647" "$T/out" || fail "the message does not name the id range: $(cat "$T/out")"
+grep -q "out of range 100-999999999" "$T/out" || fail "the message does not name the id range: $(cat "$T/out")"
+# Proxmox VE accepts ids up to 999999999: a ten-digit id is out of range although it fits in an integer.
+var_ctid=1234567890 run --tarball "$tgz" --yes && fail "a ten-digit container id was accepted"
+grep -q "the container id 1234567890 is out of range 100-999999999" "$T/out" || fail "the message does not refuse the ten-digit id: $(cat "$T/out")"
 TATL_PORT=99999999999999999999 var_ctid=9201 run --tarball "$tgz" --yes && fail "a port beyond the range was accepted"
 grep -q "out of range 1-65535" "$T/out" || fail "the message does not name the port range: $(cat "$T/out")"
 var_net='192.168.1.50/99999999999999999999' var_gateway=192.168.1.1 var_ctid=9201 run --tarball "$tgz" --yes && fail "a prefix beyond the range was accepted"
 grep -q "prefix in '192.168.1.50/99999999999999999999' is out of range 0-32" "$T/out" || fail "the message does not name the prefix range: $(cat "$T/out")"
+# An address with two slashes: the whole value is matched before it is split, so the middle part is not
+# ignored.
+var_net='192.168.1.50/24/24' var_gateway=192.168.1.1 var_ctid=9201 run --tarball "$tgz" --yes && fail "an address with two slashes was accepted"
+grep -q "'192.168.1.50/24/24' is not dhcp or an address" "$T/out" || fail "the message does not refuse the second slash: $(cat "$T/out")"
 # An IPv4 address with a trailing dot is refused: read -ra would drop the empty field and see four octets
 TATL_NGINX_IP='192.168.1.10.' var_ctid=9201 run --tarball "$tgz" --yes && fail "an IPv4 address with a trailing dot was accepted"
 grep -q "'192.168.1.10.' is not an IPv4 address" "$T/out" || fail "the message does not refuse the trailing dot: $(cat "$T/out")"
@@ -651,11 +765,14 @@ echo "ok: an already current release exits 0"
 #    container with a second tag is still offered for update, and a stopped one is still named.
 STUB_TAGS='9101 prod;tatl
 9102 tatl;legacy'
+# A second var_tags value: the message for a stopped container names the fixed tag tatl, not $var_tags.
+var_tags=legacy
 answers_file "$T/answers-update-semicolons" 'What now?\t3'
 run_tty "$T/answers-update-semicolons" || fail "the guided update with semicolon tags failed: $(cat "$T/out")"
 grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the container with the second tag is not offered for update: $(cat "$T/out")"
 grep -q "9102 (tatl-old) is stopped and tagged tatl: start it with 'pct start 9102' to update it" "$T/out" || fail "the stopped container with the second tag is not named: $(cat "$T/out")"
 grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
+var_tags=
 echo "ok: semicolon tags are split"
 
 # 8. A target release published before the wait-quiet command: the update stops before it writes
@@ -692,6 +809,28 @@ for sig in INT TERM; do
     grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran after SIG$sig"
 done
 echo "ok: INT and TERM during the quiet wait remove the pushed files"
+
+# 11b. An interrupt during the mkdir of the update folder: the message must not say 'during the release
+#      step', because no release started. UPDATE_PUSHED is set before the mkdir for this.
+for sig in INT TERM; do
+    : > "$LOG"; : > "$CURL_LOG"
+    gate="$T/gate-mkdir-$sig"; : > "$gate"
+    set -m
+    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.0.9 STUB_MKDIR_GATE="$gate" \
+        bash "$script" --update 9101 --tarball "$tgz" > "$T/out" 2>&1 < /dev/null &
+    update_pid=$!
+    set +m
+    for _ in $(seq 1 200); do grep -q "mkdir -p -m 0700 /root/tatl-update" "$LOG" 2>/dev/null && break; sleep 0.1; done
+    grep -q "mkdir -p -m 0700 /root/tatl-update" "$LOG" || fail "the update did not reach the mkdir"
+    kill -"$sig" "$update_pid"
+    rm -f "$gate"
+    if wait "$update_pid"; then fail "the update went on after SIG$sig during the mkdir"; fi
+    grep -q "interrupted by SIG$sig" "$T/out" || fail "no message for SIG$sig: $(cat "$T/out")"
+    if grep -q "during the release step" "$T/out"; then fail "the message says 'during the release step' although no release started: $(cat "$T/out")"; fi
+    grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the update folder stays after SIG$sig: $(cat "$LOG")"
+    grep -q "tatl.sh wait-quiet" "$LOG" && fail "the quiet wait ran after SIG$sig during the mkdir"
+done
+echo "ok: an interrupt during the mkdir does not claim the release step"
 
 # 12. INT and TERM during the release step: the message names the kept snapshot and prints the same
 #     guidance as the failed-release path, and the snapshot stays (no delsnapshot).
