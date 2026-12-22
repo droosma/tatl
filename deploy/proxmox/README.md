@@ -320,6 +320,56 @@ Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported as the
 | Worker heartbeat in the health wait | Tatl waits for `/health` and for the worker service to run |
 | `squirrel-onlink6.sh` (reject worker output to on-link IPv6 prefixes) | Ported as `tatl-onlink6.sh`. The worker start runs it and rejects the worker user's traffic to every on-link IPv6 prefix. Restart `tatl-worker` after the router announces a new prefix |
 
+## Voice trial
+
+`tatl-voice-trial` (#502) reads one tenant's recordings that have named speakers and prints how well a voice model
+recognizes those names. It opens the files read-only, writes nothing in the data folder, and keeps the embeddings in
+memory only. The report holds counts and percentages, without names or recording ids. It runs on an x86_64 container.
+
+**1. Publish** on a PC with Docker, from the root of this repository:
+
+```bash
+docker build --platform linux/amd64 -f tools/Tatl.VoiceTrial/Dockerfile --output /tmp/voice-trial .
+scp /tmp/voice-trial/tatl-voice-trial root@<proxmox host>:/root/
+```
+
+The result is one self-contained file for `linux-musl-x64`. The build compiles the sherpa-onnx C API from source,
+because the libraries in the NuGet package are built for glibc and do not run on Alpine. It takes a few minutes.
+A PC that is not x86_64 needs Docker's amd64 emulation for this.
+
+**2. Download the model** on the Proxmox host (about 26 MB, sherpa-onnx release `speaker-recongition-models`; the
+typo is in the release name):
+
+```bash
+curl -fLo /root/wespeaker_en_voxceleb_resnet34.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx
+```
+
+**3. Copy and run** on the Proxmox host. Set the container id and your GitHub numeric id first:
+
+```bash
+CTID=<ctid>
+GITHUB_ID=<numeric id>
+pct exec $CTID -- mkdir -p /root/voice-trial
+pct push $CTID /root/tatl-voice-trial /root/voice-trial/tatl-voice-trial --perms 0755
+pct push $CTID /root/wespeaker_en_voxceleb_resnet34.onnx /root/voice-trial/wespeaker_en_voxceleb_resnet34.onnx
+pct exec $CTID -- apk add --virtual .voice-trial onnxruntime
+pct exec $CTID -- env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/root/voice-trial/extract /root/voice-trial/tatl-voice-trial \
+    --tenant-dir /var/lib/tatl/data/github/$GITHUB_ID --model /root/voice-trial/wespeaker_en_voxceleb_resnet34.onnx
+```
+
+Add `--max-recordings 5` for a short first run. The command uses all CPU cores of the container, so run it when no
+recording is in progress. `/var/lib/tatl/data` is the default `Storage__DataRoot`; `/etc/tatl/tatl.env` has yours.
+
+**4. Delete** the tool, the model and the package afterwards:
+
+```bash
+pct exec $CTID -- rm -rf /root/voice-trial
+pct exec $CTID -- apk del .voice-trial
+rm /root/tatl-voice-trial /root/wespeaker_en_voxceleb_resnet34.onnx
+```
+
+On the PC: `rm -rf /tmp/voice-trial`.
+
 ## nginx and Cloudflare
 
 nginx (TLS with Let's Encrypt):

@@ -66,7 +66,7 @@ public static class AudioClips
     }
 
     /// <summary>The data chunk position and length. Same size rule as <see cref="TranscriptFormatter.WavDuration"/>. Throws when the format is not 16 kHz mono 16-bit PCM.</summary>
-    private static (long Start, long Length) FindData(Stream wav)
+    public static (long Start, long Length) FindData(Stream wav)
     {
         wav.Position = 0;
         var header = new byte[12];
