@@ -276,7 +276,9 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
         if (state is null) return PartOutcome.NotFound;
         if (!PartStates.Contains(state)) return PartOutcome.WrongState;
         var parts = await db.RecordingParts.Where(p => p.RecordingId == id).ToListAsync(ct);
-        if (parts.Count == 0 || !parts.Select(p => p.Number).Order().SequenceEqual(numbers.Order())) return PartOutcome.Mismatch;
+        if (parts.Count == 0) return numbers is [1] ? PartOutcome.Ok : PartOutcome.Mismatch;
+        if (numbers.Distinct().Count() != numbers.Count || numbers.Except(parts.Select(p => p.Number)).Any() || parts.Any(p => p.Uploaded && !numbers.Contains(p.Number))) return PartOutcome.Mismatch;
+        db.RecordingParts.RemoveRange(parts.Where(p => !numbers.Contains(p.Number)));
         foreach (var p in parts) p.Position = numbers.ToList().IndexOf(p.Number) + 1;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

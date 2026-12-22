@@ -697,6 +697,22 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         Assert.Equal(0, await NewDb().RecordingParts.CountAsync());
     }
 
+    [Fact]
+    public async Task Part_order_drops_an_unfinished_part_that_it_leaves_out_so_the_recording_can_queue()
+    {
+        await Migrate();
+        var r = await AddAwaiting(DateTimeOffset.UtcNow);
+        var repo = new PostgresRecordingRepository(NewDb());
+        Assert.Equal(PartOutcome.Ok, await repo.SetPartOrder(One, r.Id, [1], default)); // every other file was removed before it began
+        await repo.AddPart(One, r.Id, 2, "b.m4a", "audio/mp4", 5, default);
+        await repo.AddPart(One, r.Id, 3, "c.m4a", "audio/mp4", 5, default);
+        await repo.CompletePart(One, r.Id, 3, default);
+        Assert.Equal(PartOutcome.Mismatch, await repo.SetPartOrder(One, r.Id, [1], default)); // a stored part stays
+        Assert.Equal(PartOutcome.Ok, await repo.SetPartOrder(One, r.Id, [3, 1], default));
+        Assert.Equal([3, 1], (await repo.Parts(One, r.Id, default)).Select(p => p.Number));
+        Assert.True(await repo.TryMarkQueuedForRetry(One, r.Id, default));
+    }
+
     private async Task<Recording> AddAwaiting(DateTimeOffset uploadedAt)
     {
         var r = new Recording(Guid.NewGuid(), One, "a.m4a", "audio/mp4", 1, uploadedAt, null, "t", [], [], "", RecordingState.AwaitingDetails, null, DetailsConfirmed: false);

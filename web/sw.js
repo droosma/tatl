@@ -45,6 +45,7 @@ export const SHELL_FILES = [
   '/css/bulk.css',
   '/lib/bulk-panel.js',
   '/lib/defer.js',
+  '/lib/discard.js',
   '/lib/claude-expiry.js',
   '/lib/date-groups.js',
   '/lib/index-boot.js',
@@ -191,18 +192,29 @@ async function share(request) {
   return Response.redirect(`/add.html?local=${ids.join(',')}`, 303);
 }
 
+// A page removed a file, or changed how it must upload: stop it.
+const stops = new Map(); // localId -> AbortController of the upload in flight
+channel.onmessage = ({ data }) => { if (data?.removed || data?.restart) stops.get(data.localId)?.abort(); };
+
 const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
 const api = recordingApi(json);
 const upload = ({ localId }) => withLock(localId, async () => {
+  const stop = new AbortController();
+  stops.set(localId, stop); // before the read, so no removal is missed
   const record = (await outbox.get(localId)) ?? {};
   const { file, uploadUrl } = record;
   if (!file) return null; // the page uploaded it meanwhile
   const metadata = await uploadMetadata(record, outbox);
   if (!metadata) return null; // a part waits for its lead
   const sent = await tusUpload({
-    file, endpoint: '/api/uploads', metadata, uploadUrl, onUrl: (url) => outbox.setUploadUrl(localId, url),
+    file, endpoint: '/api/uploads', metadata, uploadUrl, fetchFn: (url, init) => fetch(url, { ...init, signal: stop.signal }), onUrl: (url) => outbox.setUploadUrl(localId, url),
     onProgress: (done, total) => channel.postMessage({ localId, sent: done, total }),
-  }).catch((e) => { channel.postMessage({ localId, failed: true }); throw e; });
+  }).catch((e) => {
+    if (stop.signal.aborted) return null;
+    channel.postMessage({ localId, failed: true });
+    throw e;
+  });
+  if (!sent) return null;
   // Inside the lock: once it is free the page checks the file, and a file that is still there is uploaded twice.
   await outbox.markUploaded(localId, sent.recordingId);
   return sent;

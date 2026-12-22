@@ -1,5 +1,5 @@
 import * as outbox from '/lib/outbox.js';
-import { startSync } from '/lib/upload.js';
+import { startSync, stopUpload } from '/lib/upload.js';
 import { startReporter, appVersion } from '/lib/reporter.js';
 import { updateChecker } from '/lib/update-check.js';
 
@@ -51,6 +51,8 @@ if ('serviceWorker' in navigator) {
 
 /** Starts the outbox upload (on load and on "online"). Needs vendor/tus.min.js loaded first. */
 const channel = new BroadcastChannel('tatl-upload'); // every open page shows this progress in its upload bar
+// Another tab removed a file, or changed how it must upload: stop it here too.
+channel.onmessage = ({ data }) => { if (data?.removed || data?.restart) stopUpload(data.localId, !!data.restart); };
 export const sync = (onProgress, onError) => startSync({
   tus: window.tus, outbox,
   onProgress: (localId, sent, total) => { channel.postMessage({ localId, sent, total }); onProgress?.(localId, sent, total); },
