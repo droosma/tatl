@@ -1554,8 +1554,12 @@ test('work pane at 1280 px: Save stays on the list with the pane open and shows 
   await context.close();
 });
 
-for (const [name, failing, toast] of [['confirm', 'confirm', 'The start failed. Press Save again.'], ['PATCH', 'PATCH', 'Save failed.']]) {
-  test(`phone recording page: a failed ${name} after the upload is said, and the next Save wins over the kept details (#537)`, async () => {
+for (const [name, failing, toast, typed] of [
+  ['confirm', 'confirm', 'The start failed. Press Save again.', 'Newer title'],
+  ['PATCH', 'PATCH', 'Save failed.', 'Newer title'],
+  ['PATCH', 'PATCH', 'Save failed.', null], // Save again without retyping
+]) {
+  test(`phone recording page: a failed ${name} after the upload is said, and the next Save ${typed ? 'wins over' : 'sends'} the kept details (#537)`, async () => {
     const { context, page } = await signedIn({ ...PHONE, serviceWorkers: 'block' });
     let broken = true;
     await page.route('**/api/recordings/*/confirm', (route) => route.fulfill({ status: broken && failing === 'confirm' ? 500 : 202 }));
@@ -1571,12 +1575,14 @@ for (const [name, failing, toast] of [['confirm', 'confirm', 'The start failed. 
     await page.locator('#recStatus', { hasText: toast }).waitFor();
     const { recordingId, metadata } = await record();
     assert.deepEqual(metadata, { title: 'Kept title', confirmed: true });
+    assert.equal(await page.inputValue('#title'), 'Kept title');
     broken = false;
-    await save(page, 'Newer title');
+    if (typed) await save(page, typed);
+    else await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForURL(`${base}/`);
     await page.locator('#status', { hasText: 'Saved.' }).waitFor();
     assert.equal((await record()).metadata, null);
-    assert.equal(await page.evaluate(async (id) => (await (await fetch(`/api/recordings/${id}`)).json()).title, recordingId), 'Newer title');
+    assert.equal(await page.evaluate(async (id) => (await (await fetch(`/api/recordings/${id}`)).json()).title, recordingId), typed ?? 'Kept title');
     await context.close();
   });
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saveDetails, keepDetails, dropSent } from './recording-save.js';
+import { saveDetails, keepDetails, dropSent, withKept, pendingJoin, confirmJoin } from './recording-save.js';
 
 const save = async (state, { after = state, status = 200, confirmFails = false } = {}) => {
   const calls = [];
@@ -84,5 +84,28 @@ for (const [name, metadata, start, left] of [
     await dropSent('r1', start, store(records));
     assert.deepEqual(records.A.metadata, left);
     assert.deepEqual(records.B.metadata, { title: 'Other' });
+  });
+}
+
+test('the kept values show over the recording', async () => {
+  const records = { A: { recordingId: 'r1', metadata: { title: 'Kept', clearTypeId: true, order: [1, 2], confirmed: true } } };
+  const recording = { title: 'Server', typeId: 't1', tags: ['a'] };
+  assert.deepEqual(await withKept('r1', recording, store(records)), { title: 'Kept', typeId: null, tags: ['a'] });
+  assert.equal(await withKept('r2', recording, store(records)), recording);
+});
+
+for (const [name, metadata, order] of [['of the add sheet', { order: [2, 1], title: 'Old', confirmed: true }, [2, 1]], ['by part number', null, [1, 2]]]) {
+  test(`a join that still uploads is not confirmed early and keeps the order ${name}`, async () => {
+    const records = { L: { recordingId: 'r1', join: { lead: 'L', part: 1 }, metadata }, P: { join: { lead: 'L', part: 2 } } };
+    const calls = [];
+    const api = Object.fromEntries(['parts', 'patch', 'confirm'].map((n) => [n, async () => { calls.push(n); }]));
+    assert.equal(await confirmJoin(await pendingJoin('r1', store(records)), store(records), api), false);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(records.L.metadata, { order, confirmed: true });
+
+    records.P.recordingId = 'r1';
+    assert.equal(await confirmJoin(await pendingJoin('r1', store(records)), store(records), api), true);
+    assert.deepEqual(calls, ['parts', 'confirm']);
+    assert.equal(await pendingJoin('r1', store(records)), null);
   });
 }

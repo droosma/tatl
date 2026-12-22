@@ -1,4 +1,5 @@
 // Save on the recording page (#537): what goes to the server, or into the outbox while the file still uploads.
+import { sendJoin } from './sync.js';
 
 /** The states before Transcribe: Save confirms the details, so the recording does not wait for them. */
 const BEFORE_TRANSCRIBE = ['Uploaded', 'Queued', 'Converting', 'AwaitingDetails'];
@@ -46,4 +47,31 @@ export async function dropSent(recordingId, start, outbox) {
     const left = { ...(order && { order }), ...(confirmed && (order || start === 'failed') && { confirmed }) };
     await outbox.setMetadata(record.localId, Object.keys(left).length ? left : null);
   }
+}
+
+/** The recording with the values that are kept for it and not sent yet, so the form shows what the next Save sends. */
+export async function withKept(recordingId, recording, outbox) {
+  const kept = (await outbox.all()).find((r) => r.recordingId === recordingId && r.metadata)?.metadata;
+  if (!kept) return recording;
+  const { confirmed, order, clearTypeId, clearRecordedAt, ...values } = kept;
+  return { ...recording, ...values, ...(clearTypeId && { typeId: null }), ...(clearRecordedAt && { recordedAt: null }) };
+}
+
+/** The join of this recording that is not sent yet, as { lead, group } of outbox records, or null. */
+export async function pendingJoin(recordingId, outbox) {
+  const records = await outbox.all();
+  const lead = records.find((r) => r.recordingId === recordingId && r.join?.lead === r.localId);
+  if (!lead) return null;
+  const group = records.filter((r) => r.join?.lead === lead.localId);
+  return lead.metadata?.order || group.some((r) => !r.recordingId) ? { lead, group } : null;
+}
+
+/**
+ * The confirm of a join that is not sent: the server does not know every part yet, so it goes out with the order.
+ * Call it after the PATCH. Resolves to false while a part still uploads; sync.js then sends it later.
+ */
+export async function confirmJoin({ lead, group }, outbox, api) {
+  const order = lead.metadata?.order ?? group.map((r) => r.join.part).sort((a, b) => a - b);
+  await outbox.setMetadata(lead.localId, { order, confirmed: true });
+  return (await sendJoin(lead.localId, outbox, api)) !== null;
 }
