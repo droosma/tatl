@@ -18,8 +18,15 @@ proxy IP, app port, GitHub login, allowed users, backup job), Enter takes the de
 is asked again with the reason, and it shows a summary and asks `Continue? [y/N]` before it changes
 anything. An environment variable with the same name skips its question, but its value is checked
 too. Without a terminal the script needs `--yes` and the required variables, else it stops and names
-what is missing. Add `--dry-run` to either line to print every `pveam`, `pct` and `pvesh` command
-and run none. Prefix a line with `var_ctid=9201` to name the container, or with more `var_*` and
+what is missing. `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none. Flags go
+after `--`: the update line above already has it, the install line does not, so its dry-run form is:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --dry-run
+```
+
+Without the `--`, bash assigns `--dry-run` to `$0`, the script gets no arguments and starts a real
+guided install. Prefix a line with `var_ctid=9201` to name the container, or with more `var_*` and
 `TATL_*` variables to skip their questions (see Defaults and overrides).
 
 ## What to have ready
@@ -150,8 +157,10 @@ The answers go into the container in a file with mode 0600, by `pct push`. They 
 
 ## Offline install and update (`--tarball`)
 
-An offline install copies a release tarball to the host: the host downloads nothing. Get the release
-files on a PC, then copy them to the host:
+An offline install copies a release tarball to the host, so the host skips the release download. It
+still needs network access: the host downloads the Alpine template with `pveam`, and the container
+pulls the `apk` packages, the Claude Code apk repository and the pinned `cosign` binary. Get the
+release files on a PC, then copy them to the host:
 
 ```bash
 gh release download v0.2.3 --repo droosma/tatl --pattern 'tatl-0.2.3-linux-musl-x64.tar.gz*'
@@ -168,6 +177,7 @@ The host script itself must sit on the host. Take it out of the same tarball and
 
 ```bash
 tar -xzf tatl-0.2.3-linux-musl-x64.tar.gz deploy/proxmox/ct/tatl.sh
+scp deploy/proxmox/ct/tatl.sh root@<proxmox host>:/root/
 ```
 
 On the host, install, print the commands only, or update:
@@ -288,7 +298,7 @@ Tatl's scripts come from Squirrel's `deploy/`. These parts are not ported as the
 
 | Part | Reason |
 |---|---|
-| Download of a GitHub release (`jq`, token-less API calls) | Not cut, ported in another form: `ct/tatl.sh` downloads the newest release (or `--version <tag>`) when no `--tarball` is given. It follows `/releases/latest` with `curl -w '%{url_effective}'`: no API call, no `jq`, no token. The checksum and the provenance bundle still gate the download. `install/tatl.sh` installs the pinned `cosign` binary (the same pin as Squirrel) in the container for the provenance check, so the cosign part is ported too. In the container the network also brings the `apk` packages, the Claude Code apk repository (key checked by SHA-256) and the Alpine template (`pveam`) |
+| Download of a GitHub release (`jq`, token-less API calls) | Not cut, ported in another form: `ct/tatl.sh` downloads the newest release (or `--version <tag>`) when no `--tarball` is given. It follows `/releases/latest` with `curl -w '%{url_effective}'`: no API call, no `jq`, no token. The checksum and the provenance bundle still gate the download. `install/tatl.sh` installs the pinned `cosign` binary (the same pin as Squirrel) in the container for the provenance check, so the cosign part is ported too. In the container the network also brings the `apk` packages and the Claude Code apk repository (key checked by SHA-256); the Alpine template is not in the container: the host downloads it with `pveam` before the container exists |
 | Browser extension origins (`SQUIRREL_EXTENSION_ORIGINS`) and `build-extension.sh` | Tatl has no browser extension |
 | Microsoft login settings | Tatl has GitHub login only |
 | Claude token question | Each user saves their own token in Settings (per-tenant). No token is in the env files |
