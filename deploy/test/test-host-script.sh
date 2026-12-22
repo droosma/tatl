@@ -71,9 +71,10 @@ case "$(basename "$0") $1" in
             echo "pct start: startup for container failed (stub)" >&2; exit 1
         fi ;;
     "pct exec")
-        # Real pct exec hands a terminal on its standard input into the container, where a script then asks
-        # questions. Record it: run_tty fails on any record.
-        if [ -t 0 ]; then echo "$*" >> "$LOG.tty"; fi
+        # Real pct exec opens a pseudo terminal when a standard stream is a terminal: a script in the container
+        # then asks questions there, or the command dies with SIGHUP (129) when standard input has ended.
+        # Fail like that and record it: run_tty fails on any record.
+        if [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; then echo "$*" >> "$LOG.tty"; exit 129; fi
         # Real pct exec has PATH=/sbin:/bin:/usr/sbin:/usr/bin: a bare tatl-* command is not found (exit 127).
         if printf '%s\n' "$*" | grep -Eq '(^|[ ;"'"'"'])tatl-(status|update|rollback|backup)( |$)'; then
             echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
@@ -311,7 +312,7 @@ run_tty() {
         STUB_PVEAM_LIST="${STUB_PVEAM_LIST:-}" STUB_PVEAM_AVAILABLE="${STUB_PVEAM_AVAILABLE:-}" \
         var_tags="${var_tags:-tatl}" "${RUN_TTY_ENV[@]}" \
         script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1 || rc=$?
-    [ ! -s "$LOG.tty" ] || fail "pct exec got the terminal as standard input: $(cat "$LOG.tty")"
+    [ ! -s "$LOG.tty" ] || fail "pct exec got a terminal on a standard stream: $(cat "$LOG.tty")"
     return "$rc"
 }
 # Extra VAR=value words for the environment of run_tty.
@@ -824,6 +825,14 @@ grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when wait-quiet fail
 grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay in the container when wait-quiet fails: $(cat "$LOG")"
 STUB_WAITQUIET_FAIL=
 echo "ok: a failed wait-quiet changes nothing"
+
+# 3b. On a terminal the exit code of pct comes through the pipe of pct_exec.
+STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=3 run_tty "$T/answers-update" \
+    && fail "the update on a terminal went on when the quiet check failed"
+grep -q "the quiet check failed in LXC 9101 (exit 3)" "$T/out" || fail "the exit code of pct is lost on a terminal: $(cat "$T/out")"
+grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran after a failed quiet check on a terminal"
+STUB_WAITQUIET_FAIL=
+echo "ok: the exit code of pct exec is kept on a terminal"
 
 # 3c. The quiet check itself fails with another exit code: a command failure, not a busy container. The
 #     message says the check failed, not that Tatl is not quiet, and the pushed files are removed.
