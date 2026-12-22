@@ -150,15 +150,18 @@ get_release() {
         TAG="$(latest_tag)"
     fi
     check_tag "$TAG"
-    local version="${TAG#v}" name base suffix
+    local version="${TAG#v}" name base suffix code
     name="tatl-$version-linux-musl-x64"
     base="https://github.com/$TATL_REPO/releases/download/$TAG"
     TARBALL="$WORK/$name.tar.gz"
     msg "Downloading release $TAG"
     for suffix in "" ".sha256" ".sigstore.json"; do
-        if curl -fsSL --retry 3 --max-time 600 -o "$TARBALL$suffix" "$base/$name.tar.gz$suffix"; then
+        if code="$(curl -fsSL --retry 3 --max-time 600 -w '%{http_code}' -o "$TARBALL$suffix" "$base/$name.tar.gz$suffix")"; then
             continue
         fi
+        # Only a 404 says that the release lacks the file. After any other failure the file can exist, so the
+        # message must not send the user to --skip-provenance.
+        [ "$code" = 404 ] || die "download of $name.tar.gz$suffix failed: check the network and run the command again"
         # A release from before the build provenance check (up to v0.2.2) carries no bundle. With
         # --skip-provenance the download goes on without it; the install script of such a release has no
         # check to skip, and install_in_container runs it without the flag.

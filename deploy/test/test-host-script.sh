@@ -168,17 +168,23 @@ S
 cat > "$T/bin/curl" <<'S'
 #!/usr/bin/env bash
 echo "curl $*" >> "$CURL_LOG"
-out="" url=""
+out="" url="" format=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) out="$2"; shift 2 ;;
-        -w | --retry | --max-time) shift 2 ;;
+        -w) format="$2"; shift 2 ;;
+        --retry | --max-time) shift 2 ;;
         -*) shift ;;
         *) url="$1"; shift ;;
     esac
 done
 serve() {  # serve <src> <out>: a missing fixture file is a 404
-    if [ ! -f "$1" ]; then echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
+    # STUB_FAIL_FILE: the download of that file fails with STUB_FAIL_CODE (000: no answer from the server).
+    local code=200
+    [ -f "$1" ] || code=404
+    [ "${1##*/}" != "${STUB_FAIL_FILE:-}" ] || code="$STUB_FAIL_CODE"
+    [ "$format" != '%{http_code}' ] || printf '%s' "$code"
+    if [ "$code" != 200 ]; then echo "curl: (22) The requested URL returned error: $code" >&2; exit 22; fi
     [ "$2" = /dev/null ] || cp "$1" "$2"
 }
 case "$url" in
@@ -407,6 +413,18 @@ grep -qE "tatl-0\.5\.0-linux-musl-x64\.tar\.gz 1$" "$LOG" || fail "the container
 grep -q "sigstore.json /root/tatl-setup/" "$LOG" && fail "a bundle was pushed although the release has none"
 grep -q -- "tatl-install.sh\" --answers" "$LOG" || fail "the installer did not run"
 echo "ok: missing .sigstore.json refused"
+
+# A download of the bundle that fails without a 404 asks for a retry, also with --skip-provenance.
+for code in 000 503; do
+    for flag in "" --skip-provenance; do
+        STUB_FAIL_FILE=tatl-0.2.0-linux-musl-x64.tar.gz.sigstore.json STUB_FAIL_CODE="$code" var_ctid=9201 \
+            run_pipe --yes $flag && fail "a failed bundle download ($code) was accepted $flag"
+        grep -q "download of .*sigstore.json failed: .*run the command again" "$T/out" || fail "no retry message for $code: $(cat "$T/out")"
+        grep -q -- "give --skip-provenance" "$T/out" && fail "a failed download ($code) suggests --skip-provenance"
+        grep -q "pct create" "$LOG" && fail "pct create ran after a failed bundle download"
+    done
+done
+echo "ok: a failed bundle download asks for a retry"
 
 # --update without --tarball: the new tatl.sh and its release command
 STUB_TATL_CTS=9201 run_pipe --update 9201 || fail "download update failed: $(cat "$T/out")"
