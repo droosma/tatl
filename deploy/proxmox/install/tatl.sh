@@ -11,7 +11,8 @@
 #   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
 #   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
 #   tatl.sh wait-quiet [seconds] (tatl-wait-quiet) waits until no recording, pipeline job or side request runs, with a
-#                               progress line; exit 0 when quiet, 1 with the list of the recordings that are not Done.
+#                               progress line; exit 0 when quiet, 1 with the list of the recordings that are not Done,
+#                               2 when the query itself failed (for example the database is down).
 #                               Default 500 seconds, 0: one check. The host update runs it before and after the backup.
 #   tatl.sh os-upgrade          (tatl-os-upgrade) apk upgrade, restarts the services when a package changed
 #   tatl.sh tools <release-dir> installs the scripts and services of a release folder
@@ -315,9 +316,8 @@ cmd_backup() {
     log "Backup $dump and $etc"
 }
 
-# The number of recordings, pipeline jobs and side requests that still run. The tables and the states are the
-# ones of tatl-safe-update.sh: the host runs the check before the migration, on the old schema. Change the
-# query when those tables or states change.
+# The number of recordings, pipeline jobs and side requests that still run. The host update runs this check
+# before the migration, on the old schema. Change the query when those tables or states change.
 quiet_busy_count() {
     su -s /bin/sh postgres -c "psql -d tatl -Atc \"select (select count(*) from recordings where state in ('Uploaded','Queued','Converting','Transcribing','Correcting','Writing','Finalizing')) + (select count(*) from pipeline_jobs where status in ('Pending','Leased')) + (select count(*) from side_requests where status in ('Pending','Leased','Running'))\""
 }
@@ -328,24 +328,40 @@ quiet_pending_recordings() {
 }
 
 # wait-quiet [seconds]: waits until Tatl is quiet, with a progress line every 10 s. 0 seconds: one check.
-# Exit 0 when quiet; exit 1 with the list of the recordings that are not Done.
+# Exit 0 when quiet; exit 1 with the list of the recordings that are not Done; exit 2 when the query itself
+# failed and no valid count was read before the wait ended (a failed query is not a busy count).
 cmd_wait_quiet() {
-    local seconds="${1:-500}" busy waited step
+    local seconds="${1:-500}" busy waited step query_failed=0
     case "$seconds" in '' | *[!0-9]*) die "usage: tatl.sh wait-quiet [seconds]" ;; esac
     waited=0
     while true; do
-        if ! busy="$(quiet_busy_count)"; then busy=""; fi
-        if [ "$busy" = 0 ]; then
-            log "Tatl is quiet: no recording, pipeline job or side request runs"
-            return 0
+        if busy="$(quiet_busy_count)"; then
+            query_failed=0
+            if [ "$busy" = 0 ]; then
+                log "Tatl is quiet: no recording, pipeline job or side request runs"
+                return 0
+            fi
+        else
+            # A failed query (psql error, PostgreSQL down, renamed table) is not a busy count: keep
+            # waiting for a valid one until the wait ends.
+            query_failed=1
+            busy=""
         fi
         if [ "$waited" -ge "$seconds" ]; then break; fi
-        log "Still busy (${busy:-unknown}): ${waited}s of ${seconds}s"
+        if [ "$query_failed" = 1 ]; then
+            log "The quiet query failed: ${waited}s of ${seconds}s"
+        else
+            log "Still busy (${busy:-unknown}): ${waited}s of ${seconds}s"
+        fi
         step=$((seconds - waited))
         if [ "$step" -gt 10 ]; then step=10; fi
         sleep "$step"
         waited=$((waited + step))
     done
+    if [ "$query_failed" = 1 ]; then
+        echo "error: the quiet check failed: the busy count could not be read after $seconds s" >&2
+        return 2
+    fi
     echo "Not quiet after $seconds s: Recordings that are not Done:" >&2
     quiet_pending_recordings >&2 || true
     return 1
