@@ -198,6 +198,8 @@ valid_ctid() {
     case "$1" in
         *[!0-9]*) echo "the container id must be a number, for example 9201"; return 1 ;;
     esac
+    # The digit count goes first: [ cannot compare a number beyond the 64-bit integer range.
+    [ "${#1}" -le 10 ] || { echo "the container id $1 is out of range 100-2147483647"; return 1; }
     if [ "$1" -lt 100 ] || [ "$1" -gt 2147483647 ]; then
         echo "the container id $1 is out of range 100-2147483647"
         return 1
@@ -212,12 +214,12 @@ valid_ctid() {
 valid_ipv4() {
     local octets octet
     [ -n "$1" ] || { echo "an IPv4 address is required, for example 192.168.1.10"; return 1; }
+    # The whole string goes through the regex first: 'read -ra' with IFS='.' drops a trailing empty field,
+    # so '192.168.1.10.' would still look like four octets.
+    [[ "$1" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] \
+        || { echo "'$1' is not an IPv4 address such as 192.168.1.10"; return 1; }
     IFS='.' read -ra octets <<< "$1"
-    [ "${#octets[@]}" = 4 ] || { echo "'$1' is not an IPv4 address such as 192.168.1.10"; return 1; }
     for octet in "${octets[@]}"; do
-        case "$octet" in
-            '' | *[!0-9]*) echo "'$1' is not an IPv4 address such as 192.168.1.10"; return 1 ;;
-        esac
         [ "$octet" -le 255 ] || { echo "'$1' is not an IPv4 address: $octet is above 255"; return 1; }
     done
     return 0
@@ -227,6 +229,8 @@ valid_port() {
     case "$1" in
         '' | *[!0-9]*) echo "the port must be a number such as 8080"; return 1 ;;
     esac
+    # The digit count goes first: [ cannot compare a number beyond the 64-bit integer range.
+    [ "${#1}" -le 5 ] || { echo "the port $1 is out of range 1-65535"; return 1; }
     if [ "$1" -lt 1 ] || [ "$1" -gt 65535 ]; then
         echo "the port $1 is out of range 1-65535"
         return 1
@@ -254,6 +258,8 @@ valid_net() {
             case "$prefix" in
                 '' | *[!0-9]*) echo "'$1' is not dhcp or an address such as 192.168.1.50/24"; return 1 ;;
             esac
+            # The digit count goes first: [ cannot compare a number beyond the 64-bit integer range.
+            [ "${#prefix}" -le 2 ] || { echo "the prefix in '$1' is out of range 0-32"; return 1; }
             if [ "$prefix" -lt 0 ] || [ "$prefix" -gt 32 ]; then
                 echo "the prefix in '$1' is out of range 0-32"
                 return 1
@@ -304,8 +310,8 @@ prompt_valid() {
     done
 }
 
-# Prints "name free-bytes" for every active storage in the pvesm status output on stdin. The free column
-# is named Free or Available, depending on the PVE version.
+# Prints "name free-KiB" for every active storage in the pvesm status output on stdin. The free column
+# is named Free or Available, depending on the PVE version. pvesm prints Total, Used and Available in KiB.
 pvesm_free() {
     awk '
         NR == 1 {
@@ -314,7 +320,7 @@ pvesm_free() {
                 else if ($i == "Status") s = i
                 else if ($i == "Free" || $i == "Available") f = i
             }
-            if (!n || !s || !f) { print "pvesm status has no Name, Status and Free columns" > "/dev/stderr"; exit 1 }
+            if (!n || !s || !f) { print "pvesm status has no Name, Status and Free/Available columns" > "/dev/stderr"; exit 1 }
             next
         }
         $s == "active" { print $n, $f }
@@ -329,7 +335,8 @@ pvesm_free() {
 choose_storage() {
     local var="$1" content="$2" min_gib="$3"
     local value="${!var:-}" name free list best="" best_free=-1 default="" entry i resolved
-    local min_bytes=$(( min_gib * 1024 * 1024 * 1024 ))
+    # pvesm status prints its sizes in KiB.
+    local min_kib=$(( min_gib * 1024 * 1024 ))
     local -a names=() frees=()
     if [ "$DRY_RUN" = 1 ]; then
         # A dry run changes nothing and cannot read the storages: the value or the default stands.
@@ -348,7 +355,7 @@ choose_storage() {
     while read -r name free; do
         [ -n "$name" ] || continue
         case "$free" in '' | *[!0-9]*) continue ;; esac
-        [ "$free" -ge "$min_bytes" ] || continue
+        [ "$free" -ge "$min_kib" ] || continue
         names+=("$name")
         frees+=("$free")
         if [ "$free" -gt "$best_free" ]; then best="$name"; best_free="$free"; fi
@@ -374,7 +381,7 @@ choose_storage() {
     if [ "$INTERACTIVE" = 1 ]; then
         echo "Storages with '$content' content and at least $min_gib GiB free:"
         for i in "${!names[@]}"; do
-            printf '  %d) %s (%s GiB free)\n' "$((i + 1))" "${names[$i]}" "$(( frees[i] / 1073741824 ))"
+            printf '  %d) %s (%s GiB free)\n' "$((i + 1))" "${names[$i]}" "$(( frees[i] / 1048576 ))"
         done
         while true; do
             read -r -p "Storage${default:+ [$default]}: " entry
@@ -493,11 +500,19 @@ guide_config() {
         echo "warning: the allow-list is empty: nobody can log in" >&2
     fi
     # 7. Backup job: default no. When yes, the storage comes from the backup storages, without a default.
+    # A bad answer is asked again with the reason, so the earlier answers are kept.
     local answer="$var_backup" a
     if [ -z "$answer" ]; then
         if [ "$INTERACTIVE" = 1 ]; then
-            read -r -p "Create a daily vzdump backup job ($var_backup_schedule)? [y/N]: " answer
-            answer="${answer:-no}"
+            while true; do
+                read -r -p "Create a daily vzdump backup job ($var_backup_schedule)? [y/N]: " answer
+                answer="${answer:-no}"
+                a="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+                case "$a" in
+                    y | yes | n | no) break ;;
+                    *) echo "'$answer' is not yes or no: answer y or n, Enter takes the default no" ;;
+                esac
+            done
         else
             answer=no
         fi
@@ -717,7 +732,8 @@ start() {
     echo "      2. Sign in to $APP, then save the Speech endpoint and key in Settings."
     echo "      3. Run 'claude setup-token' where you are logged in to Claude, and save the token in Settings."
     if [ "$BACKUP_JOB" = 0 ]; then
-        echo "      4. Create a backup job in Datacenter > Backup, or run this script again with var_backup=yes."
+        echo "      4. Add a backup job later in Datacenter > Backup, or with:"
+        echo "         pvesh create /cluster/backup --vmid $CTID --schedule $var_backup_schedule --storage <storage> --mode snapshot --compress zstd --prune-backups keep-daily=7,keep-weekly=4 --enabled 1"
     fi
 }
 
