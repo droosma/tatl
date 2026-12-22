@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saveDetails, keepDetails } from './recording-save.js';
+import { saveDetails, keepDetails, dropSent } from './recording-save.js';
 
 const save = async (state, { after = state, status = 200, confirmFails = false } = {}) => {
   const calls = [];
@@ -35,6 +35,7 @@ test('a failed confirm is reported', async () => {
 });
 
 const store = (records) => ({
+  all: async () => Object.entries(records).map(([localId, r]) => ({ localId, ...r })),
   get: async (id) => records[id],
   setMetadata: async (id, metadata) => { records[id] = { ...records[id], metadata }; },
 });
@@ -57,5 +58,31 @@ for (const opened of ['L', 'P']) {
     await keepDetails(opened, { title: 'New' }, store(records));
     assert.deepEqual(records.L.metadata, { order: [2, 1], title: 'New', confirmed: true });
     assert.equal(records.P.metadata, null);
+  });
+}
+
+test('a second Save during the upload clears what the first one kept', async () => {
+  const records = { A: {} };
+  const first = { typeId: 't1', recordedAt: '2026-12-01T10:00:00.000Z', title: 'T', attendees: ['Ann'], clearTypeId: false, clearRecordedAt: false };
+  await keepDetails('A', first, store(records));
+  const second = { clearTypeId: true, clearRecordedAt: true };
+  await keepDetails('A', second, store(records), first);
+  assert.deepEqual(records.A.metadata, { clearTypeId: true, clearRecordedAt: true, confirmed: true });
+  await keepDetails('A', second, store(records), second);
+  assert.deepEqual(records.A.metadata, { clearTypeId: true, clearRecordedAt: true, confirmed: true });
+  await keepDetails('A', first, store(records), second);
+  assert.deepEqual(records.A.metadata, { typeId: 't1', recordedAt: first.recordedAt, title: 'T', attendees: ['Ann'], confirmed: true });
+});
+
+for (const [name, metadata, start, left] of [
+  ['drops the kept values', { title: 'Old', confirmed: true }, 'ok', null],
+  ['keeps only the confirm when the start failed', { title: 'Old', confirmed: true }, 'failed', { confirmed: true }],
+  ['keeps a join order and its confirm', { title: 'Old', order: [2, 1], confirmed: true }, 'ok', { order: [2, 1], confirmed: true }],
+]) {
+  test(`a Save that the server took ${name}`, async () => {
+    const records = { A: { recordingId: 'r1', metadata }, B: { recordingId: 'r2', metadata: { title: 'Other' } } };
+    await dropSent('r1', start, store(records));
+    assert.deepEqual(records.A.metadata, left);
+    assert.deepEqual(records.B.metadata, { title: 'Other' });
   });
 }

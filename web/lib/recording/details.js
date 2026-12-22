@@ -4,7 +4,7 @@ import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes }
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
 import * as outbox from '/lib/outbox.js';
-import { saveDetails, keepDetails } from '/lib/recording-save.js';
+import { saveDetails, keepDetails, dropSent } from '/lib/recording-save.js';
 import { html } from '/lib/recording/dom.js';
 
 const MARKUP = `<div class="rec-details">
@@ -47,6 +47,7 @@ export const details = (ctx) => {
   };
   setLocales();
   let deletedTypeId = null, recordingTitle = '', state = null;
+  let kept = {}; // what the last Save during the upload kept
   const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...chips.get() });
   // A deleted type is not a valid typeId: leave the type as it is.
   const payload = () => {
@@ -79,7 +80,9 @@ export const details = (ctx) => {
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!ctx.id()) {
-      await keepDetails(ctx.localId, patchOf(), outbox);
+      const typed = patchOf();
+      await keepDetails(ctx.localId, typed, outbox, kept);
+      kept = typed;
       done('Kept. It is saved when the upload is done.');
       return;
     }
@@ -88,6 +91,7 @@ export const details = (ctx) => {
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    await dropSent(ctx.id(), start, outbox);
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
     if (start === 'ok') await ctx.poll().catch(() => {}); // confirm has no body: read the new state

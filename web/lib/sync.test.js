@@ -32,7 +32,8 @@ test('confirmed metadata is sent as PATCH, then confirm, then cleared', async ()
 test('a Save with no field filled in still sends the confirm', async () => {
   const { log, run } = setup([rec('A', 1)], { metadata: { A: { confirmed: true } } });
   await run();
-  assert.deepEqual(log.filter((l) => /patch|confirm/i.test(String(l))).length, 1);
+  assert.ok(log.includes('confirm R-A'));
+  assert.ok(!log.includes('patch R-A'));
 });
 
 test('an uploaded record with details left sends only the details', async () => {

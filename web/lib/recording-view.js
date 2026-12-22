@@ -145,10 +145,12 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     const record = await outbox.get(localId);
     if (signal.aborted) return;
     // A joined file: the details go out with the order once every part is uploaded.
-    const failed = await sendMetadata(localId, newId, outbox, api).then(() => false, () => true);
+    let startFailed = false; // tells a failed confirm from a failed PATCH
+    const confirm = (i) => api.confirm(i).catch((e) => { startFailed = true; throw e; });
+    const failed = await sendMetadata(localId, newId, outbox, { ...api, confirm }).then(() => false, () => true);
     await load();
     // What did not go out stays in the outbox for the next sync.
-    if (failed) ctx.toast(record?.metadata?.confirmed ? START_FAILED : 'Save failed.');
+    if (failed) ctx.toast(startFailed ? START_FAILED : 'Save failed.');
     else if (record?.metadata && !record.join) ctx.toast('Saved.');
   }
 

@@ -1553,3 +1553,30 @@ test('work pane at 1280 px: Save stays on the list with the pane open and shows 
   assert.equal(await page.locator('#pane').getAttribute('data-open'), 'true');
   await context.close();
 });
+
+for (const [name, failing, toast] of [['confirm', 'confirm', 'The start failed. Press Save again.'], ['PATCH', 'PATCH', 'Save failed.']]) {
+  test(`phone recording page: a failed ${name} after the upload is said, and the next Save wins over the kept details (#537)`, async () => {
+    const { context, page } = await signedIn({ ...PHONE, serviceWorkers: 'block' });
+    let broken = true;
+    await page.route('**/api/recordings/*/confirm', (route) => route.fulfill({ status: broken && failing === 'confirm' ? 500 : 202 }));
+    await page.route(/\/api\/recordings\/[^/]+$/, (route) => (broken && failing === 'PATCH' && route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.continue()));
+    const localId = await page.evaluate(async () => {
+      const outbox = await import('/lib/outbox.js');
+      const id = await outbox.addToOutbox(new File(['x'], 'a.m4a', { type: 'audio/mp4' }));
+      await outbox.setMetadata(id, { title: 'Kept title', confirmed: true });
+      return id;
+    });
+    const record = () => page.evaluate(async (id) => (await import('/lib/outbox.js')).get(id), localId);
+    await page.goto(`${base}/recording.html?local=${localId}`);
+    await page.locator('#recStatus', { hasText: toast }).waitFor();
+    const { recordingId, metadata } = await record();
+    assert.deepEqual(metadata, { title: 'Kept title', confirmed: true });
+    broken = false;
+    await save(page, 'Newer title');
+    await page.waitForURL(`${base}/`);
+    await page.locator('#status', { hasText: 'Saved.' }).waitFor();
+    assert.equal((await record()).metadata, null);
+    assert.equal(await page.evaluate(async (id) => (await (await fetch(`/api/recordings/${id}`)).json()).title, recordingId), 'Newer title');
+    await context.close();
+  });
+}
