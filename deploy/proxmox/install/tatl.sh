@@ -2,7 +2,7 @@
 # Tatl operations inside the LXC. Installed as /usr/local/lib/tatl/tatl.sh. tatl-install.sh uses it.
 # Run it as: tatl.sh <check|runtime|release|update|restart|status> [args], or through the link tatl-status.
 #
-#   tatl.sh check <tarball> [--skip-provenance]   checks <tarball>.sha256, VERSION against the file name, then the build
+#   tatl.sh check <tarball> [--skip-provenance]   checks <tarball>.sha256, VERSION and the architecture against the file name, then the build
 #                               provenance in <tarball>.sigstore.json (nothing is installed)
 #   tatl.sh runtime             installs the .NET runtime of this release
 #   tatl.sh release <tarball> [--skip-provenance]   the same as update --from (tatl-install.sh uses it)
@@ -24,7 +24,8 @@
 # There is no download code: the host pushes the tarball, its .sha256 and its .sigstore.json into the LXC.
 # Every release is checked before anything in it runs:
 #   1. checksum:   <tarball>.sha256 must be there and match.
-#   2. version:    VERSION in the tarball must match the file name tatl-<version>-<rid>.tar.gz.
+#   2. version:    VERSION in the tarball must match the file name tatl-<version>-<rid>.tar.gz, and <rid> must be
+#                  the one of this machine (uname -m).
 #   3. provenance: cosign checks <tarball>.sigstore.json, the GitHub build provenance attestation (verify_provenance).
 # --skip-provenance skips step 3 only and prints a warning. Use it only for a tarball that you checked yourself
 # (a test tarball) or for releases up to v0.2.2, which have no bundle.
@@ -70,11 +71,12 @@ verify_checksum() {
     (cd "$(dirname "$tarball")" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null) || die "checksum mismatch for $tarball"
 }
 
-# The checksum, then VERSION against the file name tatl-<version>-<rid>.tar.gz, then the build provenance. Sets RELEASE_VERSION.
+# The checksum, then VERSION and the runtime id of this machine against the file name tatl-<version>-<rid>.tar.gz,
+# then the build provenance. Sets RELEASE_VERSION.
 # <skip> is 0 or 1: 1 skips only the provenance check, with a warning. Only reads VERSION: nothing in the tarball runs
 # before the checks.
 check_tarball() {
-    local tarball="$1" skip="$2" name
+    local tarball="$1" skip="$2" name rid
     [ -f "$tarball" ] || die "$tarball does not exist"
     verify_checksum "$tarball"
     RELEASE_VERSION="$(tar -xzf "$tarball" -O VERSION 2>/dev/null)" || die "$tarball has no VERSION file"
@@ -84,6 +86,13 @@ check_tarball() {
         "tatl-$RELEASE_VERSION-"*.tar.gz) ;;
         *) die "$name does not match its VERSION $RELEASE_VERSION" ;;
     esac
+    case "$(uname -m)" in
+        x86_64) rid=linux-musl-x64 ;;
+        aarch64) rid=linux-musl-arm64 ;;
+        *) die "no Tatl release for $(uname -m)" ;;
+    esac
+    [ "$name" = "tatl-$RELEASE_VERSION-$rid.tar.gz" ] \
+        || die "$name is not the release for this machine: $(uname -m) needs tatl-$RELEASE_VERSION-$rid.tar.gz"
     if [ "$skip" = 1 ]; then
         echo "warning: --skip-provenance: the build provenance of $name is not checked" >&2
     else

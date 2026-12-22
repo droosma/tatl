@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Emulation of the Proxmox install. Needs Docker and the .NET SDK. Runs in CI (ci.yml, job install-emulation), not in factory verify.
-# An Alpine 3.23 container with OpenRC as PID 1 stands in for the LXC (deploy/test/lxc-emulation.Dockerfile).
+# An Alpine container with OpenRC as PID 1 stands in for the LXC (deploy/test/lxc-emulation.Dockerfile): 3.23 on
+# x86_64, 3.24 on arm64, as the templates that the host script picks.
 # A second container stands in for nginx (allowed by the firewall), a third for another host on the network (refused).
 # Usage: deploy/test/test-install.sh   (KEEP=1 keeps the containers for inspection)
 # The release is built once into dist/ and reused; delete dist/tatl-0.0.0-testbase-* after a code change.
@@ -9,8 +10,8 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/../.."
 
 case "$(docker info --format '{{.Architecture}}')" in
-    aarch64 | arm64) rid=linux-musl-arm64 ;;
-    *) rid=linux-musl-x64 ;;
+    aarch64 | arm64) rid=linux-musl-arm64 other_rid=linux-musl-x64 alpine=3.24 ;;
+    *) rid=linux-musl-x64 other_rid=linux-musl-arm64 alpine=3.23 ;;
 esac
 V1=0.0.1-test1
 NET=tatl-test LXC=tatl-lxc NGINX=tatl-nginx OTHER=tatl-other
@@ -49,11 +50,11 @@ repack "$V1"
 
 echo "== Starting the containers"
 cleanup
-docker build -q -t tatl-lxc-emu -f deploy/test/lxc-emulation.Dockerfile deploy/test >/dev/null
+docker build -q --build-arg ALPINE="$alpine" -t tatl-lxc-emu -f deploy/test/lxc-emulation.Dockerfile deploy/test >/dev/null
 docker network create --subnet 172.31.251.0/24 "$NET" >/dev/null
 docker run -d --name "$LXC" --hostname tatl --network "$NET" --ip "$LXC_IP" --cap-add NET_ADMIN --memory 4g tatl-lxc-emu >/dev/null
-docker run -d --name "$NGINX" --network "$NET" --ip "$NGINX_IP" alpine:3.23 sleep infinity >/dev/null
-docker run -d --name "$OTHER" --network "$NET" --ip "$OTHER_IP" alpine:3.23 sleep infinity >/dev/null
+docker run -d --name "$NGINX" --network "$NET" --ip "$NGINX_IP" "alpine:$alpine" sleep infinity >/dev/null
+docker run -d --name "$OTHER" --network "$NET" --ip "$OTHER_IP" "alpine:$alpine" sleep infinity >/dev/null
 timeout 120 docker exec "$NGINX" apk add -q curl
 timeout 120 docker exec "$OTHER" apk add -q curl
 # Docker only: the container's resolver 127.0.0.11 works through NAT rules in the container, and nftables'
@@ -89,6 +90,15 @@ version_mismatch_refused() {
 }
 check "a VERSION that does not match the file name is refused" version_mismatch_refused
 check "no postgresql package and no /opt/tatl after the wrong version" nothing_installed
+# A tarball of the other architecture, with a good checksum: tatl.sh check refuses its file name.
+OTHER_FILE="tatl-$V1-$other_rid.tar.gz"
+lxc "cd /root/bad && cp $V1_FILE $OTHER_FILE && sha256sum $OTHER_FILE > $OTHER_FILE.sha256"
+other_arch_refused() {
+    local out
+    if out="$(lxc "bash /root/tatl.sh check /root/bad/$OTHER_FILE --skip-provenance" 2>&1)"; then echo "$out"; return 1; fi
+    [[ "$out" == *"is not the release for this machine"* ]] || { echo "$out"; return 1; }
+}
+check "tatl.sh check refuses a tarball of the other architecture ($other_rid)" other_arch_refused
 
 echo "== Provenance check before the install (the tarball must come from the release workflow)"
 # other-artifact.sigstore.json: the real attestation bundle of a Squirrel extension zip from a manual release run.

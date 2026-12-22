@@ -57,7 +57,12 @@ jobs:
     name: install emulation (deploy)
     needs: deploy-changes
     if: needs.deploy-changes.outputs.deploy == 'true'
-    runs-on: ubuntu-24.04
+    # Both architectures of the release: test-install.sh takes Alpine 3.23 on x86_64 and 3.24 on arm64.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

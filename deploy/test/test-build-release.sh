@@ -4,14 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 version=0.0.0-test
-tgz="dist/tatl-$version-linux-musl-x64.tar.gz"
+case "$(uname -m)" in aarch64 | arm64) rid=linux-musl-arm64 ;; *) rid=linux-musl-x64 ;; esac
+tgz="dist/tatl-$version-$rid.tar.gz"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 out="$(bash deploy/build-release.sh 'a b' 2>&1)" && fail "a version with a space was accepted"
 grep -q "has characters other than" <<< "$out" || fail "no version error: $out"
 echo "ok: bad version refused"
 
-bash deploy/build-release.sh "$version"
+bash deploy/build-release.sh "$version" "$rid"
 [ -f "$tgz" ] || fail "tarball missing"
 [ -f "$tgz.sha256" ] || fail "checksum missing"
 (cd dist && sha256sum -c "$(basename "$tgz").sha256")

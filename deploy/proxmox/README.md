@@ -11,6 +11,16 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --update 9201   # update the container 9201
 ```
 
+Two architectures are supported. Each release holds one file for each, and the host script picks it by `uname -m`:
+
+| Host (`uname -m`) | Release file | Alpine of the container (`var_version`) |
+|---|---|---|
+| `x86_64` | `tatl-<version>-linux-musl-x64.tar.gz` | 3.23 |
+| `aarch64` | `tatl-<version>-linux-musl-arm64.tar.gz` | 3.24 (Proxmox offers no 3.23 template for arm64) |
+
+Another architecture stops at once. A release without a file for the machine, and a `--tarball` of the other
+architecture, stop before anything is created.
+
 The repository is public, so the host gets the newest release itself with `curl`: no PC, no `gh`,
 no `scp`. The script checks the checksum and the build provenance of the release, then installs it
 in the LXC. With a terminal it asks every question (container id, storage, network, host name,
@@ -55,7 +65,7 @@ note the expiry date.
 - To remove the container: `pct stop <ctid> && pct destroy <ctid>`. Remove the backup job too:
   Datacenter > Backup, or `pvesh delete /cluster/backup/<job-id>`.
 - The host needs only `bash`, coreutils, `tar`, `curl`, `pct`, `pveam`, `pvesh` and `pvesm`. Both
-  the download route and the offline `--tarball` route need an x86_64 host.
+  the download route and the offline `--tarball` route need an x86_64 or aarch64 host.
 
 | File | Runs on | Does |
 |---|---|---|
@@ -111,7 +121,7 @@ Set an environment variable before the command, for example `var_ram=4096 var_ne
 | `var_ram` | `2048` | Memory in MB |
 | `var_swap` | `1024` | Swap in MB |
 | `var_disk` | `32` | Root disk in GB |
-| `var_version` | `3.23` | Alpine version. If no template exists, the newest Alpine template is used |
+| `var_version` | `3.23` on x86_64, `3.24` on aarch64 | Alpine version. If no template of the host architecture exists, the newest Alpine template of that architecture is used |
 | `var_unprivileged` | `1` | Unprivileged container. Nesting is always off |
 | `var_hostname` | `tatl` | Container host name |
 | `var_tags` | `tatl` | Tag of the guest |
@@ -160,7 +170,8 @@ The answers go into the container in a file with mode 0600, by `pct push`. They 
 An offline install copies a release tarball to the host, so the host skips the release download. It
 still needs network access: the host downloads the Alpine template with `pveam`, and the container
 pulls the `apk` packages, the Claude Code apk repository and the pinned `cosign` binary. Get the
-release files on a PC, then copy them to the host:
+release files on a PC, then copy them to the host. The commands show the x86_64 files; for an aarch64 host take
+`linux-musl-arm64` in every file name:
 
 ```bash
 gh release download v0.2.3 --repo droosma/tatl --pattern 'tatl-0.2.3-linux-musl-x64.tar.gz*'
