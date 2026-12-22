@@ -2,12 +2,18 @@
 # Tatl: Proxmox VE host script. Creates an unprivileged Alpine LXC and installs Tatl in it from a GitHub release.
 # Run on the Proxmox host as root.
 #
-#   var_ctid=9201 tatl.sh [--tarball <file> | --version <tag>] [--dry-run]     create the container and install
-#   tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]   update the release in a container
+#   tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]         create the container and install
+#   tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run] update the release in a container
+#
+# With a terminal the install is guided: it asks every question (container id, storage, network, host name,
+# proxy IP, app port, GitHub login, allowed users, backup job), Enter takes the default, a bad answer is
+# asked again with the reason, and it shows a summary and asks "Continue? [y/N]" before it changes anything.
+# An environment variable with the same name skips its question, but its value is checked too. Without a
+# terminal the script needs --yes and the required variables, else it stops and names what is missing.
 #
 # Without --tarball it downloads the newest release (or --version <tag>) from GitHub: the host needs curl and network
 # access, and the release must be an x86_64 one. With --tarball it installs a local release tarball (an offline
-# install) and needs no download. The host needs bash, coreutils, tar, pct, pveam and pvesh.
+# install) and needs no download. The host needs bash, coreutils, tar, pct, pveam, pvesh and pvesm.
 # The host checks <file>.sha256 and requires <file>.sigstore.json; --skip-provenance is passed to the container and
 # skips only its build provenance check. With --tarball the two install scripts come out of the tarball; with a
 # download they come from raw.githubusercontent.com at the same tag, not from the tarball that they check. The
@@ -25,18 +31,30 @@ var_disk="${var_disk:-32}"
 var_version="${var_version:-3.23}"
 var_unprivileged="${var_unprivileged:-1}"
 var_hostname="${var_hostname:-tatl}"
-var_ctid="${var_ctid:-}"                          # required: each project has its own id range
-var_storage="${var_storage:-local-lvm}"
+var_ctid="${var_ctid:-}"                             # asked with the next free id as default; required without a terminal
+var_storage="${var_storage:-}"                       # asked from the active storages; default local-lvm when it is in the list
 var_template_storage="${var_template_storage:-local}"
 var_bridge="${var_bridge:-vmbr0}"
-var_net="${var_net:-dhcp}"                        # or a static address, for example 192.168.1.50/24
-var_gateway="${var_gateway:-}"
-var_backup="${var_backup:-ask}"                   # yes | no | ask
-var_backup_storage="${var_backup_storage:-local}"
+var_net="${var_net:-}"                               # asked: dhcp (the default) or a static address, for example 192.168.1.50/24
+var_gateway="${var_gateway:-}"                       # required for a static var_net
+var_backup="${var_backup:-}"                         # asked: yes | no (the default is no)
+var_backup_storage="${var_backup_storage:-}"         # required for var_backup=yes; no default, up to 11 archives can fill the system disk
 var_backup_schedule="${var_backup_schedule:-03:00}"
-var_otel_endpoint="${var_otel_endpoint:-}"       # OTLP endpoint, for example http://192.168.1.60:4318. Empty: telemetry off
+var_otel_endpoint="${var_otel_endpoint:-}"           # OTLP endpoint, for example http://192.168.1.60:4318. Empty: telemetry off. Not a question
+TATL_HOSTNAME="${TATL_HOSTNAME:-}"
+TATL_NGINX_IP="${TATL_NGINX_IP:-}"
+TATL_PORT="${TATL_PORT:-}"
+TATL_ALLOWED_USERS="${TATL_ALLOWED_USERS:-}"
+TATL_GH_CLIENT_ID="${TATL_GH_CLIENT_ID:-}"
+TATL_GH_CLIENT_SECRET="${TATL_GH_CLIENT_SECRET:-}"
+TATL_OTLP_ENDPOINT="${TATL_OTLP_ENDPOINT:-}"
+TATL_OTLP_HEADERS="${TATL_OTLP_HEADERS:-}"
+TATL_CLAUDE_VERSION="${TATL_CLAUDE_VERSION:-}"
 
 DRY_RUN=0
+YES=0                                                # --yes: every answer comes from the environment, no question and no confirm
+INTERACTIVE=0
+BACKUP_JOB=0
 TARBALL=""
 VERSION=""                                           # --version <tag>: download this release instead of the newest
 TAG=""                                               # the tag of a downloaded release
@@ -60,11 +78,14 @@ pve() {
 }
 
 usage() {
-    echo "usage: var_ctid=<id> tatl.sh [--tarball <file> | --version <tag>] [--dry-run]"
+    echo "usage: tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]"
     echo "       tatl.sh --update <ctid> [--tarball <file> | --version <tag>] [--dry-run]"
+    echo "With a terminal it asks the questions and shows a summary before it changes anything."
+    echo "--yes takes every answer from the environment and confirms without a terminal."
     echo "Without --tarball it downloads the newest release (or --version <tag>) from GitHub with curl."
     echo "--skip-provenance installs without the build provenance check in the container."
-    echo "Overrides: var_ctid (required) var_cpu var_ram var_swap var_disk var_version var_storage var_bridge var_net var_gateway var_backup var_otel_endpoint ..."
+    echo "Overrides: var_ctid var_storage var_cpu var_ram var_swap var_disk var_version var_hostname var_template_storage"
+    echo "           var_bridge var_net var_gateway var_backup var_backup_storage var_backup_schedule var_otel_endpoint ..."
     exit "${1:-0}"
 }
 
@@ -72,6 +93,7 @@ parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry-run) DRY_RUN=1; shift ;;
+            --yes) YES=1; shift ;;
             --tarball) TARBALL="${2:?--tarball needs a file}"; shift 2 ;;
             --version) VERSION="${2:?--version needs a tag}"; shift 2 ;;
             --update) UPDATE_CTID="${2:?--update needs a container id}"; shift 2 ;;
@@ -82,7 +104,6 @@ parse_args() {
     done
     if [ -n "$TARBALL" ] && [ -n "$VERSION" ]; then die "give --tarball or --version, not both"; fi
     if [ -n "$VERSION" ]; then check_tag "$VERSION"; fi
-    if [ -z "$UPDATE_CTID" ] && [ -z "$var_ctid" ]; then die "var_ctid is required: set the container id, for example var_ctid=9201"; fi
 }
 
 # The release is linux-musl-x64: stop at once on another architecture.
@@ -158,35 +179,393 @@ get_scripts() {
     fi
 }
 
-# prompt VAR "question" [default] [secret]: env value wins, then the answer, then the default.
-prompt() {
-    local var="$1" value="${!1:-}"
-    if [ -z "$value" ] && [ -t 0 ]; then
-        if [ -n "${4:-}" ]; then read -r -s -p "$2: " value; echo; else read -r -p "$2${3:+ [$3]}: " value; fi
+# --- The guided questions ---
+# Every valid_* function prints the reason and returns 1 when the value is not valid. An empty value is
+# valid only for the allow-list (empty: nobody can log in, the caller warns) and for the client id
+# (empty: no GitHub login).
+
+# The id belongs to a container or to a VM.
+in_use() {
+    grep -qx "$1" <<< "$(pct list 2>/dev/null | awk 'NR>1 {print $1}')" && return 0
+    if command -v qm >/dev/null 2>&1; then
+        grep -qx "$1" <<< "$(qm list 2>/dev/null | awk 'NR>1 {print $1}')" && return 0
     fi
-    printf -v "$var" '%s' "${value:-${3:-}}"
+    return 1
 }
 
-# Asks for the config on the host and writes it to an answers file (0600) for tatl-install.sh.
-ask_config() {
-    local var
-    msg "Configuration (environment variables with the same names skip the questions)"
-    prompt TATL_HOSTNAME "Public host name (for example tatl.example.com)"
-    prompt TATL_NGINX_IP "nginx IP address (the only source the firewall lets in)"
-    prompt TATL_PORT "App port" 8080
-    prompt TATL_ALLOWED_USERS "Allowed users, provider:userId comma-separated (empty: nobody can log in)"
-    prompt TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)"
-    if [ -n "$TATL_GH_CLIENT_ID" ]; then prompt TATL_GH_CLIENT_SECRET "GitHub client secret" "" secret; fi
+valid_ctid() {
+    [ -n "$1" ] || { echo "a container id is required, for example 9201"; return 1; }
+    case "$1" in
+        *[!0-9]*) echo "the container id must be a number, for example 9201"; return 1 ;;
+    esac
+    if [ "$1" -lt 100 ] || [ "$1" -gt 2147483647 ]; then
+        echo "the container id $1 is out of range 100-2147483647"
+        return 1
+    fi
+    if [ "$DRY_RUN" = 0 ] && in_use "$1"; then
+        echo "the id $1 is in use (container or VM): pick a free id, for example with 'pvesh get /cluster/nextid'"
+        return 1
+    fi
+    return 0
+}
+
+valid_ipv4() {
+    local octets octet
+    [ -n "$1" ] || { echo "an IPv4 address is required, for example 192.168.1.10"; return 1; }
+    IFS='.' read -ra octets <<< "$1"
+    [ "${#octets[@]}" = 4 ] || { echo "'$1' is not an IPv4 address such as 192.168.1.10"; return 1; }
+    for octet in "${octets[@]}"; do
+        case "$octet" in
+            '' | *[!0-9]*) echo "'$1' is not an IPv4 address such as 192.168.1.10"; return 1 ;;
+        esac
+        [ "$octet" -le 255 ] || { echo "'$1' is not an IPv4 address: $octet is above 255"; return 1; }
+    done
+    return 0
+}
+
+valid_port() {
+    case "$1" in
+        '' | *[!0-9]*) echo "the port must be a number such as 8080"; return 1 ;;
+    esac
+    if [ "$1" -lt 1 ] || [ "$1" -gt 65535 ]; then
+        echo "the port $1 is out of range 1-65535"
+        return 1
+    fi
+    return 0
+}
+
+valid_host() {
+    [ -n "$1" ] || { echo "a host name is required, for example tatl.example.com"; return 1; }
+    [ "${#1}" -le 253 ] || { echo "'$1' is longer than 253 characters"; return 1; }
+    [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] \
+        || { echo "'$1' is not a host name such as tatl.example.com"; return 1; }
+    return 0
+}
+
+valid_net() {
+    [ "$1" = dhcp ] && return 0
+    case "$1" in
+        */*)
+            local ip="${1%%/*}" prefix="${1##*/}"
+            if ! valid_ipv4 "$ip" >/dev/null; then
+                echo "'$1' is not dhcp or an address such as 192.168.1.50/24"
+                return 1
+            fi
+            case "$prefix" in
+                '' | *[!0-9]*) echo "'$1' is not dhcp or an address such as 192.168.1.50/24"; return 1 ;;
+            esac
+            if [ "$prefix" -lt 0 ] || [ "$prefix" -gt 32 ]; then
+                echo "the prefix in '$1' is out of range 0-32"
+                return 1
+            fi
+            return 0 ;;
+        *) echo "'$1' is not dhcp or an address such as 192.168.1.50/24"; return 1 ;;
+    esac
+}
+
+valid_users() {
+    [ -z "$1" ] && return 0
+    [[ "$1" =~ ^github:[0-9]+(,github:[0-9]+)*$ ]] \
+        || { echo "'$1' is not a user list: give github:<numeric id>, comma-separated, for example github:12345678"; return 1; }
+    return 0
+}
+
+# A client id may be empty: then there is no GitHub login.
+valid_optional() { return 0; }
+
+# The client secret is required when a client id is given.
+valid_secret() {
+    [ -n "$1" ] || { echo "the client secret is required with the client id"; return 1; }
+    return 0
+}
+
+# check_valid NAME VALUE VALIDATOR: dies with the reason of the validator.
+check_valid() {
+    local reason
+    reason="$("$3" "$2")" || die "$1: $reason"
+}
+
+# prompt_valid VAR "question" [default] validator [secret]: asks on the terminal until the validator
+# passes; Enter takes the default. An environment value never comes here: it is checked before.
+prompt_valid() {
+    local var="$1" question="$2" default="${3:-}" validator="$4" secret="${5:-}" value
+    while true; do
+        if [ -n "$secret" ]; then
+            read -r -s -p "$question: " value
+            echo
+        else
+            read -r -p "$question${default:+ [$default]}: " value
+        fi
+        value="${value:-$default}"
+        if "$validator" "$value"; then
+            printf -v "$var" '%s' "$value"
+            return 0
+        fi
+    done
+}
+
+# Prints "name free-bytes" for every active storage in the pvesm status output on stdin. The free column
+# is named Free or Available, depending on the PVE version.
+pvesm_free() {
+    awk '
+        NR == 1 {
+            for (i = 1; i <= NF; i++) {
+                if ($i == "Name") n = i
+                else if ($i == "Status") s = i
+                else if ($i == "Free" || $i == "Available") f = i
+            }
+            if (!n || !s || !f) { print "pvesm status has no Name, Status and Free columns" > "/dev/stderr"; exit 1 }
+            next
+        }
+        $s == "active" { print $n, $f }
+    '
+}
+
+# choose_storage VAR <content> <min GiB>: sets VAR to an active storage that can hold <content> with at
+# least <min GiB> free. The environment value wins and is checked against the list. On a terminal it shows
+# a numbered list; Enter takes the default: local-lvm when it is in the list, else the storage with the
+# most free space. The backup storage has no default, because up to 11 archives can fill the system disk.
+# Without a terminal it takes the default and stops when no storage fits.
+choose_storage() {
+    local var="$1" content="$2" min_gib="$3"
+    local value="${!var:-}" name free list best="" best_free=-1 default="" entry i resolved
+    local min_bytes=$(( min_gib * 1024 * 1024 * 1024 ))
+    local -a names=() frees=()
+    if [ "$DRY_RUN" = 1 ]; then
+        # A dry run changes nothing and cannot read the storages: the value or the default stands.
+        if [ -z "$value" ]; then
+            if [ "$content" = rootdir ]; then
+                value=local-lvm
+            else
+                die "$var is required for a backup job: set it, for example var_backup_storage=backup"
+            fi
+        fi
+        printf -v "$var" '%s' "$value"
+        return 0
+    fi
+    list="$(pvesm status --content "$content" | pvesm_free)" \
+        || die "cannot read the storages with '$content' content: run 'pvesm status --content $content'"
+    while read -r name free; do
+        [ -n "$name" ] || continue
+        case "$free" in '' | *[!0-9]*) continue ;; esac
+        [ "$free" -ge "$min_bytes" ] || continue
+        names+=("$name")
+        frees+=("$free")
+        if [ "$free" -gt "$best_free" ]; then best="$name"; best_free="$free"; fi
+    done <<< "$list"
+    if [ "${#names[@]}" = 0 ]; then
+        die "no storage with '$content' content has at least $min_gib GiB free: free space on the storages, or add a storage that has (pvesm status --content $content)"
+    fi
+    if [ -n "$value" ]; then
+        for i in "${!names[@]}"; do
+            if [ "${names[$i]}" = "$value" ]; then
+                printf -v "$var" '%s' "$value"
+                return 0
+            fi
+        done
+        die "$var='$value' is not an active storage with '$content' content and at least $min_gib GiB free: choose from ${names[*]}"
+    fi
+    if [ "$content" = rootdir ]; then
+        for i in "${!names[@]}"; do
+            if [ "${names[$i]}" = local-lvm ]; then default=local-lvm; break; fi
+        done
+        [ -n "$default" ] || default="$best"
+    fi
+    if [ "$INTERACTIVE" = 1 ]; then
+        echo "Storages with '$content' content and at least $min_gib GiB free:"
+        for i in "${!names[@]}"; do
+            printf '  %d) %s (%s GiB free)\n' "$((i + 1))" "${names[$i]}" "$(( frees[i] / 1073741824 ))"
+        done
+        while true; do
+            read -r -p "Storage${default:+ [$default]}: " entry
+            entry="${entry:-$default}"
+            resolved=""
+            for i in "${!names[@]}"; do
+                if [ "$entry" = "$((i + 1))" ] || [ "$entry" = "${names[$i]}" ]; then
+                    resolved="${names[$i]}"
+                    break
+                fi
+            done
+            if [ -n "$resolved" ]; then break; fi
+            echo "'$entry' is not in the list: give a number or a name from the list"
+        done
+        value="$resolved"
+    else
+        value="$default"
+        [ -n "$value" ] || die "$var is required: set it to one of ${names[*]}"
+    fi
+    printf -v "$var" '%s' "$value"
+}
+
+# Names every variable that is required without a terminal, in one message.
+check_required() {
+    local -a missing=()
+    [ -n "$var_ctid" ] || missing+=("var_ctid: the container id")
+    [ -n "$TATL_HOSTNAME" ] || missing+=("TATL_HOSTNAME: the public host name")
+    [ -n "$TATL_NGINX_IP" ] || missing+=("TATL_NGINX_IP: the nginx IPv4 address")
+    [ -z "$var_net" ] || [ "$var_net" = dhcp ] || [ -n "$var_gateway" ] \
+        || missing+=("var_gateway: the gateway for the static address $var_net")
+    [ -z "$TATL_GH_CLIENT_ID" ] || [ -n "$TATL_GH_CLIENT_SECRET" ] \
+        || missing+=("TATL_GH_CLIENT_SECRET: required with TATL_GH_CLIENT_ID")
+    [ "$var_backup" != yes ] || [ -n "$var_backup_storage" ] \
+        || missing+=("var_backup_storage: required for var_backup=yes")
+    if [ "${#missing[@]}" -gt 0 ]; then
+        local joined
+        joined="$(printf '%s; ' "${missing[@]}")"
+        die "these variables are required without a terminal: ${joined%; }. Give them as VAR=value before the command, or run with a terminal"
+    fi
+}
+
+# Checks every value that the environment set: a bad value stops the install with its reason.
+check_values() {
+    [ -z "$var_ctid" ] || check_valid var_ctid "$var_ctid" valid_ctid
+    [ -z "$var_net" ] || check_valid var_net "$var_net" valid_net
+    [ -z "$var_gateway" ] || check_valid var_gateway "$var_gateway" valid_ipv4
+    [ -z "$TATL_HOSTNAME" ] || check_valid TATL_HOSTNAME "$TATL_HOSTNAME" valid_host
+    [ -z "$TATL_NGINX_IP" ] || check_valid TATL_NGINX_IP "$TATL_NGINX_IP" valid_ipv4
+    [ -z "$TATL_PORT" ] || check_valid TATL_PORT "$TATL_PORT" valid_port
+    [ -z "$TATL_ALLOWED_USERS" ] || check_valid TATL_ALLOWED_USERS "$TATL_ALLOWED_USERS" valid_users
+    if [ -n "$var_backup" ]; then
+        case "$var_backup" in
+            yes | no) ;;
+            *) die "var_backup must be yes or no, not '$var_backup'" ;;
+        esac
+    fi
+}
+
+# Asks the questions the environment did not answer, and fills the defaults without a terminal.
+guide_config() {
+    msg "Configuration (an environment variable with the same name skips its question, but its value is checked)"
+    if [ "$INTERACTIVE" = 0 ]; then
+        check_required
+    fi
+    check_values
+    # 1. Container id: the next free id is the default; an id in use (container or VM) is refused.
+    if [ -z "$var_ctid" ] && [ "$INTERACTIVE" = 1 ]; then
+        local nextid=""
+        if [ "$DRY_RUN" = 0 ]; then
+            nextid="$(pvesh get /cluster/nextid 2>/dev/null | head -n 1 | tr -cd '0-9')" || nextid=""
+        fi
+        prompt_valid var_ctid "Container id" "$nextid" valid_ctid
+    fi
+    # 2. Storage for the root disk.
+    choose_storage var_storage rootdir "$var_disk"
+    # 3. Network: dhcp or a static address, then the gateway for a static address.
+    if [ -z "$var_net" ]; then
+        if [ "$INTERACTIVE" = 1 ]; then
+            prompt_valid var_net "Network (dhcp or an address such as 192.168.1.50/24)" dhcp valid_net
+        else
+            var_net=dhcp
+        fi
+    fi
+    if [ "$var_net" != dhcp ] && [ -z "$var_gateway" ] && [ "$INTERACTIVE" = 1 ]; then
+        prompt_valid var_gateway "Gateway for $var_net" "" valid_ipv4
+    fi
+    # 4. Public host name, proxy IP, app port.
+    if [ -z "$TATL_HOSTNAME" ] && [ "$INTERACTIVE" = 1 ]; then
+        prompt_valid TATL_HOSTNAME "Public host name (for example tatl.example.com)" "" valid_host
+    fi
+    if [ -z "$TATL_NGINX_IP" ] && [ "$INTERACTIVE" = 1 ]; then
+        prompt_valid TATL_NGINX_IP "nginx IP address (the only source the firewall lets in)" "" valid_ipv4
+    fi
+    if [ -z "$TATL_PORT" ]; then
+        if [ "$INTERACTIVE" = 1 ]; then
+            prompt_valid TATL_PORT "App port" 8080 valid_port
+        else
+            TATL_PORT=8080
+        fi
+    fi
+    # 5. GitHub login: first the callback URL to enter at GitHub.
+    if [ -z "$TATL_GH_CLIENT_ID" ] && [ "$INTERACTIVE" = 1 ]; then
+        echo "The GitHub OAuth app needs this callback URL: https://$TATL_HOSTNAME/signin-github"
+        prompt_valid TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)" "" valid_optional
+    fi
+    if [ -n "$TATL_GH_CLIENT_ID" ] && [ -z "$TATL_GH_CLIENT_SECRET" ] && [ "$INTERACTIVE" = 1 ]; then
+        prompt_valid TATL_GH_CLIENT_SECRET "GitHub client secret" "" valid_secret secret
+    fi
+    # 6. Allowed users: github:<numeric id>, comma-separated.
+    if [ -z "$TATL_ALLOWED_USERS" ] && [ "$INTERACTIVE" = 1 ]; then
+        echo "Allowed users are immutable GitHub ids: github:<numeric id>, comma-separated."
+        echo "Find the numeric id of a user at https://api.github.com/users/<name> (the \"id\" field)."
+        prompt_valid TATL_ALLOWED_USERS "Allowed users" "" valid_users
+    fi
+    if [ -z "$TATL_ALLOWED_USERS" ]; then
+        echo "warning: the allow-list is empty: nobody can log in" >&2
+    fi
+    # 7. Backup job: default no. When yes, the storage comes from the backup storages, without a default.
+    local answer="$var_backup" a
+    if [ -z "$answer" ]; then
+        if [ "$INTERACTIVE" = 1 ]; then
+            read -r -p "Create a daily vzdump backup job ($var_backup_schedule)? [y/N]: " answer
+            answer="${answer:-no}"
+        else
+            answer=no
+        fi
+    fi
+    a="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+    case "$a" in
+        y | yes)
+            BACKUP_JOB=1
+            choose_storage var_backup_storage backup 0
+            ;;
+        n | no) BACKUP_JOB=0 ;;
+        *) die "var_backup must be yes or no, not '$answer'" ;;
+    esac
+    # Telemetry is not a question: var_otel_endpoint still sets it.
     TATL_OTLP_ENDPOINT="${TATL_OTLP_ENDPOINT:-$var_otel_endpoint}"
-    prompt TATL_OTLP_ENDPOINT "OTLP endpoint, for example http://192.168.1.60:4318 (empty = off)"
-    if [ -n "$TATL_OTLP_ENDPOINT" ]; then prompt TATL_OTLP_HEADERS "OTLP headers, for example Authorization=Bearer ... (empty = none)" "" secret; fi
-    if [ -z "$TATL_HOSTNAME" ] || [ -z "$TATL_NGINX_IP" ]; then die "TATL_HOSTNAME and TATL_NGINX_IP are required"; fi
+    write_answers
+}
+
+# Writes the config to an answers file (0600) for tatl-install.sh.
+write_answers() {
+    local var
     (
         umask 077
         for var in TATL_HOSTNAME TATL_NGINX_IP TATL_PORT TATL_ALLOWED_USERS TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_OTLP_ENDPOINT TATL_OTLP_HEADERS TATL_CLAUDE_VERSION; do
             printf "%s=%q\n" "$var" "${!var:-}"
         done > "$WORK/answers"
     )
+}
+
+# Shows what will change, without secrets, and says that nothing else changes.
+summary() {
+    local release backup users
+    if [ -n "$TAG" ]; then
+        release="$TAG, downloaded from GitHub"
+    else
+        release="local tarball $(basename "$TARBALL")"
+    fi
+    if [ "$BACKUP_JOB" = 1 ]; then
+        backup="daily at $var_backup_schedule to storage $var_backup_storage"
+    else
+        backup=no
+    fi
+    users="${TATL_ALLOWED_USERS:-empty: nobody can log in}"
+    msg "Summary: only this container changes; no other guest or host setting changes"
+    echo "  release:       $release"
+    echo "  container id:  $CTID"
+    echo "  name:          $var_hostname"
+    echo "  CPU:           $var_cpu cores"
+    echo "  RAM:           $var_ram MB (swap $var_swap MB)"
+    echo "  disk:          $var_disk GB on $var_storage"
+    echo "  network:       bridge $var_bridge, $var_net${var_gateway:+, gateway $var_gateway}"
+    echo "  host name:     $TATL_HOSTNAME"
+    echo "  proxy IP:      $TATL_NGINX_IP (app port $TATL_PORT)"
+    echo "  allowed users: $users"
+    echo "  backup:        $backup"
+    echo "  No secret is shown."
+}
+
+# confirm: --yes, or y on the terminal. Anything else ends the install without a change.
+confirm() {
+    if [ "$YES" = 1 ]; then return 0; fi
+    local answer
+    read -r -p "Continue? [y/N]: " answer
+    case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in
+        y | yes) return 0 ;;
+    esac
+    echo "Nothing changed. Run the script again to install."
+    exit 0
 }
 
 # The newest Alpine $var_version template: already on the storage, else downloaded with pveam.
@@ -224,7 +603,7 @@ build_container() {
     msg "Waiting for the network"
     for i in $(seq 1 30); do
         if pve pct exec "$CTID" -- sh -c 'nslookup dl-cdn.alpinelinux.org >/dev/null 2>&1'; then break; fi
-        [ "$i" = 30 ] && die "LXC $CTID has no network"
+        [ "$i" = 30 ] && die "LXC $CTID has no network: look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
         sleep 2
     done
 }
@@ -277,23 +656,25 @@ update_from_download() {
 
 # A Proxmox backup job for the container. The backups hold secrets: keep them on trusted storage.
 backup_job() {
-    local answer="$var_backup"
-    if [ "$answer" = ask ]; then
-        answer=no
-        if [ -t 0 ]; then read -r -p "Create a daily vzdump backup job ($var_backup_schedule, storage $var_backup_storage)? [y/N]: " answer; fi
+    if [ "$BACKUP_JOB" = 0 ]; then
+        echo "No backup job. Create one later in Datacenter > Backup."
+        return
     fi
-    case "$answer" in
-        y | Y | yes)
-            pve pvesh create /cluster/backup --vmid "$CTID" --schedule "$var_backup_schedule" --storage "$var_backup_storage" \
-                --mode snapshot --compress zstd --prune-backups "keep-daily=7,keep-weekly=4" --enabled 1 --comment "$APP LXC $CTID" ;;
-        *) echo "No backup job. Create one later in Datacenter > Backup." ;;
-    esac
+    pve pvesh create /cluster/backup --vmid "$CTID" --schedule "$var_backup_schedule" --storage "$var_backup_storage" \
+        --mode snapshot --compress zstd --prune-backups "keep-daily=7,keep-weekly=4" --enabled 1 --comment "$APP LXC $CTID"
 }
 
 start() {
     parse_args "$@"
     check_arch
-    [ "$DRY_RUN" = 1 ] || { command -v pct >/dev/null || die "run this on a Proxmox VE host"; [ "$(id -u)" = 0 ] || die "run as root"; }
+    if [ "$DRY_RUN" = 0 ]; then
+        command -v pct >/dev/null || die "run this on a Proxmox VE host"
+        command -v pvesm >/dev/null || die "run this on a Proxmox VE host: pvesm is missing"
+        [ "$(id -u)" = 0 ] || die "run as root"
+    fi
+    if [ -z "$UPDATE_CTID" ] && [ "$YES" = 0 ] && [ ! -t 0 ]; then
+        die "no terminal: give --yes and set the required variables (see --help), or run with a terminal"
+    fi
     if [ -n "$TARBALL" ]; then
         check_tarball
     else
@@ -310,18 +691,34 @@ start() {
         fi
         return
     fi
-    CTID="$var_ctid"
-    case "$CTID" in '' | *[!0-9]*) die "var_ctid must be a number" ;; esac
-    if [ "$DRY_RUN" = 0 ] && grep -qx "$CTID" <<< "$(pct list | awk 'NR>1 {print $1}')"; then die "var_ctid $CTID is in use"; fi
+    if [ "$YES" = 1 ]; then INTERACTIVE=0; else INTERACTIVE=1; fi
     get_scripts
-    ask_config
+    guide_config
+    CTID="$var_ctid"
+    summary
+    confirm
     select_template
     build_container
     msg "Installing $APP in LXC $CTID"
     install_in_container
     backup_job
-    msg "$APP is installed in LXC $CTID. Shell: pct enter $CTID. Status: pct exec $CTID -- /usr/local/bin/tatl-status"
-    echo "    Point nginx at the container address, port ${TATL_PORT}. See deploy/proxmox/README.md."
+    msg "$APP is installed in LXC $CTID."
+    echo "    Shell: pct enter $CTID. Status: pct exec $CTID -- /usr/local/bin/tatl-status"
+    if [ "$var_net" = dhcp ]; then
+        echo "    Container address: dhcp; find it with 'pct exec $CTID -- ip -4 -o addr show eth0'"
+        echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to the container address, port $TATL_PORT"
+    else
+        echo "    Container address: ${var_net%%/*}:$TATL_PORT"
+        echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to ${var_net%%/*}:$TATL_PORT"
+    fi
+    echo "    GitHub callback URL: https://$TATL_HOSTNAME/signin-github"
+    echo "    Steps that are left:"
+    echo "      1. Point nginx at the container address (see deploy/proxmox/README.md)."
+    echo "      2. Sign in to $APP, then save the Speech endpoint and key in Settings."
+    echo "      3. Run 'claude setup-token' where you are logged in to Claude, and save the token in Settings."
+    if [ "$BACKUP_JOB" = 0 ]; then
+        echo "      4. Create a backup job in Datacenter > Backup, or run this script again with var_backup=yes."
+    fi
 }
 
 start "$@"

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Tests deploy/proxmox/ct/tatl.sh with stub pct, pveam, pvesh and id on the PATH. No Proxmox, no Docker.
+# Tests deploy/proxmox/ct/tatl.sh with stub pct, pveam, pvesh, pvesm, qm, id, uname and curl on the PATH.
+# The guided install runs in a pseudo terminal (script -qec) with paced answers: a line must arrive while
+# its read is active, so a secret typed with read -s stays hidden. No Proxmox, no Docker.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 repo="$PWD"
@@ -17,6 +19,7 @@ echo "$(basename "$0") $*" >> "$LOG"
 case "$(basename "$0") $1" in
     "pct list") printf 'VMID Status Name\n9100 running other\n' ;;
     "pveam list") echo "local:vztmpl/alpine-3.23-default_20260101_amd64.tar.xz" ;;
+    "pvesh get") if [ "$2" = /cluster/nextid ]; then echo "${STUB_NEXTID:-9202}"; fi ;;
     "pct exec")
         # Real pct exec has PATH=/sbin:/bin:/usr/sbin:/usr/bin: a bare tatl-* command is not found (exit 127).
         if printf '%s\n' "$*" | grep -Eq '(^|[ ;"'"'"'])tatl-(status|update|rollback|backup)( |$)'; then
@@ -27,6 +30,33 @@ esac
 exit 0
 S
 done
+# Stub qm: the id 9300 belongs to a VM, so a container id equal to it is in use.
+cat > "$T/bin/qm" <<'S'
+#!/usr/bin/env bash
+echo "qm $*" >> "$LOG"
+if [ "$1" = list ]; then printf 'VMID Name Status\n9300 running vm-one\n'; fi
+exit 0
+S
+# Stub pvesm: STUB_PVESM_SMALL makes every rootdir storage smaller than var_disk (32 GiB).
+cat > "$T/bin/pvesm" <<'S'
+#!/usr/bin/env bash
+echo "pvesm $*" >> "$LOG"
+case "$*" in
+    *rootdir*)
+        printf 'Name Type Status Total Used Free Use%%\n'
+        if [ -n "${STUB_PVESM_SMALL:-}" ]; then
+            printf 'local dir active 10737418240 5368709120 5368709120 50%%\n'
+            printf 'local-lvm lvmthin active 21474836480 10737418240 10737418240 50%%\n'
+        else
+            printf 'local dir active 107374182400 10737418240 96636764160 10%%\n'
+            printf 'local-lvm lvmthin active 214748364800 53687091200 161061273600 25%%\n'
+        fi ;;
+    *backup*)
+        printf 'Name Type Status Total Used Free Use%%\n'
+        printf 'backup-nas nfs active 1099511627776 109951162777 989560465000 10%%\n' ;;
+esac
+exit 0
+S
 printf '#!/bin/sh\necho 0\n' > "$T/bin/id"
 # Stub uname: STUB_ARCH decides the architecture, x86_64 by default.
 cat > "$T/bin/uname" <<'S'
@@ -95,8 +125,27 @@ run() { : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"; bash "$script" "$@" >
 # The form the issue describes: the script piped from GitHub, with bash -c.
 run_pipe() { : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"; bash -c "$(cat "$script")" -- "$@" > "$T/out" 2>&1 < /dev/null; }
 
+# Feeds the answers to a pseudo terminal one line at a time, so a secret typed with read -s stays hidden.
+feed_answers() {
+    local line
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        sleep 0.2
+    done
+}
+# Runs the script in a pseudo terminal with a clean environment, so every question is asked, and feeds it
+# the answers from the file. The whole session lands in $T/out, with the secret input hidden.
+run_tty() {
+    local answers="$1"
+    shift
+    : > "$LOG"; : > "$CURL_LOG"; rm -f "$LOG.answers"
+    feed_answers < "$answers" | env -i PATH="$PATH" LOG="$LOG" CURL_LOG="$CURL_LOG" \
+        STUB_ROOT="$STUB_ROOT" STUB_RAW="$STUB_RAW" \
+        script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1
+}
+
 # dry run
-var_ctid=9201 run --tarball "$tgz" --dry-run || fail "dry run failed: $(cat "$T/out")"
+var_ctid=9201 run --tarball "$tgz" --dry-run --yes || fail "dry run failed: $(cat "$T/out")"
 for want in "pct create 9201" "--memory 2048" "--swap 1024" "--unprivileged 1" "--tags tatl" "--rootfs local-lvm:32" "nesting=0"; do
     grep -q -- "$want" "$T/out" || fail "dry run lacks '$want': $(cat "$T/out")"
 done
@@ -105,35 +154,35 @@ grep -q 's3cret' "$T/out" && fail "dry run printed the secret"
 echo "ok: dry run"
 
 # dry run with an OTLP endpoint: the answers file carries it, the output and the arguments carry no secret
-var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" --dry-run || fail "otel dry run failed"
+var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" --dry-run --yes || fail "otel dry run failed"
 grep -q 'otel-secret' "$T/out" && fail "dry run printed the OTLP headers"
-var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" || fail "otel install failed"
+var_otel_endpoint=http://192.168.1.60:4318 TATL_OTLP_HEADERS='Authorization=Bearer otel-secret-abc' var_ctid=9201 run --tarball "$tgz" --yes || fail "otel install failed"
 grep -q "^TATL_OTLP_ENDPOINT=http://192.168.1.60:4318$" "$LOG.answers" || fail "answers lack the OTLP endpoint"
 grep -q "^TATL_OTLP_HEADERS=.*otel-secret-abc" "$LOG.answers" || fail "answers lack the OTLP headers"
 grep -q 'otel-secret' "$LOG" && fail "the OTLP headers are in the command arguments"
-var_ctid=9201 run --tarball "$tgz" || fail "install without OTLP failed"
+var_ctid=9201 run --tarball "$tgz" --yes || fail "install without OTLP failed"
 grep -q "^TATL_OTLP_ENDPOINT=''$\|^TATL_OTLP_ENDPOINT=$" "$LOG.answers" || fail "empty endpoint missing from answers"
 echo "ok: OTLP answers"
 
-# no var_ctid
-run --tarball "$tgz" && fail "no var_ctid was accepted"
+# no var_ctid: without a terminal it is required and named
+run --tarball "$tgz" --yes && fail "no var_ctid was accepted"
 grep -q var_ctid "$T/out" || fail "message does not name var_ctid"
 echo "ok: var_ctid required"
 
 # id in use
-var_ctid=9100 run --tarball "$tgz" && fail "a used id was accepted"
+var_ctid=9100 run --tarball "$tgz" --yes && fail "a used id was accepted"
 grep -q "pct create" "$LOG" && fail "pct create ran for a used id"
 echo "ok: used id refused"
 
 # wrong checksum
 cp "$tgz" "$T/rel/bad.tar.gz"
 echo "0000000000000000000000000000000000000000000000000000000000000000  bad.tar.gz" > "$T/rel/bad.tar.gz.sha256"
-var_ctid=9201 run --tarball "$T/rel/bad.tar.gz" && fail "a wrong checksum was accepted"
+var_ctid=9201 run --tarball "$T/rel/bad.tar.gz" --yes && fail "a wrong checksum was accepted"
 grep -q "pct create" "$LOG" && fail "pct create ran after a checksum failure"
 echo "ok: wrong checksum refused"
 
 # install
-var_ctid=9201 run --tarball "$tgz" || fail "install failed: $(cat "$T/out")"
+var_ctid=9201 run --tarball "$tgz" --yes || fail "install failed: $(cat "$T/out")"
 grep -q "s3cret" "$LOG" && fail "a secret is in the command arguments"
 grep -q "s3cret" "$LOG.answers" || fail "answers file lacks the secret"
 grep -q "pct push 9201 .*/answers /root/tatl-setup/answers --perms 0600" "$LOG" || fail "answers not pushed with mode 0600"
@@ -151,7 +200,7 @@ grep -q "pct create" "$LOG" && fail "update created a container"
 echo "ok: update"
 
 # download mode, piped as the issue describes: the newest release, the three release files and the scripts of the same tag
-var_ctid=9201 run_pipe || fail "download install failed: $(cat "$T/out")"
+var_ctid=9201 run_pipe --yes || fail "download install failed: $(cat "$T/out")"
 grep -q "https://github.com/droosma/tatl/releases/latest" "$CURL_LOG" || fail "no lookup of the newest release"
 grep -q "releases/download/v0.2.0/tatl-0.2.0-linux-musl-x64.tar.gz" "$CURL_LOG" || fail "the tarball of the newest release is not downloaded"
 grep -q "raw.githubusercontent.com/droosma/tatl/v0.2.0/deploy/proxmox/install/tatl.sh" "$CURL_LOG" || fail "the install scripts do not come from the same tag"
@@ -162,7 +211,7 @@ grep -q -- "tatl-install.sh\" --answers" "$LOG" || fail "the installer did not r
 echo "ok: download install of the newest release"
 
 # --version: that tag, and no lookup of the newest
-var_ctid=9201 run_pipe --version v0.3.0 || fail "--version install failed: $(cat "$T/out")"
+var_ctid=9201 run_pipe --yes --version v0.3.0 || fail "--version install failed: $(cat "$T/out")"
 grep -q "releases/download/v0.3.0/tatl-0.3.0-linux-musl-x64.tar.gz" "$CURL_LOG" || fail "the tarball of v0.3.0 is not downloaded"
 grep -q "releases/latest" "$CURL_LOG" && fail "--version still looked up the newest release"
 grep -q "raw.githubusercontent.com/droosma/tatl/v0.3.0/deploy/proxmox/install/tatl.sh" "$CURL_LOG" || fail "the scripts do not come from v0.3.0"
@@ -171,7 +220,7 @@ echo "ok: --version download"
 # a downloaded file with a wrong checksum
 make_release 0.4.0
 echo "0000000000000000000000000000000000000000000000000000000000000000  tatl-0.4.0-linux-musl-x64.tar.gz" > "$STUB_ROOT/v0.4.0/tatl-0.4.0-linux-musl-x64.tar.gz.sha256"
-STUB_LATEST_TAG=v0.4.0 var_ctid=9201 run_pipe && fail "a wrong checksum was accepted"
+STUB_LATEST_TAG=v0.4.0 var_ctid=9201 run_pipe --yes && fail "a wrong checksum was accepted"
 grep -q "checksum mismatch" "$T/out" || fail "the message does not name the checksum: $(cat "$T/out")"
 grep -q "pct create" "$LOG" && fail "pct create ran after a checksum failure"
 echo "ok: wrong download checksum refused"
@@ -179,7 +228,7 @@ echo "ok: wrong download checksum refused"
 # a release without its .sigstore.json
 make_release 0.5.0
 rm "$STUB_ROOT/v0.5.0/tatl-0.5.0-linux-musl-x64.tar.gz.sigstore.json"
-STUB_LATEST_TAG=v0.5.0 var_ctid=9201 run_pipe && fail "a release without .sigstore.json was accepted"
+STUB_LATEST_TAG=v0.5.0 var_ctid=9201 run_pipe --yes && fail "a release without .sigstore.json was accepted"
 grep -q "sigstore.json" "$T/out" || fail "the message does not name .sigstore.json: $(cat "$T/out")"
 grep -q "pct create" "$LOG" && fail "pct create ran without the provenance bundle"
 echo "ok: missing .sigstore.json refused"
@@ -204,16 +253,108 @@ echo "ok: aarch64 refused"
 # --tarball without its .sigstore.json
 cp "$tgz" "$T/rel/nosig.tar.gz"
 (cd "$T/rel" && sha256sum nosig.tar.gz > nosig.tar.gz.sha256)
-var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" && fail "--tarball without .sigstore.json was accepted"
+var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --yes && fail "--tarball without .sigstore.json was accepted"
 grep -q -- "--skip-provenance" "$T/out" || fail "the message does not name --skip-provenance: $(cat "$T/out")"
 grep -q "pct create" "$LOG" && fail "pct create ran without the provenance bundle"
-var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --skip-provenance --dry-run || fail "--skip-provenance was refused"
+var_ctid=9201 run --tarball "$T/rel/nosig.tar.gz" --skip-provenance --dry-run --yes || fail "--skip-provenance was refused"
 grep -qF -- "--skip-provenance" "$T/out" || fail "the container command lacks --skip-provenance"
 echo "ok: --tarball provenance bundle"
 
 # backup
-var_backup=yes var_ctid=9201 run --tarball "$tgz" || fail "install with backup failed"
+var_backup=yes var_backup_storage=backup-nas var_ctid=9201 run --tarball "$tgz" --yes || fail "install with backup failed"
 [ "$(grep -c 'pvesh create /cluster/backup' "$LOG")" = 1 ] || fail "expected one backup call"
 grep -q -- "--vmid 9201" "$LOG" || fail "backup job lacks the guest id"
+grep -q -- "--storage backup-nas" "$LOG" || fail "backup job lacks the storage"
 grep -q -- "keep-daily=7,keep-weekly=4" "$LOG" || fail "backup retention missing"
 echo "ok: backup job"
+
+# --- The guided install on a pseudo terminal ---
+
+# Enter on each default, then y: pct create with the next free id and the default storage
+printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-defaults"
+run_tty "$T/answers-defaults" --tarball "$tgz" || fail "guided install failed: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
+grep -q -- "--rootfs local-lvm:32" "$LOG" || fail "pct create lacks the default storage: $(cat "$LOG")"
+grep -q "Container id \[9202\]" "$T/out" || fail "the container id question lacks the next free id: $(cat "$T/out")"
+grep -q "Continue? \[y/N\]" "$T/out" || fail "no Continue question: $(cat "$T/out")"
+grep -q "warning: the allow-list is empty" "$T/out" || fail "no warning for an empty allow-list: $(cat "$T/out")"
+echo "ok: guided install with the defaults"
+
+# Answer n at "Continue?": exit 0 and no changing pct, pveam or pvesh call
+printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'n' > "$T/answers-no"
+run_tty "$T/answers-no" --tarball "$tgz" || fail "answering n must exit 0: $(cat "$T/out")"
+grep -q "Nothing changed" "$T/out" || fail "no message after 'n': $(cat "$T/out")"
+if grep -Eq 'pct (create|start|push|exec|stop|destroy)|pveam |pvesh create' "$LOG"; then
+    fail "a changing call ran after 'n': $(cat "$LOG")"
+fi
+echo "ok: answering n changes nothing"
+
+# A bad proxy IP is asked again with the reason, then the install goes on
+printf '%s\n' '' '' '' 'tatl.example.com' '999.1.1.1' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-badip"
+run_tty "$T/answers-badip" --tarball "$tgz" || fail "guided install with a bad IP failed: $(cat "$T/out")"
+grep -q "999 is above 255" "$T/out" || fail "the reason for 999.1.1.1 is not shown: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "the install did not go on: $(cat "$LOG")"
+echo "ok: a bad proxy IP is asked again"
+
+# The guided install with a GitHub login: the secret input is hidden, the summary and the log hold no secret
+printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' 'guided-client-id' 'guided-secret-42' 'github:12345678' '' 'y' > "$T/answers-secret"
+run_tty "$T/answers-secret" --tarball "$tgz" || fail "guided install with a secret failed: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
+grep -q "guided-secret-42" "$T/out" && fail "the session shows the secret"
+grep -q "guided-secret-42" "$LOG" && fail "the command log holds the secret"
+grep -q "guided-secret-42" "$LOG.answers" || fail "the answers file lacks the secret"
+grep -q "https://tatl.example.com/signin-github" "$T/out" || fail "the callback URL is not shown"
+grep -q "Summary" "$T/out" || fail "no summary: $(cat "$T/out")"
+grep -q "no other guest or host setting changes" "$T/out" || fail "the summary does not say what changes"
+grep -q "Steps that are left" "$T/out" || fail "no steps that are left: $(cat "$T/out")"
+# With PROOF_SESSION set, the whole session is saved there: the proof of the pull request is this text.
+if [ -n "${PROOF_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_SESSION"; fi
+echo "ok: guided install hides the secret"
+
+# A static address asks for the gateway; the summary, pct create and the final message carry the network
+printf '%s\n' '' '' '192.168.1.50/24' '192.168.1.1' 'tatl.example.com' '192.168.1.10' '' '' '' '' 'y' > "$T/answers-static"
+run_tty "$T/answers-static" --tarball "$tgz" || fail "guided static install failed: $(cat "$T/out")"
+grep -q "Gateway for 192.168.1.50/24" "$T/out" || fail "no gateway question: $(cat "$T/out")"
+grep -q "bridge vmbr0, 192.168.1.50/24, gateway 192.168.1.1" "$T/out" || fail "the summary lacks the network: $(cat "$T/out")"
+grep -q -- "ip=192.168.1.50/24,gw=192.168.1.1" "$LOG" || fail "pct create lacks the static network: $(cat "$LOG")"
+grep -q "Container address: 192.168.1.50:8080" "$T/out" || fail "the final message lacks the container address: $(cat "$T/out")"
+echo "ok: guided static network"
+
+# Yes at the backup job: a numbered list of the backup storages, without a default, and the job on the choice
+printf '%s\n' '' '' '' 'tatl.example.com' '192.168.1.10' '' '' '' 'y' '1' 'y' > "$T/answers-backup"
+run_tty "$T/answers-backup" --tarball "$tgz" || fail "guided backup install failed: $(cat "$T/out")"
+grep -q "backup-nas (921 GiB free)" "$T/out" || fail "the backup storage list is wrong: $(cat "$T/out")"
+grep -q "pvesh create /cluster/backup --vmid 9202" "$LOG" || fail "no backup job created: $(cat "$LOG")"
+grep -q -- "--storage backup-nas" "$LOG" || fail "the backup job lacks the storage: $(cat "$LOG")"
+grep -q "backup:        daily at 03:00 to storage backup-nas" "$T/out" || fail "the summary lacks the backup: $(cat "$T/out")"
+echo "ok: guided backup job"
+
+# A bad allowed user in the environment: --yes stops and the message shows the right form
+TATL_ALLOWED_USERS=duncan var_ctid=9201 run --tarball "$tgz" --yes && fail "TATL_ALLOWED_USERS=duncan was accepted"
+grep -q "github:<numeric id>" "$T/out" || fail "the message does not show the right form: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran with a bad allow-list"
+echo "ok: a bad allowed user is refused"
+
+# No storage with 32 GiB free: stop and say how much space is needed
+STUB_PVESM_SMALL=1 var_ctid=9201 run --tarball "$tgz" --yes && fail "a storage without free space was accepted"
+grep -q "32 GiB" "$T/out" || fail "the message does not say how much space is needed: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran without a storage"
+echo "ok: no storage with enough free space refused"
+
+# A var_ctid of an existing VM: refused, no pct create
+var_ctid=9300 run --tarball "$tgz" --yes && fail "the id of an existing VM was accepted"
+grep -q "in use" "$T/out" || fail "the message does not say the id is in use: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran for a VM id"
+echo "ok: a VM id is refused"
+
+# var_backup=yes without a storage: refused, no pct create
+var_backup=yes var_ctid=9201 run --tarball "$tgz" --yes && fail "var_backup=yes without a storage was accepted"
+grep -q "var_backup_storage" "$T/out" || fail "the message does not name var_backup_storage: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran without a backup storage"
+echo "ok: var_backup=yes needs a storage"
+
+# No terminal and no --yes: stop, no pct create
+var_ctid=9201 run --tarball "$tgz" && fail "an install without a terminal and without --yes was accepted"
+grep -q -- "--yes" "$T/out" || fail "the message does not name --yes: $(cat "$T/out")"
+grep -q "pct create" "$LOG" && fail "pct create ran without --yes"
+echo "ok: no terminal needs --yes"
