@@ -114,7 +114,11 @@ stateDiagram-v2
     Failed --> Queued: retry from last good artifact
 ```
 
-Side requests (Built, #390 audit): work that the owner asks for after Done runs in a second queue, apart from the pipeline jobs. The table `side_requests` (`ISideRequestQueue`, `SideRequestQueue`) holds one row per `(recording, kind, key)`. A second enqueue of a live row (Pending or Leased) is a no-op. `SideRequestWorker` has its own three equal loops (a long trial must not delay a clip). It leases a row for 5 minutes and picks the `ISideRequestHandler` with the same `Kind`. A handler failure stores a reason code on the row (`Failed`). A request never changes the recording state and never queues a pipeline job. The kinds are `html` (key: SHA-256 of `output.md`), `clip` (key: purpose and line, see `ClipKeys`) and `type-try` (key: a new GUID per trial, #448).
+Side requests (Built, #390 audit): work that the owner asks for after Done runs in a second queue, apart from the pipeline jobs. The table `side_requests` (`ISideRequestQueue`, `SideRequestQueue`) holds one row per `(recording, kind, key)`. A second enqueue of a live row (Pending or Leased) is a no-op. `SideRequestWorker` has its own three equal loops (a long trial must not delay a clip). It leases a row for 5 minutes and picks the `ISideRequestHandler` with the same `Kind`. A handler failure stores a reason code on the row (`Failed`). A request never changes the recording state and never queues a pipeline job. The kinds are `html` (key: `HtmlOutput.SourceHash`), `clip` (key: purpose and line, see `ClipKeys`) and `type-try` (key: a new GUID per trial, #448).
+
+Audio clips (Decided, owner, 2026-12-10; built in #391):
+- The line-to-phrase map follows `TranscriptFormatter.Format`. A phrase with a line break gives several transcript lines, and each of those lines plays the time range of the whole phrase.
+- The clip endpoints (POST and GET) use the same tenant check as the artifacts endpoint. The clip audio is sent with `Cache-Control: no-store`, and the service worker does not cache `/api/`.
 
 Output types (decided, owner, 2026-12-04): the output prompt has two layers. The base layer (`output-base.md`) holds the structure and rules. The type layer is the owner's instructions of one output type (`Meeting` is seeded). `OutputPrompts.Compose` joins them as `base + "## Output type" + type text`. The draft call uses the composed prompt. The audit call uses the fixed audit prompt and gets the same type text in its input under "Output type instructions".
 `AwaitingType` is a pause after Correcting. A recording with no type, or with a deleted type, waits there before Output spends any Claude time. Choosing a type queues it again.
@@ -251,6 +255,13 @@ How Tatl reads the vault is open:
 
 - `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.md` and `summary.draft.md`. These legacy names are still read and the URL stays `output.md`.
 - Download name: `<date> - <title> - <type>.md` (`OutputFileName.Of`), for example `2026-12-05 - Weekly sync - Meeting.md`.
+- HTML output (Decided, owner, 2026-12-10; built in #385): next to `output.md`, the owner can get the output as one self-contained HTML page.
+  - Claude writes it from `output.md` only when the owner presses a button (side request `html`). It is not part of the pipeline.
+  - It is stored as `output.html` and is valid for `HtmlOutput.SourceHash`, the hash of the prompt and `output.md`.
+  - It has a wide layout (main column `max-width: 70rem`).
+  - The transcript can steer Claude, so the page can contain script. Tatl serves it only as a download (`Content-Disposition: attachment`, `nosniff`), never as a page on its own origin. The page has a CSP meta tag (`HtmlOutput.Csp`), and the download response sends the same policy plus `sandbox`.
+  - The request uses the `output` step model.
+  - A fixed template replaces Claude only if it always renders any output correctly.
 - Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while the state is `Writing`. Without one it reads `Writing <type name>`. The seeded `Meeting` type has "Summarizing".
 - Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
 - Transcript with names: built as `transcript.named.txt` (the corrected transcript with `Guest-N` labels mapped to names, #237 audit). The file name `transcript.md` is not used. The recording page labels the downloads "Web page", "Markdown", "Transcript with names" (`transcript.named.txt`), "Transcript, corrected" (`transcript.corrected.txt`) and "Transcript, as I heard it" (`transcript.raw.txt`). A link shows only when its file exists.
