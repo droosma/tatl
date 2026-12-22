@@ -25,6 +25,7 @@ public static class TatlRecordings
         if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 })
         {
             builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
+            builder.Services.AddScoped<IRecordingJoins, PostgresRecordingJoins>();
             builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
             builder.Services.AddScoped<ISideRequestQueue, SideRequestQueue>();
             builder.Services.AddScoped<IStepStore, PostgresStepStore>();

@@ -18,6 +18,7 @@ public static class WorkerServices
             TatlDbContext.Configure(options, builder.Configuration.GetConnectionString("Tatl") ?? throw new InvalidOperationException("ConnectionStrings:Tatl is required.")));
         TatlStorageOptions.AddTatlStorage(builder.Services, builder.Configuration);
         builder.Services.AddScoped<IRecordingRepository, PostgresRecordingRepository>();
+        builder.Services.AddScoped<IRecordingJoins, PostgresRecordingJoins>();
         builder.Services.AddScoped<IOutputTypeReader, PostgresOutputTypeRepository>();
         builder.Services.AddScoped<IJobQueue, PostgresJobQueue>();
         builder.Services.AddScoped<ISideRequestQueue, SideRequestQueue>();
