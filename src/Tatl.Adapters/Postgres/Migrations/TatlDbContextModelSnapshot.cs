@@ -178,6 +178,30 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("pipeline_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingJoinRow", b =>
+                {
+                    b.Property<Guid>("JoinedId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("joined_id");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.HasKey("JoinedId", "PartId")
+                        .HasName("pk_recording_joins");
+
+                    b.HasIndex("PartId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_recording_joins_part_id");
+
+                    b.ToTable("recording_joins", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingPartRow", b =>
                 {
                     b.Property<string>("Provider")
@@ -503,6 +527,23 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasName("pk_speech_connections");
 
                     b.ToTable("speech_connections", (string)null);
+                });
+
+            modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingJoinRow", b =>
+                {
+                    b.HasOne("Tatl.Adapters.Postgres.RecordingRow", null)
+                        .WithMany()
+                        .HasForeignKey("JoinedId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recording_joins_recordings_joined_id");
+
+                    b.HasOne("Tatl.Adapters.Postgres.RecordingRow", null)
+                        .WithMany()
+                        .HasForeignKey("PartId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recording_joins_recordings_part_id");
                 });
 #pragma warning restore 612, 618
         }

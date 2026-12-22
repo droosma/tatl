@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, step_records, recording_parts.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, step_records, recording_parts, recording_joins.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -14,6 +14,8 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
     public DbSet<SideRequestRow> SideRequests => Set<SideRequestRow>();
     public DbSet<StepRecordRow> StepRecords => Set<StepRecordRow>();
     public DbSet<RecordingPartRow> RecordingParts => Set<RecordingPartRow>();
+
+    public DbSet<RecordingJoinRow> RecordingJoins => Set<RecordingJoinRow>();
 
     public DbSet<SpeechConnectionRow> SpeechConnections => Set<SpeechConnectionRow>();
 
@@ -47,6 +49,14 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
             e.HasIndex(r => new { r.RecordingId, r.Kind, r.Key }).IsUnique().HasFilter("status IN ('Pending', 'Leased')");
         });
         modelBuilder.Entity<RecordingPartRow>().ToTable("recording_parts").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Number });
+        modelBuilder.Entity<RecordingJoinRow>(e =>
+        {
+            e.ToTable("recording_joins");
+            e.HasKey(r => new { r.JoinedId, r.PartId });
+            e.HasIndex(r => r.PartId).IsUnique(); // a part belongs to at most one joined recording
+            e.HasOne<RecordingRow>().WithMany().HasForeignKey(r => r.JoinedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<RecordingRow>().WithMany().HasForeignKey(r => r.PartId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<StepRecordRow>().ToTable("step_records").HasKey(r => new { r.Provider, r.UserId, r.RecordingId, r.Step });
         modelBuilder.Entity<RecordingRow>(e =>
         {

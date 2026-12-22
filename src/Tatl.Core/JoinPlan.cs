@@ -102,6 +102,7 @@ public static class JoinManifest
 /// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Every method takes the tenant; a recording of another tenant is never read or changed.</summary>
 public interface IRecordingJoins
 {
+    /// <summary>Stores the parts in the given order, all or nothing. Throws <see cref="InvalidOperationException"/> when a part is already in a join, or a recording is not one of the tenant.</summary>
     Task Add(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct);
 
     /// <summary>The part ids of a joined recording, in position order.</summary>
