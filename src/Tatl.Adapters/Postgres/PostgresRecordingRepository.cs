@@ -275,6 +275,8 @@ public sealed class PostgresRecordingRepository(TatlDbContext db, TimeProvider? 
         var state = await db.Database.SqlQuery<string>($"SELECT state AS \"Value\" FROM recordings WHERE id = {id} AND provider = {tenant.Provider} AND user_id = {tenant.UserId} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (state is null) return PartOutcome.NotFound;
         if (!PartStates.Contains(state)) return PartOutcome.WrongState;
+        // CompletePart updates past the change tracker, so a tracked row can still say "not uploaded" and be dropped.
+        db.ChangeTracker.Clear();
         var parts = await db.RecordingParts.Where(p => p.RecordingId == id).ToListAsync(ct);
         if (parts.Count == 0) return numbers is [1] ? PartOutcome.Ok : PartOutcome.Mismatch;
         if (numbers.Distinct().Count() != numbers.Count || numbers.Except(parts.Select(p => p.Number)).Any() || parts.Any(p => p.Uploaded && !numbers.Contains(p.Number))) return PartOutcome.Mismatch;
