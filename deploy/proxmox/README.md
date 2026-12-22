@@ -1,13 +1,18 @@
 # Tatl on Proxmox (self-hosted target)
 
 One command on the Proxmox VE host creates an unprivileged Alpine LXC and installs Tatl in it from a GitHub release.
-The host needs only `bash`, coreutils, `tar`, `pct`, `pveam` and `pvesh`. Without `--tarball` it downloads the newest
+With a terminal the install is guided: it asks every question (container id, storage, network, host name, proxy IP,
+app port, GitHub login, allowed users, backup job), Enter takes the default, a bad answer is asked again with the
+reason, and it shows a summary and asks `Continue? [y/N]` before it changes anything. An environment variable with
+the same name skips its question, but its value is checked too. Without a terminal the script needs `--yes` and the
+required variables, else it stops and names what is missing.
+The host needs only `bash`, coreutils, `tar`, `pct`, `pveam`, `pvesh` and `pvesm`. Without `--tarball` it downloads the newest
 release itself with `curl`: no PC, no `gh`, no `scp`. With `--tarball` it installs a local release tarball (an offline
 install) and downloads nothing. Both paths need an x86_64 host.
 
 | File | Runs on | Does |
 |---|---|---|
-| `ct/tatl.sh` | Proxmox host | Checks the release, asks for the config, creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` updates the release in the LXC |
+| `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). `--update` updates the release in the LXC |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
 | `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
@@ -37,6 +42,15 @@ var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/ta
 var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --version v0.3.0   # a specific release
 ```
 
+With a terminal the script asks the questions and shows a summary before it changes anything. For an unattended
+install without a terminal, give `--yes` and the required variables; the script stops and names what is missing
+when a required variable is not set:
+
+```bash
+var_ctid=9201 TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10 \
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --yes
+```
+
 Or install from a local tarball you copied to the host:
 
 ```bash
@@ -48,13 +62,15 @@ The script does these steps:
 
 1. It gets the release: it downloads the tarball, its `.sha256` and its `.sigstore.json` of the newest release (or of `--version <tag>`) into its temporary folder, or takes the local `--tarball`.
 2. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created. It requires `<tarball>.sigstore.json` next to the tarball: `--skip-provenance` is the only way past it.
-3. It refuses a `var_ctid` that is in use. It never picks "the next free id".
-4. It creates and starts the LXC, tagged `tatl`.
-5. It pushes the tarball, its `.sha256` and its `.sigstore.json`, the two install scripts and the answers file. With a download the scripts come from `raw.githubusercontent.com` at the same tag, not from the tarball that they check; with `--tarball` they come out of the tarball. The container checks the tarball again.
-6. It runs the installer and shows `tatl-status`.
-7. It offers a vzdump job.
+3. With a terminal it asks the questions (see Questions below); an environment variable skips its question, but its value is checked too. It refuses a `var_ctid` that is in use (container or VM). Without a terminal it needs `--yes` and the required variables.
+4. It shows a summary and asks `Continue? [y/N]`. Before a yes, no `pveam`, `pct` or `pvesh` command changes anything. Answering `n` ends the script without a change.
+5. It creates and starts the LXC, tagged `tatl`.
+6. It pushes the tarball, its `.sha256` and its `.sigstore.json`, the two install scripts and the answers file. With a download the scripts come from `raw.githubusercontent.com` at the same tag, not from the tarball that they check; with `--tarball` they come out of the tarball. The container checks the tarball again.
+7. It runs the installer and shows `tatl-status`.
+8. It creates the vzdump job when you answered yes; the storage comes from the backup storages, without a default.
 
-If the install fails, the script prints how to remove the LXC (`pct stop <ctid> && pct destroy <ctid>`).
+At the end the script prints the container address, the proxy target, the GitHub callback URL and the steps that are
+left. When the install fails, it prints how to look inside and how to remove that one container (`pct stop <ctid> && pct destroy <ctid>`).
 `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none.
 
 ### Defaults and overrides
@@ -63,7 +79,7 @@ Set an environment variable before the command, for example `var_ram=4096 var_ne
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `var_ctid` | none, required | Container id. The script refuses an id that is in use |
+| `var_ctid` | the next free id when the script asks | Container id. An id in use (container or VM) is refused. Required without a terminal |
 | `var_cpu` | `2` | CPU cores |
 | `var_ram` | `2048` | Memory in MB |
 | `var_swap` | `1024` | Swap in MB |
@@ -72,13 +88,13 @@ Set an environment variable before the command, for example `var_ram=4096 var_ne
 | `var_unprivileged` | `1` | Unprivileged container. Nesting is always off |
 | `var_hostname` | `tatl` | Container host name |
 | `var_tags` | `tatl` | Tag of the guest |
-| `var_storage` | `local-lvm` | Storage for the root disk |
+| `var_storage` | `local-lvm` when it is in the list, else the storage with the most free space | Storage for the root disk, chosen from the active storages with at least `var_disk` GiB free |
 | `var_template_storage` | `local` | Storage for the template |
 | `var_bridge` | `vmbr0` | Network bridge |
 | `var_net` | `dhcp` | `dhcp` or a static address such as `192.168.1.50/24`. Use a static address or a DHCP reservation: nginx needs a fixed target |
-| `var_gateway` | empty | Gateway for a static address |
-| `var_backup` | `ask` | `yes`, `no` or `ask`: a daily vzdump job for the container |
-| `var_backup_storage` | `local` | Storage for the vzdump job |
+| `var_gateway` | empty | Gateway for a static address; required for a static `var_net` |
+| `var_backup` | `no` | `yes` or `no`: a daily vzdump job for the container |
+| `var_backup_storage` | none, required for `var_backup=yes` | Storage for the vzdump job. No default, because up to 11 archives can fill the system disk |
 | `var_backup_schedule` | `03:00` | Schedule of the vzdump job |
 
 ### RAM
@@ -89,18 +105,26 @@ or on a running container `pct set <ctid> -memory 4096`. The change takes effect
 
 ### Questions
 
-The script asks these questions on the host. An environment variable with the same name skips the question (unattended install).
+With a terminal the script asks these questions, in this order. Enter takes the default; a bad answer is asked again
+with the reason; an environment variable with the same name skips the question, but its value is checked too.
+Without a terminal the script needs `--yes` and the required variables, else it stops and names what is missing.
 
 | Variable | Question |
 |---|---|
+| `var_ctid` | Container id. Default: the next free id from `pvesh get /cluster/nextid`. An id in use (container or VM) is refused |
+| `var_storage` | Storage for the root disk: a numbered list of the active storages with at least `var_disk` GiB free. Default: `local-lvm` when it is in the list, else the one with the most free space |
+| `var_net`, `var_gateway` | `dhcp` (default) or an address such as `192.168.1.50/24`, then the gateway for a static address |
 | `TATL_HOSTNAME` | Public host name, for example `tatl.example.com`. Required |
-| `TATL_NGINX_IP` | nginx IPv4 address. Required |
+| `TATL_NGINX_IP` | nginx IPv4 address (the only source the firewall lets in). Required |
 | `TATL_PORT` | App port. Default `8080` |
-| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, comma-separated, such as `github:12345678`. Empty: nobody can log in |
-| `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. Empty: no GitHub login |
-| `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) | Optional OTLP endpoint, for example `http://192.168.1.60:4318`. Empty: telemetry off |
-| `TATL_OTLP_HEADERS` | Optional secret, asked only when an endpoint is set, for example `Authorization=Bearer ...`. Hidden input |
-| `TATL_CLAUDE_VERSION` | Optional. The `claude-code` apk version to pin. Default: the newest in the stable channel |
+| `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. The callback URL is shown first: `https://<host name>/signin-github`. Empty client id: no GitHub login |
+| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, `github:<numeric id>`, comma-separated. Find the numeric id at `https://api.github.com/users/<name>`. Empty: nobody can log in |
+| `var_backup` | Create a daily vzdump backup job? Default no. On yes, the storage comes from a numbered list of the backup storages, without a default |
+
+Telemetry is not a question. `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) still sets the endpoint, for example
+`http://192.168.1.60:4318`; empty: telemetry off. `TATL_OTLP_HEADERS` sets the secret headers, for example
+`Authorization=Bearer ...`. `TATL_CLAUDE_VERSION` optionally pins the `claude-code` apk version; the default is the
+newest in the stable channel.
 
 The answers go into the container in a file with mode 0600, by `pct push`. They are never a command argument. The installer reads the file and deletes it.
 
@@ -250,6 +274,7 @@ Check from outside: `https://<host>/health` returns 200.
 
 ## Limits of the local test
 
-`deploy/test/test-host-script.sh` runs `ct/tatl.sh` with stub `pct`, `pveam`, `pvesh`, `id`, `uname` and `curl` (the
-curl stub serves local release files and logs the URLs). `shellcheck -x deploy/proxmox/ct/tatl.sh` checks the rest.
+`deploy/test/test-host-script.sh` runs `ct/tatl.sh` with stub `pct`, `pveam`, `pvesh`, `pvesm`, `qm`, `id`, `uname` and `curl` (the
+curl stub serves local release files and logs the URLs). The guided install runs in a pseudo terminal (`script -qec`)
+with paced answers. `shellcheck -x deploy/proxmox/ct/tatl.sh` checks the rest.
 The real host is not part of the test: the first install on the dev host is the acceptance check.
