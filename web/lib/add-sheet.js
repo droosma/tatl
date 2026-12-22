@@ -3,6 +3,7 @@ import * as outbox from './outbox.js';
 import { recordingApi } from './sync.js';
 import { sync } from './sync-boot.js';
 import { abortUploads } from './upload.js';
+import { discardUpload, confirmRemove } from './discard.js';
 import { createChipEditor } from './chip-editor.js';
 import { loadSuggestions, normalizeAttendee, normalizeTag } from './chips.js';
 import { localeChoices } from './recording-form.js';
@@ -207,11 +208,13 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     row.chips = h('div', { className: 'chips' });
     const solo = peopleBlock('Who was there?');
     blocks.push(solo);
+    row.block = solo;
     row.solo = h('div', { className: 'solo-people' }, h('p', { className: 'solo-label', textContent: 'Who was there?' }), solo);
     row.progress = h('progress', { max: 100, value: 0 });
     row.progress.setAttribute('aria-label', `Upload progress of ${name}`);
     row.state = h('span', { className: 'state', textContent: 'Waiting' });
     row.retry = button('Retry', () => { live[id] = {}; paint(id); upload(); }, { hidden: true, className: 'retry-btn', ariaLabel: `Retry ${name}` });
+    row.remove = button('Remove', () => askRemove(id), { className: 'remove-btn', ariaLabel: `Remove ${name}` });
     row.voice = h('p', { className: 'tattle', hidden: true });
     const more = h('div', { hidden: true });
     const moreButton = button('More', () => {
@@ -220,7 +223,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     }, { className: 'more', ariaExpanded: 'false', ariaLabel: `More for ${name}` });
     row.el = h('section', { className: 'sheet-row', ariaLabel: name },
       h('div', { className: 'row-main' }, h('div', { className: 'row-name' }, title, h('span', { className: 'meta file-line', textContent: fileLine(name, size) })),
-        h('div', { className: 'row-people' }, row.chips), h('div', { className: 'row-state' }, row.state, row.progress, row.retry), moreButton),
+        h('div', { className: 'row-people' }, row.chips), h('div', { className: 'row-state' }, row.state, row.progress, row.retry, row.remove), moreButton),
       row.solo, row.voice, more);
     row.el.dataset.file = name;
     list.append(row.el);
@@ -233,7 +236,10 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   async function paint(id) {
     const row = rows.get(id);
     if (!row) return;
-    const m = cardModel(await outbox.get(id), 0, 1, live[id]);
+    const record = await outbox.get(id);
+    if (!record) return dropRow(id); // removed here or in another tab
+    const m = cardModel(record, 0, 1, live[id]);
+    row.remove.hidden = !record.file;
     row.progress.value = m.percent;
     row.progress.hidden = m.state === 'failed';
     row.retry.hidden = m.state !== 'failed';
@@ -244,7 +250,37 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     }
     const li = joined.querySelector(`li[data-id="${id}"] .state`);
     if (li) li.textContent = row.state.textContent;
+    const partRemove = joined.querySelector(`li[data-id="${id}"] .remove-btn`);
+    if (partRemove) partRemove.hidden = !record.file;
     refreshJoin();
+  }
+
+  async function askRemove(id) {
+    const row = rows.get(id);
+    if (!row || !(await confirmRemove(row.name))) return;
+    if (!(await discardUpload(id, outbox))) return paint(id); // uploaded while the question was open
+    await dropRow(id);
+    status.textContent = `Removed ${row.name}.`;
+    upload();
+  }
+
+  // Takes a removed file off the sheet and reads the join of the others again.
+  async function dropRow(id) {
+    const row = rows.get(id);
+    if (!row) return;
+    rows.delete(id);
+    delete live[id];
+    row.el.remove();
+    blocks.splice(blocks.indexOf(row.block), 1);
+    state.order = state.order.filter((x) => x !== id);
+    if (state.join) {
+      state.join = (await records()).some((r) => r?.join);
+      joinBox.checked = state.join;
+      await showJoin(state.join);
+    }
+    await relayout();
+    persistAll();
+    onIds(ids());
   }
 
   // --- layout that depends on the number of files
@@ -273,7 +309,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     startButton.disabled = count === 0 || state.started;
     startNote.textContent = state.started ? '' : count > 1 ? 'They keep uploading while you do something else.' : '';
     joinRow.hidden = count < 2;
-    for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn)')) e.disabled = state.started; // Retry stays
+    for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn, .remove-btn)')) e.disabled = state.started; // Retry and Remove stay
     pickInput.disabled = state.started;
     pickLabel.hidden = state.started;
     doneLink.hidden = !state.started || count === 1;
@@ -296,7 +332,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       const buttons = [['Move up', -1], ['Move down', 1]].map(([label, delta]) => button(label, () => { state.order = move(state.order, i, delta); renderParts(); }, {
         ariaLabel: `${label}: ${row.name}`, disabled: i + delta < 0 || i + delta >= state.order.length,
       }));
-      const li = h('li', { }, h('span', {}, h('strong', { textContent: row.name }), h('span', { className: 'meta', textContent: ` ${fileLine(row.name, row.size).slice(row.name.length)} · ` }), h('span', { className: 'state meta', textContent: row.state.textContent })), h('span', { className: 'row' }, ...buttons));
+      const li = h('li', { }, h('span', {}, h('strong', { textContent: row.name }), h('span', { className: 'meta', textContent: ` ${fileLine(row.name, row.size).slice(row.name.length)} · ` }), h('span', { className: 'state meta', textContent: row.state.textContent })), h('span', { className: 'row' }, ...buttons, button('Remove', () => askRemove(id), { className: 'remove-btn', ariaLabel: `Remove ${row.name}` })));
       li.dataset.id = id;
       return li;
     }));
@@ -316,6 +352,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     state.joinLocales = lang.value;
     joined.append(h('h2', { textContent: 'One recording' }), h('p', {}, h('label', { htmlFor: title.id, textContent: 'Title' }), title), h('p', {}, h('label', { htmlFor: lang.id, textContent: 'Language' }), lang), h('ol', { id: 'parts', className: 'parts' }));
     renderParts();
+    state.order.forEach(paint);
   }
 
   // Part numbers follow the time order at the moment the switch goes on; a later Move only changes the order sent with Start.
@@ -366,8 +403,9 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   // The page uploader and the service worker both report on this channel, also when another uploader had the file first.
   const upload = () => sync();
   const channel = new BroadcastChannel('tatl-upload');
-  channel.onmessage = ({ data: { localId, sent, total, failed } }) => {
+  channel.onmessage = ({ data: { localId, sent, total, failed, removed, restart } }) => {
     if (!rows.has(localId)) return;
+    if (removed || restart) { live[localId] = {}; return void paint(localId); }
     live[localId] = failed ? { failed: true } : { percent: Math.round((sent / total) * 100) };
     paint(localId);
   };
@@ -410,7 +448,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     typeSelect.value = state.shared.typeId;
     mountTags();
     const recs = (await records()).filter(Boolean);
-    if (recs.length > 1 && recs.every((r) => r.join)) { // a reload keeps the join
+    if (recs.length && recs.every((r) => r.join)) { // a reload keeps the join
       state.join = true;
       joinBox.checked = true;
       state.order = recs.sort((a, b) => a.join.part - b.join.part).map((r) => r.localId);

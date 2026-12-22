@@ -489,6 +489,11 @@ td:nth-child(3) { color: var(--text); }
 .upload-bar .ub-act { margin: var(--s2) 0 0; }
 .upload-bar .ub-act:empty { display: none; }
 .upload-bar a { color: var(--link); }
+.confirm-remove { box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); padding: var(--s4); border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.confirm-remove::backdrop { background: rgb(0 0 0 / .5); }
+.confirm-remove h2 { margin-top: 0; }
+.confirm-remove .name { font-weight: 600; overflow-wrap: anywhere; }
+.confirm-remove .yes { border-color: transparent; color: var(--surface); background: var(--danger); }
 
 /* --- recording page: first paint --- */
 /* The placeholder keeps the space. It shows 150 ms after the page, so a fast answer gives no flash. */

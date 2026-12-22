@@ -1,5 +1,5 @@
 import { withLock } from './lock.js';
-import { sendMetadata, recordingApi, pool, uploadMetadata } from './sync.js';
+import { sendMetadata, sendJoin, recordingApi, pool, uploadMetadata } from './sync.js';
 import { finishedRecording } from './tus-fetch.js';
 const MB = 1024 * 1024;
 let running = null;
@@ -14,6 +14,18 @@ export async function abortUploads() {
   await running;
 }
 
+/** Stops the running upload of one file. With again, its uploader starts it once more from the current record. */
+export function stopUpload(localId, again = false) {
+  const current = active.get(localId);
+  if (!current) return;
+  active.delete(localId);
+  // abort() stops the requests at once; the end of the server upload can take long without a connection.
+  current.upload.abort(true).catch(() => {}).then(() => current.resolve(again));
+}
+
+/** Sends the order and details of a joined recording when every file is uploaded. A failure stays for the next sync. */
+export const finishJoin = (lead, outbox) => sendJoin(lead, outbox, recordingApi(send)).catch(() => null);
+
 /** Uploads every outbox file with tus. A failed upload stays in the outbox for the next call. */
 export function uploadPending({ tus, outbox, onProgress = () => {}, onError = () => {} }) {
   running ??= (async () => {
@@ -26,15 +38,23 @@ export function uploadPending({ tus, outbox, onProgress = () => {}, onError = ()
 // One uploader per file: the service worker takes the same lock. When it had the file, wait for it and show 100%.
 function uploadOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   return withLock(localId, async () => {
-    if (!(await outbox.get(localId))?.file) return onProgress(localId, 1, 1);
-    await tusOne({ localId, file }, { tus, outbox, onProgress, onError });
+    let again = true;
+    while (again) {
+      const record = await outbox.get(localId);
+      if (!record) return; // removed by the owner
+      if (!record.file) return onProgress(localId, 1, 1);
+      again = await tusOne({ localId, file }, { tus, outbox, onProgress, onError });
+    }
   }, { wait: true });
 }
 
 async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   const started = generation;
   let metadata;
-  while (!(metadata = await uploadMetadata((await outbox.get(localId)) ?? { file }, outbox))) {
+  for (;;) {
+    const record = await outbox.get(localId); // read again: a removed lead gives this file a new join
+    if (!record) return;
+    if ((metadata = await uploadMetadata({ ...record, file }, outbox))) break;
     if (generation !== started) return; // the owner changed the join: the next run starts this file again
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -42,6 +62,7 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   const { uploadUrl } = (await outbox.get(localId)) ?? {};
   const done = uploadUrl && await finishedRecording(uploadUrl).catch(() => null);
   if (done) return finish(localId, done, outbox).then(() => onProgress(localId, 1, 1), () => {});
+  if (!(await outbox.get(localId))) return; // removed meanwhile; from here on stopUpload finds it
   return new Promise((resolve) => {
     const upload = new tus.Upload(file, {
       endpoint: '/api/uploads',
@@ -56,6 +77,7 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
     });
     active.set(localId, { upload, resolve });
     upload.findPreviousUploads().then((previous) => {
+      if (active.get(localId)?.upload !== upload) return; // stopped meanwhile
       if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
       upload.start();
     });

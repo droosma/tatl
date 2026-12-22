@@ -24,8 +24,21 @@ export function barModel(files, { online = true, auth = false, running = true } 
   else if (!running) { text = `${plural(left)} ${left === 1 ? 'is' : 'are'} not uploaded yet.`; action = 'retry'; }
   return { hidden: left === 0, text, percent, action, rows };
 }
-
-
+/**
+ * Brings files in step with the outbox records. A record without a file is uploaded. A file whose record is gone
+ * was removed: it leaves the list and counts as nothing. Returns the ids that landed now.
+ */
+export function settle(files, records) {
+  const byId = new Map(records.map((r) => [r.localId, r]));
+  const lands = [];
+  for (const r of records) if (r.file && !files.has(r.localId)) files.set(r.localId, { name: r.file.name, size: r.file.size, sent: 0, state: 'waiting' });
+  for (const [id, f] of files) {
+    const record = byId.get(id);
+    if (!record) files.delete(id);
+    else if (!record.file && f.state !== 'uploaded') { f.state = 'uploaded'; lands.push(id); }
+  }
+  return lands;
+}
 
 /** Mounts the bar after header.top and keeps it in step with the outbox, the channel and the service worker. */
 export async function startUploadBar() {
@@ -33,6 +46,7 @@ export async function startUploadBar() {
   if (!header) return;
   const outbox = await import('/lib/outbox.js');
   const { sync } = await import('/lib/sync-boot.js'); // it also asks the service worker to upload
+  const { discardUpload, confirmRemove } = await import('/lib/discard.js');
   const files = new Map();
   const state = { online: navigator.onLine, auth: false, running: true };
 
@@ -44,6 +58,11 @@ export async function startUploadBar() {
   if (slot) slot.replaceWith(bar); else header.after(bar);
   const $ = (s) => bar.querySelector(s);
   let announced = '';
+  const rows = new Map(); // localId -> the nodes of its row
+  const open = Object.assign(document.createElement('a'), { className: 'ub-open', textContent: 'Open the sheet' });
+  open.addEventListener('click', (e) => { if (!dispatchEvent(new CustomEvent('tatl-open-sheet', { cancelable: true, detail: { ids: [...files.keys()] } }))) e.preventDefault(); });
+  const openItem = document.createElement('li');
+  openItem.append(open);
 
   function render() {
     const m = barModel(files, state);
@@ -62,41 +81,53 @@ export async function startUploadBar() {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Try again', onclick: retry });
       act.append(b);
     }
+    renderList(m.rows);
+    if (m.hidden) { files.clear(); state.running = true; } // a new run starts counting again
+  }
+
+  // The rows stay in the page while the numbers change, so a press on Remove or focus is not lost.
+  function renderList(models) {
     const list = $('ul');
-    list.replaceChildren(...m.rows.map((r) => {
-      const li = document.createElement('li');
-      const name = document.createElement('span');
-      name.textContent = r.name; // user input
-      const p = Object.assign(document.createElement('progress'), { max: 100, value: r.percent });
-      const t = document.createElement('span');
-      t.textContent = r.text;
-      li.append(name, p, t);
-      return li;
-    }));
-    if (location.pathname !== '/add.html' && files.size) { // a press opens the sheet again
-      const ids = [...files.keys()];
-      const open = Object.assign(document.createElement('a'), { className: 'ub-open', textContent: 'Open the sheet', href: `/add.html?local=${ids.join(',')}` });
-      open.addEventListener('click', (e) => { if (!dispatchEvent(new CustomEvent('tatl-open-sheet', { cancelable: true, detail: { ids } }))) e.preventDefault(); });
-      const item = document.createElement('li');
-      item.append(open);
-      list.append(item);
+    for (const [id, row] of rows) if (!models.some((m) => m.localId === id)) { row.li.remove(); rows.delete(id); }
+    for (const m of models) {
+      let row = rows.get(m.localId);
+      if (!row) {
+        const li = document.createElement('li');
+        const name = Object.assign(document.createElement('span'), { textContent: m.name }); // user input
+        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'btn quiet ub-remove', textContent: 'Remove', ariaLabel: `Remove ${m.name}`, onclick: () => ask(m.localId, m.name) });
+        const progress = Object.assign(document.createElement('progress'), { max: 100 });
+        const text = document.createElement('span');
+        li.append(name, remove, progress, text);
+        list.insertBefore(li, openItem.parentNode === list ? openItem : null);
+        rows.set(m.localId, row = { li, remove, progress, text });
+      }
+      row.progress.value = m.percent;
+      row.text.textContent = m.text;
+      row.remove.hidden = files.get(m.localId)?.state === 'uploaded';
     }
-    if (m.hidden) files.clear(); // a new run starts counting again
+    if (location.pathname !== '/add.html' && files.size) { // a press opens the sheet again
+      open.href = `/add.html?local=${[...files.keys()].join(',')}`;
+      if (openItem.parentNode !== list) list.append(openItem);
+    } else openItem.remove();
+  }
+
+  async function ask(localId, name) {
+    if (!(await confirmRemove(name)) || !(await discardUpload(localId, outbox))) return refresh();
+    await refresh();
+    $('summary').focus();
+    if (window.tus) sync().then(refresh);
   }
 
   async function refresh() {
-    const records = (await outbox.all()).filter((r) => r.file);
-    const lands = [];
-    for (const r of records) if (!files.has(r.localId)) files.set(r.localId, { name: r.file.name, size: r.file.size, sent: 0, state: 'waiting' });
-    const open = new Set(records.map((r) => r.localId));
-    for (const [id, f] of files) if (!open.has(id) && f.state !== 'uploaded') { f.state = 'uploaded'; lands.push(id); }
+    const lands = settle(files, await outbox.all());
     render();
     if (lands.length) dispatchEvent(new Event('tatl-uploaded')); // the home list adds each recording as its file lands
   }
 
-  function onMessage({ localId, sent, total, failed }) {
+  function onMessage({ localId, sent, total, failed, removed, restart }) {
     const f = files.get(localId);
-    if (!f) return void refresh();
+    if (!f || removed) return void refresh();
+    if (restart) { f.state = 'waiting'; f.sent = 0; return render(); }
     if (failed) { f.state = 'failed'; state.running = false; } else { f.state = 'uploading'; f.sent = sent; f.size = total || f.size; state.running = true; state.auth = false; }
     render();
   }

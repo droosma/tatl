@@ -48,6 +48,19 @@ export const setJoin = (localId, join) => update(localId, { join, uploadUrl: nul
 export const all = () => run('readonly', (store) => store.getAll());
 export const remove = (localId) => run('readwrite', (store) => store.delete(localId));
 
+/** Deletes a record and writes the changes that repair(records, localId) returns, in one transaction. Returns those changes, or null. */
+export const discard = (localId, repair) => run('readwrite', (store) => {
+  const out = { result: null };
+  const get = store.getAll();
+  get.onsuccess = () => {
+    out.result = repair(get.result, localId);
+    if (!out.result) return;
+    store.delete(localId);
+    for (const record of out.result.put) store.put(record);
+  };
+  return out;
+});
+
 /** Maps the local id to the recording id and drops the file. */
 export const markUploaded = (localId, recordingId) => update(localId, { recordingId, file: null });
 

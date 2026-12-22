@@ -97,7 +97,7 @@ public interface IRecordingRepository
     /// <summary>Marks a registered part as stored.</summary>
     Task CompletePart(TenantId tenant, Guid id, int number, CancellationToken ct);
 
-    /// <summary>Sets the join order. <paramref name="numbers"/> must list every part once, else Mismatch. Allowed only in Uploaded and AwaitingDetails.</summary>
+    /// <summary>Sets the join order. <paramref name="numbers"/> must list every stored part once, else Mismatch. An unfinished part that the list leaves out is dropped: the client removed its file. A list of only 1 is accepted without parts. Allowed only in Uploaded and AwaitingDetails.</summary>
     Task<PartOutcome> SetPartOrder(TenantId tenant, Guid id, IReadOnlyList<int> numbers, CancellationToken ct);
 
     /// <summary>The parts in join order. Empty for a single-file recording.</summary>

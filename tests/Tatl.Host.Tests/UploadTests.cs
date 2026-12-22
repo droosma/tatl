@@ -85,8 +85,9 @@ public sealed class MemoryRecordings : IRecordingRepository
     {
         if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant) return Task.FromResult(PartOutcome.NotFound);
         if (r.State is not (RecordingState.Uploaded or RecordingState.AwaitingDetails)) return Task.FromResult(PartOutcome.WrongState);
-        if (!PartRows.TryGetValue(id, out var parts) || !parts.Select(p => p.Number).Order().SequenceEqual(numbers.Order())) return Task.FromResult(PartOutcome.Mismatch);
-        PartRows[id] = [.. parts.Select(p => p with { Order = numbers.ToList().IndexOf(p.Number) + 1 }).OrderBy(p => p.Order)];
+        if (!PartRows.TryGetValue(id, out var parts)) return Task.FromResult(numbers is [1] ? PartOutcome.Ok : PartOutcome.Mismatch);
+        if (numbers.Distinct().Count() != numbers.Count || numbers.Except(parts.Select(p => p.Number)).Any() || parts.Any(p => p.Uploaded && !numbers.Contains(p.Number))) return Task.FromResult(PartOutcome.Mismatch);
+        PartRows[id] = [.. parts.Where(p => numbers.Contains(p.Number)).Select(p => p with { Order = numbers.ToList().IndexOf(p.Number) + 1 }).OrderBy(p => p.Order)];
         return Task.FromResult(PartOutcome.Ok);
     }
     public Task<IReadOnlyList<RecordingPart>> Parts(TenantId tenant, Guid id, CancellationToken ct) =>
@@ -247,7 +248,7 @@ public class UploadTests : IDisposable
         await CreatePart(client, 5, r.Id, 2);
         await CreatePart(client, 5, r.Id, 3);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 2 } })).StatusCode); // part 1 is stored
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1, 2 } })).StatusCode);
         Assert.Equal([3, 1, 2], (await recordings.Parts(r.Tenant, r.Id, default)).Select(p => p.Number));
         Assert.Equal(HttpStatusCode.NotFound, (await (await SignedIn(this, "2")).PutAsJsonAsync($"/api/recordings/{r.Id}/parts", new { parts = new[] { 3, 1, 2 } })).StatusCode);
