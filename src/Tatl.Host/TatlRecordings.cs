@@ -54,6 +54,7 @@ public static class TatlRecordings
 
     public sealed record AnswersPost(IReadOnlyList<string?> Answers);
     public sealed record PartsPut(IReadOnlyList<int>? Parts);
+    public sealed record JoinPost(IReadOnlyList<Guid> Ids);
 
     public sealed record SpeakersPost(Dictionary<string, string?>? Names);
 
@@ -126,9 +127,24 @@ public static class TatlRecordings
 
         var group = app.MapGroup("/api/recordings").RequireAuthorization(TatlAuth.AllowedPolicy);
 
-        group.MapGet("", async (HttpContext context, [FromServices] IRecordingRepository repository) =>
-            (await repository.List(Tenant(context), context.RequestAborted))
-                .OrderByDescending(r => r.RecordedAt ?? r.UploadedAt).ThenByDescending(r => r.UploadedAt));
+        // The parts of a join are left out. A joined row carries their count as "parts".
+        group.MapGet("", async (HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IRecordingJoins? joins) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            var recordings = await repository.List(tenant, ct);
+            var hidden = joins is null ? null : await joins.AllParts(tenant, ct);
+            var counts = joins is null ? null : await joins.JoinedCounts(tenant, ct);
+            var json = JsonOptionsOf(context);
+            return Results.Json(recordings.Where(r => hidden?.Contains(r.Id) != true)
+                .OrderByDescending(r => r.RecordedAt ?? r.UploadedAt).ThenByDescending(r => r.UploadedAt)
+                .Select(r =>
+                {
+                    var node = JsonSerializer.SerializeToNode(r, json)!.AsObject();
+                    if (counts is not null && counts.TryGetValue(r.Id, out var count)) node["parts"] = count;
+                    return node;
+                }));
+        });
 
         group.MapGet("/{id:guid}", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
             [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types) =>
@@ -304,6 +320,8 @@ public static class TatlRecordings
             [FromServices] IArtifactStore artifacts, [FromServices] ILogger<IArtifactStore> logger) =>
         {
             var tenant = Tenant(context);
+            // Un-join first, so the parts of a joined recording return to the list. A no-op for any other recording.
+            if (context.RequestServices.GetService<IRecordingJoins>() is { } joins) await joins.Remove(tenant, id, context.RequestAborted);
             if (!await repository.Delete(tenant, id, context.RequestAborted)) return Results.NotFound();
             try { await artifacts.DeleteAll(tenant, id, CancellationToken.None); }
             catch (Exception e) { logger.LogError(e, "Could not delete the artifact folder of recording {Recording}", id); }
@@ -348,9 +366,103 @@ public static class TatlRecordings
             return Results.Accepted();
         });
 
+        MapJoin(group);
         MapCorrections(group);
         MapSpeakers(group);
         MapClips(group);
+    }
+
+    /// <summary>Creates one recording from the converted audio of others and queues it. The parts stay as they are (DESIGN.md, joined recordings).</summary>
+    private static void MapJoin(RouteGroupBuilder group) =>
+        group.MapPost("/join", async (JoinPost post, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IRecordingJoins joins, [FromServices] IArtifactStore artifacts, [FromServices] ILogger<IArtifactStore> logger) =>
+        {
+            var ct = context.RequestAborted;
+            var tenant = Tenant(context);
+            var hidden = await joins.AllParts(tenant, ct);
+            var joined = await joins.JoinedCounts(tenant, ct);
+            var candidates = new List<JoinCandidate>();
+            foreach (var partId in post.Ids ?? [])
+            {
+                if (await repository.Get(tenant, partId, ct) is not { } part) return Results.NotFound();
+                await using var wav = await artifacts.OpenRead(tenant, partId, ArtifactNames.Wav, ct);
+                candidates.Add(new JoinCandidate(part, wav?.Length ?? 0, hidden.Contains(partId) || joined.ContainsKey(partId)));
+            }
+            if (JoinPlan.Check(tenant, candidates) is { } refusal) return JoinRefused(refusal);
+
+            var details = JoinPlan.Build(candidates);
+            var byId = candidates.ToDictionary(c => c.Recording.Id);
+            var manifest = new List<JoinPart>();
+            long offset = 0;
+            foreach (var partId in details.Order)
+            {
+                var duration = JoinPlan.DurationMs(byId[partId].WavBytes);
+                manifest.Add(new JoinPart(partId, manifest.Count + 1, offset, duration));
+                offset += duration;
+            }
+
+            // The copies are the joined recording's own files, so Convert joins them like any multi-file upload.
+            const string FileName = "joined.wav", ContentType = "audio/wav";
+            var recording = new Recording(Guid.NewGuid(), tenant, FileName, ContentType, byId[details.Order[0]].WavBytes,
+                DateTimeOffset.UtcNow, details.RecordedAt, details.Title, details.Attendees, details.Tags, details.Locales,
+                RecordingState.Uploaded, null, DetailsConfirmed: true, TypeId: details.TypeId);
+            var complete = false;
+            try
+            {
+                foreach (var part in manifest)
+                {
+                    await using var wav = await artifacts.OpenRead(tenant, part.RecordingId, ArtifactNames.Wav, ct);
+                    if (wav is null) return Results.NotFound(); // deleted since the check
+                    await artifacts.Write(tenant, recording.Id, ArtifactNames.Part(part.Number, FileName), wav, ct);
+                }
+                await artifacts.Write(tenant, recording.Id, JoinManifest.Name, new MemoryStream(JoinManifest.Serialize(manifest)), ct);
+                await repository.Add(recording, ct);
+                // The first AddPart also registers part 1 from the recording itself.
+                foreach (var part in manifest.Skip(1))
+                {
+                    await repository.AddPart(tenant, recording.Id, part.Number, FileName, ContentType, byId[part.RecordingId].WavBytes, ct);
+                    await repository.CompletePart(tenant, recording.Id, part.Number, ct);
+                }
+                try { await joins.Add(tenant, recording.Id, details.Order, ct); }
+                catch (InvalidOperationException)
+                {
+                    // Another request joined or deleted a part since the check.
+                    var taken = await joins.AllParts(tenant, ct);
+                    if (details.Order.Any(taken.Contains)) return JoinRefused(JoinRefusal.Nested);
+                    throw;
+                }
+                complete = true;
+            }
+            finally
+            {
+                if (!complete) await DiscardJoin(tenant, recording.Id, repository, artifacts, logger);
+            }
+
+            await repository.QueueUploaded(recording, ct);
+            return Results.Created($"/api/recordings/{recording.Id}", new { id = recording.Id });
+        });
+
+    private static IResult JoinRefused(JoinRefusal refusal) => Results.BadRequest(new
+    {
+        reason = refusal switch
+        {
+            JoinRefusal.TooFew => "too-few",
+            JoinRefusal.NotConverted => "not-converted",
+            JoinRefusal.Nested => "nested",
+            JoinRefusal.TooLong => "too-long",
+            _ => throw new InvalidOperationException($"No reason for {refusal}: the parts are loaded for the tenant."),
+        },
+    });
+
+    /// <summary>Removes a half-made join. It logs and does not throw, so the first error stays the one that is reported.</summary>
+    private static async Task DiscardJoin(TenantId tenant, Guid id, IRecordingRepository repository, IArtifactStore artifacts, ILogger logger)
+    {
+        try
+        {
+            await repository.Delete(tenant, id, CancellationToken.None);
+            await artifacts.DeleteAll(tenant, id, CancellationToken.None);
+        }
+        catch (Exception e) { logger.LogError(e, "Could not remove the half-made joined recording {Recording}", id); }
     }
 
     public sealed record EditPut(string? After, bool Revert);
@@ -730,9 +842,29 @@ public static class TatlRecordings
         };
     }
 
+    private static JsonSerializerOptions JsonOptionsOf(HttpContext context) =>
+        context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+
+    /// <summary>Adds "parts" to a joined recording and "joinedInto" to a part. Any other recording gets neither.</summary>
+    private static async Task AddJoinRelation(JsonObject node, HttpContext context, Recording recording)
+    {
+        if (context.RequestServices.GetService<IRecordingJoins>() is not { } joins) return;
+        var ct = context.RequestAborted;
+        var repository = context.RequestServices.GetRequiredService<IRecordingRepository>();
+        var json = JsonOptionsOf(context);
+        var parts = new JsonArray();
+        foreach (var partId in await joins.PartsOf(recording.Tenant, recording.Id, ct))
+            if (await repository.Get(recording.Tenant, partId, ct) is { } p)
+                parts.Add(JsonSerializer.SerializeToNode(new { p.Id, p.Title, p.RecordedAt, p.State }, json));
+        if (parts.Count > 0) node["parts"] = parts;
+        if (await joins.JoinedOf(recording.Tenant, recording.Id, ct) is { } joinedId && await repository.Get(recording.Tenant, joinedId, ct) is { } joined)
+            node["joinedInto"] = JsonSerializer.SerializeToNode(new { joined.Id, joined.Title }, json);
+    }
+
     private static async Task<IResult> View(HttpContext context, Recording recording, IArtifactStore artifacts, IStepStore? steps, IOutputTypeRepository? types, IStepSettingsStore? settings)
     {
-        var node = JsonSerializer.SerializeToNode(recording, context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)!.AsObject();
+        var node = JsonSerializer.SerializeToNode(recording, JsonOptionsOf(context))!.AsObject();
+        await AddJoinRelation(node, context, recording);
         node["transcriptOutdated"] = await TranscriptOutdated(recording, artifacts, steps, context.RequestAborted);
         var type = recording.TypeId is { } typeId && types is not null ? await types.Get(recording.Tenant, typeId, context.RequestAborted) : null;
         node["typeName"] = type?.Name;
