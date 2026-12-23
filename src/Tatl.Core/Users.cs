@@ -39,6 +39,9 @@ public interface IUserStore
 
     Task SetNames(string provider, string userId, string? login, string? displayName, CancellationToken ct);
 
-    /// <summary>Stores the users only when there is no user yet. Returns the number stored.</summary>
+    /// <summary>
+    /// Stores the users only when nobody is active or blocked yet: access requests do not count, and a listed person who asked becomes active.
+    /// Returns the number stored.
+    /// </summary>
     Task<int> Seed(IReadOnlyList<AppUser> users, CancellationToken ct);
 }

@@ -214,7 +214,7 @@ public sealed class PostgresUserStoreTests(PostgresTests.Server server) : IClass
     }
 
     [Fact]
-    public async Task Seed_fills_only_an_empty_table()
+    public async Task Seed_fills_only_a_table_without_people()
     {
         var store = Store();
         Assert.Equal(2, await store.Seed([User("1", UserRole.Admin), User("2")], default));
@@ -222,6 +222,31 @@ public sealed class PostgresUserStoreTests(PostgresTests.Server server) : IClass
         Assert.Equal(0, await store.Seed([User("3", UserRole.Admin)], default));
 
         Assert.Equal(["1", "2"], (await store.List(default)).Select(u => u.UserId));
+    }
+
+    [Fact]
+    public async Task Seed_ignores_access_requests_and_makes_a_listed_requester_active()
+    {
+        var store = Store();
+        await store.Request(User("2"), 50, default);
+        await store.Request(User("9"), 50, default);
+
+        Assert.Equal(2, await store.Seed([User("1", UserRole.Admin), User("2") with { Login = null, DisplayName = null }], default));
+
+        Assert.Equal(User("1", UserRole.Admin), await store.Get("github", "1", default));
+        Assert.Equal(User("2"), await store.Get("github", "2", default));
+        Assert.Equal(UserStatus.Requested, (await store.Get("github", "9", default))!.Status);
+    }
+
+    [Fact]
+    public async Task Seed_does_not_touch_a_table_with_a_blocked_person()
+    {
+        var store = Store();
+        await store.Seed([User("1", UserRole.Admin, UserStatus.Blocked)], default);
+
+        Assert.Equal(0, await store.Seed([User("2", UserRole.Admin)], default));
+
+        Assert.Equal(["1"], (await store.List(default)).Select(u => u.UserId));
     }
 
     [Fact]

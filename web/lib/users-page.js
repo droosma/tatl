@@ -1,6 +1,7 @@
 // The Users page of an admin: add a person, change the role, remove, let in again and clear data.
 // usersModel is pure. startUsersPage draws it. Names go in with textContent only.
 import { h, btn, json } from './settings-dom.js';
+import { pictureUrl } from './profile-menu.js';
 
 export const clearQuestion = (name) => `This deletes all recordings, settings and saved keys of ${name}. You cannot undo it.`;
 
@@ -71,8 +72,9 @@ export function startUsersPage(doc = document, loc = location) {
   function picture(row) {
     const box = h('span', { className: 'avatar user-picture' });
     const glyph = () => h('span', { className: 'glyph g-profile', ariaHidden: 'true' });
-    if (row.provider !== 'github') { box.append(glyph()); return box; }
-    const img = h('img', { alt: '', width: 40, height: 40, src: `/api/avatars/github/${encodeURIComponent(row.id)}` });
+    const url = pictureUrl(row.provider, row.id);
+    if (!url) { box.append(glyph()); return box; }
+    const img = h('img', { alt: '', width: 40, height: 40, src: url });
     img.addEventListener('error', () => img.replaceWith(glyph()));
     box.append(img);
     return box;
