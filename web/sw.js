@@ -75,6 +75,7 @@ export const SHELL_FILES = [
   '/lib/recording/speakers.js',
   '/lib/recording/files.js',
   '/lib/recording/read.js',
+  '/lib/recording/edit-output.js',
   '/lib/recording/corrections.js',
   '/lib/recording/word-list.js',
   '/lib/recording/details.js',

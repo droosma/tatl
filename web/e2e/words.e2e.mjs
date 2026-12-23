@@ -20,7 +20,7 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null, own = false } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -40,9 +40,9 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
   });
   // As the host: the output is outdated while a line differs, and a start queues the recording.
   const outdated = () => Object.keys(edits).some((line) => text(Number(line)) !== LINES[line - 1]);
-  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, state: queued ? 'Queued' : 'Done', outputOutdated: outdated() } }));
-  await context.route('**/api/recordings/w1/retry', async (route) => {
-    starts.push(route.request().method());
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, state: queued ? 'Queued' : 'Done', outputOutdated: outdated(), outputEdited: own } }));
+  await context.route(/\/api\/recordings\/w1\/retry(\?.*)?$/, async (route) => {
+    starts.push(route.request().method() + new URL(route.request().url()).search);
     await retryHold;
     queued = retry === 202;
     return route.fulfill({ status: retry });
@@ -599,6 +599,28 @@ test('a refused start says so and can be tried again', async () => {
     await waitForStarts(page, starts, 2);
     await context.close();
   }
+});
+
+test('with an own version the update waits for the button and asks first', async () => {
+  const { context, page, starts } = await open(DESKTOP, {}, { own: true });
+  const asked = [];
+  let yes = false;
+  page.on('dialog', (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+  await change(page, 1);
+  await change(page, 2, 'Keep');
+  await item(page, 3).getByRole('button', { name: 'Use it' }).click(); // the last possible error
+  await bar(page).getByText('Your own changes in the text will be replaced when I update it.').waitFor();
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await waitForStarts(page, starts, 0);
+  const button = bar(page).getByRole('button', { name: 'Update the text now' });
+  await button.click();
+  await waitForStarts(page, starts, 0);
+  yes = true;
+  await button.click();
+  await bar(page).waitFor({ state: 'hidden' });
+  assert.deepEqual(starts, ['POST?replaceEdits=true']);
+  assert.deepEqual(asked, Array(2).fill('Your own changes in the text will be replaced. Continue?'));
+  await context.close();
 });
 
 test('pictures of the bar', { skip: !process.env.E2E_SHOTS }, async () => {

@@ -37,11 +37,19 @@
 .read-side .link, .read-side .quiet { justify-content: flex-start; text-align: left; padding: 0; border: 0; background: none; color: var(--link); font-weight: 400; }
 #tagList .chip { --tone: var(--info); --tone-bg: var(--info-bg); }
 #copyStatus:empty { display: none; }
+.read.editing .read-actions, .read.editing #outputText { display: none; }
+.edited-mark { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s4); }
+.edit-output .actions { margin: 0 0 var(--s3); }
+.edit-output .actions .primary { flex: none; }
+.edit-output .grow { display: grid; margin-bottom: var(--s3); }
+.edit-output .grow::after { content: attr(data-value) ' '; visibility: hidden; white-space: pre-wrap; }
+.edit-output .grow > textarea, .edit-output .grow::after { grid-area: 1 / 1; min-width: 0; min-height: 240px; padding: var(--s3); border: 1px solid var(--border); font: inherit; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.edit-output .grow > textarea { overflow: hidden; resize: none; }
 @media (max-width: 700px) {
   .read:not(.flat) { padding-bottom: 104px; }
   .read-actions { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; flex-wrap: nowrap; margin: 0; padding: 12px 20px 28px; border-top: 1px solid var(--hairline); background: var(--surface); }
-  .read-actions button { height: 56px; border-radius: 28px; font-size: var(--fs-lead); }
-  #copyOutput { flex: 1; }
+  .read-actions button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--fs-lead); }
+  #copyOutput, #editOutput { flex: 1; }
   #processed { flex: 2; }
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }

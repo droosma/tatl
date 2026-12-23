@@ -5,11 +5,13 @@ import { viewModel, htmlOutputView } from '/lib/status.js';
 import { voiceLines } from '/lib/speakers.js';
 import { setOutputHtml } from '/lib/output-html.js';
 import { html, el as node } from '/lib/recording/dom.js';
+import { editOutput, postRun } from '/lib/recording/edit-output.js';
 
 const TABS = [['said', 'What was said'], ['words', 'Word for word'], ['details', 'Details']];
 const MARKUP = `<div id="read" class="read flat" data-tab="said">
   <div class="read-actions">
     <button id="copyOutput" type="button" hidden>Copy</button>
+    <button id="editOutput" type="button" hidden>Edit</button>
     <button id="processed" class="primary" type="button" hidden><span>Processed<span class="more">, next one</span></span></button>
     <span id="copyStatus" class="meta" role="status"></span>
   </div>
@@ -41,7 +43,7 @@ export const read = (ctx, { onProcessed } = {}) => {
   const el = html(MARKUP);
   const $ = (id) => el.querySelector('#' + id);
   const { signal } = ctx;
-  let seq = 0, prevState = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
+  let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
   const tabs = TABS.map(([id, label]) => {
     const b = Object.assign(node('button', label, 'tab'), { type: 'button', id: 'tab-' + id });
     b.setAttribute('role', 'tab');
@@ -67,6 +69,12 @@ export const read = (ctx, { onProcessed } = {}) => {
     }, { signal });
   });
   pick('said');
+  const editor = editOutput(ctx, {
+    editButton: $('editOutput'),
+    reload: () => loadOutput(),
+    shown: (open) => { el.classList.toggle('editing', open); if (open) pick('said'); },
+  });
+  $('outputText').before(editor.el);
 
   // A slow answer for an earlier load never replaces a later one.
   const loadOutput = async () => {
@@ -100,8 +108,10 @@ export const read = (ctx, { onProcessed } = {}) => {
     const vm = viewModel(r);
     const done = r.state === 'Done';
     // Before Done the tab shows as soon as a transcript exists; the output tab waits for Done.
-    const early = !done && r.artifacts?.raw === true;
-    el.classList.toggle('flat', !done && !early);
+    last = r;
+    // An open field keeps its place when another run starts: the owner can still copy the text.
+    const early = !done && r.artifacts?.raw === true && !editor.open();
+    el.classList.toggle('flat', !done && !early && !editor.open());
     el.classList.toggle('early', early);
     tabs[0].hidden = early;
     // Before Done no tab is open until the owner chooses one: the questions and the status stay the first thing.
@@ -125,9 +135,13 @@ export const read = (ctx, { onProcessed } = {}) => {
     if (r.state === 'AwaitingDetails' && prevState !== r.state) pick('details');
     // The output and the voices are read again when the recording becomes Done (also after a new run), not at every poll.
     const entered = done && prevState !== 'Done';
+    const changed = done && !entered && r.outputVersion !== version; // saved, reverted or saved on another device
+    if (done) version = r.outputVersion;
     prevState = r.state;
+    editor.update(r);
     let output; // the first show waits for it a moment, so the view appears in one step
     if (entered) { if (vm.showOutput) output = loadOutput(); else $('outputText').textContent = 'This recording has no output.'; }
+    else if (changed && vm.showOutput) loadOutput();
     const voices = done ? `${r.namedTranscript}|${(r.attendees ?? []).join('\n')}` : null;
     if (entered || voices !== voiceKey) {
       voiceKey = voices;
@@ -153,9 +167,10 @@ export const read = (ctx, { onProcessed } = {}) => {
   $('reopenSpeakers').addEventListener('click', async () => {
     $('reopenSpeakers').disabled = true;
     try {
-      const res = await ctx.fetch(ctx.url() + reopenPath, { method: 'POST' });
+      const res = await postRun((query) => ctx.fetch(ctx.url() + reopenPath + query, { method: 'POST' }), last?.outputEdited === true || editor.dirty());
+      if (!res) return;
       ctx.toast(res.ok ? '' : `${$('reopenSpeakers').textContent} failed.`);
-      if (res.ok) await ctx.poll();
+      if (res.ok) { editor.discard(); await ctx.poll(); }
     } finally {
       $('reopenSpeakers').disabled = false;
     }
@@ -163,6 +178,8 @@ export const read = (ctx, { onProcessed } = {}) => {
 
   return {
     el, update, destroy() {},
+    text: editor,
+    dirty: editor.dirty,
     showDetails: () => pick('details'),
     slot: { words: $('panel-words'), details: $('panel-details'), side: el.querySelector('.read-side') },
   };
