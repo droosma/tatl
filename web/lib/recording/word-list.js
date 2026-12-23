@@ -225,7 +225,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     active = keyOf(item);
     mark();
     li.dataset.editing = '1';
-    const input = Object.assign(document.createElement('input'), { value: item.text, ariaLabel: `Line ${item.line} text` });
+    const input = Object.assign(document.createElement('input'), { defaultValue: item.text, ariaLabel: `Line ${item.line} text` });
     const key = keyOf(item);
     let known = item.text;
     const submit = () => {
