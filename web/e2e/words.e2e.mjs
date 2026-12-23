@@ -196,6 +196,38 @@ for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   });
 }
 
+test('the whole transcript: two marks on the same words both show them, as in the lists', async () => {
+  // Line 2 has a correction of Claude on "export". The second possible error is not in line 4.
+  const { context, page } = await open(DESKTOP, {}, { doubts: [['export', 'exports', 2], ['Quorum', 'quorum', 4]] });
+  const listed = await marksOf(page.locator('.witem'));
+  await chip(page, 'corrected').click();
+  listed.push(...await marksOf(page.locator('.witem')));
+  await chip(page, 'all').click();
+  assert.deepEqual(await marksOf(page.locator('#lines .fix')), listed.sort());
+  assert.equal(await page.locator('[data-line="2"] .fix .wl-heard').textContent(), 'export');
+  await page.getByRole('button', { name: 'Possible error 2: Quorum, maybe quorum' }).waitFor();
+  await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('export');
+  await page.getByText('2 matches').waitFor(); // words that show twice are found once
+  await context.close();
+});
+
+test('the whole transcript: a press on a mark keeps the typed words of the line', async () => {
+  const { context, page, calls } = await open(DESKTOP);
+  await chip(page, 'all').click();
+  const marks = page.locator('[data-line="5"] .fix');
+  await marks.first().click();
+  await page.locator('[data-line="5"]').getByRole('button', { name: 'Type', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Line 5 text' });
+  await field.fill('half typed');
+  for (const mark of [marks.nth(1), marks.first()]) {
+    await mark.click();
+    assert.equal(await field.inputValue(), 'half typed');
+    assert.equal(await field.evaluate((e) => e === document.activeElement), true);
+  }
+  assert.equal(calls.length, 0);
+  await context.close();
+});
+
 test('the whole transcript: Find skips the crossed out words, and Next correction visits each mark', async () => {
   const { context, page } = await open(DESKTOP);
   await chip(page, 'all').click();
