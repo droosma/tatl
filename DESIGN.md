@@ -146,7 +146,7 @@ Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner select
 6. The "Join into one recording" switch on the add screen (#336, #337) stays as it is.
 7. Speaker names: the joined recording proposes names from the parts by time overlap, takes the majority per label, falls back to the Claude proposal, and the owner still confirms on the speakers card (#494).
 
-The relation lives in a new table `recording_joins (joined_id, part_id, position)`; `Recording` stays as it is, so no positional record change ripples through the code. The join endpoint copies each part's `audio.wav` into the new recording as `original.N.wav` and registers it as a `RecordingPart`, so Convert runs unchanged, and writes `join.json` (part id, number, offset ms, duration ms) for the speaker match. Authorization is on the tenant `(provider, userId)` only; every part must belong to the caller's tenant. The join adds no new pipeline step.
+The relation lives in a new table `recording_joins (joined_id, part_id, position)`; `Recording` stays as it is, so no positional record change ripples through the code. The join endpoint copies each part's `audio.wav` into the new recording as `original.N.wav` and registers it as a `RecordingPart`, so Convert runs unchanged, and writes `join.json` (part id, number, offset ms, duration ms) for the speaker match. Authorization is on the tenant `(provider, userId)` only; every part must belong to the caller's tenant. The join adds no new pipeline step. Built (#494): the Speakers step takes names from the parts by time overlap (`JoinNames` in Tatl.Pipeline) before its Claude call and asks Claude only for the other labels. Only an attendee of the joined recording is proposed.
 
 Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 
@@ -162,6 +162,7 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | Original audio | Upload | Kept until the owner deletes it (retention: open). |
 | `original.<n>.<ext>` | Upload of part N (N from 2) | An extra part of one recording. The first upload is part 1 and keeps `original.<ext>`. Delete removes every part. |
 | `join.json` | The join endpoint (#493) | The ordered parts of a joined recording: `{parts:[{recordingId, number, offsetMs, durationMs}]}` (`JoinManifest` in Tatl.Core). Written once at the join, for the speaker name match by time overlap (#494). The joined recording runs the normal pipeline on its own copied audio. Deleted with the joined recording, which un-joins it. |
+| `speakers.join.json` | Speakers, on a joined recording | The hashes of the parts' `speakers.json` files that the proposal was made from. A change makes the proposal stale while the owner has not saved the names. |
 | `audio.wav` | Converting | Valid while the hash of the original (or the ordered hashes of all parts) is the same. Can be deleted after Transcribing to save disk. |
 | `transcript.raw.txt` | Transcribing | Valid for the same audio hash and locales. This is the expensive Azure call. Never redo it without need. |
 | `correct.state.json` | Correcting | Holds the finished chunks. Valid for the same fingerprint: raw transcript hash, model, prompt version and chunk settings. A rerun after a stop or a usage limit skips the finished chunks. A damaged or outdated file is discarded. |

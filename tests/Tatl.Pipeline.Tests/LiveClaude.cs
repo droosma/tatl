@@ -254,7 +254,7 @@ public sealed class LiveClaudeTests
     {
         var store = new Store("[Guest-1]: Hi, I am Ann and I lead the project.\n[Guest-2]: Thanks Ann, Bob here.\n");
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
-        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connection(Token()), new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), SpeakersStepTests.RecordingTitles.Of([]));
 
         var result = await step.Run(new StepContext(rec, store, default));
 
