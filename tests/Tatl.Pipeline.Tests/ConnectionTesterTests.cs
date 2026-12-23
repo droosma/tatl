@@ -6,6 +6,8 @@ using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline.Tests;
 
+// The speech client records on the static meter, which TranscribeTests counts.
+[Collection("UsageMetrics")]
 public class ConnectionTesterTests
 {
     private const string Key = "super-secret-key-1234";
