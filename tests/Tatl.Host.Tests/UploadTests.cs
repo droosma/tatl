@@ -18,10 +18,18 @@ public sealed class MemoryRecordings : IRecordingRepository
 {
     public readonly ConcurrentDictionary<Guid, Recording> Items = new();
     public bool FailNextAdd;
+    public bool FailNextQueue;
+    /// <summary>The cascade of the Postgres foreign keys: called for each deleted recording.</summary>
+    public Action<Guid>? Deleted;
+    /// <summary>Runs once inside the next Add, to make another request win a race.</summary>
+    public Func<Task>? Added;
     public Task Add(Recording recording, CancellationToken ct)
     {
         if (FailNextAdd) { FailNextAdd = false; throw new IOException("disk full"); }
-        Items[recording.Id] = recording; return Task.CompletedTask;
+        Items[recording.Id] = recording;
+        var added = Added;
+        Added = null;
+        return added?.Invoke() ?? Task.CompletedTask;
     }
     public Task<Recording?> Get(TenantId tenant, Guid id, CancellationToken ct) =>
         Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant ? r : null);
@@ -61,9 +69,18 @@ public sealed class MemoryRecordings : IRecordingRepository
     }
     public Task<Suggestions> Suggestions(TenantId tenant, CancellationToken ct) =>
         Task.FromResult(Tatl.Core.Suggestions.Of(Items.Values.Where(r => r.Tenant == tenant)));
-    public Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct) =>
-        Task.FromResult(Items.TryGetValue(id, out var r) && r.Tenant == tenant && Items.TryRemove(id, out _) && PartRows.TryRemove(id, out _) | true);
-    public Task QueueUploaded(Recording recording, CancellationToken ct) => Unfinished(recording.Id) ? Task.CompletedTask : SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
+    public Task<bool> Delete(TenantId tenant, Guid id, CancellationToken ct)
+    {
+        if (!Items.TryGetValue(id, out var r) || r.Tenant != tenant || !Items.TryRemove(id, out _)) return Task.FromResult(false);
+        PartRows.TryRemove(id, out _);
+        Deleted?.Invoke(id);
+        return Task.FromResult(true);
+    }
+    public Task QueueUploaded(Recording recording, CancellationToken ct)
+    {
+        if (FailNextQueue) { FailNextQueue = false; throw new IOException("database gone"); }
+        return Unfinished(recording.Id) ? Task.CompletedTask : SetState(recording.Id, RecordingState.Queued, null, null, null, ct);
+    }
     public readonly ConcurrentDictionary<Guid, List<RecordingPart>> PartRows = new();
     private bool Unfinished(Guid id) => PartRows.TryGetValue(id, out var p) && p.Any(x => !x.Uploaded);
     public Task<PartOutcome> AddPart(TenantId tenant, Guid id, int number, string fileName, string contentType, long sizeBytes, CancellationToken ct)

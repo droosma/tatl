@@ -320,8 +320,7 @@ public static class TatlRecordings
             [FromServices] IArtifactStore artifacts, [FromServices] ILogger<IArtifactStore> logger) =>
         {
             var tenant = Tenant(context);
-            // Un-join first, so the parts of a joined recording return to the list. A no-op for any other recording.
-            if (context.RequestServices.GetService<IRecordingJoins>() is { } joins) await joins.Remove(tenant, id, context.RequestAborted);
+            // Deleting a joined recording also removes its join rows in the same transaction, so its parts return to the list.
             if (!await repository.Delete(tenant, id, context.RequestAborted)) return Results.NotFound();
             try { await artifacts.DeleteAll(tenant, id, CancellationToken.None); }
             catch (Exception e) { logger.LogError(e, "Could not delete the artifact folder of recording {Recording}", id); }
@@ -429,16 +428,19 @@ public static class TatlRecordings
                     // Another request joined or deleted a part since the check.
                     var taken = await joins.AllParts(tenant, ct);
                     if (details.Order.Any(taken.Contains)) return JoinRefused(JoinRefusal.Nested);
+                    foreach (var partId in details.Order)
+                        if (await repository.Get(tenant, partId, ct) is null) return Results.NotFound();
                     throw;
                 }
+                await repository.QueueUploaded(recording, ct);
                 complete = true;
             }
             finally
             {
+                // The delete also removes the join rows, so the parts return to the list.
                 if (!complete) await DiscardJoin(tenant, recording.Id, repository, artifacts, logger);
             }
 
-            await repository.QueueUploaded(recording, ct);
             return Results.Created($"/api/recordings/{recording.Id}", new { id = recording.Id });
         });
 
