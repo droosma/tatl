@@ -99,5 +99,13 @@ public sealed class MemoryUsers : IUserStore
         }
     }
 
-    public Task<UserChange> Remove(string provider, string userId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<UserChange> Remove(string provider, string userId, CancellationToken ct)
+    {
+        ThrowIfDown();
+        lock (gate)
+        {
+            return Task.FromResult(Rows.RemoveAll(u => u.Provider == provider && u.UserId == userId
+                && u.Status is UserStatus.Blocked or UserStatus.Declined) == 0 ? UserChange.NotFound : UserChange.Done);
+        }
+    }
 }

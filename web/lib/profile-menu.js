@@ -7,6 +7,8 @@ export const isAdmin = (me) => me?.role === 'Admin';
 export const badgeText = (count) => (count > 9 ? '9+' : count > 0 ? String(count) : '');
 export const buttonName = (count) => (count > 0 ? `Profile, ${count} ${count === 1 ? 'person asks' : 'people ask'} for access` : 'Profile');
 export const pictureUrl = (provider, id) => (provider === 'github' && id ? `/api/avatars/github/${encodeURIComponent(id)}` : null);
+export const CLEARING = 'The data of this person is being cleared. Try again in a moment.';
+
 export const answerLine = (name, add) => (add ? `${name} can use Tatl now.` : `${name} was not added.`);
 
 const READ_EVERY = 60_000;
@@ -82,8 +84,10 @@ function startRequests(details, doc, win) {
     } else if (response?.status === 404) drop(key); // another admin answered
     else {
       for (const b of buttons) b.removeAttribute('aria-disabled');
-      row.li.append(el('p', { textContent: 'That did not work. Try again.' }));
-      status.textContent = 'That did not work. Try again.';
+      const reason = (await response?.json().catch(() => null))?.reason;
+      const text = reason === 'clearing' ? CLEARING : 'That did not work. Try again.';
+      row.li.append(el('p', { textContent: text }));
+      status.textContent = text;
     }
     count();
   }

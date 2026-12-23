@@ -74,11 +74,17 @@ public static class TatlAccessRequests
                 .Select(u => new { provider = u.Provider, id = u.UserId, login = u.Login, name = u.DisplayName, date = u.CreatedAt })));
 
         all.MapPost("/{provider}/{userId}", async (string provider, string userId, AccessAnswer answer,
-            [FromServices] IUserStore store, UserAccess users, CancellationToken ct) =>
+            [FromServices] IUserStore store, UserAccess users, PersonActions actions, CancellationToken ct) =>
         {
             if (answer.Add is not { } add)
             {
                 return Results.BadRequest();
+            }
+
+            using var entered = add ? actions.TryEnter(provider, userId) : null;
+            if (add && entered is null)
+            {
+                return PersonActions.Refused();
             }
 
             if (await store.Get(provider, userId, ct) is not { Status: UserStatus.Requested } user)
