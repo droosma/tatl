@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
 
 namespace Tatl.Host;
@@ -15,6 +16,7 @@ public static class TatlAuth
 {
     public const string GitHubProvider = "github";
     public const string AllowedPolicy = "Allowed";
+    public const string AdminPolicy = "Admin";
     public static readonly TimeSpan CookieLifetime = TimeSpan.FromDays(90);
 
     private const string ProviderClaim = "tatl/provider";
@@ -69,10 +71,16 @@ public static class TatlAuth
         }
 
         builder.Services.AddSingleton(AllowList.Parse(config["Auth:AllowedUsers"]));
-        builder.Services.AddAuthorizationBuilder().AddPolicy(AllowedPolicy, policy =>
-            policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
-                .AddRequirements(new AllowedRequirement()));
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<UserAccess>();
+        builder.Services.AddHostedService<UserAccessLoader>();
+        builder.Services.AddAuthorizationBuilder()
+            .AddPolicy(AllowedPolicy, policy => policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddRequirements(new AllowedRequirement()))
+            .AddPolicy(AdminPolicy, policy => policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddRequirements(new AdminRequirement()));
         builder.Services.AddSingleton<IAuthorizationHandler, AllowedHandler>();
+        builder.Services.AddSingleton<IAuthorizationHandler, AdminHandler>();
     }
 
     public static void MapTatlAuth(this WebApplication app)
@@ -101,7 +109,10 @@ public static class TatlAuth
 
                 // Development only (checked at startup), not in a Release build: sign in as any user.
                 var query = context.Request.Query;
-                var principal = Principal(provider, query["userId"].FirstOrDefault() ?? "1", query["userDetails"].FirstOrDefault() ?? "dev-user");
+                var userId = query["userId"].FirstOrDefault() ?? "1";
+                var login = query["userDetails"].FirstOrDefault() ?? "dev-user";
+                var principal = Principal(provider, userId, login);
+                await StoreNames(context, provider, userId, login, query["displayName"].FirstOrDefault());
                 await context.SignInAsync(principal, new AuthenticationProperties { IsPersistent = true });
                 return Results.Redirect(target);
             }
@@ -178,17 +189,38 @@ public static class TatlAuth
             CookieAuthenticationDefaults.AuthenticationScheme));
 
     /// <summary>Replaces the GitHub claims with the numeric id and a display name, and makes the cookie persistent.</summary>
-    private static Task SignInAsGitHub(TicketReceivedContext context)
+    private static async Task SignInAsGitHub(TicketReceivedContext context)
     {
         if (context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
         {
             context.Fail("The github login returned no user id.");
-            return Task.CompletedTask;
+            return;
         }
 
-        context.Principal = Principal(GitHubProvider, userId, context.Principal.FindFirst(ClaimTypes.Name)?.Value);
+        // The GitHub handler gives the login name as the name claim and the display name as urn:github:name.
+        var login = context.Principal.FindFirst(ClaimTypes.Name)?.Value;
+        await StoreNames(context.HttpContext, GitHubProvider, userId, login, context.Principal.FindFirst("urn:github:name")?.Value);
+        context.Principal = Principal(GitHubProvider, userId, login);
         context.Properties!.IsPersistent = true;
-        return Task.CompletedTask;
+    }
+
+    /// <summary>Stores the names of a known user, for display only. An unknown user gets no row, and a failure does not stop the sign-in.</summary>
+    private static async Task StoreNames(HttpContext context, string provider, string userId, string? login, string? displayName)
+    {
+        if (context.RequestServices.GetService<IUserStore>() is not { } store)
+        {
+            return;
+        }
+
+        try
+        {
+            await store.SetNames(provider, userId, login, displayName, context.RequestAborted);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(TatlAuth))
+                .LogWarning(e, "Could not store the names of a user at sign-in.");
+        }
     }
 
     private static Task LoginFailed(RemoteFailureContext context)
@@ -208,12 +240,27 @@ public static class TatlAuth
 
     private sealed class AllowedRequirement : IAuthorizationRequirement;
 
+    private sealed class AdminRequirement : IAuthorizationRequirement;
+
     /// <summary>Succeeds only for Allowed. The policy evaluator then answers 401 without a login and 403 with one.</summary>
-    private sealed class AllowedHandler(AllowList allowList) : AuthorizationHandler<AllowedRequirement>
+    private sealed class AllowedHandler(UserAccess users) : AuthorizationHandler<AllowedRequirement>
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, AllowedRequirement requirement)
         {
-            if (allowList.Check(TryCaller(context.User)) == Access.Allowed)
+            if (users.Check(TryCaller(context.User)) == Access.Allowed)
+            {
+                context.Succeed(requirement);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AdminHandler(UserAccess users) : AuthorizationHandler<AdminRequirement>
+    {
+        protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, AdminRequirement requirement)
+        {
+            if (users.IsAdmin(TryCaller(context.User)))
             {
                 context.Succeed(requirement);
             }

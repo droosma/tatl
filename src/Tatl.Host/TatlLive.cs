@@ -10,7 +10,7 @@ public sealed record LiveMessage(string Type, Guid Id, string State, int? Step);
 /// Pushes recording state changes to open sockets. One loop runs while at least one socket is open: every second it reads the
 /// states of the tenants that have sockets and sends the changes to the sockets of that tenant.
 /// </summary>
-public sealed class LiveHub(IServiceScopeFactory scopes, AllowList allow, ILogger<LiveHub> log)
+public sealed class LiveHub(IServiceScopeFactory scopes, UserAccess users, ILogger<LiveHub> log)
 {
     private sealed record Conn(TenantId Tenant, CallerIdentity Caller, WebSocket Socket, CancellationTokenSource Cts);
 
@@ -88,11 +88,11 @@ public sealed class LiveHub(IServiceScopeFactory scopes, AllowList allow, ILogge
 
     private async Task TickOnce(Conn[] open)
     {
-        // The allow-list is read again each tick: a user who lost access loses the socket.
+        // Access is checked again each tick: a user who lost access loses the socket.
         var kept = new List<Conn>();
         foreach (var c in open)
         {
-            if (allow.Check(c.Caller) == Access.Allowed)
+            if (users.Check(c.Caller) == Access.Allowed)
             {
                 kept.Add(c);
                 continue;

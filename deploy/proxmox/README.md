@@ -155,7 +155,7 @@ Without a terminal the script needs `--yes` and the required variables, else it 
 | `TATL_NGINX_IP` | nginx IPv4 address (the only source the firewall lets in). Required |
 | `TATL_PORT` | App port. Default `8080` |
 | `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. The callback URL is shown first: `https://<host name>/signin-github`. Empty client id: no GitHub login |
-| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, `github:<numeric id>`, comma-separated. Find the numeric id at `https://api.github.com/users/<name>`. Empty: nobody can log in |
+| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, `github:<numeric id>`, comma-separated. Find the numeric id at `https://api.github.com/users/<name>`. It only fills the empty user table at the first start (the first entry becomes admin); later changes have no effect. Empty: nobody can log in |
 | `var_backup` | Create a daily vzdump backup job? Default no. On yes, the storage comes from a numbered list of the backup storages, without a default |
 
 Telemetry is not a question. `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) still sets the endpoint, for example

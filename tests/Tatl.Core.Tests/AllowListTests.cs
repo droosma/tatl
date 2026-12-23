@@ -4,6 +4,10 @@ namespace Tatl.Core.Tests;
 
 public class AllowListTests
 {
+    [Fact]
+    public void Entries_keep_the_order_of_the_setting_without_doubles() =>
+        Assert.Equal([("github", "2"), ("github", "1")], AllowList.Parse("github:2, bad, github:1, github:2").Entries);
+
     private static readonly AllowList Me = AllowList.Parse("github:12345678");
 
     private static CallerIdentity Caller(string provider, string userId) => new(provider, userId, "someone");

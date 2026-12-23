@@ -40,7 +40,7 @@ dotnet run --project src/Tatl.Worker       # in a second terminal, same environm
 ```
 
 Sign in with the fake login: open `http://localhost:5023/.auth/login/github?userId=1&userDetails=me&post_login_redirect_uri=/`.
-The user id must be in `Auth:AllowedUsers`.
+The user id must be an active user. At the first start, `Auth:AllowedUsers` fills the empty user table: the first entry becomes admin.
 
 ### Run behind an HTTPS tunnel
 
@@ -62,7 +62,7 @@ Config keys:
 |-----|---------|-------|
 | `ConnectionStrings:Tatl` | host, worker | Required for the worker. The host runs without it only in Development, with no database. |
 | `Storage:DataRoot` | host, worker | Required, absolute path. Both processes fail at start when it is missing or relative. |
-| `Auth:AllowedUsers` | host | Comma-separated `provider:id` list, for example `github:123`. |
+| `Auth:AllowedUsers` | host | Comma-separated `provider:id` list, for example `github:123`. It only fills an empty user table: the first entry becomes admin, the others user. Later changes have no effect. |
 | `Auth:GitHub:ClientId`, `Auth:GitHub:ClientSecret` | host | GitHub sign-in. Not needed with the fake login. |
 | `Auth:FakeLogin:Enabled` | host | Development and Debug build only. |
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
