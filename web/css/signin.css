@@ -1,0 +1,55 @@
+/* The sign-in view and the no access view of the home page. They always have the night look. */
+body.home[data-view] > :not(#gate) { display: none !important; }
+body.home[data-view="signin"], body.home[data-view="denied"] { display: block; max-width: none; height: auto; margin: 0; padding: 0; overflow: visible; background: #0D0C1E; }
+
+.gate { position: relative; isolation: isolate; display: flex; min-height: 100vh; color-scheme: dark; color: #F2F0FB; background: linear-gradient(180deg, #0D0C1E 0%, #1B1946 62%, #2E2A72 100%); font-family: var(--font-ui); }
+.gate :focus-visible { outline-color: #FFD66B; }
+.gate-sky { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.gate h1 { margin: 0; font-weight: 800; line-height: 1.04; letter-spacing: -.035em; }
+.gate p, .gate figure { margin: 0; }
+.gate .gate-button { gap: 10px; height: 56px; padding: 0 var(--s4); color: #1B1838; background: #FFD66B; border: 0; border-radius: var(--r-pill); font: 600 18px var(--font-ui); text-decoration: none; }
+.gate-button svg { width: 22px; height: 22px; }
+
+/* --- sign in --- */
+.signin { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 96px; padding: 48px; }
+.signin-left { display: flex; flex-direction: column; align-items: flex-start; gap: 28px; max-width: 540px; }
+.gate-brand { font-size: 28px; font-weight: 800; color: #FFD66B; }
+.signin h1 { font-size: 72px; }
+.gate-voice { font: italic 23px/1.4 var(--font-voice); }
+.signin .gate-button { width: 300px; }
+.signin-right { display: flex; flex-direction: column; gap: var(--s4); width: 100%; max-width: 460px; }
+.gate-fairy { align-self: flex-end; width: 210px; height: 210px; filter: drop-shadow(0 0 44px rgb(255 214 107 / .55)); animation: gate-bob 2.8s ease-in-out infinite; }
+@keyframes gate-bob { 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .gate-fairy { animation: none; } }
+.example { display: flex; flex-direction: column; gap: 12px; }
+.example figcaption { color: #B8B4D8; font-size: 14px; }
+.example-card { display: flex; flex-direction: column; gap: 12px; padding: 24px; background: #272650; border-radius: 20px; font-size: 16px; }
+.example-line { display: flex; align-items: flex-start; gap: 12px; }
+.example-name { flex: none; width: 56px; text-align: center; border-radius: var(--r-pill); font-size: 14px; font-weight: 600; line-height: 24px; }
+.example-name.mara { color: #E0DDFF; background: #403C78; }
+.example-name.bram { color: #B9F0D3; background: #1F4A37; }
+.example-card.result { gap: 4px; background: #1C1B3A; border: 1px solid #FFD66B; }
+.result strong { color: #FFD66B; }
+
+/* --- no access --- */
+.no-access { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding: var(--s5); text-align: center; }
+.no-access img { width: 140px; height: 140px; }
+.no-access h1 { font-size: 40px; }
+.no-access p { max-width: 460px; color: #B8B4D8; font-size: 18px; }
+.no-access p strong { color: #F2F0FB; }
+/* A column, so the later "Ask for access" button goes above Sign out. */
+.no-access-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.no-access .gate-button { width: 220px; }
+
+/* --- phone: the two columns become one, with the fairy beside the name --- */
+@media (max-width: 599px) {
+  .signin { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 16px; padding: 24px; }
+  .signin-left, .signin-right { display: contents; }
+  .signin > * > * { grid-column: 1 / -1; }
+  .signin .gate-brand { grid-area: 1 / 1; align-self: center; font-size: 24px; }
+  .signin .gate-fairy { grid-area: 1 / 2; width: 120px; height: 120px; }
+  .signin h1 { font-size: 42px; }
+  .gate-voice { font-size: 19px; }
+  .signin .gate-button { width: 100%; }
+  .example-card { padding: 16px; }
+}

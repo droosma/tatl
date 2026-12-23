@@ -1,4 +1,4 @@
-// Run: npm run e2e --prefix web. Real page behavior, replacing the old string checks of index.html: sign-in, list, 403, sign-out, 404 stop, Delete confirm.
+// Run: npm run e2e --prefix web. Real page behavior, replacing the old string checks of index.html: sign-in, list, sign-out, 404 stop, Delete confirm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser, sleep } from './harness.mjs';
@@ -27,8 +27,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ id: 'r1', title: 'Weekly sync', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' }] }));
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
-  assert.equal(await page.getByText('Signed in as').count(), 1, 'only inside the menu');
-  assert.equal(await page.locator('p#user').innerText(), '', 'no Signed in as meta line');
+  assert.equal(await page.getByText(/^Signed in as/).count(), 1, 'only inside the menu');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.meta-text').innerText().then((t) => t.split(' · ').pop()), 'In line');
@@ -208,23 +207,13 @@ test('the file picker has no audio wildcard and no capture attribute', async () 
   await context.close();
 });
 
-test('a 403 shows the allow-list message', async () => {
-  const { context, page } = await signedIn();
-  await page.route('**/api/recordings', (route) => route.fulfill({ status: 403 }));
-  await page.goto(`${base}/`);
-  await page.getByText('not on the allow-list').waitFor();
-  await page.locator('details.profile > summary').click();
-  assert.equal(await page.getByRole('button', { name: 'Sign out' }).isVisible(), true);
-  await context.close();
-});
-
 test('every page has a Sign out button that posts to /.auth/logout', async () => {
   const { context, page } = await signedIn();
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   for (const path of pages) {
     await page.goto(`${base}${path}`);
     await page.locator('details.profile > summary').click();
-    const form = page.locator('form[action="/.auth/logout"]');
+    const form = page.locator('.menu form[action="/.auth/logout"]');
     assert.equal(await form.getAttribute('method'), 'post', path);
     assert.equal(await form.getByRole('button', { name: 'Sign out' }).isVisible(), true, path);
   }

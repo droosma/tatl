@@ -42,6 +42,8 @@ export const SHELL_FILES = [
   '/lib/chips.js',
   '/lib/clip-player.js',
   '/css/index.css',
+  '/css/signin.css',
+  '/lib/gate.js',
   '/css/bulk.css',
   '/lib/bulk-panel.js',
   '/lib/defer.js',

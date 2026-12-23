@@ -88,7 +88,7 @@ test('a multipart POST to /share uploads the file and lists the recording', asyn
           rows: document.getElementById('recordings').children.length,
           empty: !document.getElementById('empty').hidden,
           loadError: !document.getElementById('loadError').hidden,
-          denied: !document.getElementById('denied').hidden,
+          view: document.body.dataset.view ?? 'app',
           outbox: all.result.map((r) => ({ localId: r.localId, recordingId: r.recordingId, file: !!r.file })),
         }); };
       };

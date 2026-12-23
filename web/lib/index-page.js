@@ -2,7 +2,9 @@ import { stateView, formatWhen, needsYou } from '/lib/status.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
-import { initProfileMenu, forgetKept, userKey } from '/lib/profile-menu.js';
+import { initProfileMenu, forgetKept, userKey, displayName } from '/lib/profile-menu.js';
+import { checkSession } from '/lib/session.js';
+import { showView, viewForSession, viewForList } from '/lib/gate.js';
 import { addLabels, removeLabel, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js';
 import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
@@ -343,6 +345,7 @@ function openSheet(ids, files = [], refused = []) {
   if (files.length) sheet.addFiles(files, refused);
 }
 const addFiles = (files, refused) => {
+  if (!mayLoad) return; // no session: a dropped file is not taken
   if (refused.length) toast(refusedText(refused));
   if (files.length || sheet) openSheet([], files, refused);
 };
@@ -360,6 +363,7 @@ addEventListener('tatl-open-sheet', (event) => {
 });
 
 let records = [];
+let mayLoad = false; // true once the session allows requests for recordings
 let drawn = new Date();
 let reloading = false;
 let query = parseQuery(location.search);
@@ -522,7 +526,9 @@ document.addEventListener('keydown', (e) => {
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
-  if (list?.status === 403) { $('denied').hidden = false; return false; }
+  const next = viewForList(list?.status);
+  enter(next);
+  if (next !== 'app') return false;
   if (!list?.ok) { $('loadError').hidden = false; return false; }
   $('loadError').hidden = true;
   records = await list.json();
@@ -542,6 +548,7 @@ async function loadList() {
 // A request that comes while one runs makes one more run, because the running fetch may predate it.
 let again = false;
 async function reload() {
+  if (!mayLoad) return; // no request for recordings without a session
   if (reloading) { again = true; return; }
   reloading = true;
   let ok;
@@ -549,7 +556,7 @@ async function reload() {
     do { again = false; ok = await loadList(); } while (again);
   } finally { reloading = false; }
   // A failed load heals itself: without this the list stays empty until the owner reloads the page.
-  if (!ok && $('denied').hidden) setTimeout(reload, 2000);
+  if (!ok && mayLoad) setTimeout(reload, 2000);
 }
 
 addEventListener('tatl-uploaded', reload);
@@ -568,25 +575,32 @@ async function onLive(m) {
   }
 }
 
-fetch('/.auth/me').then(async (response) => {
-  const user = $('user');
-  if (response.status === 401) {
-    const link = document.createElement('a');
-    forgetKept();
-    link.href = '/.auth/login/github?post_login_redirect_uri=/';
-    link.textContent = 'Sign in with GitHub';
-    user.append(link);
-    document.querySelector('details.profile').hidden = true;
-  } else if (response.ok) {
-    const me = await response.json();
-    initProfileMenu({ details: document.querySelector('details.profile'), me });
-    who = userKey(me);
-    $('add').hidden = false;
-    restoreKept(); // after the parts above the list have their size, so the scroll position is the one that was kept
-    reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
-    hostLive = connectLive(onLive, { onOpen: reload });
-  }
+// The view waits for the session. 'signin' and 'denied' end all loading.
+function enter(next) {
+  clearTimeout(slow);
+  showView(next);
+  if (next === 'app') return;
+  mayLoad = false;
+  forgetKept();
+  hostLive?.close();
+}
+// A network that hangs must not leave a blank page: the local recordings stay usable.
+const slow = setTimeout(() => showView('app'), 3000);
+checkSession().catch(() => ({ state: 'offline' })).then(({ state, principal: me }) => {
+  const next = viewForSession(state);
+  if (next !== 'app') return enter(next);
+  mayLoad = true;
+  if (state !== 'ok') return enter('app'); // offline
+  initProfileMenu({ details: document.querySelector('details.profile'), me });
+  $('noAccessName').textContent = displayName(me);
+  who = userKey(me);
+  $('add').hidden = false;
+  restoreKept(); // after the parts above the list have their size, so the scroll position is the one that was kept
+  // The page shows with the first list answer, so an account without access never sees it.
+  reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
+  hostLive = connectLive(onLive, { onOpen: reload });
 });
+document.querySelector('#noAccess form').addEventListener('submit', forgetKept);
 
 // --- selection panel: people, tags, processed, download and delete for many recordings ---
 let shownNow = [];
@@ -810,6 +824,6 @@ function restoreKept() {
   try {
     const kept = JSON.parse(sessionStorage.getItem('tatl.list'));
     sessionStorage.removeItem('tatl.list');
-    if (kept?.user === who && Array.isArray(kept.records)) { records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); document.querySelector('.home-list').scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
+    if (kept?.user === who && Array.isArray(kept.records)) { enter('app'); records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); document.querySelector('.home-list').scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
   } catch { /* no kept list */ }
 }
