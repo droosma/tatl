@@ -113,8 +113,10 @@ Rules:
             var excerpts = ask.Select(label =>
                 $"## {label}\n" + string.Join("\n---\n", Speakers.Pick(input, label, 0, 5).Select(e => string.Join("\n", e.Context.Select(l => $"[{l.Label}]: {l.Text}")))));
             List<SpeakerProposal> claudes = ask.Count == 0 ? [] : await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}");
-            List<SpeakerProposal> proposals = [.. fromParts, .. kept, .. claudes.Where(p => !matched.Contains(p.Label))];
-            await StepArtifacts.WriteJson(ctx, ProposalArtifact, proposals.OrderBy(p => open.IndexOf(p.Label)).ToList());
+            // A joined recording merges three sources: Claude may only answer the asked labels. Every other recording keeps Claude's reply as it is.
+            var proposals = join is null ? claudes
+                : [.. fromParts.Concat(kept).Concat(claudes.Where(p => ask.Contains(p.Label))).OrderBy(p => open.IndexOf(p.Label))];
+            await StepArtifacts.WriteJson(ctx, ProposalArtifact, proposals);
             if (join is not null) await StepArtifacts.WriteJson(ctx, JoinStateArtifact, join);
             if (existing is null) await CutSamples(ctx, input);
             return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
