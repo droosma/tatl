@@ -144,6 +144,30 @@ for (const [name, fetch] of [
   });
 }
 
+test('a file that was uploaded before the call is not removed', async () => {
+  await clear();
+  const id = await add('a.m4a');
+  await markUploaded(id, 'rec-1');
+  assert.equal(await discardUpload(id, await import('./outbox.js')), 'uploaded');
+  assert.equal((await get(id)).recordingId, 'rec-1');
+});
+
+test('a file that is uploaded during the wait for the server is not removed', async () => {
+  await clear();
+  const id = await add('a.m4a');
+  const outbox = await lost(id);
+  globalThis.fetch = () => { markUploaded(id, 'rec-1'); return new Promise(() => {}); };
+  assert.equal(await discardUpload(id, outbox, 20), 'uploaded');
+  assert.equal((await get(id)).recordingId, 'rec-1');
+});
+
+test('a record that is gone gives false', async () => {
+  await clear();
+  const id = await add('a.m4a');
+  await clear();
+  assert.equal(await discardUpload(id, await import('./outbox.js')), false);
+});
+
 const bar = () => new Map([['a', { name: 'a', size: 100, sent: 0, state: 'failed' }], ['b', { name: 'b', size: 100, sent: 50, state: 'uploading' }]]);
 
 test('a removed file leaves the bar and does not count as uploaded', () => {
