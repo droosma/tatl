@@ -264,6 +264,15 @@ public class CorrectStepTests
         Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, new EditsFile("other", new Dictionary<int, CorrectionEdit> { [2] = new("mine", false) })));
     }
 
+    [Fact]
+    public void CorrectedText_keeps_claudes_change_and_the_line_for_a_keep_only_edit()
+    {
+        const string raw = "a\nb\nc\n";
+        var edits = new EditsFile(CorrectedText.RawHash(raw), new Dictionary<int, CorrectionEdit> { [2] = new(null, false, ["b"]), [3] = new(null, false, ["c"]) });
+        Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, edits));
+        Assert.Equal(new CorrectionRow(2, "b", "B", "B", null), Assert.Single(CorrectedText.Rows(raw, Changes, edits)));
+    }
+
     private const string DoubtRaw = "[Guest-1]: helo tatl\n";
 
     private static string[] DoubtStates(EditsFile? edits, string raw = DoubtRaw, params string[] heard) =>

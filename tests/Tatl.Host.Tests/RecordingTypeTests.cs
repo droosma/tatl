@@ -362,6 +362,13 @@ public class RecordingTypeTests : IDisposable
         var client = await SignedIn();
         var url = $"/api/recordings/{r.Id}/corrections";
 
+        // The delete of a keep changes no words.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}/1/edit")).StatusCode);
+        Assert.Equal(["open", "open", "open"], await States(client, url));
+        Assert.False(files.ContainsKey("transcript.named.txt"));
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "GUEST" } }))).StatusCode);
         Assert.Equal(["open", "kept", "open"], await States(client, url));
         Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
@@ -378,6 +385,24 @@ public class RecordingTypeTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}/1/edit")).StatusCode);
         Assert.Equal(["open", "open", "kept"], await States(client, url));
+        Assert.Equal("[Guest-1]: hello\n[Guest-2]: ok\n[Guest-1]: bye\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+    }
+
+    [Fact]
+    public async Task Checks_of_an_earlier_draft_make_room_at_the_limit()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        // 20 checks is the limit for one line.
+        files["transcript.edits.json"] = JsonSerializer.SerializeToUtf8Bytes(new Tatl.Pipeline.EditsFile(
+            Tatl.Pipeline.CorrectedText.RawHash(Raw),
+            new Dictionary<int, Tatl.Pipeline.CorrectionEdit> { [1] = new(null, false, [.. Enumerable.Range(1, 20).Select(i => $"old{i}")]) }),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(["kept", "open", "open"], await States(client, url));
     }
 
     [Fact]
