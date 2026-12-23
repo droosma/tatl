@@ -142,7 +142,7 @@ Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner select
 2. List: hide the parts. Filters and search match only the joined recording. The joined view lists the parts.
 3. Details: no confirm step. Attendees and tags are the union over the parts (first spelling kept, order of first appearance). `RecordedAt` is the earliest part's date. Title and locales come from the first part. `TypeId` is set only when every part has the same one; otherwise the pipeline stops at `AwaitingType` as usual. Parts are ordered by `RecordedAt`, then by `UploadedAt`.
 4. Parts after a join: the joined recording keeps its own copy of the audio. Deleting the joined recording un-joins it. A part stays openable, editable and deletable, and changes to it never touch the joined recording.
-5. Eligibility (`JoinPlan.Check`): 2 or more distinct recordings, so the same recording twice is `TooFew`. Every part has `audio.wav` with data and is not in `Uploaded`, `Queued` or `Converting`. No part is itself a joined recording or a part of one (one level only). Total audio is 5 h at most and the joined WAV at most 500 MB; 500 MB binds first, at about 4.3 h, so a join over it is `TooLong` before Convert can fail with `audio-too-long` (`JoinPlan.MaxDuration` and `JoinPlan.MaxBytes`; `ConvertStep.MaxJoinedDuration` and `ConvertStep.MaxJoinedBytes` are the same values).
+5. Eligibility (`JoinPlan.Check`): 2 or more distinct recordings. A list that holds the same recording more than once is refused as `TooFew`. Every part has `audio.wav` with data and is not in `Uploaded`, `Queued` or `Converting`. No part is itself a joined recording or a part of one (one level only). Total audio is 5 h at most and the joined WAV at most 500 MB; 500 MB binds first, at about 4.55 h, so a join over it is `TooLong` before Convert can fail with `audio-too-long` (`JoinPlan.MaxDuration` and `JoinPlan.MaxBytes`; `ConvertStep.MaxJoinedDuration` and `ConvertStep.MaxJoinedBytes` are the same values).
 6. The "Join into one recording" switch on the add screen (#336, #337) stays as it is.
 7. Speaker names: the joined recording proposes names from the parts by time overlap, takes the majority per label, falls back to the Claude proposal, and the owner still confirms on the speakers card (#494).
 
@@ -181,7 +181,7 @@ Notes:
 
 - "Improve transcription" and "Output" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
 - A rerun of one step from the task page is useful when you tweak a prompt. Proposed: a "rerun from here" action per state.
-- Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.3 hours fits in 500 MB.
+- Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.55 hours fits in 500 MB.
 - Decided (owner, 2026-12-02): keep the WAV conversion. The owner's experience is that the transcription needs WAV.
 
 ## Capture: PWA and share target
