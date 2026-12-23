@@ -11,6 +11,9 @@ body { max-width: 70rem; }
 .set-card .actions { margin-top: var(--s3); }
 .set-card form > p + p, .set-type > p { margin-top: var(--s2); }
 .set-card [role=alert]:empty, .set-card [role=status]:empty { display: none; }
+.set-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.set-test[hidden] { display: none; }
+.set-test p { flex: 1 1 12rem; }
 
 .set-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--hairline); }
 .set-step-name { flex: 1 1 130px; display: flex; flex-direction: column; }

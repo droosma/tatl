@@ -1,6 +1,7 @@
 // Run: node web/e2e/settings.e2e.mjs. The Settings page: connections, steps, people, tags, output types and the trial.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser } from './harness.mjs';
 
 const SPEECH = { endpoint: 'https://ears.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' };
@@ -109,7 +110,7 @@ test('a connection that is not set opens its form at once; a token that expires 
   assert.equal(await page.locator('#speech').getByRole('button', { name: 'Replace' }).isHidden(), true);
   assert.match(await page.textContent('#claude-warning'), /expires soon/);
   assert.match(await page.textContent('#claude-current'), /^••••9876\. Expires about /);
-  assert.doesNotMatch(await page.locator('#cards').innerText(), /works|checked/i, 'Tatl does not test a connection');
+  assert.doesNotMatch(await page.locator('#cards').innerText(), /works|checked/i, 'no card says it works before a test');
   await context.close();
 });
 
@@ -290,3 +291,60 @@ test('1440 px: two columns in light and dark', async () => {
     await context.close();
   }
 });
+
+// A fake worker: a test stays pending for one poll. The key or token "wrong…" fails, all others pass.
+async function withTests(page, state) {
+  const posts = [];
+  for (const [kind, reason] of [['speech', 'speech-auth'], ['claude', 'claude-auth']]) {
+    let secret = '', test = null, polls = 0;
+    await page.route(`**/api/settings/${kind}`, (route) => {
+      const r = route.request();
+      if (r.method() === 'PUT') { const b = r.postDataJSON(); secret = b.key ?? b.token ?? secret; test = null; return route.fulfill(kind === 'claude' ? { json: { requeued: 0 } } : { status: 204 }); }
+      if (test?.status === 'pending' && ++polls > 1) test = { status: secret.startsWith('wrong') ? 'failed' : 'passed', reason: secret.startsWith('wrong') ? reason : null, finishedAt: new Date().toISOString() };
+      return route.fulfill({ json: { ...state[kind], test } });
+    });
+    await page.route(`**/api/settings/${kind}/test`, (route) => { posts.push(kind); polls = 0; test = { status: 'pending', reason: null, finishedAt: null }; route.fulfill({ status: 202 }); });
+  }
+  await page.reload();
+  await page.locator('#speech-test').waitFor();
+  await page.locator('#claude-test').waitFor();
+  return posts;
+}
+
+for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']]) {
+  test(`${width} px, ${scheme}: a save starts a test; works, a wrong key shows the reason, Test again; axe passes`, async () => {
+    const { context, page, state } = await open({ viewport: { width, height: 900 }, scheme });
+    const posts = await withTests(page, state);
+    const line = page.locator('#speech-test-result');
+    const save = async (key) => {
+      await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+      await page.fill('#key', key);
+      assert.equal(posts.length, key.startsWith('wrong') ? 1 : 0, 'typing sends nothing');
+      await page.locator('#form').getByRole('button', { name: 'Save' }).click();
+    };
+    const axe = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#speech').include('#claude').analyze()).violations.map((v) => v.id), []);
+    const cardShot = (name) => process.env.E2E_SHOTS && page.locator('#speech').screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${width}-${scheme}.png` });
+    assert.equal(posts.length, 0, 'opening the page starts no test');
+    await save('abcdefghijklmnop1234');
+    await line.getByText('Testing…').waitFor();
+    assert.equal(await page.locator('#speech-test').isDisabled(), true);
+    await cardShot('testing');
+    await line.getByText(/^Works\. Tested /).waitFor({ timeout: 20000 });
+    await cardShot('works');
+    await axe();
+    await save('wrongkeyabcdefgh1234');
+    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor({ timeout: 20000 });
+    await cardShot('wrong-key');
+    await axe();
+    assert.deepEqual(posts, ['speech', 'speech']);
+    await page.locator('#speech-test').click();
+    await line.getByText('Testing…').waitFor();
+    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor({ timeout: 20000 });
+    await page.locator('#claude-test').click();
+    await page.locator('#claude-test-result').getByText(/^Works\. Tested /).waitFor({ timeout: 20000 });
+    await page.reload();
+    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
+    await context.close();
+  });
+}
