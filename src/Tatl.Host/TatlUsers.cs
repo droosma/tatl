@@ -77,6 +77,7 @@ public static class TatlUsers
 
     public static void AddTatlUsers(this WebApplicationBuilder builder)
     {
+        builder.Services.AddSingleton<PersonActions>();
         // A factory: without a database (Development) the stores are missing, and only a call may notice that.
         builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<UserDataCleaner>(sp));
         builder.Services.AddHttpClient<IGitHubUsers, GitHubUsers>(http =>
@@ -100,7 +101,7 @@ public static class TatlUsers
         });
 
         group.MapPost("", async (AddBody body, HttpContext context, [FromServices] IUserStore store, IGitHubUsers gitHub,
-            UserAccess access, TimeProvider time, ILogger<AddBody> log) =>
+            UserAccess access, PersonActions actions, TimeProvider time, ILogger<AddBody> log) =>
         {
             var ct = context.RequestAborted;
             var caller = context.Caller();
@@ -120,6 +121,12 @@ public static class TatlUsers
                 return Reason("not-found", StatusCodes.Status404NotFound);
             }
 
+            using var entered = actions.TryEnter(TatlAuth.GitHubProvider, found.Id);
+            if (entered is null)
+            {
+                return PersonActions.Refused();
+            }
+
             var existed = await store.Get(TatlAuth.GitHubProvider, found.Id, ct) is not null;
             await store.Add(new AppUser(TatlAuth.GitHubProvider, found.Id, found.Login, found.Name, UserRole.User, UserStatus.Active, time.GetUtcNow()), ct);
             await access.Reload(CancellationToken.None);
@@ -130,7 +137,7 @@ public static class TatlUsers
         });
 
         group.MapPatch("/{provider}/{userId}", async (string provider, string userId, ChangeBody body, HttpContext context,
-            [FromServices] IUserStore store, UserAccess access, ILogger<ChangeBody> log) =>
+            [FromServices] IUserStore store, UserAccess access, PersonActions actions, ILogger<ChangeBody> log) =>
         {
             UserRole? role = body.Role?.ToLowerInvariant() switch { "admin" => UserRole.Admin, "user" => UserRole.User, _ => null };
             UserStatus? status = body.Status switch { "active" => UserStatus.Active, "blocked" => UserStatus.Blocked, _ => null };
@@ -142,6 +149,13 @@ public static class TatlUsers
 
             var ct = context.RequestAborted;
             var caller = context.Caller();
+            // Only the status active gives access.
+            using var entered = status == UserStatus.Active ? actions.TryEnter(provider, userId) : null;
+            if (status == UserStatus.Active && entered is null)
+            {
+                return PersonActions.Refused();
+            }
+
             if (await store.Get(provider, userId, ct) is not { } person || !IsPerson(person))
             {
                 return Reason("not-found", StatusCodes.Status404NotFound);
@@ -166,8 +180,15 @@ public static class TatlUsers
 
         // Deletes everything of a blocked person, and then the person.
         group.MapDelete("/{provider}/{userId}/data", async (string provider, string userId, HttpContext context,
-            [FromServices] IUserStore store, [FromServices] UserDataCleaner cleaner, ILogger<UserDataCleaner> log) =>
+            [FromServices] IUserStore store, [FromServices] UserDataCleaner cleaner, PersonActions actions, ILogger<UserDataCleaner> log) =>
         {
+            // Held from before the status is read until the clear ends, so nobody gives this person access meanwhile.
+            using var entered = actions.TryEnter(provider, userId);
+            if (entered is null)
+            {
+                return PersonActions.Refused();
+            }
+
             if (await store.Get(provider, userId, context.RequestAborted) is not { } person || !IsPerson(person))
             {
                 return Reason("not-found", StatusCodes.Status404NotFound);

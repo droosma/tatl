@@ -148,6 +148,21 @@ test('the server says that the last admin must stay', async () => {
   await context.close();
 });
 
+test('a person whose data is being cleared: the page says why and the row stays', async () => {
+  const text = 'The data of this person is being cleared. Try again in a moment.';
+  const { context, page } = await open({ answer: () => ({ status: 409, json: { reason: 'clearing' } }) });
+  await press(page, 'Rex Removed', 'Let in again');
+  await row(page, 'Rex Removed').getByRole('alert').getByText(text).waitFor();
+  await row(page, 'Rex Removed').getByText('Removed', { exact: true }).waitFor();
+  await row(page, 'Rex Removed').getByRole('button', { name: 'Let in again: Rex Removed' }).waitFor();
+  await page.fill('#login', 'rex-removed');
+  await page.locator('#add').click();
+  await page.locator('#add-error').getByText(text).waitFor();
+  assert.equal(await page.inputValue('#login'), 'rex-removed');
+  assert.deepEqual(await names(page), ['Ada Admin', 'Uma User', 'Rex Removed']);
+  await context.close();
+});
+
 test('a clear that runs cannot be cancelled', async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
