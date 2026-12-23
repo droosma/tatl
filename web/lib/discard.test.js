@@ -129,6 +129,23 @@ test('a part that the server has stays in the join, and the order keeps it', asy
   assert.deepEqual(sent[0], ['PUT', '/api/recordings/rec-1/parts', '{"parts":[1,2]}']);
 });
 
+test('a lead that the server has is marked uploaded, and does not upload again, when the other part goes', async () => {
+  const [a, b] = await joined(2);
+  const outbox = await lost(a);
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith('/api/upload-result/')) return { ok: true, json: async () => ({ id: 'rec-1' }) };
+    sent.push([init.method, url]);
+    return { ok: true };
+  };
+  assert.equal(await discardUpload(b, outbox), true);
+  assert.equal(await get(b), undefined);
+  assert.equal((await get(a)).file, null);
+  assert.equal((await get(a)).recordingId, 'rec-1');
+  assert.deepEqual(sent[0], ['PUT', '/api/recordings/rec-1/parts']);
+  assert.equal((await outbox.pending()).some((r) => r.file), false);
+});
+
 for (const [name, fetch] of [
   ['the server answers 404', async () => ({ ok: false, status: 404 })],
   ['there is no connection', async () => { throw new TypeError('network'); }],

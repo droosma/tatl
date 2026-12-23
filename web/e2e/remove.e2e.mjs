@@ -66,6 +66,39 @@ test('removing the lead in the joined add sheet leaves the other file as a norma
   await context.close();
 });
 
+test('after a removal in the add sheet the focus goes to the next Remove button, then to the heading', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue()));
+  await page.route('**/api/uploads**', (route) => route.fulfill({ status: 404 }));
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', ['One.m4a', 'Two.m4a', 'Three.m4a'].map((name) => ({ name, mimeType: 'audio/mp4', buffer: Buffer.alloc(4096, 1) })));
+  await page.waitForURL(/\/add\.html\?local=/);
+  await page.locator('.sheet-row').nth(2).waitFor();
+  const focused = () => page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.tagName);
+  const removeByKeyboard = async (scope, name) => {
+    await scope.getByRole('button', { name: `Remove ${name}` }).press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).press('Enter');
+  };
+  const rowNames = await page.locator('.sheet-row').evaluateAll((rows) => rows.map((r) => r.dataset.file));
+
+  await page.getByRole('switch').check(); // the joined list has its own buttons
+  await page.locator('#parts li').nth(2).waitFor();
+  const parts = await page.locator('#parts li strong').allInnerTexts();
+  await removeByKeyboard(page.locator('#parts'), parts[0]);
+  await until(async () => (await focused()) === `Remove ${parts[1]}`, 'no focus on the next part');
+
+  await page.getByRole('switch').uncheck();
+  const [first, last] = rowNames.filter((n) => n !== parts[0]);
+  await removeByKeyboard(page.locator('.sheet-row'), first);
+  await until(async () => (await focused()) === `Remove ${last}`, 'no focus on the next row');
+  await removeByKeyboard(page.locator('.sheet-row'), last);
+  await until(async () => (await focused()) === 'H1', 'no focus on the heading');
+  await context.close();
+});
+
 // The service worker uploads and the server never answers the PATCH, so only an abort ends the run.
 async function held() {
   const context = await browser.newContext();
