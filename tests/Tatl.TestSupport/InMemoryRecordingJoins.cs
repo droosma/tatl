@@ -36,12 +36,6 @@ public sealed class InMemoryRecordingJoins(Func<TenantId, Guid, bool> owns) : IR
     public Task<IReadOnlySet<Guid>> AllParts(TenantId tenant, CancellationToken ct) =>
         Read<IReadOnlySet<Guid>>(tenant, mine => mine.Select(r => r.PartId).ToHashSet());
 
-    public Task Remove(TenantId tenant, Guid joinedId, CancellationToken ct)
-    {
-        lock (gate) rows.RemoveAll(r => r.Tenant == tenant && r.JoinedId == joinedId);
-        return Task.CompletedTask;
-    }
-
     /// <summary>Call when a fake repository deletes a recording: the cascade of the Postgres foreign keys.</summary>
     public void RecordingDeleted(Guid recordingId)
     {

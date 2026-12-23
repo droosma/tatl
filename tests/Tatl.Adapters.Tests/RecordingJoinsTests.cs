@@ -14,7 +14,6 @@ public abstract class RecordingJoinsContract
     protected abstract IRecordingJoins Joins();
     protected abstract Task<Guid> NewRecording(TenantId tenant);
     protected abstract Task DeleteRecording(TenantId tenant, Guid id);
-    protected abstract Task<bool> Exists(TenantId tenant, Guid id);
 
     private async Task<(Guid J, Guid A, Guid B)> Joined()
     {
@@ -36,19 +35,6 @@ public abstract class RecordingJoinsContract
         Assert.Null(await Joins().JoinedOf(One, j, default));
         Assert.True((await Joins().AllParts(One, default)).SetEquals([a, b, c, d]));
         Assert.Equal(new Dictionary<Guid, int> { [j] = 2, [k] = 2 }, await Joins().JoinedCounts(One, default));
-    }
-
-    [Fact]
-    public async Task Remove_unjoins_and_keeps_the_recordings()
-    {
-        var (j, a, b) = await Joined();
-
-        await Joins().Remove(One, j, default);
-
-        Assert.Null(await Joins().JoinedOf(One, a, default));
-        Assert.Empty(await Joins().PartsOf(One, j, default));
-        Assert.True(await Exists(One, a));
-        Assert.True(await Exists(One, b));
     }
 
     [Fact]
@@ -98,7 +84,6 @@ public abstract class RecordingJoinsContract
         Assert.Null(await Joins().JoinedOf(Two, a, default));
         Assert.Empty(await Joins().AllParts(Two, default));
         Assert.Empty(await Joins().JoinedCounts(Two, default));
-        await Joins().Remove(Two, j, default);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Joins().Add(Two, own, [free], default));
 
         Assert.Equal([a, b], await Joins().PartsOf(One, j, default));
@@ -128,8 +113,6 @@ public sealed class InMemoryRecordingJoinsTests : RecordingJoinsContract
         joins.RecordingDeleted(id);
         return Task.CompletedTask;
     }
-
-    protected override Task<bool> Exists(TenantId tenant, Guid id) => Task.FromResult(recordings.Contains((tenant, id)));
 }
 
 [Trait("Backend", "Postgres")]
@@ -170,7 +153,4 @@ public sealed class PostgresRecordingJoinsTests(PostgresTests.Server server) : R
 
     protected override async Task DeleteRecording(TenantId tenant, Guid id) =>
         Assert.True(await new PostgresRecordingRepository(NewDb()).Delete(tenant, id, default));
-
-    protected override async Task<bool> Exists(TenantId tenant, Guid id) =>
-        await new PostgresRecordingRepository(NewDb()).Get(tenant, id, default) is not null;
 }

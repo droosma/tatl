@@ -1626,7 +1626,7 @@ test('Join refused from the keyboard keeps the focus on the button', async () =>
   const { context, page } = await joinPage(400, { reason: 'too-long' });
   await pickRows(page, 'Alpha', 'Beta');
   await page.getByRole('button', { name: 'Join', exact: true }).press('Enter');
-  await page.locator('#status').getByText('Together they are longer than 5 hours.').waitFor();
+  await page.locator('#status').getByText('Together they are over the limit of 5 hours or 500 MB.').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'bulkJoin');
   await context.close();
 });
@@ -1642,15 +1642,18 @@ test('Join with 1 selected asks for more and sends nothing', async () => {
 
 for (const [reason, text, betaState] of [
   ['not-converted', 'Beta is still uploading or converting.', 'Converting'],
+  ['not-converted', 'A recording has no converted audio.', 'Failed'],
   ['nested', "A joined recording or its part can't be joined again."],
-  ['too-long', 'Together they are longer than 5 hours.'],
+  ['too-long', 'Together they are over the limit of 5 hours or 500 MB.'],
 ]) {
-  test(`Join refused with ${reason} says why and keeps the selection`, async () => {
+  test(`Join refused with ${reason} (${betaState ?? 'Done'}) says why and keeps the selection`, async () => {
     const { context, page } = await joinPage(400, { reason }, { betaState });
     await pickRows(page, 'Alpha', 'Beta');
     await page.getByRole('button', { name: 'Join', exact: true }).click();
     await page.locator('#status').getByText(text).waitFor();
     assert.equal(await page.locator('#bulkCount').innerText(), '2 selected');
+    await sleep(500); // the toast fades in
+    await shot(page, `join-refused-${reason}`);
     await context.close();
   });
 }

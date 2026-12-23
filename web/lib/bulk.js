@@ -52,7 +52,7 @@ export async function joinSelected(ids, { fetch = globalThis.fetch } = {}) {
 
 /** The toast for a refused join. titles: the selected recordings that are not converted yet. */
 export const joinRefusalText = (reason, titles) => ({
-  'not-converted': `${titles[0] ?? 'A recording'} is still uploading or converting.`,
+  'not-converted': titles[0] ? `${titles[0]} is still uploading or converting.` : 'A recording has no converted audio.',
   nested: "A joined recording or its part can't be joined again.",
-  'too-long': 'Together they are longer than 5 hours.',
+  'too-long': 'Together they are over the limit of 5 hours or 500 MB.',
 }[reason] ?? 'Join failed.');

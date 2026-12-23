@@ -159,7 +159,7 @@ public sealed class ConvertStepTests : IDisposable
         var fake = new Fake((args, _) =>
         {
             using var f = File.Create(args[^1]);
-            f.SetLength(ConvertStep.MaxJoinedBytes + 1);
+            f.SetLength(JoinPlan.MaxBytes + 1);
             return Task.FromResult(new ProcessResult(0, ""));
         });
         var ex = await Assert.ThrowsAsync<PipelineFailure>(() => Step(fake).Run(ctx));
