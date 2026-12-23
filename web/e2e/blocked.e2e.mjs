@@ -228,13 +228,13 @@ const typeAndSave = async (page, text) => {
   await page.locator('#lines').getByRole('button', { name: 'Save', exact: true }).click();
 };
 
-test('A save that works shows the text and offers Write output again', async () => {
+test('A save that works shows the text and offers Update the text now', async () => {
   const { context, page, s } = await saving(204);
   await typeAndSave(page, 'Tatl is great');
   await page.getByText('Edited by you').waitFor();
-  assert.equal(await page.locator('#correctionNoteText').textContent(), 'The transcript is updated. The output still has the old text.');
+  await page.getByText('1 change. I update the text when you are done.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/saved-phone.png` });
-  await page.locator('#rewrite').click();
+  await page.getByRole('button', { name: 'Update the text now' }).click();
   await page.waitForTimeout(200);
   assert.equal(s.retries, 1);
   await context.close();

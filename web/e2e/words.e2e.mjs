@@ -20,11 +20,12 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  const edits = {}, calls = [];
+  const edits = {}, calls = [], starts = [];
+  let queued = false;
   const text = (line) => (edits[line]?.revert ? RAW[line] : edits[line]?.after ?? LINES[line - 1]);
   const state = (heard, line) => {
     const e = edits[line];
@@ -37,7 +38,15 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
     changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null, changed: edits[line]?.correctionChanged === true })),
     doubts: doubts.map(([heard, likely, line]) => ({ heard, likely, lines: line == null ? [] : [{ line, before: LINES[line - 1], after: edits[line]?.after ?? LINES[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
   });
-  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
+  // As the host: the output is outdated while a line differs, and a start queues the recording.
+  const outdated = () => Object.keys(edits).some((line) => text(Number(line)) !== LINES[line - 1]);
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, state: queued ? 'Queued' : 'Done', outputOutdated: outdated() } }));
+  await context.route('**/api/recordings/w1/retry', async (route) => {
+    starts.push(route.request().method());
+    await retryHold;
+    queued = retry === 202;
+    return route.fulfill({ status: retry });
+  });
   await page.route('**/api/recordings/w1/output-view', (route) => route.fulfill({ body: '<p>The team is on track.</p>', contentType: 'text/html' }));
   await page.route('**/api/recordings/w1/corrections', (route) => route.fulfill({ json: corrections() }));
   await page.route('**/api/recordings/w1/corrections/**', async (route) => {
@@ -73,7 +82,7 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
   await page.goto(`${base}/recording.html?id=w1`);
   await page.getByRole('tab', { name: 'Word for word' }).click();
   await page.locator('.witem').first().waitFor();
-  return { context, page, calls };
+  return { context, page, calls, starts };
 }
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -378,4 +387,141 @@ test('a suggestion that contains the heard words is shown as Changed and leaves 
   await item(page, 1).getByText('Put back.').waitFor();
   assert.deepEqual(calls.at(-1).body, { after: LINES[1].replace('export', 'exsport').replace('January', 'January 2027'), checked: [], putBack: true });
   await context.close();
+});
+
+const bar = (page) => page.locator('.retext');
+const change = async (page, n, button = 'Use it') => {
+  await item(page, n).getByRole('button', { name: button }).click();
+  await item(page, n).getByText(button === 'Keep' ? 'Kept as it was.' : 'Changed.').waitFor();
+};
+const waitForStarts = async (page, starts, n) => {
+  for (let i = 0; i < 100 && starts.length < n; i++) await page.waitForTimeout(20);
+  await page.waitForTimeout(200); // a second request would have left by now
+  assert.deepEqual(starts, Array(n).fill('POST'));
+};
+
+for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  test(`${name}: the bar counts the changed lines, and the last possible error starts one update`, async () => {
+    let release;
+    const { context, page, starts } = await open(viewport, {}, { retryHold: new Promise((r) => { release = r; }) });
+    assert.equal(await bar(page).isVisible(), false);
+    await change(page, 1);
+    await bar(page).getByText('1 change. I update the text when you are done.').waitFor();
+    assert.equal(await page.locator('#correctionNote').isVisible(), false);
+    await noSideways(page);
+    await change(page, 2, 'Keep');
+    assert.equal(starts.length, 0);
+    await item(page, 3).getByRole('button', { name: 'Check' }).click({ timeout: 1000 }).catch(() => {}); // the phone shows one item
+    await item(page, 3).getByRole('button', { name: 'Use it' }).click();
+    await bar(page).getByText('I am updating the text with your 2 changes.').waitFor();
+    assert.equal(await bar(page).locator('img[src$="fairy-scribble.svg"]').isVisible(), true);
+    release();
+    await bar(page).waitFor({ state: 'hidden' });
+    await waitForStarts(page, starts, 1);
+    await context.close();
+  });
+}
+
+test('the button starts one update, also when pressed twice', async () => {
+  let release;
+  const { context, page, starts } = await open(DESKTOP, {}, { retryHold: new Promise((r) => { release = r; }) });
+  await change(page, 1);
+  await bar(page).getByRole('button', { name: 'Update the text now' }).evaluate((b) => { b.click(); b.click(); });
+  await waitForStarts(page, starts, 1);
+  await page.evaluate(() => dispatchEvent(new Event('pagehide'))); // leaving while it starts adds nothing
+  release();
+  await bar(page).waitFor({ state: 'hidden' });
+  await waitForStarts(page, starts, 1);
+  await context.close();
+});
+
+test('closing the tab or going to another page starts one update', async () => {
+  for (const leave of ['goto', 'close']) {
+    const { context, page } = await open(DESKTOP);
+    // Playwright does not see a request that leaves while the page unloads, so the page writes down each call.
+    await page.evaluate(() => {
+      localStorage.removeItem('starts');
+      const send = window.fetch;
+      window.fetch = (url, init) => {
+        if (String(url).endsWith('/retry')) localStorage.setItem('starts', `${localStorage.getItem('starts') ?? ''}${init.method} ${init.keepalive};`);
+        return send(url, init);
+      };
+    });
+    await change(page, 1);
+    await bar(page).waitFor();
+    const reader = await context.newPage();
+    await reader.goto(`${base}/settings.html`);
+    if (leave === 'close') await page.close({ runBeforeUnload: true });
+    else await page.goto(`${base}/settings.html`);
+    await reader.waitForFunction(() => localStorage.getItem('starts'));
+    await reader.waitForTimeout(300);
+    assert.equal(await reader.evaluate(() => localStorage.getItem('starts')), 'POST true;', leave);
+    await context.close();
+  }
+});
+
+test('leaving to another recording starts one update', async () => {
+  const { context, page, starts } = await open(DESKTOP);
+  const other = { ...REC, id: 'w2', title: 'Planning' };
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [REC, other] }));
+  await page.route('**/api/recordings/w2', (route) => route.fulfill({ json: other }));
+  await page.goto(`${base}/?open=w1`);
+  await page.getByRole('tab', { name: 'Word for word' }).click();
+  await change(page, 1);
+  await bar(page).waitFor();
+  assert.equal(starts.length, 0);
+  await page.locator('li[data-id="w2"] a.row').click();
+  await waitForStarts(page, starts, 1);
+  await context.close();
+});
+
+test('keeping words starts nothing and shows no bar', async () => {
+  const { context, page, starts } = await open(DESKTOP);
+  for (const n of [1, 2, 3]) await change(page, n, 'Keep');
+  await page.getByText('Thank you. Nothing left to check.').waitFor();
+  assert.equal(await bar(page).isVisible(), false);
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await waitForStarts(page, starts, 0);
+  await context.close();
+});
+
+test('an open field with typed text starts nothing', async () => {
+  const { context, page, starts } = await open(DESKTOP);
+  await change(page, 1);
+  await item(page, 2).getByRole('button', { name: 'Type', exact: true }).click();
+  await page.keyboard.type('half typed');
+  await bar(page).getByRole('button', { name: 'Update the text now' }).click();
+  await bar(page).getByRole('alert').getByText('Save or cancel your open field first.').waitFor();
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await waitForStarts(page, starts, 0);
+  await context.close();
+});
+
+test('a refused start says so and can be tried again', async () => {
+  for (const retry of [409, 'network']) {
+    const { context, page, starts } = await open(DESKTOP, {}, { retry: 409 });
+    if (retry === 'network') await context.route('**/api/recordings/w1/retry', (route) => { starts.push(route.request().method()); return route.abort(); });
+    await change(page, 1);
+    const button = bar(page).getByRole('button', { name: 'Update the text now' });
+    await button.click();
+    await bar(page).getByText('I could not start. Try again.').waitFor();
+    await button.click();
+    await waitForStarts(page, starts, 2);
+    await context.close();
+  }
+});
+
+test('pictures of the bar', { skip: !process.env.E2E_SHOTS }, async () => {
+  for (const [viewport, colorScheme] of [[DESKTOP, 'light'], [PHONE, 'light'], [DESKTOP, 'dark'], [PHONE, 'dark']]) {
+    const { context, page } = await open(viewport, { colorScheme, reducedMotion: 'reduce' }, { retryHold: new Promise(() => {}) });
+    await change(page, 1);
+    await bar(page).waitFor();
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/bar-${viewport.width}-${colorScheme}.png` });
+    await bar(page).getByRole('button').click();
+    await bar(page).getByText('I am updating the text').waitFor();
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/updating-${viewport.width}-${colorScheme}.png` });
+    const { violations } = await new AxeBuilder({ page }).include('.retext').analyze();
+    assert.deepEqual(violations.map((v) => v.id), []);
+    await context.close();
+  }
 });

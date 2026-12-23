@@ -24,6 +24,11 @@ const MARKUP = `<section id="corrections" class="words" hidden>
     <p id="noCorrections" class="meta" hidden>No corrections. The machine heard it right.</p>
     <div id="lines" class="wlines"></div>
   </div>
+  <div id="updateBar" class="retext" hidden>
+    <img id="updateFairy" src="/icons/fairy-scribble.svg" alt="" width="44" height="44" hidden>
+    <p><span id="updateText" role="status"></span> <span id="updateError" role="alert"></span></p>
+    <button id="updateNow" class="primary" type="button">Update the text now</button>
+  </div>
 </section>`;
 
 /** The lines of the transcript with their fix: { line, who, text, fix } where fix is { start, end, heard, doubt, row } or null. */
@@ -63,6 +68,10 @@ export const corrections = (ctx) => {
   const $ = (id) => el.querySelector('#' + id);
   let nextAt = -1, canEditNow = true, saving = false, key = null, seq = 0, query = '', model = [], hits = [], at = -1;
   const rows = new Map(); // line number -> { div, body, textBox }
+  // The text of the output follows the owner's words: `before` keeps the text of each line that the owner saved since the
+  // last start, so the count is the number of lines that differ, not the number of presses.
+  const before = new Map(); // line number -> text before the first save
+  let shownLines = [], openDoubts = 0, starting = false, startingCount = 0, last = null;
 
   // While a request runs, the other buttons say that they wait. aria-disabled, so the focus can stay on them.
   const setEditable = () => {
@@ -113,6 +122,52 @@ export const corrections = (ctx) => {
     r.text.replaceChildren(...kids);
   };
 
+  const waiting = () => [...before].filter(([line, text]) => shownLines[line - 1] !== text).length;
+  const unsaved = () => [...el.querySelectorAll('.edit-form input')].some((i) => i.value !== i.defaultValue);
+  const canStart = () => !starting && last?.state === 'Done' && last.outputOutdated === true && waiting() > 0 && !unsaved();
+  const changes = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+  const bar = () => {
+    const n = waiting();
+    const show = starting || (last?.state === 'Done' && last.outputOutdated === true && n > 0);
+    $('updateBar').hidden = !show;
+    $('updateFairy').hidden = !starting;
+    $('updateNow').hidden = starting;
+    const text = !show ? '' : starting ? `I am updating the text with your ${changes(startingCount)}.` : `${changes(n)}. I update the text when you are done.`;
+    if ($('updateText').textContent !== text) $('updateText').textContent = text; // a poll must not say it again
+    if (show) $('correctionNote').hidden = canEditNow; // the bar takes the place of the outdated notice
+  };
+
+  // keepalive and no abort signal: a start that is on its way survives when the owner leaves.
+  const post = () => fetch(`${ctx.url()}/retry`, { method: 'POST', keepalive: true });
+
+  const start = async () => {
+    if (!canStart()) {
+      if (unsaved()) $('updateError').textContent = 'Save or cancel your open field first.';
+      return;
+    }
+    const sent = [...before.keys()];
+    starting = true;
+    startingCount = waiting();
+    $('updateError').textContent = '';
+    bar();
+    const ok = await post().then((res) => res.ok, () => false);
+    if (ok) for (const line of sent) before.delete(line);
+    if (ctx.signal.aborted) return;
+    if (ok) await ctx.poll().catch(() => {});
+    else $('updateError').textContent = 'I could not start. Try again.';
+    starting = false;
+    bar();
+  };
+
+  // The owner leaves the recording with words that are not in the text yet. One time only.
+  const leave = () => {
+    if (!canStart()) return;
+    before.clear();
+    post().catch(() => {});
+  };
+  addEventListener('pagehide', leave, { signal: ctx.signal });
+  $('updateNow').addEventListener('click', start, { signal: ctx.signal });
+
   // One request for both views. done() runs before the refresh, so the field is closed when the new data comes.
   const save = async (line, method, body, { box, btn, done }) => {
     if (saving) return; // a second press must not send a second request
@@ -122,9 +177,12 @@ export const corrections = (ctx) => {
     btn?.setAttribute('aria-busy', 'true');
     if (btn) btn.disabled = true;
     const path = `${ctx.url()}/corrections/${line}${method === 'DELETE' ? '/edit' : ''}`;
+    const had = before.has(line), old = shownLines[line - 1];
     try {
       const res = await ctx.fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
       if (!res.ok) { msg(box, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
+      if (!had) before.set(line, old);
+      $('updateError').textContent = '';
       if (btn) celebrate('saved', btn);
       done();
       key = null; // the next answer must redraw the lines
@@ -145,7 +203,7 @@ export const corrections = (ctx) => {
 
   const form = (l, r) => {
     const f = l.fix.row;
-    const input = Object.assign(document.createElement('input'), { value: l.text, ariaLabel: `Line ${l.line} text` });
+    const input = Object.assign(document.createElement('input'), { defaultValue: l.text, ariaLabel: `Line ${l.line} text` });
     const send = (btn) => { const v = input.value.trim(); if (v) saveLine(l, r, 'PUT', { after: joinLine(f.after, v) }, btn); };
     const saveBtn = needsEdit(button('Save', () => send(saveBtn), 'primary'));
     const close = () => { r.open = false; r.box.replaceChildren(); drawText(l, r); r.text.querySelector('.fix')?.focus(); };
@@ -241,9 +299,11 @@ export const corrections = (ctx) => {
     next?.focus({ preventScroll: true });
   }, { signal: ctx.signal });
 
-  let last = null, listening = false;
+  let listening = false;
   const update = async (rec) => {
     last = rec;
+    if (rec.state !== 'Done') before.clear(); // a run takes the present words
+    bar();
     const vm = viewModel(rec);
     const name = contextTranscript(rec)[0];
     el.hidden = !name;
@@ -254,7 +314,7 @@ export const corrections = (ctx) => {
     const mine = ++seq;
     // Reserve the space while the first answer is on its way, so a late answer pushes nothing.
     el.classList.toggle('pending', !model.length && key === null);
-    let file = null;
+    let file = null, finished = false;
     try {
       if (vm.showCorrectedDownload) {
         const res = await ctx.get(ctx.url() + '/corrections');
@@ -268,8 +328,15 @@ export const corrections = (ctx) => {
         if (!res.ok) return;
         const text = await res.text();
         if (mine !== seq) return;
+        shownLines = text.replace(/\r\n/g, '\n').split('\n');
         canEditNow = file?.canEdit !== false;
-        list.update(file && wordItems(text, file)); // the list keeps an open field by itself
+        const items = file && wordItems(text, file);
+        list.update(items); // the list keeps an open field by itself
+        if (items) {
+          const was = openDoubts;
+          openDoubts = items.unsure.filter((i) => i.state === 'open' && i.line != null).length;
+          finished = was > 0 && openDoubts === 0;
+        }
         const open = $('lines').querySelector('.edit-form'); // a refresh must not wipe an open edit
         if (!open) { draw(buildLines(text, file)); key = next; }
       }
@@ -280,7 +347,9 @@ export const corrections = (ctx) => {
     $('correctionNoteText').textContent = !canEditNow ? 'I am working on this recording. You can edit when I am done.' : outdated ? 'The transcript is updated. The output still has the old text.' : '';
     $('rewrite').hidden = !(canEditNow && outdated);
     setEditable();
-    const { rows: changes, gapsText } = correctionRows(file);
+    bar();
+    if (finished) start(); // the last possible error is handled
+    const { rows: fixes, gapsText } = correctionRows(file);
     const doubts = doubtRows(file?.doubts);
     const loose = doubts.filter((d) => d.line == null); // a doubt without a line (old drafts) cannot be shown in the text
     $('looseDoubts').hidden = !loose.length;
@@ -288,12 +357,12 @@ export const corrections = (ctx) => {
     $('gaps').hidden = !gapsText;
     $('gaps').textContent = gapsText ?? '';
     const some = file !== null;
-    $('correctionCount').textContent = some ? correctionSummary(changes.length, doubts.length) : '';
-    $('noCorrections').hidden = !some || changes.length + doubts.length > 0;
-    $('wordsIntro').hidden = !some || changes.length + doubts.length === 0;
-    $('nextFix').hidden = !some || changes.length + doubts.length === 0;
+    $('correctionCount').textContent = some ? correctionSummary(fixes.length, doubts.length) : '';
+    $('noCorrections').hidden = !some || fixes.length + doubts.length > 0;
+    $('wordsIntro').hidden = !some || fixes.length + doubts.length === 0;
+    $('nextFix').hidden = !some || fixes.length + doubts.length === 0;
   };
 
   $('rewrite').addEventListener('click', () => ctx.$('retry').click(), { signal: ctx.signal }); // same handler and confirm as Retry
-  return { el, update, destroy() { list.destroy(); } };
+  return { el, update, destroy() { leave(); list.destroy(); } };
 };

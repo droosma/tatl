@@ -70,3 +70,10 @@ mark.hit.now { outline: 2px solid var(--link); }
   .witem:not(.on) .wl-check { display: block; grid-column: 1 / -1; margin-top: var(--s2); }
   .witem:not(.on):has(.wl-check) .wl-actions { display: none; }
 }
+
+/* The bar of the owner's changes. It stays at the bottom of the tab; on a phone it stands above the fixed Copy bar. */
+.words .retext { position: sticky; bottom: var(--s2); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--shadow); }
+.words .retext[hidden] { display: none; }
+.retext p { flex: 1 1 14rem; margin: 0; color: inherit; }
+.retext button { min-height: var(--touch); }
+@media (max-width: 700px) { .words .retext { bottom: calc(104px + env(safe-area-inset-bottom)); } }
