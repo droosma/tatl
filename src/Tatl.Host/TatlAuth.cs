@@ -17,11 +17,14 @@ public static class TatlAuth
     public const string GitHubProvider = "github";
     public const string AllowedPolicy = "Allowed";
     public const string AdminPolicy = "Admin";
+    /// <summary>A login cookie, nothing more: also for a person without access.</summary>
+    public const string SignedInPolicy = "SignedIn";
     public static readonly TimeSpan CookieLifetime = TimeSpan.FromDays(90);
 
     private const string ProviderClaim = "tatl/provider";
     private const string UserIdClaim = "tatl/uid";
     private const string NameClaim = "tatl/name";
+    private const string DisplayNameClaim = "tatl/display-name";
 
     public static void AddTatlAuth(this WebApplicationBuilder builder)
     {
@@ -78,7 +81,9 @@ public static class TatlAuth
             .AddPolicy(AllowedPolicy, policy => policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
                 .AddRequirements(new AllowedRequirement()))
             .AddPolicy(AdminPolicy, policy => policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
-                .AddRequirements(new AdminRequirement()));
+                .AddRequirements(new AdminRequirement()))
+            .AddPolicy(SignedInPolicy, policy => policy.AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser());
         builder.Services.AddSingleton<IAuthorizationHandler, AllowedHandler>();
         builder.Services.AddSingleton<IAuthorizationHandler, AdminHandler>();
     }
@@ -111,8 +116,9 @@ public static class TatlAuth
                 var query = context.Request.Query;
                 var userId = query["userId"].FirstOrDefault() ?? "1";
                 var login = query["userDetails"].FirstOrDefault() ?? "dev-user";
-                var principal = Principal(provider, userId, login);
-                await StoreNames(context, provider, userId, login, query["displayName"].FirstOrDefault());
+                var displayName = query["displayName"].FirstOrDefault();
+                var principal = Principal(provider, userId, login, displayName);
+                await StoreNames(context, provider, userId, login, displayName);
                 await context.SignInAsync(principal, new AuthenticationProperties { IsPersistent = true });
                 return Results.Redirect(target);
             }
@@ -153,6 +159,9 @@ public static class TatlAuth
             ? new CallerIdentity(provider, userId, user.FindFirst(NameClaim)?.Value)
             : null;
 
+    /// <summary>The display name from the login cookie, for display only. Null when GitHub gives none.</summary>
+    public static string? FullName(ClaimsPrincipal user) => user.FindFirst(DisplayNameClaim)?.Value;
+
     /// <summary>Accepts a same-site path that starts with one "/" and has no control characters or "\". No value means "/".</summary>
     public static bool TryLocalRedirect(string? value, out string target)
     {
@@ -181,12 +190,21 @@ public static class TatlAuth
         false;
 #endif
 
-    private static ClaimsPrincipal Principal(string provider, string userId, string? name) =>
-        new(new ClaimsIdentity(
-            name is null
-                ? [new Claim(ProviderClaim, provider), new Claim(UserIdClaim, userId)]
-                : [new Claim(ProviderClaim, provider), new Claim(UserIdClaim, userId), new Claim(NameClaim, name)],
-            CookieAuthenticationDefaults.AuthenticationScheme));
+    private static ClaimsPrincipal Principal(string provider, string userId, string? name, string? displayName)
+    {
+        List<Claim> claims = [new(ProviderClaim, provider), new(UserIdClaim, userId)];
+        if (name is not null)
+        {
+            claims.Add(new(NameClaim, name));
+        }
+
+        if (displayName is not null)
+        {
+            claims.Add(new(DisplayNameClaim, displayName));
+        }
+
+        return new(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+    }
 
     /// <summary>Replaces the GitHub claims with the numeric id and a display name, and makes the cookie persistent.</summary>
     private static async Task SignInAsGitHub(TicketReceivedContext context)
@@ -199,8 +217,9 @@ public static class TatlAuth
 
         // The GitHub handler gives the login name as the name claim and the display name as urn:github:name.
         var login = context.Principal.FindFirst(ClaimTypes.Name)?.Value;
-        await StoreNames(context.HttpContext, GitHubProvider, userId, login, context.Principal.FindFirst("urn:github:name")?.Value);
-        context.Principal = Principal(GitHubProvider, userId, login);
+        var displayName = context.Principal.FindFirst("urn:github:name")?.Value;
+        await StoreNames(context.HttpContext, GitHubProvider, userId, login, displayName);
+        context.Principal = Principal(GitHubProvider, userId, login, displayName);
         context.Properties!.IsPersistent = true;
     }
 
