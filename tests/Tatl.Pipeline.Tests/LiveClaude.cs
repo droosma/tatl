@@ -18,6 +18,12 @@ public sealed class LiveClaudeFactAttribute : FactAttribute
     }
 }
 
+/// <summary>The theory form of <see cref="LiveClaudeFactAttribute"/>.</summary>
+public sealed class LiveClaudeTheoryAttribute : TheoryAttribute
+{
+    public LiveClaudeTheoryAttribute() => Skip = new LiveClaudeFactAttribute().Skip;
+}
+
 [Trait("Backend", "Claude")]
 public sealed class LiveClaudeTests
 {
@@ -161,6 +167,26 @@ public sealed class LiveClaudeTests
         store.Files.Remove(OutputStep.StateArtifact); // the same input with new pairs would keep the draft: this run asks for a fresh one
         await step.Run(ctx);
         Assert.Empty(OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact])));
+    }
+
+    [LiveClaudeTheory]
+    [InlineData("nl-NL", "[Sanne]: Kees regelt het budget voor het project.\n[Piet]: Koos zei gisteren dat het budget rond is.\n[Sanne]: Ik weet niet of Kees en Koos dezelfde persoon zijn.\n[Piet]: Ik ook niet, dat moeten we navragen.\n", "Ja", "Nee")]
+    [InlineData("en-US", "[Ann]: Jon is handling the budget for the project.\n[Bob]: John said yesterday that the budget is approved.\n[Ann]: I don't know whether Jon and John are the same person.\n[Bob]: Neither do I, we have to check that.\n", "Yes", "No")]
+    public async Task An_identity_doubt_gives_a_yes_no_question_in_the_transcript_language(string language, string raw, string yes, string no)
+    {
+        var store = new Store(raw);
+        store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
+        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", OutputPrompts.MeetingType, DateTimeOffset.UtcNow);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], language, RecordingState.Writing, null, TypeId: type.Id);
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var step = new OutputStep(new Connection(Token()), claude, Options.Create(new PipelineOptions()), new LiveTypes(type),
+            new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, Model));
+
+        await step.Run(new StepContext(rec, store, default));
+
+        var asked = OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(store.Files[OutputStep.DraftArtifact]));
+        Assert.True(asked.Any(q => q.Options.Count >= 2 && q.Options[0] == yes && q.Options[1] == no),
+            string.Join("\n", asked.Select(q => $"{q.Question} => {string.Join(" | ", q.Options)}")));
     }
 
     [LiveClaudeFact]

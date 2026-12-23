@@ -79,9 +79,11 @@ Every clarification question must be answerable without opening the transcript. 
 - `Question:` one short question, at most about 20 words, with no line labels.
 - `Why:` one sentence with the exact ambiguous word or short quote and enough context to explain the conflict or the gap.
 - `Lines:` the 1 to 3 transcript lines that show the problem, for example L0042, L0108.
-- `Options:` optional, after `Lines:`. Two or three short answers, at most about 6 words each, split by ` | `, in the transcript language. Each is a complete answer that the transcript supports. Do not write "I don't know" or "other". If there are no good options, leave the line out.
+- `Options:` after `Lines:`. Required for a question that yes or no can answer, optional for every other question. Short answers, at most about 6 words each, split by ` | `, in the transcript language. Do not write "I don't know" or "other".
+  - Yes or no question: the first two options are exactly the words for yes and no in the transcript language (`Yes | No`, `Ja | Nee`). Add a third option only when the transcript supports a more exact answer. The rule "a complete answer that the transcript supports" does not apply to yes and no.
+  - Any other question: two or three answers. Each is a complete answer that the transcript supports. If there are no good options, leave the line out.
 
-`[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines`, and may also have `Options`. Keep the field names in English. Write the field values in the transcript language.
+`[TERM]` and `[IDENTITY]` blocks have `Question`, `Why` and `Lines`, and have `Options` by the rule above. Keep the field names in English. Write the field values in the transcript language.
 
 Never ask a context-free question such as "What does X refer to (L0067)?"
 
@@ -124,3 +126,4 @@ Options: Contoso | Kontoso
 Question: Are Kees and Koos the same person?
 Why: Both names speak about the budget and it is unclear if one person has two names.
 Lines: L0020, L0031
+Options: Yes | No

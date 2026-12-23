@@ -148,6 +148,20 @@ public class FinalizeStepTests
         Assert.Contains("Anna owns X", Output(store));
     }
 
+    [Fact]
+    public async Task A_yes_answer_reaches_the_model_with_its_question()
+    {
+        var draft = "# Summary\n\n## Clarification Questions\n\n[IDENTITY]\nQuestion: Zijn Kees en Koos dezelfde persoon?\nWhy: Twee namen.\nLines: L0020\nOptions: Ja | Nee\n";
+        var (step, ctx, store, cli) = Setup(draft);
+        var question = Assert.Single(OutputText.ExtractQuestionItems(draft)).Raw;
+        store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(
+            new AnswersFile(FinalizeStep.DraftHash(store.Files[OutputStep.DraftArtifact]), [new AnswerItem(question, "Ja")]));
+        await step.Run(ctx);
+        var stdin = Assert.Single(cli.Stdins);
+        Assert.Contains("Zijn Kees en Koos dezelfde persoon?", stdin);
+        Assert.Contains("A: Ja", stdin);
+    }
+
     private const string Normal = "# Summary\n\n## Notes\n\nOptions: rent or buy\n\n";
     private const string Asked = "## Clarification Questions\n\n[MATERIAL]\nChanges: owner\nQuestion: Who owns X?\nWhy: Two.\nLines: L0010\nOptions: Anna | Bram\n";
 
