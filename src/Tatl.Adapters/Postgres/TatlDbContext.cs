@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins, users.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -29,6 +29,8 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     public DbSet<WorkerHeartbeatRow> WorkerHeartbeats => Set<WorkerHeartbeatRow>();
 
+    public DbSet<UserRow> Users => Set<UserRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
@@ -37,6 +39,13 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
         modelBuilder.Entity<StepSettingRow>().ToTable("step_settings").HasKey(r => new { r.Provider, r.UserId, r.Step });
         modelBuilder.Entity<WorkerHeartbeatRow>().ToTable("worker_heartbeats").HasKey(r => r.Worker);
         modelBuilder.Entity<OutputTypeRow>().ToTable("output_types").HasKey(r => new { r.Provider, r.UserId, r.Id });
+        modelBuilder.Entity<UserRow>(e =>
+        {
+            e.ToTable("users");
+            e.HasKey(r => new { r.Provider, r.UserId });
+            e.Property(r => r.Role).HasConversion<string>();
+            e.Property(r => r.Status).HasConversion<string>();
+        });
         modelBuilder.Entity<PipelineJobRow>(e =>
         {
             e.ToTable("pipeline_jobs");
