@@ -23,6 +23,16 @@ public class JoinNamesTests
         Assert.Empty(JoinNames.Propose([P(2, 0, 10)], [Part(0, "Ann", 1, 0, 5), Part(0, "Bob", 1, 5, 10)]));
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public void An_unnamed_speaker_with_the_most_overlap_gives_no_entry(string? name) =>
+        Assert.Empty(JoinNames.Propose([P(2, 0, 600)], [Part(0, name, 8, 0, 599), Part(0, "Ann", 1, 599, 600)]));
+
+    [Fact]
+    public void A_name_with_more_overlap_than_an_unnamed_speaker_wins() =>
+        Assert.Equal("Ann", JoinNames.Propose([P(2, 0, 10)], [Part(0, null, 8, 0, 4), Part(0, "Ann", 1, 4, 10)])["Guest-2"]);
+
+    [Theory]
     [InlineData("Ann", 20, 30)]
     [InlineData(null, 0, 10)]
     public void No_overlap_or_only_a_null_name_gives_no_entry(string? name, int from, int to) =>

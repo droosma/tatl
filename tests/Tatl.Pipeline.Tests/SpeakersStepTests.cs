@@ -328,6 +328,47 @@ public class SpeakersStepTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task A_renamed_speaker_of_a_part_after_the_owner_saved_the_names_makes_no_new_proposal()
+    {
+        var (step, ctx, store, cli, part) = Joined("""{"Guest-7":"Ann"}""");
+        await step.Run(ctx);
+        store.Put(ctx.Recording.Id, SpeakersStep.MapArtifact, """{"Guest-1":"Ann","Guest-2":"Bob"}""");
+        await step.Run(ctx);
+        var proposal = Proposal(store, ctx);
+
+        store.Put(part, SpeakersStep.MapArtifact, """{"Guest-7":"Bob"}""");
+
+        Assert.Null((await step.Run(ctx)).WaitIn);
+        Assert.Equal(proposal, Proposal(store, ctx));
+        Assert.Single(cli.Stdin);
+    }
+
+    [Fact]
+    public async Task A_removed_part_name_asks_Claude_for_that_label_only_and_ignores_an_answer_for_a_kept_label()
+    {
+        var (step, ctx, store, cli, part) = Joined("""{"Guest-7":"Ann"}""");
+        await step.Run(ctx);
+
+        store.Put(part, SpeakersStep.MapArtifact, "{}");
+        await step.Run(ctx);
+
+        Assert.Equal(2, cli.Stdin.Count);
+        Assert.DoesNotContain("## Guest-2", cli.Stdin[1]);
+        Assert.Equal([new("Guest-1", "Ann", "says so"), new("Guest-2", "Bob", "guess")], Proposal(store, ctx));
+    }
+
+    [Fact]
+    public async Task Without_a_join_the_proposal_keeps_the_order_of_the_Claude_reply()
+    {
+        var (step, ctx, store, _) = Setup("""[{"label":"Guest-2","attendee":"Bob","reason":"r"},{"label":"Guest-1","attendee":"Ann","reason":"r"}]""");
+
+        await step.Run(ctx);
+
+        var proposal = JsonSerializer.Deserialize<List<SpeakerProposal>>(store.Files[SpeakersStep.ProposalArtifact], JsonSerializerOptions.Web)!;
+        Assert.Equal(["Guest-2", "Guest-1"], proposal.Select(p => p.Label));
+    }
+
+    [Fact]
     public async Task A_part_without_names_is_skipped_and_Claude_gets_every_label()
     {
         var (step, ctx, store, cli, part) = Joined("{}");
