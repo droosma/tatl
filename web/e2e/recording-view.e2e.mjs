@@ -92,3 +92,41 @@ test('unmount while a voice sample plays: the audio stops', async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+for (const [name, breakStorage] of [
+  ['the outbox cannot be read', () => { indexedDB.open = () => { throw new Error('storage blocked'); }; }],
+  ['the clean-up of the outbox fails', () => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (store, mode) {
+      if (mode === 'readwrite') throw new Error('storage broken');
+      return transaction.call(this, store, mode);
+    };
+  }],
+]) {
+  test(`Save when ${name}: the PATCH is sent and Saved shows`, async () => {
+    const { context, page, errors } = await open();
+    const sent = [];
+    await page.route('**/api/recordings/rd', (route) => {
+      const patch = route.request().method() === 'PATCH' && route.request().postDataJSON();
+      if (patch) sent.push(patch);
+      return route.fulfill({ json: { ...REC, id: 'rd', state: 'Done', title: patch ? patch.title : 'Old' } });
+    });
+    // A kept value of an earlier Save gives the clean-up something to write.
+    await page.evaluate(async () => {
+      const outbox = await import('/lib/outbox.js');
+      const localId = await outbox.addToOutbox(new File(['x'], 's.m4a'));
+      await outbox.markUploaded(localId, 'rd');
+      await outbox.setMetadata(localId, { title: 'Old' });
+    });
+    await page.evaluate(breakStorage);
+    await page.evaluate(() => window.__mount('rd'));
+    await page.waitForFunction(() => document.querySelector('#host #title')?.value === 'Old');
+    await page.locator('#host').getByRole('tab', { name: 'Details' }).click();
+    await page.locator('#host #title').fill('New');
+    await page.locator('#host #form button[type=submit]').click();
+    await page.locator('#host #recStatus', { hasText: 'Saved.' }).waitFor();
+    assert.deepEqual(sent.map((p) => p.title), ['New']);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
