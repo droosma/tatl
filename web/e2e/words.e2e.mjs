@@ -503,6 +503,47 @@ test('leaving before the save and the refresh end starts one update', async () =
   }
 });
 
+// Holds each save from here on, until the returned function is called.
+const holdSaves = async (page) => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route('**/api/recordings/w1/corrections/**', async (route) => { await gate; return route.fallback(); });
+  return release;
+};
+
+test('the button waits for a save that runs, and then starts one update', async () => {
+  for (const then of ['stay', 'leave']) {
+    const { context, page, starts } = await open(DESKTOP);
+    const other = { ...REC, id: 'w2', title: 'Planning' };
+    await page.route('**/api/recordings', (route) => route.fulfill({ json: [REC, other] }));
+    await page.route('**/api/recordings/w2', (route) => route.fulfill({ json: other }));
+    await page.goto(`${base}/?open=w1`);
+    await page.getByRole('tab', { name: 'Word for word' }).click();
+    await change(page, 1);
+    const release = await holdSaves(page);
+    await item(page, 3).getByRole('button', { name: 'Check' }).click({ timeout: 1000 }).catch(() => {}); // a narrow view shows one item
+    await item(page, 3).getByRole('button', { name: 'Use it' }).click();
+    await bar(page).getByRole('button', { name: 'Update the text now' }).evaluate((b) => { b.click(); b.click(); });
+    if (then === 'leave') await page.locator('li[data-id="w2"] a.row').click();
+    await waitForStarts(page, starts, 0);
+    release();
+    await waitForStarts(page, starts, 1);
+    await context.close();
+  }
+});
+
+test('a page that closes during a save starts one update at once', async () => {
+  const { context, page, starts } = await open(DESKTOP);
+  const release = await holdSaves(page);
+  await item(page, 1).getByRole('button', { name: 'Use it' }).click();
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await waitForStarts(page, starts, 1);
+  release();
+  await item(page, 1).getByText('Changed.').waitFor();
+  await waitForStarts(page, starts, 1);
+  await context.close();
+});
+
 test('a start that waits for an open field follows when the field closes', async () => {
   for (const close of ['Cancel', 'Save']) {
     const { context, page, starts } = await open(DESKTOP);
