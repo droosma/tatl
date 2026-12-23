@@ -58,7 +58,8 @@ function card(spec) {
     show('Testing…', true);
     const response = await fetch(spec.test, { method: 'POST' }).catch(() => null);
     if (mine !== run) return;
-    if (response?.status === 409) return refresh(); // nothing is saved any more
+    // 409: nothing is saved any more
+    if (response?.status === 409) return refresh().catch(() => show('Could not load the connection. Try again later.'));
     if (!response?.ok) return show('The test did not start. Try again later.');
     await follow(mine);
   }
@@ -67,15 +68,17 @@ function card(spec) {
     while (Date.now() < stopAt) {
       await new Promise((resolve) => setTimeout(resolve, pollDelay(false))); // this page has no live socket
       if (mine !== run || !root.isConnected) return;
-      const test = (await spec.load().catch(() => null))?.test;
+      const loaded = await spec.load().catch(() => null);
       if (mine !== run) return;
+      const test = loaded?.test;
+      if (test === null && !loaded.set) return refresh(loaded); // deleted elsewhere
       if (test !== undefined && !running(test)) return showTest(test);
     }
     show('No answer yet. Try again later.');
   }
-  async function refresh() {
+  async function refresh(loaded) {
     const mine = ++run;
-    const r = await spec.load();
+    const r = loaded ?? await spec.load();
     spec.fill?.(r);
     current.textContent = r.text;
     warning.textContent = r.warning ?? '';
