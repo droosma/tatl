@@ -39,6 +39,30 @@ public sealed class MemoryUsers : IUserStore
     public Task SetNames(string provider, string userId, string? login, string? displayName, CancellationToken ct) =>
         Change(provider, userId, u => u with { Login = login, DisplayName = displayName });
 
+    public Task<AppUser?> Get(string provider, string userId, CancellationToken ct)
+    {
+        ThrowIfDown();
+        lock (gate) return Task.FromResult(Rows.FirstOrDefault(u => u.Provider == provider && u.UserId == userId));
+    }
+
+    public Task Add(AppUser user, CancellationToken ct)
+    {
+        ThrowIfDown();
+        lock (gate)
+        {
+            var i = Rows.FindIndex(u => u.Provider == user.Provider && u.UserId == user.UserId);
+            if (i < 0) Rows.Add(user);
+            else if (Rows[i].Status != UserStatus.Active)
+                Rows[i] = Rows[i] with { Status = UserStatus.Active, Role = user.Role, Login = user.Login ?? Rows[i].Login, DisplayName = user.DisplayName ?? Rows[i].DisplayName };
+            return Task.CompletedTask;
+        }
+    }
+
+    public Task<UserChange> SetRole(string provider, string userId, UserRole role, CancellationToken ct) =>
+        Change(provider, userId, u => u with { Role = role });
+
+    private static bool IsActiveAdmin(AppUser u) => u is { Role: UserRole.Admin, Status: UserStatus.Active };
+
     private Task<UserChange> Change(string provider, string userId, Func<AppUser, AppUser> change)
     {
         ThrowIfDown();
@@ -46,7 +70,9 @@ public sealed class MemoryUsers : IUserStore
         {
             var i = Rows.FindIndex(u => u.Provider == provider && u.UserId == userId);
             if (i < 0) return Task.FromResult(UserChange.NotFound);
-            Rows[i] = change(Rows[i]);
+            var changed = change(Rows[i]);
+            if (IsActiveAdmin(Rows[i]) && !IsActiveAdmin(changed) && Rows.Count(IsActiveAdmin) == 1) return Task.FromResult(UserChange.LastAdmin);
+            Rows[i] = changed;
             return Task.FromResult(UserChange.Done);
         }
     }
@@ -56,9 +82,6 @@ public sealed class MemoryUsers : IUserStore
         if (Down) throw new InvalidOperationException("The database is down.");
     }
 
-    public Task<AppUser?> Get(string provider, string userId, CancellationToken ct) => throw new NotSupportedException();
-    public Task Add(AppUser user, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> Request(AppUser user, int maxOpen, CancellationToken ct) => throw new NotSupportedException();
-    public Task<UserChange> SetRole(string provider, string userId, UserRole role, CancellationToken ct) => throw new NotSupportedException();
     public Task<UserChange> Remove(string provider, string userId, CancellationToken ct) => throw new NotSupportedException();
 }

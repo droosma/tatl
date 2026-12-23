@@ -41,6 +41,7 @@ builder.AddTatlAuth();
 builder.AddTatlRecordings();
 builder.AddTatlTypes();
 builder.AddTatlLive();
+builder.AddTatlUsers();
 var app = builder.Build();
 
 // Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
@@ -81,6 +82,7 @@ app.MapTatlUploads();
 app.MapTatlRecordings();
 app.MapTatlTypes();
 app.MapTatlLive();
+app.MapTatlUsers();
 app.MapTatlSettings();
 
 // Every /api/* endpoint requires the Allowed policy.
