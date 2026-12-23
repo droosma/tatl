@@ -212,7 +212,9 @@ public sealed class LiveClaudeTests
             Assert.Contains(owners, o => o.Contains("Sroor"));
             Assert.DoesNotContain(owners, o => o.Contains('⚠'));
             // No row about finding out or confirming the owner is left.
-            Assert.False(actions.Any(c => Regex.IsMatch(c[2], "bevestig|nagaan|uitzoek|confirm", RegexOptions.IgnoreCase)), output);
+            const string aboutOwner = @"bevestig|confirm|nagaan|na te gaan|uitzoek|uit te zoeken|achterha|navra|na te vragen|" +
+                @"vaststel|vast te stellen|bepal|verifi|find out|determine|eigenaar|owner|\bwie\b|\bwho\b";
+            Assert.False(actions.Any(c => Regex.IsMatch(c[2], aboutOwner, RegexOptions.IgnoreCase)), output);
         }
     }
 

@@ -32,9 +32,9 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         "there and leave no warning. When an answer does not settle the point (for example only 'No' to " +
         "a suggested owner), keep the warning without the rejected suggestion. When an answer settles " +
         "a point, also remove an action that only had to find out or confirm that point, and the " +
-        "question about that action. An open question keeps its warning. Remove only " +
-        "the questions that received an answer. Preserve unanswered questions in the Clarification " +
-        "Questions section; remove the section only when no unanswered questions remain. Return the " +
+        "question about that action. An open question keeps its warning. Apart from " +
+        "the question about such a removed action, remove only the questions that received an answer " +
+        "and preserve unanswered questions in the Clarification Questions section; remove the section only when no unanswered questions remain. Return the " +
         "complete updated summary in the same Markdown format. Preserve the language of the current " +
         "summary and do not translate it, regardless of the language used in the answers. " +
         "Do not add commentary — return only the updated summary.";
