@@ -54,11 +54,18 @@ Ask every question that meets the rule below, and no other. Include a question o
 - a dependency, strategic direction, or major risk;
 - the meaning of a passage central to the meeting outcome.
 
-Do not ask about:
+**Unclear items need a question.** Every action, decision or deadline that the summary marks as unclear or as needing confirmation (for example "⚠️ Owner unclear — needs confirmation", in any wording or language) must have one `[MATERIAL]` question, with `Changes:` owner, deadline or decision. The owner of the recording often knows the answer.
+
+- When the transcript suggests a person or a group, the question names it, for example "Do Sroor and the testers own this action?", with the yes and no words as `Options`. Say which action, so that the question stands alone.
+- When the transcript suggests more than one candidate, the `Options` are their names.
+- Several items with the same doubt can share one question.
+- Do not ask again about a point in the owner-confirmed answers, also not when the answer there is "unknown".
+
+Apart from these items, do not ask about:
 
 - garbled incidental words, recruitment agencies, or references that do not change the meeting outcome; put these in Transcript Quality Review;
 - speculative interpretations that are not supported by the transcript; remove the inference instead;
-- details that can safely remain labelled "unclear" without affecting a decision or action;
+- other details that can safely remain labelled "unclear" without affecting a decision or action;
 - personal-performance consequences unless the meeting explicitly left a concrete decision or action unresolved.
 
 Names and canonical product/company spellings need separate handling:

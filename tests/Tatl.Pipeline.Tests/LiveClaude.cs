@@ -170,6 +170,46 @@ public sealed class LiveClaudeTests
     }
 
     [LiveClaudeTheory]
+    [InlineData("Sroor en de testers")]
+    [InlineData("unknown")]
+    public async Task An_uncertain_owner_gives_a_question_and_the_answer_replaces_the_warning(string answer)
+    {
+        var raw = "[Sanne]: De regressietest voor de betaalmodule moet voor vrijdag gedraaid worden.\n" +
+            "[Piet]: Misschien Sroor en de testers, maar dat weet ik niet zeker.\n" +
+            "[Sanne]: Dat moeten we nog bevestigen. Ik stuur vandaag de notulen rond.\n";
+        var store = new Store(raw);
+        store.Files[CorrectStep.CorrectedArtifact] = Encoding.UTF8.GetBytes(raw);
+        var type = new OutputType(Guid.NewGuid(), Tenant, "Meeting", OutputPrompts.MeetingType, DateTimeOffset.UtcNow);
+        var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", [], [], "nl-NL", RecordingState.Writing, null, TypeId: type.Id);
+        var options = Options.Create(new PipelineOptions());
+        var settings = new InMemoryStepSettingsStore().Set(PipelineSteps.Output, true, Model);
+        var connection = new Connection(Token());
+        var claude = new ClaudeCall(new ProcessClaudeCli(new PipelineOptions().Claude), NullLogger<ClaudeCall>.Instance);
+        var ctx = new StepContext(rec, store, default);
+
+        await new OutputStep(connection, claude, options, new LiveTypes(type), settings).Run(ctx);
+        var draft = store.Files[OutputStep.DraftArtifact];
+        var asked = OutputText.ExtractQuestionItems(Encoding.UTF8.GetString(draft));
+        var owner = asked.FirstOrDefault(q => q.Changes == "owner" && (q.Question.Contains("Sroor") || q.Options.Any(o => o.Contains("Sroor"))));
+        Assert.True(owner is not null, Encoding.UTF8.GetString(draft));
+
+        // As the host does: an unknown answer is not an item, so its question stays open.
+        var items = OutputText.IsUnknownAnswer(answer) ? [] : new List<AnswerItem> { new(owner.Raw, $"The owner is {answer}.") };
+        store.Files[FinalizeStep.AnswersArtifact] = JsonSerializer.SerializeToUtf8Bytes(new AnswersFile(FinalizeStep.DraftHash(draft), items));
+        await new FinalizeStep(connection, claude, options, settings).Run(ctx);
+
+        var output = Encoding.UTF8.GetString(store.Files[FinalizeStep.OutputArtifact]);
+        var action = output.Split('\n').Where(l => l.StartsWith('|') && l.Contains("regressietest", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.True(action.Count > 0, output);
+        if (items.Count == 0) Assert.Contains(action, l => l.Contains('⚠'));
+        else
+        {
+            Assert.Contains(action, l => l.Contains("Sroor"));
+            Assert.DoesNotContain(action, l => l.Contains('⚠'));
+        }
+    }
+
+    [LiveClaudeTheory]
     [InlineData("nl-NL", "[Sanne]: Kees regelt het budget voor het project.\n[Piet]: Koos zei gisteren dat het budget rond is.\n[Sanne]: Ik weet niet of Kees en Koos dezelfde persoon zijn.\n[Piet]: Ik ook niet, dat moeten we navragen.\n", "Ja", "Nee")]
     [InlineData("en-US", "[Ann]: Jon is handling the budget for the project.\n[Bob]: John said yesterday that the budget is approved.\n[Ann]: I don't know whether Jon and John are the same person.\n[Bob]: Neither do I, we have to check that.\n", "Yes", "No")]
     public async Task An_identity_doubt_gives_a_yes_no_question_in_the_transcript_language(string language, string raw, string yes, string no)
