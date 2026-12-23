@@ -62,6 +62,13 @@ public static class TatlRecordings
 
     public sealed record AskPost(string? Label, List<int>? Lines);
 
+    public sealed record OutputPut(string? Text, string? BaseVersion);
+
+    private const int MaxOutputBytes = 1024 * 1024;
+    private const string OutputEditedReason = "output-edited";
+    // One save at a time, so two saves on the same version cannot both pass. The host is one process.
+    private static readonly SemaphoreSlim OutputSaves = new(1, 1);
+
     private const int MaxAnswerLength = 2000;
     private const int ExcerptPage = 5;
     private const int MaxAskLines = 20;
@@ -159,7 +166,8 @@ public static class TatlRecordings
             if (!Served.TryGetValue(name, out var contentType) || await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
             var isOutput = name == FinalizeStep.OutputArtifact;
             // Recordings finished before the rename only have summary.md. The URL stays output.md.
-            var stream = isOutput ? await OpenOutput(recording, artifacts, ct) : await artifacts.OpenRead(recording.Tenant, id, name, ct);
+            var stream = !isOutput ? await artifacts.OpenRead(recording.Tenant, id, name, ct)
+                : await ReadOutput(recording, artifacts, ct) is { } shown ? new MemoryStream(shown.Utf8) : null;
             if (stream is null) return Results.NotFound();
             context.Response.Headers.XContentTypeOptions = "nosniff";
             if (TranscriptKinds.TryGetValue(name, out var kind)) return Results.File(stream, contentType, OutputFileName.Of(recording, kind, ".txt"));
@@ -168,7 +176,7 @@ public static class TatlRecordings
             return Results.File(stream, contentType, OutputFileName.Of(recording, await TypeName(recording, types, ct), isOutput ? ".md" : ".html"));
         });
 
-        // One zip with the output.md of each listed recording. Other tenants, unknown ids and recordings without output are skipped silently.
+        // One zip with the current output of each listed recording. Other tenants, unknown ids and recordings without output are skipped silently.
         group.MapGet("/outputs.zip", async (HttpContext context, [FromServices] IRecordingRepository repository,
             [FromServices] IArtifactStore artifacts, [FromServices] IOutputTypeRepository? types) =>
         {
@@ -196,25 +204,50 @@ public static class TatlRecordings
             using var zip = new System.IO.Compression.ZipArchive(context.Response.Body, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true);
             foreach (var (recording, name) in found)
             {
-                await using var source = await OpenOutput(recording, artifacts, ct);
-                if (source is null) continue;
+                if (await ReadOutput(recording, artifacts, ct) is not { } shown) continue;
                 await using var entry = zip.CreateEntry(name).Open();
-                await source.CopyToAsync(entry, ct);
+                await entry.WriteAsync(shown.Utf8, ct);
             }
             return Results.Empty;
         });
 
-        // The reading pane. Same read as the download: output.md, then the legacy summary.md. No Claude call.
+        // The reading pane. Same read as the download (CurrentOutput). No Claude call.
         group.MapGet("/{id:guid}/output-view", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
         {
             var ct = context.RequestAborted;
             if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
-            byte[] bytes;
-            try { bytes = await ReadAll(recording, FinalizeStep.OutputArtifact, artifacts, ct, FinalizeStep.LegacyOutputArtifact); }
-            catch (FileNotFoundException) { return Results.NotFound(); }
+            if (await ReadOutput(recording, artifacts, ct) is not { } shown) return Results.NotFound();
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.Content(OutputMarkdown.Render(Encoding.UTF8.GetString(bytes)), "text/html; charset=utf-8");
+            return Results.Content(OutputMarkdown.Render(Encoding.UTF8.GetString(shown.Utf8)), "text/html; charset=utf-8");
+        });
+
+        // Stores the owner's version of the output. output.md stays as Tatl wrote it.
+        group.MapPut("/{id:guid}/output", async (Guid id, OutputPut? body, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            var text = body?.Text?.ReplaceLineEndings("\n");
+            if (string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text) > MaxOutputBytes) return Results.BadRequest();
+            await OutputSaves.WaitAsync(ct);
+            try
+            {
+                if (recording.State != RecordingState.Done || await ReadOutput(recording, artifacts, ct) is not { } shown || shown.Version != body!.BaseVersion
+                    || !await CurrentOutput.Save(artifacts, recording.Tenant, id, text, ct)) return Results.Conflict();
+            }
+            finally { OutputSaves.Release(); }
+            return Results.NoContent();
+        });
+
+        // Back to the text of Tatl.
+        group.MapDelete("/{id:guid}/output/edit", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts) =>
+        {
+            var ct = context.RequestAborted;
+            if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            await artifacts.DeletePrefix(recording.Tenant, id, CurrentOutput.EditedArtifact, ct);
+            return Results.NoContent();
         });
 
         group.MapPost("/{id:guid}/output-html", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository,
@@ -348,7 +381,8 @@ public static class TatlRecordings
             });
 
         // Retry from Failed, from Done with an outdated transcript, or from a running state with no live job. A recording of another tenant is a 404.
-        group.MapPost("/{id:guid}/retry", async (Guid id, HttpContext context,
+        // A run can write a new output.md, which drops the owner's version: that needs ?replaceEdits=true.
+        group.MapPost("/{id:guid}/retry", async (Guid id, bool? replaceEdits, HttpContext context,
             [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
             [FromServices] IStepStore? steps, [FromServices] IOutputTypeRepository? types, [FromServices] IStepSettingsStore? settings) =>
         {
@@ -360,6 +394,7 @@ public static class TatlRecordings
                 && !await OutputOutdated(recording, artifacts, types, context.RequestAborted)
                 && !await ChainOutdated(recording, artifacts, steps, types, settings, context.RequestAborted))
                 return Results.Conflict();
+            if (replaceEdits != true && await HasOwnerVersion(recording, artifacts, context.RequestAborted)) return OutputEdited();
             if (!await repository.TryMarkQueuedForRetry(tenant, id, context.RequestAborted)) return Results.Conflict();
             UsageMetrics.RecordingsRetried.Add(1);
             return Results.Accepted();
@@ -678,21 +713,24 @@ public static class TatlRecordings
                 ? await SaveMap(recording, [], (await ReadTranscript(recording, artifacts, context.RequestAborted))?.Labels ?? [], repository, artifacts, context.RequestAborted, skip: true) : Results.NotFound());
 
         // The step ran before (a record exists). Its saved map and proposals stay, so the owner edits them.
-        group.MapPost("/{id:guid}/speakers/reopen", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IStepStore? steps) =>
+        group.MapPost("/{id:guid}/speakers/reopen", async (Guid id, bool? replaceEdits, HttpContext context, [FromServices] IRecordingRepository repository,
+            [FromServices] IArtifactStore artifacts, [FromServices] IStepStore? steps) =>
         {
             var ct = context.RequestAborted;
             var tenant = Tenant(context);
             if (await repository.Get(tenant, id, ct) is not { } recording) return Results.NotFound();
             if (recording.State != RecordingState.Done || steps is null || await steps.Get(tenant, id, PipelineSteps.Speakers, ct) is null) return Results.Conflict();
+            if (replaceEdits != true && await HasOwnerVersion(recording, artifacts, ct)) return OutputEdited();
             return await repository.SetState(id, RecordingState.AwaitingSpeakers, null, null, RecordingState.Done, ct) ? Results.Accepted() : Results.Conflict();
         });
 
         // The step never ran: the same start as a save of new attendees.
-        group.MapPost("/{id:guid}/speakers/start", async (Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
+        group.MapPost("/{id:guid}/speakers/start", async (Guid id, bool? replaceEdits, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts,
             [FromServices] IStepStore? steps, [FromServices] IStepSettingsStore? settings) =>
         {
             var ct = context.RequestAborted;
             if (await repository.Get(Tenant(context), id, ct) is not { } recording) return Results.NotFound();
+            if (replaceEdits != true && await HasOwnerVersion(recording, artifacts, ct)) return OutputEdited();
             return await SpeakersCanStart(recording, artifacts, steps, settings, ct) && await QueueSpeakers(recording, repository, artifacts, ct) ? Results.Accepted() : Results.Conflict();
         });
 
@@ -733,6 +771,8 @@ public static class TatlRecordings
     {
         try
         {
+            // The save never carries a yes to replace the owner's version, so it starts no run.
+            if (await HasOwnerVersion(after, artifacts, ct)) return false;
             if (after.Attendees.Count == 0 || !await SpeakersEnabled(settings, after.Tenant, ct) || await ReadTranscript(after, artifacts, ct) is not var (_, labels)) return false;
             return SpeakerStart.OnSave(before, after.Attendees, labels, await SavedMap(after, artifacts, ct)) && await QueueSpeakers(after, repository, artifacts, ct);
         }
@@ -842,12 +882,17 @@ public static class TatlRecordings
         }
     }
 
-    /// <summary>Hash of the current output.md (or legacy summary.md), or null when there is none.</summary>
-    private static async Task<string?> HtmlSourceHash(Recording recording, IArtifactStore artifacts, CancellationToken ct)
-    {
-        try { return HtmlOutput.SourceHash(await ReadAll(recording, FinalizeStep.OutputArtifact, artifacts, ct, FinalizeStep.LegacyOutputArtifact)); }
-        catch (FileNotFoundException) { return null; }
-    }
+    private static Task<ShownOutput?> ReadOutput(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        CurrentOutput.Read(artifacts, recording.Tenant, recording.Id, ct);
+
+    private static async Task<bool> HasOwnerVersion(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await ReadOutput(recording, artifacts, ct) is { Edited: true };
+
+    private static IResult OutputEdited() => Results.Conflict(new { reason = OutputEditedReason });
+
+    /// <summary>Hash of the current output for the web page, or null when there is none.</summary>
+    private static async Task<string?> HtmlSourceHash(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
+        await ReadOutput(recording, artifacts, ct) is { } shown ? HtmlOutput.SourceHash(shown.Utf8) : null;
 
     private static async Task<string?> StoredSource(Recording recording, IArtifactStore artifacts, CancellationToken ct)
     {
@@ -905,21 +950,19 @@ public static class TatlRecordings
         node["speakersDone"] = recording.State == RecordingState.Done && steps is not null
             && await steps.Get(recording.Tenant, recording.Id, PipelineSteps.Speakers, context.RequestAborted) is not null;
         node["speakersCanStart"] = await SpeakersCanStart(recording, artifacts, steps, settings, context.RequestAborted);
+        var shown = await ReadOutput(recording, artifacts, context.RequestAborted);
+        node["outputEdited"] = shown?.Edited ?? false;
+        node["outputVersion"] = shown?.Version;
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),
             ["corrected"] = await Exists(recording, artifacts, context.RequestAborted, CorrectStep.CorrectedArtifact),
-            ["output"] = await Exists(recording, artifacts, context.RequestAborted, FinalizeStep.OutputArtifact, FinalizeStep.LegacyOutputArtifact),
+            ["output"] = shown is not null,
         };
         return Results.Json(node, statusCode: 200);
     }
 
     private const int MaxZipIds = 100;
-
-    /// <summary>output.md, else the legacy summary.md. Null when neither exists.</summary>
-    private static async Task<Stream?> OpenOutput(Recording recording, IArtifactStore artifacts, CancellationToken ct) =>
-        await artifacts.OpenRead(recording.Tenant, recording.Id, FinalizeStep.OutputArtifact, ct)
-            ?? await artifacts.OpenRead(recording.Tenant, recording.Id, FinalizeStep.LegacyOutputArtifact, ct);
 
     private static async Task<string?> TypeName(Recording recording, IOutputTypeRepository? types, CancellationToken ct) =>
         recording.TypeId is { } typeId && types is not null ? (await types.Get(recording.Tenant, typeId, ct))?.Name : null;

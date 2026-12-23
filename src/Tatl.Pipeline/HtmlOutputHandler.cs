@@ -4,7 +4,7 @@ using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
-/// <summary>Claude writes output.html from output.md, only when the owner asks. A PipelineBlocked propagates, so the worker fails the request with its code.</summary>
+/// <summary>Claude writes output.html from the current output (the owner's version when it is valid), only when the owner asks. A PipelineBlocked propagates, so the worker fails the request with its code.</summary>
 public sealed class HtmlOutputHandler(ClaudeCall claude, IClaudeConnectionStore tokens, IStepSettingsStore settings, IArtifactStore artifacts) : ISideRequestHandler
 {
     public const string Request = "Write the HTML page for the Markdown document on stdin. Follow the system prompt.";
@@ -15,13 +15,10 @@ public sealed class HtmlOutputHandler(ClaudeCall claude, IClaudeConnectionStore 
     public async Task Handle(SideRequest request, Recording recording, CancellationToken ct)
     {
         var tenant = recording.Tenant;
-        await using var input = await artifacts.OpenRead(tenant, recording.Id, FinalizeStep.OutputArtifact, ct)
-            ?? await artifacts.OpenRead(tenant, recording.Id, FinalizeStep.LegacyOutputArtifact, ct)
+        var shown = await CurrentOutput.Read(artifacts, tenant, recording.Id, ct)
             ?? throw new PipelineFailure(FailureCode.ClaudeFailed, "No output.md to make a page from.");
-        using var buffer = new MemoryStream();
-        await input.CopyToAsync(buffer, ct);
-        var md = buffer.ToArray();
-        if (request.Key != HtmlOutput.SourceHash(md)) return; // stale: the owner changed output.md after the request
+        var md = shown.Utf8;
+        if (request.Key != HtmlOutput.SourceHash(md)) return; // stale: the output to show changed after the request
 
         var token = await tokens.Get(tenant, ct) is null ? null : await tokens.UnprotectToken(tenant, ct);
         if (token is null) throw new PipelineBlocked(FailureCode.ClaudeNotConfigured, "No Claude connection or token.");
