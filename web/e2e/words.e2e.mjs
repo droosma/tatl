@@ -1,6 +1,7 @@
-// Run: node web/e2e/words.e2e.mjs. The Word for word tab: keyboard only, the phone, and the proof pictures (E2E_SHOTS=<dir>).
+// Run: node web/e2e/words.e2e.mjs. The Word for word tab: the numbered lists, the phone, the keyboard, axe and the proof pictures (E2E_SHOTS=<dir>).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser } from './harness.mjs';
 
 const REC = {
@@ -8,71 +9,230 @@ const REC = {
   locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, typeId: 't1', namedTranscript: true, speakersDone: true, outputHtml: 'none',
   artifacts: { raw: true, corrected: true, output: true },
 };
-const TEXT = [
+const LINES = [
   'Mara: Good morning everybody.',
   'Mara: The team is on track for the January release, and the export still needs real test data.',
   'Bram: I can have the export ready by Thursday, if the Vertimart test data arrives tomorrow.',
   'Bram: Then Mara can check the numbers with the Tattle app.',
-  'Mara: Fine. We talk again on Monday.',
-].join('\n');
-const CORRECTIONS = {
-  canEdit: true, skipped: [],
-  changes: [
-    { line: 2, before: 'Mara: The team is on track for the January release, and the exsport still needs real test data.', after: 'Mara: The team is on track for the January release, and the export still needs real test data.', claudeAfter: 'Mara: The team is on track for the January release, and the export still needs real test data.', edit: null },
-    { line: 3, before: 'Bram: I can have the export ready by Thursday, if the Vertimarkt test data arrives tomorrow.', after: TEXT.split('\n')[2], claudeAfter: TEXT.split('\n')[2], edit: null },
-  ],
-  doubts: [{ heard: 'Tattle', likely: 'Tatl', lines: [{ line: 4, before: TEXT.split('\n')[3], after: TEXT.split('\n')[3], edit: null }] }],
-};
+  'Mara: Fine. We talk again with Kees on Munday.',
+];
+const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Vertimart', 'Vertimarkt') };
+const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
-async function open(viewport, options = {}) {
+// A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
+async function open(viewport, options = {}, { fail = false } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const edits = {}, calls = [];
+  const text = (line) => (edits[line]?.revert ? RAW[line] : edits[line]?.after ?? LINES[line - 1]);
+  const state = (heard, line) => {
+    const e = edits[line];
+    if (!e?.checked?.includes(heard)) return e?.after && !e.checked ? 'changed' : 'open';
+    return text(line).includes(heard) ? 'kept' : 'changed';
+  };
+  const corrections = () => ({
+    canEdit: true, skipped: [],
+    changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null })),
+    doubts: DOUBTS.map(([heard, likely, line]) => ({ heard, likely, lines: [{ line, before: LINES[line - 1], after: edits[line]?.after ?? LINES[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
+  });
   await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
   await page.route('**/api/recordings/w1/output-view', (route) => route.fulfill({ body: '<p>The team is on track.</p>', contentType: 'text/html' }));
-  await page.route('**/api/recordings/w1/corrections', (route) => route.fulfill({ json: CORRECTIONS }));
-  await page.route('**/api/recordings/w1/artifacts/**', (route) => route.fulfill({ body: route.request().url().includes('named') ? TEXT : 'text', contentType: 'text/plain' }));
+  await page.route('**/api/recordings/w1/corrections', (route) => route.fulfill({ json: corrections() }));
+  await page.route('**/api/recordings/w1/corrections/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const line = Number(path.split('/')[5]);
+    const body = req.postDataJSON();
+    calls.push({ method: req.method(), path, body });
+    if (fail) return route.fulfill({ status: 500 });
+    if (req.method() === 'DELETE') delete edits[line];
+    else if (body.revert) edits[line] = { revert: true };
+    else edits[line] = { after: body.after ?? edits[line]?.after, checked: body.checked ? [...(edits[line]?.checked ?? []), ...body.checked] : edits[line]?.checked };
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/recordings/w1/artifacts/**', (route) => route.fulfill({ body: LINES.map((_, i) => text(i + 1)).join('\n'), contentType: 'text/plain' }));
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }] }));
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [REC] }));
   await page.goto(`${base}/recording.html?id=w1`);
   await page.getByRole('tab', { name: 'Word for word' }).click();
-  await page.locator('#lines .wline').first().waitFor();
-  return { context, page };
+  await page.locator('.witem').first().waitFor();
+  return { context, page, calls };
+}
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const item = (page, n) => page.locator('.witem').nth(n - 1);
+const chip = (page, filter) => page.locator(`[data-filter="${filter}"]`);
+const label = async (page, filter) => (await chip(page, filter).innerText()).replace(/\s+/g, ' ');
+const noSideways = async (page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+const focused = (page) => page.evaluate(() => `${document.activeElement.closest('.witem')?.querySelector('.wl-num').textContent} ${document.activeElement.textContent || document.activeElement.ariaLabel}`);
+
+for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  test(`${name}: the tab opens with the numbered possible errors, and the filters show their part`, async () => {
+    const { context, page } = await open(viewport);
+    assert.equal(await chip(page, 'unsure').getAttribute('aria-pressed'), 'true');
+    assert.equal(await label(page, 'unsure'), 'Not sure 3');
+    assert.equal(await label(page, 'corrected'), 'Corrected 2');
+    assert.equal(await label(page, 'all'), name === 'phone' ? 'All' : 'Whole transcript');
+    assert.deepEqual(await page.locator('.wl-num').allTextContents(), ['1', '2', '3']);
+    await page.getByText('I was not sure about these. Can you help me?').waitFor();
+    assert.equal(await item(page, 1).locator('.wl-heard').textContent(), 'Tattle');
+    assert.equal(await item(page, 1).locator('.wl-likely').textContent(), 'Tatl');
+    assert.equal(await item(page, 2).locator('.wl-likely').textContent(), '?');
+    assert.equal(await page.locator('#lines').isVisible(), false);
+    await noSideways(page);
+    await chip(page, 'corrected').click();
+    await page.getByText('I corrected these myself. Did I do it right?').waitFor();
+    assert.equal(await item(page, 1).locator('del').textContent(), 'exsport');
+    assert.equal(await item(page, 1).locator('ins').textContent(), 'export');
+    await noSideways(page);
+    await chip(page, 'all').click();
+    await page.getByText('Everything that was said, with my marks in it.').waitFor();
+    assert.equal(await page.locator('#lines .wline').count(), 5);
+    assert.equal(await page.locator('.witem').count(), 0);
+    await noSideways(page);
+    await context.close();
+  });
+
+  test(`${name}: the green box uses the words, Keep and Type answer, Undo takes it back`, async () => {
+    const { context, page, calls } = await open(viewport);
+    await item(page, 1).getByRole('button', { name: 'Use “Tatl”' }).click();
+    await item(page, 1).getByText('Changed.').waitFor();
+    assert.deepEqual(calls.at(-1), { method: 'PUT', path: '/api/recordings/w1/corrections/4', body: { after: 'Bram: Then Mara can check the numbers with the Tatl app.', checked: ['Tattle'] } });
+    assert.equal(await label(page, 'unsure'), 'Not sure 2');
+    await item(page, 2).getByRole('button', { name: 'Keep' }).click();
+    await item(page, 2).getByText('Kept as it was.').waitFor();
+    assert.deepEqual(calls.at(-1).body, { checked: ['Kees'] });
+    await item(page, 3).getByRole('button', { name: 'Type', exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'Line 5 text' });
+    await input.fill('Fine. We talk again with Kees on Friday.');
+    await item(page, 3).getByRole('button', { name: 'Save' }).click();
+    await item(page, 3).getByText('Changed.').waitFor();
+    assert.deepEqual(calls.at(-1).body, { after: 'Mara: Fine. We talk again with Kees on Friday.', checked: ['Munday'] });
+    await page.getByText('Thank you. Nothing left to check.').waitFor();
+    assert.equal(await label(page, 'unsure'), 'Not sure 0');
+    await item(page, 1).getByRole('button', { name: 'Undo' }).click();
+    await item(page, 1).locator('.wl-likely').waitFor();
+    assert.deepEqual(calls.at(-1), { method: 'DELETE', path: '/api/recordings/w1/corrections/4/edit', body: null });
+    assert.equal(await label(page, 'unsure'), 'Not sure 1');
+    await chip(page, 'corrected').click();
+    await chip(page, 'unsure').click();
+    assert.equal(await page.locator('.witem').count(), 1, 'handled items are gone after a change of filter');
+    await noSideways(page);
+    await context.close();
+  });
+
+  test(`${name}: Put it back and Change it on a correction`, async () => {
+    const { context, page, calls } = await open(viewport);
+    await chip(page, 'corrected').click();
+    await item(page, 1).getByRole('button', { name: 'Put it back' }).click();
+    await item(page, 1).getByText('Put back.').waitFor();
+    assert.deepEqual(calls.at(-1).body, { revert: true });
+    await item(page, 2).getByRole('button', { name: 'Change it' }).click();
+    await page.getByRole('textbox', { name: 'Line 3 text' }).fill('Changed by me.');
+    await page.keyboard.press('Enter');
+    await item(page, 2).getByText('Changed.').waitFor();
+    assert.deepEqual(calls.at(-1).body, { after: 'Bram: Changed by me.' });
+    assert.equal(await label(page, 'corrected'), 'Corrected 0');
+    await context.close();
+  });
+
+  test(`${name}: a failed save says so and keeps the item open`, async () => {
+    const { context, page } = await open(viewport, {}, { fail: true });
+    await item(page, 1).getByRole('button', { name: 'Keep' }).click();
+    await item(page, 1).getByRole('alert').getByText('Not saved. Try again.').waitFor();
+    assert.equal(await item(page, 1).getByRole('button', { name: 'Keep' }).isEnabled(), true);
+    assert.equal(await label(page, 'unsure'), 'Not sure 3');
+    await context.close();
+  });
 }
 
-test('the keyboard reaches a correction, opens it and closes it with Escape', async () => {
-  const { context, page } = await open({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Next correction' }).focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'export');
-  await page.keyboard.press('Enter');
-  await page.getByText('I heard “exsport”.').waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Put it back');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter'); // Change it
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Line 2 text');
-  await page.keyboard.press('Escape');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'export');
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+test('phone: one item shows its buttons, the next open one follows, and Check opens another', async () => {
+  const { context, page } = await open(PHONE, { hasTouch: true });
+  const shown = () => page.locator('.witem').evaluateAll((items) => items.map((li) => [...li.querySelectorAll('button:not(.play, .wl-likely)')].filter((b) => b.getClientRects().length).map((b) => b.textContent).join('|')));
+  assert.deepEqual(await shown(), ['Use it|Keep|Type', 'Check', 'Check']);
+  const widths = await item(page, 1).locator('.wl-actions button').evaluateAll((b) => b.map((x) => Math.round(x.getBoundingClientRect().width)));
+  assert.ok(Math.max(...widths) - Math.min(...widths) <= 1, `equal parts: ${widths}`);
+  assert.equal(await item(page, 1).locator('.wl-text').evaluate((e) => getComputedStyle(e).fontSize), '18px');
+  await item(page, 1).getByRole('button', { name: 'Keep' }).click();
+  await item(page, 1).getByText('Kept as it was.').waitFor();
+  assert.deepEqual(await shown(), ['Undo', 'Keep|Type', 'Check']);
+  await item(page, 3).getByRole('button', { name: 'Check' }).click();
+  assert.deepEqual(await shown(), ['Undo', 'Check', 'Use it|Keep|Type']);
+  await item(page, 2).locator('.wl-likely').click(); // "?" opens the field
+  await page.getByRole('textbox', { name: 'Line 5 text' }).waitFor();
+  await noSideways(page);
   await context.close();
 });
 
-// The four proof pictures of the pull request, with invented names and text.
-test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
-  const dir = process.env.E2E_SHOTS;
-  for (const [name, scheme] of [['words-1440', 'light'], ['words-1440-dark', 'dark']]) {
-    const { context, page } = await open({ width: 1440, height: 900 }, { colorScheme: scheme });
-    await page.locator('#lines .fix', { hasText: 'export' }).click();
-    await page.getByText('I heard “exsport”.').waitFor();
-    await page.screenshot({ path: `${dir}/${name}.png` });
+test('desktop: round 44 px buttons with a name and a title', async () => {
+  const { context, page } = await open(DESKTOP);
+  for (const name of ['Use it', 'Keep', 'Type']) {
+    const b = item(page, 1).getByRole('button', { name, exact: true });
+    const box = await b.boundingBox();
+    assert.deepEqual([box.width, box.height], [44, 44], name);
+    assert.equal(await b.getAttribute('title'), name);
+  }
+  await context.close();
+});
+
+test('the keyboard alone answers, types and leaves a field', async () => {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { context, page, calls } = await open(viewport);
+    await item(page, 1).getByRole('button', { name: 'Keep' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.textContent === 'Undo');
+    await item(page, 2).getByRole('button', { name: 'Type', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(page), '2 Line 5 text');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.witem input').count(), 0);
+    assert.equal(await focused(page), '2 Type');
+    assert.equal(calls.length, 1);
     await context.close();
   }
-  const { context, page } = await open({ width: 1440, height: 900 });
-  await page.locator('#lines .fix.doubt').click();
-  await page.getByRole('textbox', { name: 'Line 4 text' }).waitFor();
-  await page.screenshot({ path: `${dir}/words-notfixed-1440.png` });
+});
+
+test('a poll keeps an open field and the focus', async () => {
+  const { context, page } = await open(DESKTOP);
+  await item(page, 2).getByRole('button', { name: 'Type', exact: true }).click();
+  await page.keyboard.type('half typed');
+  await item(page, 1).getByRole('button', { name: 'Keep' }).evaluate((b) => b.click()); // saves and polls; the focus stays
+  await item(page, 1).getByText('Kept as it was.').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Line 5 text' }).inputValue(), 'half typed');
+  assert.equal(await focused(page), '2 Line 5 text');
   await context.close();
-  const phone = await open({ width: 390, height: 844 }, { hasTouch: true });
-  await phone.page.screenshot({ path: `${dir}/words-390.png` });
-  await phone.context.close();
+});
+
+test('axe finds nothing in the lists, in light and dark mode', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    for (const viewport of [DESKTOP, PHONE]) {
+      const { context, page } = await open(viewport, { colorScheme, reducedMotion: 'reduce' });
+      for (const filter of ['unsure', 'corrected']) {
+        await chip(page, filter).click();
+        const { violations } = await new AxeBuilder({ page }).include('#corrections').analyze();
+        assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes[0].html}`), [], `${colorScheme} ${viewport.width} ${filter}`);
+      }
+      await context.close();
+    }
+  }
+});
+
+// The proof pictures of the pull request, with invented names and text.
+test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
+  const dir = process.env.E2E_SHOTS;
+  for (const viewport of [DESKTOP, PHONE]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const { context, page } = await open(viewport, { colorScheme, reducedMotion: 'reduce' });
+      for (const filter of ['unsure', 'corrected']) {
+        await chip(page, filter).click();
+        await page.locator('#corrections').screenshot({ path: `${dir}/${filter}-${viewport.width}-${colorScheme}.png` });
+      }
+      await context.close();
+    }
+  }
+  const { context, page } = await open(PHONE, { hasTouch: true });
+  await item(page, 1).getByRole('button', { name: 'Type', exact: true }).click();
+  await page.locator('#corrections').screenshot({ path: `${dir}/field-390.png` });
+  await context.close();
 });

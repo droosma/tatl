@@ -1,26 +1,29 @@
-// The Word for word tab: the best transcript as lines (play, speaker, text) with the corrections underlined in the text.
-// A press on an underlined place shows what Tatl heard; Put it back and Change it use the requests of the old table.
+// The Word for word tab: the numbered lists of word-list.js, and the best transcript as lines (play, speaker, text) with the
+// corrections underlined in the text. This file keeps the requests, the busy state and the errors of both.
 // Every text from the transcript, a model or the owner goes in with textContent.
 import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSummary, joinLine, splitLine } from '/lib/status.js';
 import { changedRange } from '/lib/changed-words.js';
 import { celebrate } from '/lib/fairy.js';
+import { wordList, wordItems } from '/lib/recording/word-list.js';
 import { html, el as node, button } from '/lib/recording/dom.js';
 
 const MARKUP = `<section id="corrections" class="words" hidden>
-  <p id="wordsIntro" class="meta">Underlined words are my corrections. Choose one to see what I heard.</p>
-  <div class="words-bar">
-    <span id="correctionCount" class="words-count"></span>
-    <button id="nextFix" type="button" hidden>Next correction</button>
-    <div class="find"><label for="find" class="vh">Find in this transcript</label><input id="find" type="search" placeholder="Find in this transcript" autocomplete="off"></div>
-    <button id="nextHit" type="button" hidden>Next match</button>
-    <span id="findCount" class="meta" role="status"></span>
-  </div>
   <p id="gaps" class="meta" role="status" hidden></p>
-  <ul id="looseDoubts" class="loose" hidden></ul>
-  <p id="noCorrections" class="meta" hidden>No corrections. The machine heard it right.</p>
   <p id="correctionNote" class="meta" role="status" hidden><span id="correctionNoteText"></span> <button id="rewrite" type="button" hidden>Write output again</button></p>
   <p id="clipError" class="meta" role="alert"></p>
-  <div id="lines" class="wlines"></div>
+  <div id="allView">
+    <p id="wordsIntro" class="meta">Underlined words are my corrections. Choose one to see what I heard.</p>
+    <div class="words-bar">
+      <span id="correctionCount" class="words-count"></span>
+      <button id="nextFix" type="button" hidden>Next correction</button>
+      <div class="find"><label for="find" class="vh">Find in this transcript</label><input id="find" type="search" placeholder="Find in this transcript" autocomplete="off"></div>
+      <button id="nextHit" type="button" hidden>Next match</button>
+      <span id="findCount" class="meta" role="status"></span>
+    </div>
+    <ul id="looseDoubts" class="loose" hidden></ul>
+    <p id="noCorrections" class="meta" hidden>No corrections. The machine heard it right.</p>
+    <div id="lines" class="wlines"></div>
+  </div>
 </section>`;
 
 /** The lines of the transcript with their fix: { line, who, text, fix } where fix is { start, end, heard, doubt, row } or null. */
@@ -97,47 +100,51 @@ export const corrections = (ctx) => {
       kids.push(b);
     }
     if (l.fix?.reverted) {
-      const b = needsEdit(button('Reverted by you. Undo', () => save(l, r, 'DELETE', null, null), 'quiet'));
+      const b = needsEdit(button('Reverted by you. Undo', () => saveLine(l, r, 'DELETE', null, null), 'quiet'));
       kids.push(' ', b);
     }
     if (l.fix?.row.edit === 'edited') kids.push(' ', node('span', 'Edited by you', 'mark'));
     r.text.replaceChildren(...kids);
   };
 
-  const save = async (l, r, method, body, btn) => {
+  // One request for both views. done() runs before the refresh, so the field is closed when the new data comes.
+  const save = async (line, method, body, { box, btn, done }) => {
     if (saving) return; // a second press must not send a second request
     saving = true;
-    msg(r.box, '');
+    msg(box, '');
     btn?.setAttribute('aria-busy', 'true');
     if (btn) btn.disabled = true;
-    const path = `${ctx.url()}/corrections/${l.line}${method === 'DELETE' ? '/edit' : ''}`;
+    const path = `${ctx.url()}/corrections/${line}${method === 'DELETE' ? '/edit' : ''}`;
     try {
       const res = await ctx.fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-      if (!res.ok) { msg(r.box, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
+      if (!res.ok) { msg(box, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
       if (btn) celebrate('saved', btn);
-      r.box.replaceChildren();
-      r.open = false;
+      done();
       key = null; // the next answer must redraw the lines
       await ctx.poll(); // refreshes the lines and the outdated notice; no Claude call
     } catch {
-      msg(r.box, 'Not saved. Try again.', 'err');
+      msg(box, 'Not saved. Try again.', 'err');
     } finally {
       saving = false;
       btn?.removeAttribute('aria-busy');
       if (btn) btn.disabled = !canEditNow;
     }
   };
+  const saveLine = (l, r, method, body, btn) => save(l.line, method, body, { box: r.box, btn, done: () => { r.box.replaceChildren(); r.open = false; } });
+
+  const list = wordList(ctx, { save, drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
+  $('allView').before(list.el);
 
   const form = (l, r) => {
     const f = l.fix.row;
     const input = Object.assign(document.createElement('input'), { value: l.text, ariaLabel: `Line ${l.line} text` });
-    const send = (btn) => { const v = input.value.trim(); if (v) save(l, r, 'PUT', { after: joinLine(f.after, v) }, btn); };
+    const send = (btn) => { const v = input.value.trim(); if (v) saveLine(l, r, 'PUT', { after: joinLine(f.after, v) }, btn); };
     const saveBtn = needsEdit(button('Save', () => send(saveBtn), 'primary'));
     const close = () => { r.open = false; r.box.replaceChildren(); drawText(l, r); r.text.querySelector('.fix')?.focus(); };
     input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (canEditNow) send(saveBtn); } else if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     const box = node('div', '', 'edit-form');
     box.append(input, saveBtn, button('Cancel', close));
-    if (f.edit) box.append(needsEdit(button('Undo my edit', () => save(l, r, 'DELETE', null, null))));
+    if (f.edit) box.append(needsEdit(button('Undo my edit', () => saveLine(l, r, 'DELETE', null, null))));
     return { box, input };
   };
 
@@ -162,7 +169,7 @@ export const corrections = (ctx) => {
       return;
     }
     const undoLabel = f.edit ? 'Undo my edit' : 'Put it back';
-    pop.append(needsEdit(button(undoLabel, () => (f.edit ? save(l, r, 'DELETE', null, null) : save(l, r, 'PUT', { revert: true }, null)))), needsEdit(button('Change it', () => {
+    pop.append(needsEdit(button(undoLabel, () => (f.edit ? saveLine(l, r, 'DELETE', null, null) : saveLine(l, r, 'PUT', { revert: true }, null)))), needsEdit(button('Change it', () => {
       const { box, input } = form(l, r);
       r.box.replaceChildren(box); setEditable(); input.focus();
     })));
@@ -172,7 +179,7 @@ export const corrections = (ctx) => {
 
   const draw = (list) => {
     const t0 = performance.now();
-    ctx.player.reset();
+    ctx.player.stop();
     model = list;
     rows.clear();
     const frag = document.createDocumentFragment();
@@ -253,7 +260,9 @@ export const corrections = (ctx) => {
         if (!res.ok) return;
         const text = await res.text();
         if (mine !== seq) return;
-        const open = el.querySelector('.edit-form'); // a refresh must not wipe an open edit
+        canEditNow = file?.canEdit !== false;
+        list.update(file && wordItems(text, file)); // the list keeps an open field by itself
+        const open = $('lines').querySelector('.edit-form'); // a refresh must not wipe an open edit
         if (!open) { draw(buildLines(text, file)); key = next; }
       }
     } finally { el.classList.remove('pending'); }
@@ -278,5 +287,5 @@ export const corrections = (ctx) => {
   };
 
   $('rewrite').addEventListener('click', () => ctx.$('retry').click(), { signal: ctx.signal }); // same handler and confirm as Retry
-  return { el, update, destroy() {} };
+  return { el, update, destroy() { list.destroy(); } };
 };
