@@ -133,16 +133,31 @@ button:disabled, button[aria-disabled="true"] { opacity: .6; cursor: default; }
 .brand img { width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgb(255 214 107 / .6)); }
 /* Profile menu: <details>, so it opens without JavaScript. */
 .profile { position: relative; }
-.profile > summary { display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; list-style: none; cursor: pointer; }
+.profile > summary { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; list-style: none; cursor: pointer; }
 .profile > summary::-webkit-details-marker { display: none; }
-.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: background-color var(--t-fast) var(--ease); }
+.avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: background-color var(--t-fast) var(--ease); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile > summary .avatar { width: var(--touch); height: var(--touch); }
 .profile > summary:hover .avatar { background: var(--surface); }
 .profile[open] > summary .avatar { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
-.menu { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 10; min-width: 15rem; padding: var(--s2); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
-.who { margin: 0 0 var(--s2); padding: var(--s1) var(--s3) var(--s3); border-bottom: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-small); }
+/* The same red in both modes: white on #B3261E is 6.54. */
+.profile .badge { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--r-pill); color: #FFFFFF; background: #B3261E; font-size: var(--fs-xs); font-weight: 700; line-height: 22px; text-align: center; }
+.menu { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 10; width: max-content; min-width: 15rem; max-width: min(22rem, calc(100vw - 2 * var(--s4))); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s2); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.who { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); padding: var(--s1) var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); }
+.who .avatar { width: 52px; height: 52px; }
+.who p { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-small); }
 .who strong { display: block; color: var(--text); font-size: var(--fs-body); }
-.menu a, .menu button { justify-content: flex-start; width: 100%; padding: 0 var(--s3); border: 0; border-radius: var(--r-control); color: var(--text); background: none; font-weight: 400; text-decoration: none; }
-.menu a:hover, .menu button:hover { background: var(--surface-2); }
+.role { display: block; }
+.requests { margin-bottom: var(--s2); padding: 0 var(--s2) var(--s2); border-bottom: 1px solid var(--hairline); }
+.requests h2 { margin: 0 0 var(--s1); font-size: var(--fs-small); color: var(--muted); }
+.request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) 0; }
+.request-who { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-small); color: var(--muted); }
+.request-who strong { color: var(--text); font-size: var(--fs-body); }
+.request-acts { display: flex; gap: var(--s2); }
+.request p { flex: 1 1 100%; margin: 0; font-size: var(--fs-small); }
+.menu > a, .menu > form button { justify-content: flex-start; width: 100%; padding: 0 var(--s3); border: 0; border-radius: var(--r-control); color: var(--text); background: none; font-weight: 400; text-decoration: none; }
+.menu > a:hover, .menu > form button:hover { background: var(--surface-2); }
+.request-acts .deny { padding: 0; width: var(--touch); }
 .backlink { justify-content: flex-start; margin-left: -6px; font-size: var(--fs-small); text-decoration: none; }
 
 /* --- cards --- */
@@ -192,6 +207,7 @@ button:disabled, button[aria-disabled="true"] { opacity: .6; cursor: default; }
 .g-profile { mask-image: url(/icons/glyph-profile.svg); }
 .g-settings { mask-image: url(/icons/glyph-settings.svg); }
 .g-signout { mask-image: url(/icons/glyph-signout.svg); }
+.g-users { mask-image: url(/icons/glyph-users.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
 .g-check { mask-image: url(/icons/glyph-check.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
