@@ -97,7 +97,8 @@ export const details = (ctx) => {
       return;
     }
     const was = state;
-    const join = await pendingJoin(ctx.id(), outbox);
+    // A recording on the server does not need the outbox: storage that fails must not stop the Save.
+    const join = await pendingJoin(ctx.id(), outbox).catch(() => null);
     let waits = false; // a part of the join still uploads
     const confirm = join ? async () => { waits = !(await confirmJoin(join, outbox, ctx.api)); } : () => ctx.api.confirm(ctx.id());
     const { res, saved, start } = await saveDetails({ state: was, payload: payload(), patch: ctx.patch, confirm });
@@ -105,7 +106,7 @@ export const details = (ctx) => {
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
     typed = false;
-    await dropSent(ctx.id(), start, outbox);
+    await dropSent(ctx.id(), start, outbox).catch(() => {});
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
     if (waits) return ctx.toast('Saved. It starts when all files are uploaded.');
