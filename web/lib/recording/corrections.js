@@ -5,6 +5,7 @@ import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSumm
 import { changedRange } from '/lib/changed-words.js';
 import { celebrate } from '/lib/fairy.js';
 import { wordList, wordItems } from '/lib/recording/word-list.js';
+import { postRun } from '/lib/recording/edit-output.js';
 import { html, el as node, button } from '/lib/recording/dom.js';
 
 const MARKUP = `<section id="corrections" class="words" hidden>
@@ -131,8 +132,10 @@ export const corrections = (ctx) => {
 
   const waiting = () => [...before].filter(([line, text]) => unshown.has(line) || shownLines[line - 1] !== text).length;
   const outdated = () => last?.state === 'Done' && (last.outputOutdated === true || unshown.size > 0);
-  const unsaved = () => [...el.querySelectorAll('.edit-form input')].some((i) => i.value !== i.defaultValue && !savingForm?.contains(i));
+  const unsavedLines = () => [...el.querySelectorAll('.edit-form input')].some((i) => i.value !== i.defaultValue && !savingForm?.contains(i));
+  const unsaved = () => unsavedLines() || ctx.text.open(); // the field of the final text counts too
   const canStart = () => !starting && outdated() && waiting() > 0 && !unsaved();
+  const ownVersion = () => last?.outputEdited === true; // then only the button starts an update, after a question
   const OPEN_FIELD = 'Save or cancel your open field first.';
   const changes = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`;
   const bar = () => {
@@ -141,28 +144,34 @@ export const corrections = (ctx) => {
     $('updateBar').hidden = !show;
     $('updateFairy').hidden = !starting;
     $('updateNow').hidden = starting;
-    const text = !show ? '' : starting ? `I am updating the text with your ${changes(startingCount)}.` : `${changes(n)}. I update the text when you are done.`;
+    const text = !show ? '' : starting ? `I am updating the text with your ${changes(startingCount)}.`
+      : ownVersion() ? `${changes(n)}. Your own changes in the text will be replaced when I update it.` : `${changes(n)}. I update the text when you are done.`;
+    if ($('updateError').textContent === OPEN_FIELD && !unsaved()) $('updateError').textContent = '';
     if ($('updateText').textContent !== text) $('updateText').textContent = text; // a poll must not say it again
     if (show) $('correctionNote').hidden = canEditNow; // the bar takes the place of the outdated notice
   };
 
   // keepalive and no abort signal: a start that is on its way survives when the owner leaves.
-  const post = () => fetch(`${ctx.url()}/retry`, { method: 'POST', keepalive: true });
+  const post = (query = '') => fetch(`${ctx.url()}/retry${query}`, { method: 'POST', keepalive: true });
 
-  const start = async () => {
+  const start = async (byOwner = false) => {
     if (!canStart()) {
       if (unsaved()) $('updateError').textContent = OPEN_FIELD;
       return;
     }
+    const own = ownVersion();
+    if (own && !byOwner) return;
     const sent = [...before.keys()];
     starting = true;
     startingCount = waiting();
     $('updateError').textContent = '';
     bar();
-    const ok = await post().then((res) => res.ok, () => false);
+    // null: no start, by the owner's choice or because the update must not ask by itself.
+    const res = await postRun(post, own, byOwner ? confirm : () => false).catch(() => false);
+    const ok = res?.ok === true;
     if (ok) for (const line of sent) { before.delete(line); unshown.delete(line); }
     if (ctx.signal.aborted) return;
-    if (ok) await ctx.poll().catch(() => {});
+    if (ok || res === null) await ctx.poll().catch(() => {});
     else $('updateError').textContent = 'I could not start. Try again.';
     starting = false;
     bar();
@@ -188,13 +197,13 @@ export const corrections = (ctx) => {
       if (!pressed) return;
       pressed = false;
     }
-    start();
+    start(true);
   };
 
   // The owner leaves the recording with words that are not in the text yet. One time only.
   // A save that runs ends first, so the start cannot pass it. A page that closes cannot wait for that.
   const leave = (closing) => {
-    if (starting || last?.state !== 'Done' || unsaved()) return;
+    if (starting || last?.state !== 'Done' || ownVersion() || unsavedLines()) return;
     const send = () => { before.clear(); unshown.clear(); post().catch(() => {}); };
     const save = running;
     running = null;

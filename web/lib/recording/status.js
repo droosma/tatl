@@ -4,6 +4,7 @@ import { typeChoices } from '/lib/recording-form.js';
 import { mountFairy, burst } from '/lib/fairy.js';
 import { startFlight } from '/lib/flight.js';
 import { html } from '/lib/recording/dom.js';
+import { postRun, REPLACE } from '/lib/recording/edit-output.js';
 
 const MARKUP = `<section id="pipeline" class="card status" aria-live="polite">
   <div id="stage" class="stage"><span id="fairyHost" class="fairy-host"></span></div>
@@ -21,7 +22,7 @@ export const status = (ctx) => {
   const fairy = mountFairy($('fairyHost'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const { signal } = ctx;
-  let wasBig = false, chosen = '', flight, retryConfirm, prevState, hopping = false, tugTimer, watchView;
+  let wasBig = false, chosen = '', flight, retryConfirm, ownVersion = false, prevState, hopping = false, tugTimer, watchView;
   const inView = new Set();
   const flash = (node, cls, ms) => { node.classList.add(cls); return ctx.wait(ms).then(() => node.classList.remove(cls)); };
 
@@ -109,6 +110,7 @@ export const status = (ctx) => {
     $('retry').hidden = !vm.showRetry;
     $('retry').textContent = vm.retryLabel;
     retryConfirm = vm.retryConfirm;
+    ownVersion = r.outputEdited === true;
     $('accept').hidden = !vm.showAccept;
     $('reason').hidden = !vm.reason;
     if (vm.reason) {
@@ -130,12 +132,14 @@ export const status = (ctx) => {
     }
   };
 
+  // The run writes the text again: with an own version, or typed text in the field, the owner says yes first.
   const post = async (button, path, failed) => {
     button.disabled = true;
     try {
-      const res = await ctx.fetch(ctx.url() + path, { method: 'POST' });
+      const res = await postRun((query) => ctx.fetch(ctx.url() + path + query, { method: 'POST' }), ownVersion || ctx.text.dirty());
+      if (!res) return;
       ctx.toast(res.ok ? '' : failed);
-      if (res.ok) await ctx.poll();
+      if (res.ok) { ctx.text.discard(); await ctx.poll(); }
     } finally {
       button.disabled = false;
     }
@@ -156,7 +160,18 @@ export const status = (ctx) => {
       $('start').disabled = !chosen;
     }
   }, { signal });
-  $('accept').addEventListener('click', () => post($('accept'), '/accept-transcript', 'Accept failed.'), { signal });
+  $('accept').addEventListener('click', async () => {
+    // This endpoint has no refusal of its own: the question is here.
+    if (ownVersion && !confirm(REPLACE)) return;
+    $('accept').disabled = true;
+    try {
+      const res = await ctx.fetch(ctx.url() + '/accept-transcript', { method: 'POST' });
+      ctx.toast(res.ok ? '' : 'Accept failed.');
+      if (res.ok) await ctx.poll();
+    } finally {
+      $('accept').disabled = false;
+    }
+  }, { signal });
   $('retry').addEventListener('click', () => {
     if (retryConfirm && !confirm(retryConfirm)) return;
     return post($('retry'), '/retry', 'Retry failed.');

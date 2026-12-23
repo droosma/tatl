@@ -283,7 +283,10 @@ function syncUrl() {
 }
 let restoreOpen = new URLSearchParams(location.search).get('open');
 // Escape empties the pane and gives the focus back to its row.
-$('paneOpen').addEventListener('click', (e) => { if (isPlainClick(e) && !mayLeave()) e.preventDefault(); });
+$('paneOpen').addEventListener('click', (e) => {
+  if (!isPlainClick(e) || !view?.dirty()) return;
+  if (!mayLeave()) e.preventDefault(); else closeWork(); // unmounted: the page does not ask a second time
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !pane.id || selected.size || e.target.closest?.('input, textarea, select')) return;
   if (!mayLeave()) return;

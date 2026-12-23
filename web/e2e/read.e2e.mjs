@@ -1,6 +1,7 @@
 // Run: node web/e2e/read.e2e.mjs. The read view of a finished recording: text, people, tags, downloads, details and the phone bar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser, sleep } from './harness.mjs';
 
 const NAMED = [
@@ -13,7 +14,22 @@ const OUTPUT = `<p>The team is on track for the January release.</p><h2>Decision
 const REC = {
   id: 'r1', state: 'Done', title: 'Weekly sync', recordedAt: '2026-12-17T09:00:00Z', uploadedAt: '2026-12-17T09:00:00Z', attendees: ['Mara', 'Bram'], tags: ['planning'],
   locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, typeId: 't1', namedTranscript: true, speakersDone: true, outputHtml: 'none',
-  artifacts: { raw: true, corrected: true, output: true },
+  artifacts: { raw: true, corrected: true, output: true }, outputVersion: 'v1',
+};
+const SOURCE = '# Weekly sync\n\nThe team is on track.\n\n- Owner unclear: the export\n';
+const OWN = 'My own words.';
+const REPLACE = 'Your own changes in the text will be replaced. Continue?';
+const SIZES = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
+/** Answers every dialog with the present value of `say` and keeps what was asked. */
+const dialogs = (page, say = { yes: true }) => {
+  const asked = [];
+  page.on('dialog', (d) => { asked.push(d.type() === 'beforeunload' ? 'leave' : d.message()); return say.yes ? d.accept() : d.dismiss(); });
+  return { asked, say };
+};
+const field = (page) => page.getByRole('textbox', { name: 'Text in Markdown' });
+const startEdit = async (page) => {
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await field(page).waitFor();
 };
 
 async function open(viewport, over = {}, { path = '/recording.html?id=r1', seen = {} } = {}) {
@@ -28,18 +44,35 @@ async function open(viewport, over = {}, { path = '/recording.html?id=r1', seen 
     HTMLMediaElement.prototype.pause = function pause() { window.__audio.push('pause'); };
   });
   const rec = { ...REC, ...over };
-  seen.patches = []; seen.posts = [];
+  seen.patches = []; seen.posts = []; seen.puts = []; seen.deletes = 0;
+  let mine = rec.outputEdited ? OWN : null;
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] }));
   await page.route('**/api/recordings/r1', (route) => {
     if (route.request().method() === 'PATCH') { const body = route.request().postDataJSON(); seen.patches.push(body); Object.assign(rec, body); return route.fulfill({ json: rec }); }
     return route.fulfill({ json: rec });
   });
-  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: OUTPUT, contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: mine === null ? OUTPUT : `<p>${mine}</p>`, contentType: 'text/html' }));
   await page.route('**/api/recordings/r1/artifacts/**', (route) => route.fulfill({ body: route.request().url().includes('named') ? NAMED : 'text', contentType: 'text/plain' }));
+  // The owner's version, as the host keeps it.
+  await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: mine ?? SOURCE, contentType: 'text/markdown' }));
+  await page.route('**/api/recordings/r1/output', (route) => {
+    const body = route.request().postDataJSON();
+    seen.puts.push(body);
+    if (body.baseVersion !== rec.outputVersion) return route.fulfill({ status: 409, body: '' });
+    mine = body.text;
+    Object.assign(rec, { outputEdited: true, outputVersion: `v${seen.puts.length + 1}` });
+    return route.fulfill({ status: 204, body: '' });
+  });
+  await page.route('**/api/recordings/r1/output/edit', (route) => {
+    seen.deletes += 1;
+    mine = null;
+    Object.assign(rec, { outputEdited: false, outputVersion: 'v1' });
+    return route.fulfill({ status: 204, body: '' });
+  });
   await page.route('**/api/recordings/r1/corrections', (route) => route.fulfill({ json: { changes: [{ line: 2, before: 'exsport', after: 'export' }], doubts: [], canEdit: true } }));
   await page.route('**/api/recordings/r1/clips', (route) => route.fulfill({ status: 200, body: '' }));
   await page.route('**/api/recordings/r1/clips/**', (route) => route.fulfill({ status: 200, body: 'x', contentType: 'audio/wav' }));
-  await page.route(/\/api\/recordings\/r1\/(retry|output-html|speakers\/reopen|speakers\/start)$/, (route) => { seen.posts.push(new URL(route.request().url()).pathname.split('/').slice(4).join('/')); return route.fulfill({ status: 202, body: '' }); });
+  await page.route(/\/api\/recordings\/r1\/(retry|output-html|speakers\/reopen|speakers\/start)(\?.*)?$/, (route) => { const url = new URL(route.request().url()); seen.posts.push(url.pathname.split('/').slice(4).join('/') + url.search); return route.fulfill({ status: 202, body: '' }); });
   await page.routeWebSocket('**/api/live', (ws) => ws.close()); // no socket: the view polls every 5 s
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }] }));
   await page.goto(`${base}${path}`);
@@ -204,6 +237,143 @@ test('in the work area Processed goes on and a saved title changes the row', asy
   await context.close();
 });
 
+for (const size of SIZES) {
+  test(`at ${size.width} px Edit, Save and Cancel work and the saved text shows at once`, async () => {
+    const { context, page, errors, seen } = await open(size);
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    assert.equal(await field(page).inputValue(), SOURCE);
+    assert.equal(await page.locator('#outputText').isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 2);
+    assert.ok(parseFloat(await field(page).evaluate((e) => getComputedStyle(e).fontSize)) >= 16);
+    const height = (await field(page).boundingBox()).height;
+    await field(page).fill(SOURCE + 'line\n'.repeat(40));
+    assert.ok((await field(page).boundingBox()).height > height + 300, 'the field grows with its text');
+    assert.equal(await field(page).evaluate((e) => e.scrollHeight <= e.clientHeight + 1), true, 'no scroll inside the field');
+    assert.equal(await noScroll(page), true);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await page.locator('#outputText h2').waitFor();
+    assert.deepEqual(seen.puts, []);
+
+    await startEdit(page);
+    await field(page).fill('Bram owns the export.');
+    await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+    await page.locator('#outputText', { hasText: 'Bram owns the export.' }).waitFor();
+    await page.getByText('Edited by you').waitFor();
+    assert.equal(await field(page).isVisible(), false);
+    assert.deepEqual(seen.puts, [{ text: 'Bram owns the export.', baseVersion: 'v1' }]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test(`at ${size.width} px leaving or going back with unsaved text asks first`, async () => {
+    const { context, page } = await open(size);
+    await page.goto(`${base}/`);
+    await page.goto(`${base}/recording.html?id=r1`);
+    const d = dialogs(page, { yes: false });
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    await field(page).press('End');
+    await page.keyboard.type(' more');
+    await page.getByRole('link', { name: 'Recordings' }).click();
+    await sleep(300);
+    await page.evaluate(() => history.back());
+    await sleep(300);
+    assert.deepEqual(d.asked, ['leave', 'leave']);
+    assert.match(page.url(), /recording\.html/);
+    assert.match(await field(page).inputValue(), / more/);
+    d.say.yes = true;
+    await page.getByRole('link', { name: 'Recordings' }).click();
+    await page.waitForURL(`${base}/`);
+    await context.close();
+  });
+}
+
+test('in the work area closing a recording with unsaved text asks first', async () => {
+  const { context, page } = await open(SIZES[0], {}, { path: '/?open=r1' });
+  const d = dialogs(page, { yes: false });
+  await page.locator('#outputText h2').waitFor();
+  await startEdit(page);
+  await field(page).fill('half typed');
+  await page.locator('#paneTitle').focus();
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  assert.equal(d.asked.length, 1);
+  assert.equal(await field(page).inputValue(), 'half typed');
+  await context.close();
+});
+
+test('a text that changed meanwhile keeps the field and says so', async () => {
+  const { context, page, rec } = await open(SIZES[0]);
+  await page.locator('#outputText h2').waitFor();
+  await startEdit(page);
+  await field(page).fill('My change');
+  rec.outputVersion = 'v9';
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await page.getByText('The text changed meanwhile. Copy your text, then reload.').waitFor();
+  assert.equal(await field(page).inputValue(), 'My change');
+  await context.close();
+});
+
+test('Back to Tatl’s version asks first', async () => {
+  const { context, page, seen } = await open(SIZES[1], { outputEdited: true });
+  const d = dialogs(page, { yes: false });
+  await page.locator('#outputText', { hasText: OWN }).waitFor();
+  const back = page.getByRole('button', { name: 'Back to Tatl’s version' });
+  await back.click();
+  await sleep(200);
+  assert.deepEqual([d.asked, seen.deletes], [[REPLACE], 0]);
+  d.say.yes = true;
+  await back.click();
+  await page.locator('#outputText h2').waitFor();
+  await back.waitFor({ state: 'hidden' });
+  assert.equal(seen.deletes, 1);
+  await context.close();
+});
+
+test('every action that writes the text again asks first with an own version', async () => {
+  const actions = [['Write it again', 'retry'], ['Write output again', 'retry'], ['Change who is who', 'speakers/reopen']];
+  for (const [name, path] of actions) {
+    const { context, page, seen } = await open(SIZES[0], { outputEdited: true, outputOutdated: true });
+    const d = dialogs(page, { yes: false });
+    const button = page.getByRole('button', { name, exact: true });
+    await button.click();
+    await sleep(300);
+    assert.deepEqual([d.asked, seen.posts], [[REPLACE], []], name);
+    d.say.yes = true;
+    await button.click();
+    await sleep(300);
+    assert.deepEqual(seen.posts, [`${path}?replaceEdits=true`], name);
+    await context.close();
+  }
+});
+
+test('axe finds nothing in the field and the edited text, in light and dark mode', async () => {
+  for (const size of SIZES) {
+    for (const colorScheme of ['light', 'dark']) {
+      const { context, page } = await open({ ...size, colorScheme }, { outputEdited: true });
+      await page.locator('#outputText', { hasText: OWN }).waitFor();
+      const check = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#panel-said').include('.read-actions').analyze()).violations.map((v) => v.id), [], `${size.width} ${colorScheme}`);
+      await check();
+      await startEdit(page);
+      await check();
+      await context.close();
+    }
+  }
+});
+
+test('on a phone Copy, Edit and Processed stay on one line', async () => {
+  for (const width of [390, 360]) {
+    const { context, page } = await open({ width, height: 800 });
+    await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+    const boxes = await page.locator('.read-actions button').evaluateAll((list) => list.map((b) => { const r = b.getBoundingClientRect(); return { top: Math.round(r.top), right: r.right, fits: b.scrollWidth <= b.clientWidth }; }));
+    assert.equal(boxes.length, 3);
+    assert.equal(new Set(boxes.map((b) => b.top)).size, 1);
+    assert.ok(boxes.every((b) => b.fits && b.right <= width), JSON.stringify(boxes));
+    await context.close();
+  }
+});
+
 // E2E_SHOTS=<dir> saves the proof images with invented data.
 test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   const dir = process.env.E2E_SHOTS;
@@ -220,4 +390,16 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   await shot({ width: 1440, height: 900, colorScheme: 'dark' }, 'read-1440-dark');
   await shot({ width: 1440, height: 900 }, 'read-details-1440', 'Details');
   await shot({ width: 390, height: 844 }, 'read-390');
+  for (const size of SIZES) {
+    const { context, page } = await open(size);
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    await page.screenshot({ path: `${dir}/field-${size.width}.png` });
+    await field(page).fill('Bram owns the export, ready by Thursday.');
+    await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+    await page.getByText('Edited by you').waitFor();
+    await sleep(600);
+    await page.screenshot({ path: `${dir}/edited-${size.width}.png` });
+    await context.close();
+  }
 });

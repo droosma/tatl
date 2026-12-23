@@ -66,8 +66,10 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     changePeople: () => { sections.read.showDetails(); sections.details.focusAttendees(); },
     poll: () => poll(),
     apply: (r, o) => apply(r, o),
-    deleted: (title) => { if (!unmounted) onDeleted({ title }); },
+    deleted: (title) => { sections.read.text.discard(); if (!unmounted) onDeleted({ title }); },
   };
+  // The field of the final text, for the parts that start a run.
+  ctx.text = { open: () => sections.read.text.open(), dirty: () => sections.read.text.dirty(), discard: () => sections.read.text.discard() };
   ctx.player = playback(ctx);
   const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed }) };
   const order = ['status', 'questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read'];
