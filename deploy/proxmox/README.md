@@ -45,8 +45,9 @@ guided install. Prefix a line with `var_ctid=9201` to name the container, or wit
    the app trusts forwarded headers only from it.
 2. A GitHub OAuth app. Callback URL: `https://<host>/signin-github`. Keep the client id and the
    client secret (`TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET`).
-3. Your own GitHub numeric id for the allow-list (`TATL_ALLOWED_USERS=github:<numeric id>`). Find
-   the numeric id at `https://api.github.com/users/<name>`. Empty: nobody can log in.
+3. Your own GitHub numeric id, for the first admin (`TATL_ALLOWED_USERS=github:<numeric id>`). Find
+   the numeric id at `https://api.github.com/users/<name>`. Empty: nobody can log in. You add other
+   people in the app after the install.
 
 A Claude token is not needed for the install. Save it in Settings after the install. Create one on a
 machine where you are logged in to Claude with `claude setup-token`; it is valid for **1 year**, so
@@ -155,7 +156,7 @@ Without a terminal the script needs `--yes` and the required variables, else it 
 | `TATL_NGINX_IP` | nginx IPv4 address (the only source the firewall lets in). Required |
 | `TATL_PORT` | App port. Default `8080` |
 | `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. The callback URL is shown first: `https://<host name>/signin-github`. Empty client id: no GitHub login |
-| `TATL_ALLOWED_USERS` | Allow-list of immutable ids, `github:<numeric id>`, comma-separated. Find the numeric id at `https://api.github.com/users/<name>`. It only fills the empty user table at the first start (the first entry becomes admin); later changes have no effect. Empty: nobody can log in |
+| `TATL_ALLOWED_USERS` | Immutable ids for the empty user table, `github:<numeric id>`, comma-separated: the first entry becomes admin. Find the numeric id at `https://api.github.com/users/<name>`. Once the table has a user, the value has no effect. Empty: nobody can log in |
 | `var_backup` | Create a daily vzdump backup job? Default no. On yes, the storage comes from a numbered list of the backup storages, without a default |
 
 Telemetry is not a question. `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) still sets the endpoint, for example
@@ -248,6 +249,12 @@ wrong id is told it does not exist, so neither is reported as a container that h
    broken: `pct rollback <ctid> <snap> && pct start <ctid>` (a rollback leaves the container stopped and removes
    everything recorded after the snapshot).
 
+An update from a release that reads the allow-list at every start keeps every person: the first start of the new
+release copies `Auth:AllowedUsers` into the user table. The first entry becomes admin, so check the order before the
+update with `pct exec <ctid> -- grep Auth__AllowedUsers /etc/tatl/tatl.env`. After the update, manage people in the
+app; the setting has no effect. A return to such an older release reads the setting again, so changes made in the
+app do not count there.
+
 The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
@@ -279,8 +286,10 @@ The checksum and the version checks run before this check and are never skipped.
 Run the installer again in the container with the changed values. Values you do not give stay as they are.
 
 ```bash
-pct exec <ctid> -- env TATL_ALLOWED_USERS=github:12345678 bash /usr/local/lib/tatl/tatl-install.sh
+pct exec <ctid> -- env TATL_NGINX_IP=192.168.1.11 bash /usr/local/lib/tatl/tatl-install.sh
 ```
+
+People are not part of the config: add them in the app (see After the install).
 
 ## Telemetry (OTLP)
 
@@ -406,6 +415,8 @@ Check from outside: `https://<host>/health` returns 200.
 2. In Settings, save the Speech key and the Claude token.
 3. Install the PWA on the phone (browser menu, "Install app").
 4. Do the smoke check of #36 (share a recording, check the upload resumes, check the recording reaches `Done`).
+5. To add a person, open Users in the profile menu and enter their GitHub user name. A person who signs in without
+   access can press "Ask for access"; you answer in the profile menu. No restart is needed.
 
 ## The dev host
 

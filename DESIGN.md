@@ -309,15 +309,40 @@ How Tatl reads the vault is open:
 
 ### Login
 
-Proposed: GitHub OAuth login, as in Squirrel (Squirrel DESIGN.md D26, D35):
-the app does OAuth itself, a persistent cookie session, and authorization on the immutable GitHub numeric id (`github:<id>`), never on the user name.
-Start with an allow-list, as Squirrel does.
+**Decided (Squirrel pattern, D26 and D35).** GitHub OAuth login: the app does OAuth itself, a persistent cookie session, and authorization on the immutable GitHub numeric id (`github:<id>`), never on the user name.
+
+**Decided (owner, 2026-12-23, #567).** Tatl keeps the list of people who may enter:
+
+1. The list is in the database. On an existing server the first start copies the setting `Auth:AllowedUsers`; the first entry becomes admin, the others user. After that the setting has no effect.
+2. There is always at least one admin who can sign in. The server enforces it.
+3. Remove blocks the person at once and keeps the data; the person stays in the list, greyed out, and can be let in again. Clear data deletes recordings, settings and saved keys after a question; then the person leaves the list.
+4. An admin never sees the recordings of another user.
+5. Ask for access: one request for each person. "Do not add" is remembered: the same person gives no new badge. An admin can still add that person by user name.
+6. The picture comes from GitHub through the server, so that a browser never contacts GitHub for it.
+
+The table `users` has one row per `(provider, user_id)`: the GitHub login name and display name (for display only), the role (`User` or `Admin`), the status (`Active`, `Blocked`, `Requested` or `Declined`) and the creation time. Only `Active` may enter.
+
+Policies (`TatlAuth.cs`): `Allowed` needs an active user, `Admin` an active admin, `SignedIn` only a login cookie. Without a login the answer is 401, with a login that does not pass it is 403.
+
+| Endpoint | Policy | Does |
+|---|---|---|
+| `GET /api/me` | `Allowed` | The caller's identity and role |
+| `GET /api/users` | `Admin` | The people (active or blocked) |
+| `POST /api/users` | `Admin` | Adds a person by GitHub user name |
+| `PATCH /api/users/{provider}/{userId}` | `Admin` | Changes the role or the status |
+| `DELETE /api/users/{provider}/{userId}/data` | `Admin` | Clears a blocked person |
+| `GET`, `POST /api/access-request` | `SignedIn` | The caller's own request (5 calls a minute) |
+| `GET /api/access-requests` | `Admin` | The open requests |
+| `POST /api/access-requests/{provider}/{userId}` | `Admin` | `{"add": true}` adds the person, `false` declines |
+| `GET /api/avatars/github/{userId}` | `Allowed` | The GitHub picture |
+
 Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills an empty table (first entry admin). The host reads the users again every 5 seconds. A database that cannot be read lets nobody in.
 Built (#570): an admin manages the people (users with the status active or blocked) through `/api/users` (`TatlUsers.cs`).
 `POST {login}` finds the numeric id at GitHub (one call without a token, accounts of the type User only) and adds the person as user; a blocked, requested or declined row becomes active. 201, 200 for a row that exists, 404 `not-found`, 503 `github-unavailable`.
 `PATCH /api/users/{provider}/{userId}` takes `{role: "user"|"admin"}` or `{status: "active"|"blocked"}`; the last active admin gives 409 `last-admin`. A change applies before the answer.
 Built (#571): `DELETE /api/users/{provider}/{userId}/data` (`UserDataCleaner.cs`) deletes all data of a blocked person, else 409 `not-blocked`. Order: unfinished uploads, recordings one by one (rows, then folder), all other rows of the tenant, the tenant folder, and the user row last. A clear that stops can run again. A new table with `provider` and `user_id` must be added to `PostgresUserData`; a test fails otherwise. No copy to download and no scheduled clean-up.
 Built (#573): `GET /api/avatars/github/{userId}` serves the GitHub picture from Tatl's own address (`TatlAvatars`), so the browser does not contact GitHub. A person with access gets their own picture; an admin also gets those of active and blocked users and of open access requests; every other case and every GitHub failure is 404. The host keeps at most 200 pictures in memory for 24 hours, and a failure for 10 minutes.
+Built (#572): a person without access asks for it with `POST /api/access-request`. The host takes the identity and the names from the login cookie, never from the request body. At most 50 requests are open (`503 too-many`). A declined person gets the same answer as one who waits (`asked`).
 Built (#576): the no access view has "Ask for access" (`startAccessRequest` in `web/lib/gate.js`). GET `/api/access-request` gives `blocked` for a blocked person (it gave `none` in #572), so that the view shows no button.
 Built (#574): the Users page of an admin (`web/users.html`, `web/lib/users-page.js`). It has one row per person, removed people below the others, and a question before Clear data. A person who is not an admin goes to the home page. The profile menu links to it for an admin.
 Built (#575): the profile menu (`web/lib/profile-menu.js`) shows the GitHub picture, and for an admin a badge with the number of open access requests and the buttons Add and Do not add. It reads `/api/me`, and for an admin `/api/access-requests`, when the page opens, when the menu opens and when the window gets the focus, at most once a minute. A read that fails shows no badge and no error.
