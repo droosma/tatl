@@ -78,6 +78,7 @@ export const corrections = (ctx) => {
   let running = null; // a promise while a save that changes words runs
   let savingForm = null; // its text is on its way, so it is not unsaved
   let owed = false; // the last possible error is handled, and the start waits for an open field
+  let pressed = false; // the button waits for a save to end
 
   // While a request runs, the other buttons say that they wait. aria-disabled, so the focus can stay on them.
   const setEditable = () => {
@@ -179,6 +180,17 @@ export const corrections = (ctx) => {
   });
   closed.observe(el, { childList: true, subtree: true });
 
+  // The button does not pass a save that runs either: it starts when that save has ended, unless a leave sent the start.
+  const press = async () => {
+    if (running) {
+      pressed = true;
+      await running;
+      if (!pressed) return;
+      pressed = false;
+    }
+    start();
+  };
+
   // The owner leaves the recording with words that are not in the text yet. One time only.
   // A save that runs ends first, so the start cannot pass it. A page that closes cannot wait for that.
   const leave = (closing) => {
@@ -186,11 +198,12 @@ export const corrections = (ctx) => {
     const send = () => { before.clear(); unshown.clear(); post().catch(() => {}); };
     const save = running;
     running = null;
+    pressed = false;
     if (save && !closing) save.then(() => { if (outdated() && waiting() > 0) send(); });
     else if (save || (outdated() && waiting() > 0)) send();
   };
   addEventListener('pagehide', () => leave(true), { signal: ctx.signal });
-  $('updateNow').addEventListener('click', start, { signal: ctx.signal });
+  $('updateNow').addEventListener('click', press, { signal: ctx.signal });
 
   // One request for both views. done() runs before the refresh, so the field is closed when the new data comes.
   const save = async (line, method, body, { box, btn, done }) => {
