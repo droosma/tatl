@@ -154,7 +154,8 @@ public class FinalizeStepTests
     {
         Assert.Contains("An answer also replaces the matching warning in the text", FinalizeStep.IntegratePrompt);
         Assert.Contains("An open question keeps its warning.", FinalizeStep.IntegratePrompt);
-        Assert.Equal(2, FinalizeStep.PromptVersion);
+        Assert.Contains("When an answer settles a point, also remove an action that only had to find out or confirm that point, and the question about that action.", FinalizeStep.IntegratePrompt);
+        Assert.Equal(3, FinalizeStep.PromptVersion);
     }
 
     [Fact]

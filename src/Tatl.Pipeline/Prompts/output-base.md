@@ -59,6 +59,7 @@ Ask every question that meets the rule below, and no other. Include a question o
 - When the transcript suggests a person or a group, the question names it, for example "Do Sroor and the testers own this action?", with the yes and no words as `Options`. Say which action, so that the question stands alone.
 - When the transcript suggests more than one candidate, the `Options` are their names.
 - Several items with the same doubt can share one question.
+- Finding out who owns an action, or confirming an owner, deadline or decision, is not an action of its own. Do not list it as a separate action and do not ask who does it: the warning at the item itself and its question already cover it. List it only when a named person promised to do it.
 - Do not ask again about a point in the owner-confirmed answers, also not when the answer there is "unknown".
 
 Apart from these items, do not ask about:

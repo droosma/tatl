@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tatl.Core;
@@ -199,13 +200,19 @@ public sealed class LiveClaudeTests
         await new FinalizeStep(connection, claude, options, settings).Run(ctx);
 
         var output = Encoding.UTF8.GetString(store.Files[FinalizeStep.OutputArtifact]);
-        var action = output.Split('\n').Where(l => l.StartsWith('|') && l.Contains("regressietest", StringComparison.OrdinalIgnoreCase)).ToList();
-        Assert.True(action.Count > 0, output);
-        if (items.Count == 0) Assert.Contains(action, l => l.Contains('⚠'));
+        // Columns of the Action Items table of type-meeting.md: "", #, Action, Status, Owner, Deadline, Priority, "".
+        var actions = output.Split('\n').SkipWhile(l => !(l.StartsWith("## ") && l.Contains("Act", StringComparison.OrdinalIgnoreCase)))
+            .Skip(1).TakeWhile(l => !l.StartsWith("## "))
+            .Where(l => l.StartsWith('|')).Skip(2).Select(l => l.Split('|')).ToList();
+        var owners = actions.Where(c => c[2].Contains("regressietest", StringComparison.OrdinalIgnoreCase)).Select(c => c[4]).ToList();
+        Assert.True(owners.Count > 0, output);
+        if (items.Count == 0) Assert.Contains(owners, o => o.Contains('⚠'));
         else
         {
-            Assert.Contains(action, l => l.Contains("Sroor"));
-            Assert.DoesNotContain(action, l => l.Contains('⚠'));
+            Assert.Contains(owners, o => o.Contains("Sroor"));
+            Assert.DoesNotContain(owners, o => o.Contains('⚠'));
+            // No row about finding out or confirming the owner is left.
+            Assert.False(actions.Any(c => Regex.IsMatch(c[2], "bevestig|nagaan|uitzoek|confirm", RegexOptions.IgnoreCase)), output);
         }
     }
 

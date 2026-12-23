@@ -16,8 +16,8 @@ public sealed class OutputStep(IClaudeConnectionStore connections, ClaudeCall cl
     public const string LegacyDraftArtifact = "summary.draft.md";
     public const string TypeArtifact = "type.md";
     public const string StateArtifact = "output.state.json";
-    // 3: unclear items need a question (#558).
-    public const int PromptVersion = 3;
+    // 3: unclear items need a question (#558). 4: confirming an owner is not an action (#609).
+    public const int PromptVersion = 4;
     public const string LedgerRequest = "Extract the fact ledger from the transcript chunk on stdin. Follow the system prompt.";
     public const string DraftRequest = "Write the meeting summary from the fact ledgers on stdin. Follow the system prompt.";
     public const string AuditRequest = "Audit the draft summary on stdin against the fact ledgers. Follow the system prompt.";
