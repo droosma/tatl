@@ -150,7 +150,7 @@ test('sign out from the recording page leaves no title on the list page', async 
   await page.locator('details.profile > summary').click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.waitForURL(base + '/');
-  await page.locator('#user a', { hasText: 'Sign in' }).waitFor();
+  await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
   assert.deepEqual(await page.evaluate(() => [sessionStorage.getItem('tatl.list'), sessionStorage.getItem('tatl.peek'), document.querySelectorAll('a.row').length]), [null, null, 0]);
   await context.close();
 });

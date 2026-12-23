@@ -35,7 +35,6 @@ for (const [width, height] of [[1920, 1080], [1440, 900], [1024, 768]]) {
     assert.equal(lines.length, data.length);
     assert.ok(lines.every((l) => Math.abs(l.left) < 0.5 && l.gap > -0.5), `title and date line: ${JSON.stringify(lines.slice(0, 4))}`);
     // #539: the work area and the list reach the bottom of the window, and the page does not scroll.
-    await page.locator('#user').waitFor({ state: 'hidden' });
     for (const sel of ['#pane', '.home-list']) {
       const box = await page.locator(sel).boundingBox();
       const below = height - (box.y + box.height);
