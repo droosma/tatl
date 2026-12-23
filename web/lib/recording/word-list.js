@@ -1,4 +1,5 @@
-// The numbered lists of the Word for word tab: what Tatl was not sure about, and what Tatl corrected.
+// The numbered lists of the Word for word tab: what Tatl was not sure about, and what Tatl corrected. The whole transcript
+// (corrections.js) builds its marks and buttons with the same code.
 // corrections.js does the requests; this file builds the rows. Every text from the transcript, a model or the owner goes in with textContent.
 import { splitLine } from '/lib/status.js';
 import { changedRange } from '/lib/changed-words.js';
@@ -152,6 +153,28 @@ export const wordItems = (transcript, file) => {
   return { unsure: order(unsure), corrected: order(corrected) };
 };
 
+/** The other places of the heard words after the marked one. They are marked too: the green box replaces them all. */
+export const moreHeard = (item) => (item.heard ? findAll(item.post, item.doubt) : []);
+
+const wrap = (tag, cls, kids) => {
+  const e = node(tag, '', cls);
+  e.append(...kids);
+  return e;
+};
+
+/** The marks of an item: the old words crossed out, the new ones in a green box, or the heard words. */
+export const marks = (item, now = item.now && [item.now], heard = item.heard && [item.heard]) => [
+  ...(item.old ? [node('del', item.old, 'wl-old'), ' '] : []),
+  ...(now ? [wrap('ins', 'wl-now', now)] : []),
+  ...(heard ? [wrap('mark', 'wl-heard', heard)] : []),
+];
+
+/** The text of the dashed green box: the words that a press on it can use, else "?". */
+export const suggestion = (item) => (item.likely && item.heard ? item.likely : '?');
+
+/** What to say for heard words that the sentence does not have. */
+export const unfound = (item) => node('span', `I heard “${item.doubt}”${item.likely ? `, likely “${item.likely}”` : ''}.`, 'meta');
+
 const MARKUP = `<div class="wl" hidden>
   <div class="wl-filters" role="group" aria-label="Show">
     <button type="button" data-filter="unsure" aria-pressed="true">Not sure <span class="wl-n">0</span></button>
@@ -202,15 +225,16 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     return [...list.slice(at + 1), ...list.slice(0, at + 1)].find((i) => i.state === 'open' && i.line != null && keyOf(i) !== key);
   };
 
-  const send = (item, method, body, btn) => {
+  // `li` is a row of a list, or the box under a line of the whole transcript.
+  const send = (li, item, method, body, btn) => {
     const key = keyOf(item);
-    const li = rows.get(key);
     return save(item.line, method, body, {
       box: li.querySelector('.wl-msg'), btn,
       done: () => {
         delete li.dataset.editing;
         delete li.dataset.sig; // build again with the new answer
         answered = key;
+        li.answered?.();
         const next = method === 'DELETE' ? null : nextOpen(key);
         active = next ? keyOf(next) : key;
       },
@@ -232,13 +256,13 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       const v = input.value.trim();
       if (!v) return;
       // Another answer can change the line while the field is open. Say so before the old text replaces it.
-      const latest = all().find((i) => keyOf(i) === key)?.text ?? known;
+      const latest = [...items.unsure, ...items.corrected].find((i) => i.line === item.line && i.doubt === item.doubt)?.text ?? known;
       if (latest !== known) {
         known = latest;
         li.querySelector('.wl-msg').replaceChildren(Object.assign(node('span', `The line changed to “${latest}”. Press Save again to replace it.`, 'edit-msg err'), { role: 'alert' }));
         return;
       }
-      send(item, 'PUT', item.doubt == null ? rewrite(item, v) : { after: item.label + v, checked: [item.doubt] }, saveBtn);
+      send(li, item, 'PUT', item.doubt == null ? rewrite(item, v) : { after: item.label + v, checked: [item.doubt] }, saveBtn);
     };
     const saveBtn = needsEdit(button('Save', submit, 'primary'));
     // Only the field answers the row while it is open: another button would replace the line with the text from before.
@@ -268,51 +292,48 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     p.append(item.pre);
     if (item.old && item.pre && !/\s$/.test(item.pre)) p.append(' '); // words removed at the end of the sentence
     const asks = filter === 'unsure' && item.state === 'open';
-    if (item.old) p.append(node('del', item.old, 'wl-old'), ' ');
-    if (item.now) p.append(node('ins', item.now, 'wl-now'));
-    if (item.heard) p.append(node('mark', item.heard, 'wl-heard'));
+    p.append(...marks(item));
     p.append(asks && item.heard ? ' ' : '');
     if (asks) {
       const usable = item.likely && item.heard;
-      const likely = needsEdit(button(usable ? item.likely : '?', () => (usable ? use(item, likely) : openField(li, item, likely)), 'wl-likely'));
+      const likely = needsEdit(button(suggestion(item), () => (usable ? use(li, item, likely) : openField(li, item, likely)), 'wl-likely'));
       likely.setAttribute('aria-label', usable ? `Use “${item.likely}”` : 'Type the words');
       if (!item.heard) p.append(' ');
       p.append(likely);
     }
-    // Every other place of the heard words is marked too: the green box replaces them all.
     let from = 0;
-    for (const m of item.heard ? findAll(item.post, item.doubt) : []) {
+    for (const m of moreHeard(item)) {
       p.append(item.post.slice(from, m.start), node('mark', item.post.slice(m.start, m.end), 'wl-heard'));
       from = m.end;
     }
     p.append(item.post.slice(from));
-    if (asks && !item.heard) p.append(' ', node('span', `I heard “${item.doubt}”${item.likely ? `, likely “${item.likely}”` : ''}.`, 'meta'));
+    if (asks && !item.heard) p.append(' ', unfound(item));
     return p;
   };
 
   // New words for a correction. On a line with a possible error, the empty list says that they answer none of them.
   const rewrite = (item, text) => ({ after: item.label + text, ...(item.checks ? { checked: [] } : {}) });
 
-  const use = (item, btn) => send(item, 'PUT', { after: item.label + replaceHeard(item.text, item.doubt, item.likely), checked: [item.doubt] }, btn);
+  const use = (li, item, btn) => send(li, item, 'PUT', { after: item.label + replaceHeard(item.text, item.doubt, item.likely), checked: [item.doubt] }, btn);
 
   const actions = (li, item) => {
     const box = node('div', '', 'wl-actions');
     if (item.state !== 'open') {
       // Undo removes every answer of the line, so the button says so when there is more than this one.
-      const undo = needsEdit(button(answersOn(item.line) > 1 ? 'Undo all in this sentence' : 'Undo', () => send(item, 'DELETE', null, undo), 'wl-undo'));
+      const undo = needsEdit(button(answersOn(item.line) > 1 ? 'Undo all in this sentence' : 'Undo', () => send(li, item, 'DELETE', null, undo), 'wl-undo'));
       box.append(node('span', DONE[item.state], 'wl-done'), undo);
       return box;
     }
     const type = (label) => action('edit', label, '', (b) => openField(li, item, b));
-    if (filter === 'corrected') {
+    if (item.doubt == null) {
       // With an answer to a possible error on the line, only the corrected words go back.
       const back = item.restore === undefined ? { revert: true } : { after: item.label + item.restore, checked: [], putBack: true };
       // restore null: a revert would also remove the other new words of the line, so only Change it is offered.
-      if (item.restore !== null) box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', back, b)));
+      if (item.restore !== null) box.append(action('undo', 'Put it back', '', (b) => send(li, item, 'PUT', back, b)));
       box.append(type('Change it'));
     } else {
-      if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(item, b)));
-      box.append(action('keep', 'Keep', '', (b) => send(item, 'PUT', { checked: [item.doubt] }, b)), type('Type'));
+      if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(li, item, b)));
+      box.append(action('keep', 'Keep', '', (b) => send(li, item, 'PUT', { checked: [item.doubt] }, b)), type('Type'));
     }
     return box;
   };
@@ -404,6 +425,13 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       el.hidden = !next;
       filtered(next ? filter : 'all');
       if (next) render();
+    },
+    // The buttons of one item, for the box under its line. `doubt` is '' for a correction.
+    panel(box, line, doubt, answered) {
+      const item = [...items.unsure, ...items.corrected].find((i) => i.line === line && (i.doubt ?? '') === doubt);
+      if (!item) return;
+      box.answered = answered;
+      box.append(node('div', '', 'wl-msg'), actions(box, item));
     },
     destroy() {},
   };

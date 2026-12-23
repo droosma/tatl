@@ -172,6 +172,49 @@ for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   });
 }
 
+const marksOf = (rows) => rows.evaluateAll((els) => els.map((e) => [e.querySelector('.wl-num, .wnum').textContent, ...['del', 'ins', '.wl-heard', '.wl-likely'].map((s) => e.querySelector(s)?.textContent ?? '')].join('|')).sort());
+
+for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  test(`${name}: the whole transcript has the marks, numbers and buttons of the lists`, async () => {
+    const { context, page, calls } = await open(viewport);
+    const listed = await marksOf(page.locator('.witem'));
+    await chip(page, 'corrected').click();
+    listed.push(...await marksOf(page.locator('.witem')));
+    await chip(page, 'all').click();
+    assert.deepEqual(await marksOf(page.locator('#lines .fix')), listed.sort());
+    assert.deepEqual(await page.locator('#corrections').getByText(/Underlined words|I heard/).allInnerTexts(), []);
+    await page.locator('[data-line="2"] .fix').click();
+    assert.deepEqual(await page.locator('.wbox .wl-actions button').allTextContents(), ['Put it back', 'Change it']);
+    await page.locator('[data-line="4"] .fix').click();
+    const box = page.locator('[data-line="4"] .wbox');
+    assert.deepEqual(await box.locator('.wl-actions button').allTextContents(), ['Use it', 'Keep', 'Type']);
+    await noSideways(page);
+    await box.getByRole('button', { name: 'Use it' }).click();
+    await page.locator('[data-line="4"] .fix ins', { hasText: 'Tatl' }).waitFor();
+    assert.deepEqual(calls.at(-1).body, { after: 'Bram: Then Mara can check the numbers with the Tatl app.', checked: ['Tattle'] });
+    await context.close();
+  });
+}
+
+test('the whole transcript: Find skips the crossed out words, and Next correction visits each mark', async () => {
+  const { context, page } = await open(DESKTOP);
+  await chip(page, 'all').click();
+  const find = page.getByRole('searchbox', { name: 'Find in this transcript' });
+  await find.fill('exsport');
+  await page.getByText('No matches').waitFor();
+  await find.fill('export');
+  await page.getByText('2 matches').waitFor(); // the corrected word of line 2 and the word of line 3
+  assert.equal(await page.locator('.wl-now mark.hit').textContent(), 'export');
+  await find.fill('');
+  const seen = [];
+  for (let i = 0; i < 5; i++) {
+    await page.getByRole('button', { name: 'Next correction' }).click();
+    seen.push(await page.evaluate(() => `${document.activeElement.closest('.wline').dataset.line} ${document.activeElement.querySelector('.wnum').textContent}`));
+  }
+  assert.deepEqual(seen, ['2 1', '3 2', '4 1', '5 2', '5 3']);
+  await context.close();
+});
+
 test('phone: one item shows its buttons, the next open one follows, and Check opens another', async () => {
   const { context, page } = await open(PHONE, { hasTouch: true });
   const shown = () => page.locator('.witem').evaluateAll((items) => items.map((li) => [...li.querySelectorAll('button:not(.play, .wl-likely)')].filter((b) => b.getClientRects().length).map((b) => b.textContent).join('|')));
@@ -345,7 +388,7 @@ test('axe finds nothing in the lists, in light and dark mode', async () => {
   for (const colorScheme of ['light', 'dark']) {
     for (const viewport of [DESKTOP, PHONE]) {
       const { context, page } = await open(viewport, { colorScheme, reducedMotion: 'reduce' });
-      for (const filter of ['unsure', 'corrected']) {
+      for (const filter of ['unsure', 'corrected', 'all']) {
         await chip(page, filter).click();
         const { violations } = await new AxeBuilder({ page }).include('#corrections').analyze();
         assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes[0].html}`), [], `${colorScheme} ${viewport.width} ${filter}`);
@@ -361,7 +404,7 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   for (const viewport of [DESKTOP, PHONE]) {
     for (const colorScheme of ['light', 'dark']) {
       const { context, page } = await open(viewport, { colorScheme, reducedMotion: 'reduce' });
-      for (const filter of ['unsure', 'corrected']) {
+      for (const filter of ['unsure', 'corrected', 'all']) {
         await chip(page, filter).click();
         await page.locator('#corrections').screenshot({ path: `${dir}/${filter}-${viewport.width}-${colorScheme}.png` });
       }
