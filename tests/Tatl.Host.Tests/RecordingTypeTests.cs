@@ -373,15 +373,15 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(["open", "kept", "open"], await States(client, url));
         Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
 
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: hello", @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: hullo", @checked = new[] { "helo" } }))).StatusCode);
         Assert.Equal(["changed", "kept", "open"], await States(client, url));
-        Assert.StartsWith("[Guest-1]: hello\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        Assert.StartsWith("[Guest-1]: hullo\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
 
         // A keep after a change leaves the new words.
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/2", Json(new { @checked = new[] { "ok" } }))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
         Assert.Equal(["changed", "kept", "kept"], await States(client, url));
-        Assert.StartsWith("[Guest-1]: hello\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+        Assert.StartsWith("[Guest-1]: hullo\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}/1/edit")).StatusCode);
         Assert.Equal(["open", "open", "kept"], await States(client, url));
@@ -402,6 +402,78 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: helo again", @checked = Array.Empty<string>() }))).StatusCode);
         Assert.Equal(["kept", "open", "open"], await States(client, url));
+
+        // New words that answer it change it, also when they still hold the heard words.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: helo again!", @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(["changed", "open", "open"], await States(client, url));
+    }
+
+    private static async Task<bool?> CorrectionChanged(HttpClient client, string url) =>
+        (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("changes")[0].GetProperty("changed") is { ValueKind: not JsonValueKind.Null } v
+            ? v.GetBoolean() : null;
+
+    [Fact]
+    public async Task The_answer_is_stored_and_not_guessed_from_the_text()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+        async Task Put(object body) => Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(body))).StatusCode);
+
+        // The same text keeps.
+        await Put(new { after = "[Guest-1]: hello", @checked = new[] { "Guest" } });
+        Assert.Equal(["open", "kept", "open"], await States(client, url));
+        Assert.False(await CorrectionChanged(client, url));
+
+        // New words that still hold the heard words are a change, and the other error stays open.
+        await Put(new { revert = true });
+        await Put(new { after = "[Guest-1]: helo Ann", @checked = new[] { "helo" } });
+        Assert.Equal(["changed", "kept", "open"], await States(client, url));
+        Assert.False(await CorrectionChanged(client, url));
+        await Put(new { @checked = new[] { "helo" } });
+        Assert.Equal(["changed", "kept", "open"], await States(client, url));
+
+        await Put(new { after = "[Guest-1]: hi Ann", @checked = Array.Empty<string>() });
+        Assert.True(await CorrectionChanged(client, url));
+        await Put(new { after = "[Guest-1]: hi Ann!", @checked = new[] { "Guest" } });
+        Assert.True(await CorrectionChanged(client, url));
+
+        await Put(new { after = "[Guest-1]: helo Ann", @checked = Array.Empty<string>(), putBack = true });
+        Assert.False(await CorrectionChanged(client, url));
+        Assert.Equal(["changed", "changed", "open"], await States(client, url));
+        Assert.StartsWith("[Guest-1]: helo Ann\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+
+        await Put(new { after = "[Guest-1]: hi", @checked = Array.Empty<string>() });
+        await Put(new { revert = true });
+        Assert.Equal(["kept", "kept", "open"], await States(client, url));
+        Assert.False(await CorrectionChanged(client, url));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" }, putBack = true }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_edit_from_before_the_stored_answers_is_read_from_its_text()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        files["transcript.edits.json"] = Encoding.UTF8.GetBytes(
+            "{\"rawSha256\":\"" + Tatl.Pipeline.CorrectedText.RawHash(Raw)
+            + "\",\"edits\":{\"1\":{\"after\":\"[Guest-1]: hi\",\"revert\":false,\"checked\":[\"helo\",\"Guest\"]}}}");
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+
+        Assert.Equal(["changed", "kept", "open"], await States(client, url));
+        Assert.Null(await CorrectionChanged(client, url));
+
+        // A keep leaves it an old edit.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "Guest" } }))).StatusCode);
+        Assert.Null(await CorrectionChanged(client, url));
+
+        // New words record the answers, also the ones that the old text shows.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: hi there", @checked = Array.Empty<string>() }))).StatusCode);
+        Assert.Equal(["changed", "kept", "open"], await States(client, url));
+        Assert.True(await CorrectionChanged(client, url));
     }
 
     [Fact]

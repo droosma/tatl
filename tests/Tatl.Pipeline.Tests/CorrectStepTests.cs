@@ -270,7 +270,7 @@ public class CorrectStepTests
         const string raw = "a\nb\nc\n";
         var edits = new EditsFile(CorrectedText.RawHash(raw), new Dictionary<int, CorrectionEdit> { [2] = new(null, false, ["b"]), [3] = new(null, false, ["c"]) });
         Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, edits));
-        Assert.Equal(new CorrectionRow(2, "b", "B", "B", null), Assert.Single(CorrectedText.Rows(raw, Changes, edits)));
+        Assert.Equal(new CorrectionRow(2, "b", "B", "B", null, null), Assert.Single(CorrectedText.Rows(raw, Changes, edits)));
     }
 
     private const string DoubtRaw = "[Guest-1]: helo tatl\n";

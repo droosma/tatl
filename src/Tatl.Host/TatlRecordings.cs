@@ -502,7 +502,7 @@ public static class TatlRecordings
         catch (Exception e) { logger.LogError(e, "Could not remove the half-made joined recording {Recording}", id); }
     }
 
-    public sealed record EditPut(string? After, bool Revert, IReadOnlyList<string?>? Checked = null);
+    public sealed record EditPut(string? After, bool Revert, IReadOnlyList<string?>? Checked = null, bool PutBack = false);
 
     private const int MaxEditChars = 2000;
     private const int MaxChecked = 20;
@@ -565,9 +565,11 @@ public static class TatlRecordings
         var isPut = context.Request.Method == HttpMethods.Put;
         // A revert stands alone. Otherwise the body has new words, checked texts (keep the words) or both.
         // An empty list comes only with new words: they answer no possible error of the line.
+        // PutBack says that the new words take Claude's correction back.
         if (isPut && (body is null
             || (body.Revert && (!isChange || body.After is not null || body.Checked is not null))
             || (!body.Revert && body.After is null && body.Checked is null)
+            || (body.PutBack && body.After is null)
             || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r')))
             || (body.Checked is { } c && ((c.Count == 0 && body.After is null) || c.Count > MaxChecked || c.Any(t => t is null || t.Length > MaxCheckedChars || !heard.Contains(t))))))
             return Results.BadRequest();
@@ -590,9 +592,9 @@ public static class TatlRecordings
             // Null would count new words for every doubt, so a sent empty list stays a list.
             if (checks?.Count == 0 && body!.Checked is null) checks = null;
             // Checked texts alone keep the words: the earlier text or revert of the line stays.
-            edits[line] = body!.After is null && !body.Revert
-                ? (old ?? new CorrectionEdit(null, false)) with { Checked = checks }
-                : new CorrectionEdit(body.After, body.Revert, checks);
+            var before = TextOfLine(raw, [], null, line);
+            edits[line] = CorrectedText.Answer(old, body!.After, body.Revert, body.PutBack, body.Checked?.OfType<string>().ToList(),
+                checks, before, TextOfLine(raw, corrections.Changes, current, line));
         }
         var file = new EditsFile(hash, edits);
 
@@ -606,6 +608,9 @@ public static class TatlRecordings
             await WriteText(recording, SpeakersStep.NamedArtifact, Speakers.ApplyNames(corrected, new SpeakerMap(map)), artifacts, ct);
         return Results.NoContent();
     }
+
+    private static string TextOfLine(string raw, IReadOnlyList<CorrectionChange> changes, EditsFile? edits, int line) =>
+        CorrectedText.Build(raw, changes, edits).Split('\n').ElementAtOrDefault(line - 1)?.TrimEnd('\r') ?? "";
 
     private static async Task<(string Transcript, IReadOnlyList<string> Labels)?> ReadTranscript(Recording recording, IArtifactStore artifacts, CancellationToken ct)
     {
