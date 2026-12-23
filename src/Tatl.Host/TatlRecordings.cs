@@ -540,13 +540,16 @@ public static class TatlRecordings
         var hash = CorrectedText.RawHash(raw);
         var current = await ReadEdits(recording, artifacts, ct);
         var edits = current?.RawSha256 == hash && current.Edits is not null ? new Dictionary<int, CorrectionEdit>(current.Edits) : [];
-        if (!isPut) edits.Remove(line);
+        CorrectionEdit? removed = null;
+        if (!isPut) edits.Remove(line, out removed);
         else
         {
             var old = edits.GetValueOrDefault(line);
             // An edit with text and no checks already counts for every doubt of the line, so it gets no list.
             IReadOnlyList<string>? checks = old is { After: not null, Checked: null } ? null
                 : (old?.Checked ?? []).Concat(body!.Checked?.OfType<string>() ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // Checks of doubts that only an earlier draft named make room first.
+            if (checks?.Count > MaxChecked) checks = checks.Where(heard.Contains).ToList();
             if (checks?.Count > MaxChecked) return Results.BadRequest();
             if (checks?.Count == 0) checks = null;
             // Checked texts alone keep the words: the earlier text or revert of the line stays.
@@ -557,8 +560,9 @@ public static class TatlRecordings
         var file = new EditsFile(hash, edits);
 
         await WriteJson(recording, CorrectedText.EditsArtifact, file, artifacts, ct);
-        // A keep changes no words, so the transcripts stay and the output does not become outdated.
-        if (isPut && !body!.Revert && body.After is null) return Results.NoContent();
+        // A keep, and the delete of a keep, change no words: the transcripts stay and the output does not become outdated.
+        var keepOnly = isPut ? body is { Revert: false, After: null } : removed is { Revert: false, After: null };
+        if (keepOnly) return Results.NoContent();
         var corrected = CorrectedText.Build(raw, corrections.Changes, file);
         await WriteText(recording, CorrectStep.CorrectedArtifact, corrected, artifacts, ct);
         if (await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) is { } map)
