@@ -48,6 +48,11 @@ export const details = (ctx) => {
   setLocales();
   let deletedTypeId = null, recordingTitle = '', state = null;
   let kept = {}; // what the last Save during the upload kept
+  let typed = false; // the owner changed something that no Save has taken yet
+  const touch = () => { typed = true; };
+  $('form').addEventListener('input', touch, { signal });
+  $('form').addEventListener('change', touch, { signal });
+  $('form').addEventListener('click', (e) => { if (e.target.closest('.chip-btn, .suggest-opt')) touch(); }, { signal }); // no input event
   const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...chips.get() });
   // A deleted type is not a valid typeId: leave the type as it is.
   const payload = () => {
@@ -70,6 +75,7 @@ export const details = (ctx) => {
     return withKept(ctx.id(), r, outbox).catch(() => r).then((shown) => { if (!signal.aborted) fillForm(shown); });
   };
   const fillForm = (r) => {
+    typed = false;
     const form = toForm(r);
     for (const f of ['recordedAt', 'title']) $(f).value = form[f];
     chips.set(form);
@@ -83,9 +89,10 @@ export const details = (ctx) => {
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!ctx.id()) {
-      const typed = patchOf();
-      await keepDetails(ctx.localId, typed, outbox, kept);
-      kept = typed;
+      const patch = patchOf();
+      await keepDetails(ctx.localId, patch, outbox, kept);
+      kept = patch;
+      typed = false;
       done('Kept. It is saved when the upload is done.');
       return;
     }
@@ -97,6 +104,7 @@ export const details = (ctx) => {
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    typed = false;
     await dropSent(ctx.id(), start, outbox);
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
@@ -133,6 +141,7 @@ export const details = (ctx) => {
 
   return {
     el, update, destroy() {},
+    dirty: () => typed && !$('form').hidden,
     focusAttendees: () => $('attendees').focus(),
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },
   };
