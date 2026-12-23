@@ -150,6 +150,11 @@ button:disabled, button[aria-disabled="true"] { opacity: .6; cursor: default; }
 .card > :last-child { margin-bottom: 0; }
 .file .head { padding-bottom: var(--s3); border-bottom: 1px solid var(--hairline); margin-bottom: var(--s3); }
 .file .head > :last-child { margin-bottom: 0; }
+#partList { margin: 0; padding: 0; list-style: none; }
+#partList li + li { border-top: 1px solid var(--hairline); }
+#partList li { padding-bottom: var(--s2); overflow-wrap: anywhere; }
+#partList .meta { display: block; }
+#partOf { margin: 0; overflow-wrap: anywhere; }
 .count { margin-left: var(--s1); color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 
 /* --- tones: one meaning per color --- */

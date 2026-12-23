@@ -11,6 +11,7 @@ import { corrections } from '/lib/recording/corrections.js';
 import { details, START_FAILED } from '/lib/recording/details.js';
 import { read } from '/lib/recording/read.js';
 import { playback } from '/lib/recording/playback.js';
+import { joined } from '/lib/recording/joined.js';
 
 const SLOW = 800; // the first paint waits at most this long for the parts
 const BODY = ['json', 'text', 'arrayBuffer', 'blob'];
@@ -68,14 +69,14 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     deleted: (title) => { if (!unmounted) onDeleted({ title }); },
   };
   ctx.player = playback(ctx);
-  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed }) };
-  const order = ['status', 'questions', 'speakers', 'files', 'corrections', 'details', 'read'];
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed }) };
+  const order = ['status', 'questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read'];
   // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
   const { slot } = sections.read;
   slot.words.append(sections.corrections.el);
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
-  wrapper.append(...['status', 'questions', 'speakers', 'read'].map((k) => sections[k].el));
+  wrapper.append(...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el));
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
