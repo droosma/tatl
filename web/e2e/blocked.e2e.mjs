@@ -66,7 +66,7 @@ const LINES = [
   { line: 2, before: 'Guest-1: the old plan stays here', after: 'Guest-1: the mine plan stays here', claudeAfter: 'Guest-1: the new plan stays here', edit: 'edited' },
 ];
 const DOUBTS = [
-  { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null }] },
+  { heard: 'Tattle', likely: 'Tatl', lines: [{ line: 7, before: 'Guest-1: the Tattle app', after: 'Guest-1: the Tattle app', edit: null, state: 'open' }] },
   { heard: 'old', likely: '', lines: [] },
 ];
 // The transcript the host would serve: the text after each correction, and a filler line everywhere else.
@@ -81,6 +81,7 @@ const editable = async (viewport, options = {}, doubts = []) => {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   const rows = structuredClone(LINES);
+  doubts = structuredClone(doubts);
   const calls = [];
   let outdated = false;
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...DONE, outputOutdated: outdated } }));
@@ -94,7 +95,7 @@ const editable = async (viewport, options = {}, doubts = []) => {
     const row = rows.find((r) => r.line === line) ?? doubts.flatMap((d) => d.lines).find((l) => l.line === line);
     if (req.method() === 'DELETE') Object.assign(row, { after: row.claudeAfter ?? row.before, edit: null });
     else if (body.revert) Object.assign(row, { after: row.before, edit: 'reverted' });
-    else Object.assign(row, { after: body.after, edit: 'edited' });
+    else Object.assign(row, { after: body.after, edit: 'edited', ...(row.state && { state: 'changed' }) });
     outdated = true;
     await route.fulfill({ status: 204 });
   });
@@ -106,31 +107,35 @@ const editable = async (viewport, options = {}, doubts = []) => {
 };
 const fix = (page, text) => page.locator('#lines .fix', { hasText: text });
 
-test('Corrections are underlined in the text, with no strike-through and a summary above', async () => {
+test('Corrections show the old words crossed out and the new words, with a number and a summary above', async () => {
   const { context, page } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark' });
   assert.equal(await page.locator('#correctionCount').textContent(), '2 corrections');
-  assert.deepEqual(await page.locator('#lines .fix').allTextContents(), ['Tatl', 'mine']); // only the changed words
-  assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).borderBottomStyle), 'dotted');
-  assert.equal(await fix(page, 'Tatl').evaluate((e) => getComputedStyle(e).textDecorationLine), 'none');
+  assert.deepEqual(await page.locator('#lines .fix del').allTextContents(), ['Tatle', 'old']);
+  assert.deepEqual(await page.locator('#lines .fix ins').allTextContents(), ['Tatl', 'mine']); // only the changed words
+  assert.deepEqual(await page.locator('#lines .fix .wnum').allTextContents(), ['1', '2']);
   assert.deepEqual((await page.locator('#lines .wline .spk').allTextContents()).slice(0, 4), ['Guest-1', '', '', 'Guest-2'], 'one speaker in a row shows the name once');
-  assert.ok((await fix(page, 'Tatl').evaluate((e) => e.getBoundingClientRect().height)) > 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-390-dark.png` });
   await context.close();
 });
 
-test('A press shows what Tatl heard; Put it back sends the revert and the outdated notice shows', async () => {
+test('A press shows the buttons of the list; Put it back sends the revert, and Undo takes it back', async () => {
   const { context, page, calls } = await editable({ width: 1280, height: 800 }, { colorScheme: 'light' });
   await fix(page, 'Tatl').click();
-  await page.getByText('I heard “Tatle”.').waitFor();
+  assert.equal(await fix(page, 'Tatl').getAttribute('aria-expanded'), 'true');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/corrections-open-1280-light.png` });
-  for (const b of await page.locator('.fixbox button').all()) assert.ok((await b.boundingBox()).height >= 44);
+  for (const b of await page.locator('.wbox button').all()) assert.ok((await b.boundingBox()).height >= 44);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.wbox button').count(), 0);
+  await fix(page, 'Tatl').click();
   await page.getByRole('button', { name: 'Put it back' }).click();
-  await page.getByText('Reverted by you').waitFor();
+  await page.locator('#lines ins', { hasText: 'Tatle' }).waitFor();
   assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { revert: true } }]);
   await page.waitForFunction(() => !document.getElementById('outdated').hidden);
-  await page.getByRole('button', { name: 'Reverted by you. Undo' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('#lines .fix').length === 2);
+  await page.locator('#lines .fix').first().click();
+  await page.locator('.wbox').getByText('Put back.').waitFor();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('#lines ins', { hasText: /^Tatl$/ }).waitFor();
   assert.equal(calls[1].method, 'DELETE');
   await context.close();
 });
@@ -141,58 +146,57 @@ test('Change it opens a field with the text; Save sends the text after the label
   await page.getByRole('button', { name: 'Change it' }).click();
   const input = page.getByRole('textbox', { name: 'Line 1 text' });
   assert.equal(await input.inputValue(), 'Tatl is nice');
-  assert.equal(await page.getByRole('button', { name: 'Undo my edit' }).count(), 0);
   await input.press('Escape');
   assert.equal(await page.locator('#lines input').count(), 0);
   assert.deepEqual(calls, []);
-  await fix(page, 'Tatl').click();
-  await page.getByRole('button', { name: 'Change it' }).click();
+  await page.getByRole('button', { name: 'Change it' }).click(); // the buttons stay under the line
   await input.fill('Tatl is great');
   await input.press('Enter');
-  await page.getByText('Tatl is great').waitFor();
+  await page.locator('#lines ins', { hasText: 'great' }).waitFor();
   assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { after: 'Guest-1: Tatl is great' } }]);
   await page.waitForFunction(() => !document.getElementById('outdated').hidden);
   await context.close();
 });
 
-test('The owner\'s own change is marked and Undo my edit sends DELETE', async () => {
+test('The owner\'s own change is marked and Undo sends DELETE', async () => {
   const { context, page, calls } = await editable({ width: 390, height: 844 });
-  await page.getByText('Edited by you').waitFor();
   await fix(page, 'mine').click();
-  await page.getByRole('button', { name: 'Undo my edit' }).click();
-  await page.waitForFunction(() => !document.body.textContent.includes('Edited by you'));
+  await page.locator('.wbox').getByText('Changed.').waitFor();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('#lines ins', { hasText: 'new' }).waitFor();
   assert.deepEqual(calls, [{ method: 'DELETE', url: '/api/recordings/t1/corrections/2/edit', body: null }]);
   await context.close();
 });
 
-test('A place that is not fixed shows what was heard with the field open; the typed text is saved as the owner\'s own', async () => {
+test('A possible error has the dashed box of the list; a press shows its buttons, and Type saves the words', async () => {
   const { context, page, calls } = await editable({ width: 390, height: 844 }, { colorScheme: 'dark', hasTouch: true }, DOUBTS);
   assert.equal(await page.locator('#correctionCount').textContent(), '2 corrections, 2 possible errors');
   assert.equal(await page.locator('#looseDoubts li').textContent(), 'Heard “old”, likely UnclearNot fixed'); // no line: listed, no field
-  const doubt = page.locator('#lines .fix.doubt');
-  assert.equal(await doubt.textContent(), 'Tattle');
-  assert.equal(await doubt.evaluate((e) => getComputedStyle(e).textDecorationLine), 'underline');
+  const doubt = page.locator('[data-line="7"] .fix');
+  assert.equal(await doubt.locator('.wl-heard').textContent(), 'Tattle');
+  assert.equal(await doubt.locator('.wl-likely').textContent(), 'Tatl');
+  assert.equal(await doubt.locator('.wl-likely').evaluate((e) => getComputedStyle(e).borderTopStyle), 'dashed');
   await doubt.click();
-  await page.getByText('I heard “Tattle”, maybe “Tatl”.').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Put it back' }).count(), 0); // no change of Claude to go back to
+  assert.deepEqual(await page.locator('.wbox .wl-actions button').allTextContents(), ['Use it', 'Keep', 'Type']);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubt-open-390-dark.png` });
+  await page.getByRole('button', { name: 'Type', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Line 7 text' });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Line 7 text');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubt-open-390-dark.png` });
   await input.fill('the Tatl app');
   await input.press('Enter');
-  await page.locator('[data-line="7"] .mark').waitFor();
-  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app' } }]);
-  assert.equal(await page.locator('#lines .fix.doubt').count(), 0);
+  await page.locator('[data-line="7"] .fix ins').waitFor();
+  assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/7', body: { after: 'Guest-1: the Tatl app', checked: ['Tattle'] } }]);
+  assert.equal(await page.locator('#lines .wl-likely').count(), 0);
   await context.close();
 });
 
-test('Next correction jumps to the next underlined place', async () => {
+test('Next correction jumps to the next mark', async () => {
   const { context, page } = await editable({ width: 1280, height: 800 });
-  await page.getByRole('button', { name: 'Next correction' }).click();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Tatl');
-  await page.getByRole('button', { name: 'Next correction' }).click();
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'mine');
+  for (const label of ['Correction 1: Tatle, now Tatl', 'Correction 2: old, now mine']) {
+    await page.getByRole('button', { name: 'Next correction' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.ariaLabel), label);
+  }
   await context.close();
 });
 
@@ -231,7 +235,7 @@ const typeAndSave = async (page, text) => {
 test('A save that works shows the text and offers Update the text now', async () => {
   const { context, page, s } = await saving(204);
   await typeAndSave(page, 'Tatl is great');
-  await page.getByText('Edited by you').waitFor();
+  await page.locator('#lines ins', { hasText: 'great' }).waitFor();
   await page.getByText('1 change. I update the text when you are done.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/saved-phone.png` });
   await page.getByRole('button', { name: 'Update the text now' }).click();
@@ -266,7 +270,7 @@ test('Two fast presses on Save send one request', async () => {
   await page.getByRole('button', { name: 'Change it' }).click();
   await page.getByRole('textbox', { name: 'Line 1 text' }).fill('Fast');
   await page.locator('#lines').getByRole('button', { name: 'Save', exact: true }).evaluate((b) => { b.click(); b.click(); });
-  await page.getByText('Edited by you').waitFor();
+  await page.locator('#lines ins', { hasText: 'great' }).waitFor();
   assert.equal(s.puts, 1);
   await context.close();
 });
@@ -279,7 +283,7 @@ test('While Tatl works the edit buttons are disabled with a reason, and enable w
   assert.equal(await page.locator('#correctionNoteText').textContent(), 'I am working on this recording. You can edit when I am done.');
   s.state = 'Done';
   s.live.send(JSON.stringify({ type: 'state', id: 't1' })); // the server pushes a state change
-  await page.waitForFunction(() => !document.querySelector('.fixbox button').disabled, null, { timeout: 15000 });
+  await page.waitForFunction(() => !document.querySelector('.wbox button').disabled, null, { timeout: 15000 });
   assert.equal(await page.locator('#correctionNote').isHidden(), true);
   await context.close();
 });

@@ -1,10 +1,9 @@
 // The Word for word tab: the numbered lists of word-list.js, and the best transcript as lines (play, speaker, text) with the
-// corrections underlined in the text. This file keeps the requests, the busy state and the errors of both.
+// marks of the lists in the text. This file keeps the requests, the busy state and the errors of both.
 // Every text from the transcript, a model or the owner goes in with textContent.
 import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSummary, joinLine, splitLine } from '/lib/status.js';
-import { changedRange } from '/lib/changed-words.js';
 import { celebrate } from '/lib/fairy.js';
-import { wordList, wordItems } from '/lib/recording/word-list.js';
+import { wordList, wordItems, marks, moreHeard, suggestion, unfound } from '/lib/recording/word-list.js';
 import { postRun } from '/lib/recording/edit-output.js';
 import { html, el as node, button } from '/lib/recording/dom.js';
 
@@ -13,7 +12,6 @@ const MARKUP = `<section id="corrections" class="words" hidden>
   <p id="correctionNote" class="meta" role="status" hidden><span id="correctionNoteText"></span> <button id="rewrite" type="button" hidden>Write output again</button></p>
   <p id="clipError" class="meta" role="alert"></p>
   <div id="allView">
-    <p id="wordsIntro" class="meta">Underlined words are my corrections. Choose one to see what I heard.</p>
     <div class="words-bar">
       <span id="correctionCount" class="words-count"></span>
       <button id="nextFix" type="button" hidden>Next correction</button>
@@ -32,35 +30,14 @@ const MARKUP = `<section id="corrections" class="words" hidden>
   </div>
 </section>`;
 
-/** The lines of the transcript with their fix: { line, who, text, fix } where fix is { start, end, heard, doubt, row } or null. */
-export const buildLines = (transcript, file) => {
-  const { rows: changes } = correctionRows(file);
-  const doubts = doubtRows(file?.doubts ?? file?.Doubts).filter((d) => d.line != null);
+/** The lines of the transcript with their items of wordItems: { line, who, text, items }. */
+const buildLines = (transcript, items) => {
   const byLine = new Map();
-  for (const c of changes) byLine.set(c.line, { ...c, doubt: false });
-  for (const d of doubts) {
-    const own = d.state === 'fixed';
-    const row = { ...d, edit: own ? 'edited' : null, doubt: true };
-    const had = byLine.get(d.line);
-    if (had) had.heardMaybe = d; else byLine.set(d.line, row);
-  }
+  for (const item of [...(items?.corrected ?? []), ...(items?.unsure ?? [])]) byLine.set(item.line, [...(byLine.get(item.line) ?? []), item]);
   const raw = transcript.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
   return raw.map((full, i) => {
     const { label, text } = splitLine(full);
-    const row = byLine.get(i + 1);
-    let fix = null;
-    if (row) {
-      const after = splitLine(row.after).text;
-      if (row.doubt) {
-        const at = after === text ? text.toLowerCase().indexOf(row.heard.toLowerCase()) : -1;
-        fix = row.edit ? { start: 0, end: text.length, heard: row.heard, whole: true, row } : { ...(at >= 0 && row.heard ? { start: at, end: at + row.heard.length, whole: false } : { start: 0, end: text.length, whole: true }), heard: row.heard, row };
-      } else {
-        const range = changedRange(splitLine(row.before).text, after);
-        fix = range && after === text ? { ...range, row } : { start: 0, end: text.length, heard: splitLine(row.before).text, whole: true, row };
-        if (!range) fix = { start: text.length, end: text.length, heard: '', whole: false, row, reverted: true };
-      }
-    }
-    return { line: i + 1, who: label.replace(/: $/, ''), text, fix };
+    return { line: i + 1, who: label.replace(/: $/, ''), text, items: byLine.get(i + 1) ?? [] };
   }).filter((l) => l.text !== '' || l.who);
 };
 
@@ -94,11 +71,7 @@ export const corrections = (ctx) => {
     if (text) box.append(Object.assign(node('span', text, `edit-msg ${cls}`), { role: cls === 'err' ? 'alert' : 'status' }));
   };
 
-  // The text of a line: plain parts, the underlined fix, and a <mark> for each match of Find.
-  const parts = (l) => {
-    const f = l.fix;
-    return f ? [[l.text.slice(0, f.start)], [l.text.slice(f.start, f.end), f], [l.text.slice(f.end)]] : [[l.text]];
-  };
+  // The text of a line with the marks of its items. Find marks only the present words: not the crossed out ones.
   const withHits = (s) => {
     if (!query || !s) return s ? [s] : [];
     const out = [], low = s.toLowerCase();
@@ -111,24 +84,64 @@ export const corrections = (ctx) => {
     if (from < s.length) out.push(s.slice(from));
     return out;
   };
+  const asks = (item) => item.doubt != null && item.state === 'open';
+  const markButton = (l, r, item, words) => {
+    const doubt = item.doubt ?? '';
+    const b = button('', () => toggle(l, r, doubt), 'fix');
+    const inner = words ? withHits(words) : null;
+    b.dataset.doubt = doubt;
+    b.append(node('sup', `${item.n}`, 'wnum'), ...marks(item, item.now && inner, item.heard && inner));
+    if (asks(item)) b.append(' ', node('span', suggestion(item), 'wl-likely'));
+    b.setAttribute('aria-expanded', String(r.open === doubt));
+    const said = [item.old, words].filter(Boolean).join(', now ');
+    b.setAttribute('aria-label', `${item.doubt == null ? 'Correction' : 'Possible error'} ${item.n}: ${said}${asks(item) && item.likely ? `, maybe ${item.likely}` : ''}`);
+    return b;
+  };
   const drawText = (l, r) => {
+    // The words of each item, and the other places of its heard words. Words that two items share go to the first.
+    const spans = l.items.flatMap((item) => {
+      const start = item.pre.length, end = start + (item.now || item.heard).length;
+      return [{ start, end, item }, ...moreHeard(item).map((m) => ({ start: end + m.start, end: end + m.end }))];
+    }).sort((a, b) => a.start - b.start || !!b.item - !!a.item);
     const kids = [];
-    for (const [s, f] of parts(l)) {
-      if (!f) { kids.push(...withHits(s)); continue; }
-      if (f.reverted) { continue; }
-      const b = button('', () => toggle(l, r), `fix ${f.row.doubt && !f.row.edit ? 'doubt' : f.row.edit ? 'mine' : ''}`);
-      b.append(...withHits(s));
-      b.setAttribute('aria-expanded', String(r.open === true));
-      b.setAttribute('aria-label', `${s}, ${f.row.doubt && !f.row.edit ? 'not fixed' : 'corrected'}. Show what I heard.`);
-      kids.push(b);
+    let done = 0;
+    for (const { start, end, item } of spans) {
+      if (!item && start < done) continue;
+      const from = Math.max(start, done), to = Math.max(end, from);
+      kids.push(...withHits(l.text.slice(done, from)));
+      if (!item) kids.push(...marks({}, null, withHits(l.text.slice(from, to))));
+      else {
+        if (item.old && from && !/\s$/.test(l.text.slice(0, from))) kids.push(' ');
+        kids.push(markButton(l, r, item, l.text.slice(from, to)));
+      }
+      done = to;
     }
-    if (l.fix?.reverted) {
-      const b = needsEdit(button('Reverted by you. Undo', () => saveLine(l, r, 'DELETE', null, null), 'quiet'));
-      kids.push(' ', b);
-    }
-    if (l.fix?.row.edit === 'edited') kids.push(' ', node('span', 'Edited by you', 'mark'));
+    kids.push(...withHits(l.text.slice(done)));
+    for (const item of l.items) if (asks(item) && !item.heard) kids.push(' ', unfound(item));
     r.text.replaceChildren(...kids);
   };
+
+  // A press on a mark shows the buttons of the list under the line. A second press closes them.
+  const show = (r, doubt) => {
+    r.open = doubt;
+    delete r.box.dataset.editing;
+    r.box.replaceChildren();
+    for (const b of r.text.querySelectorAll('.fix')) b.setAttribute('aria-expanded', String(b.dataset.doubt === doubt));
+  };
+  function toggle(l, r, doubt) {
+    const field = r.box.querySelector('.edit-form input');
+    // Another mark of the line must not throw away typed words.
+    if (field && field.value !== field.defaultValue && r.open !== doubt) { field.focus(); return; }
+    if (r.open === doubt) {
+      show(r, null);
+      [...r.text.querySelectorAll('.fix')].find((b) => b.dataset.doubt === doubt)?.focus();
+      return;
+    }
+    show(r, doubt);
+    list.panel(r.box, l.line, doubt, () => show(r, null));
+    setEditable();
+    r.box.querySelector('.wl-actions button:enabled')?.focus();
+  }
 
   const waiting = () => [...before].filter(([line, text]) => unshown.has(line) || shownLines[line - 1] !== text).length;
   const outdated = () => last?.state === 'Done' && (last.outputOutdated === true || unshown.size > 0);
@@ -257,52 +270,8 @@ export const corrections = (ctx) => {
       setEditable();
     }
   };
-  const saveLine = (l, r, method, body, btn) => save(l.line, method, body, { box: r.box, btn, done: () => { r.box.replaceChildren(); r.open = false; } });
-
   const list = wordList(ctx, { save, drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
   $('allView').before(list.el);
-
-  const form = (l, r) => {
-    const f = l.fix.row;
-    const input = Object.assign(document.createElement('input'), { defaultValue: l.text, ariaLabel: `Line ${l.line} text` });
-    const send = (btn) => { const v = input.value.trim(); if (v) saveLine(l, r, 'PUT', { after: joinLine(f.after, v) }, btn); };
-    const saveBtn = needsEdit(button('Save', () => send(saveBtn), 'primary'));
-    const close = () => { r.open = false; r.box.replaceChildren(); drawText(l, r); r.text.querySelector('.fix')?.focus(); };
-    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (canEditNow) send(saveBtn); } else if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    const box = node('div', '', 'edit-form');
-    box.append(input, saveBtn, button('Cancel', close));
-    if (f.edit) box.append(needsEdit(button('Undo my edit', () => saveLine(l, r, 'DELETE', null, null))));
-    return { box, input };
-  };
-
-  function toggle(l, r, edit = false) {
-    const f = l.fix.row;
-    r.open = !r.open || edit;
-    r.box.replaceChildren();
-    drawText(l, r);
-    if (!r.open) return;
-    const doubt = f.doubt && !f.edit ? f : f.heardMaybe;
-    const pop = node('div', '', 'fixbox');
-    const say = [];
-    if (f.doubt && !f.edit) say.push(`I heard “${f.heard}”, maybe ${f.likely ? `“${f.likely}”` : 'something else'}. I was not sure.`);
-    else say.push(l.fix.heard ? `I heard “${l.fix.heard}”.` : 'I heard nothing here.');
-    if (!f.doubt && doubt) say.push(`I was also not sure about “${doubt.heard}”, maybe ${doubt.likely ? `“${doubt.likely}”` : 'something else'}.`);
-    pop.append(node('span', say.join(' '), 'say'));
-    pop.onkeydown = (e) => { if (e.key === 'Escape') { r.open = false; r.box.replaceChildren(); drawText(l, r); r.text.querySelector('.fix')?.focus(); } };
-    r.box.append(pop);
-    if (f.doubt && !f.edit) { // a doubt has no change to put back: the field is open at once
-      const { box, input } = form(l, r);
-      r.box.append(box); setEditable(); input.focus(); input.select();
-      return;
-    }
-    const undoLabel = f.edit ? 'Undo my edit' : 'Put it back';
-    pop.append(needsEdit(button(undoLabel, () => (f.edit ? saveLine(l, r, 'DELETE', null, null) : saveLine(l, r, 'PUT', { revert: true }, null)))), needsEdit(button('Change it', () => {
-      const { box, input } = form(l, r);
-      r.box.replaceChildren(box); setEditable(); input.focus();
-    })));
-    setEditable();
-    pop.querySelector('button')?.focus();
-  }
 
   const draw = (list) => {
     const t0 = performance.now();
@@ -318,7 +287,8 @@ export const corrections = (ctx) => {
       if (l.who === last) who.setAttribute('aria-hidden', 'true');
       last = l.who;
       const body = node('div', '', 'wbody');
-      const r = { div, text: node('div', '', 'wtext'), box: node('div', '', 'wbox'), open: false };
+      const r = { div, text: node('div', '', 'wtext'), box: node('div', '', 'wbox'), open: null };
+      r.box.onkeydown = (e) => { if (e.key === 'Escape' && r.open != null) { e.stopPropagation(); toggle(l, r, r.open); } };
       body.append(r.text, r.box);
       div.append(ctx.player.playButton(l.line, el, $('clipError'), '', 'transcript'), who, body);
       drawText(l, r);
@@ -336,7 +306,7 @@ export const corrections = (ctx) => {
     query = $('find').value.trim().toLowerCase();
     for (const l of model) {
       const r = rows.get(l.line);
-      const had = r.text.querySelector('mark');
+      const had = r.text.querySelector('mark.hit');
       if (query ? (l.text.toLowerCase().includes(query) || had) : had) drawText(l, r);
     }
     hits = [...$('lines').querySelectorAll('mark.hit')];
@@ -399,7 +369,7 @@ export const corrections = (ctx) => {
           finished = was > 0 && openDoubts === 0;
         }
         const open = $('lines').querySelector('.edit-form'); // a refresh must not wipe an open edit
-        if (!open) { draw(buildLines(text, file)); key = next; }
+        if (!open) { draw(buildLines(text, items)); key = next; }
       }
       if (file) {
         for (const [line, asked] of unshown) if (mine > asked) unshown.delete(line); // shownLines has it now
@@ -424,7 +394,6 @@ export const corrections = (ctx) => {
     const some = file !== null;
     $('correctionCount').textContent = some ? correctionSummary(fixes.length, doubts.length) : '';
     $('noCorrections').hidden = !some || fixes.length + doubts.length > 0;
-    $('wordsIntro').hidden = !some || fixes.length + doubts.length === 0;
     $('nextFix').hidden = !some || fixes.length + doubts.length === 0;
   };
 

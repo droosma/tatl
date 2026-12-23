@@ -12,14 +12,13 @@
 .wline .play { float: none; margin: 0; border: 0; background: none; color: var(--link); }
 .wline .spk { padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
 .wbody { min-width: 0; padding: 10px 10px 10px 0; overflow-wrap: anywhere; }
-.wtext .fix { display: inline; min-width: 0; min-height: 0; padding: 0; border: 0; border-bottom: 2px dotted var(--link); border-radius: 0; background: none; color: inherit; font: inherit; line-height: 1.4; text-align: left; }
-.wtext .fix.doubt { border-bottom: 0; text-decoration: underline wavy var(--attn); text-underline-offset: 4px; background: var(--attn-bg); }
-.wtext .fix.mine { border-bottom-style: solid; }
-.wtext .quiet { min-height: var(--touch); padding: 0 var(--s2); border: 0; background: none; color: var(--link); }
-.fixbox { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 4px 4px 4px 14px; border-radius: 12px; background: var(--info-bg); color: var(--info); font-size: var(--fs-small); }
-.fixbox .say { flex: 1 1 12rem; }
-.fixbox button { min-height: var(--touch); padding: 0 12px; border: 0; background: none; color: inherit; font-weight: 600; }
+.wtext { line-height: 2; }
+.wtext .fix { display: inline; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-align: left; }
+.wnum { margin-right: 2px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; line-height: 0; }
+.wbox .wl-actions { justify-content: flex-start; margin-top: var(--s2); }
 .wbox .edit-form { margin-top: 8px; }
+/* The buttons under a line follow the width of the line, as in a narrow list. */
+.wbox:not(:empty) { container-type: inline-size; }
 mark.hit { background: var(--glow); color: #1B1A33; border-radius: 3px; }
 mark.hit.now { outline: 2px solid var(--link); }
 @media (max-width: 700px) { .wline { grid-template-columns: 44px minmax(0, 1fr); } .wline .spk { grid-column: 2; padding-bottom: 0; } .wline .wbody { grid-column: 2; padding-top: 0; } .wline .play { grid-row: 1 / span 2; } .wline .spk:empty { display: none; } }
@@ -43,7 +42,8 @@ mark.hit.now { outline: 2px solid var(--link); }
 .wl-heard { background: var(--attn-bg); color: inherit; text-decoration: underline wavy var(--attn); text-underline-offset: 4px; }
 .wl-old { color: var(--muted); }
 .wl-now { border: 1px solid var(--ok); border-radius: 6px; padding: 1px 6px; background: var(--ok-bg); color: var(--ok); text-decoration: none; }
-.wl-text .wl-likely { display: inline-block; min-width: var(--touch); min-height: var(--touch); padding: 0 var(--s2); border: 2px dashed var(--ok); border-radius: var(--r-control); background: var(--ok-bg); color: var(--ok); font: inherit; font-weight: 600; line-height: 1.4; }
+.wl-text .wl-likely, .wtext .wl-likely { display: inline-block; min-width: var(--touch); min-height: var(--touch); padding: 0 var(--s2); border: 2px dashed var(--ok); border-radius: var(--r-control); background: var(--ok-bg); color: var(--ok); font: inherit; font-weight: 600; line-height: 1.4; }
+.wtext .wl-likely { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
 .wl-msg { grid-column: 4 / -1; grid-row: 2; }
 .witem .edit-form { grid-column: 4 / -1; margin-top: var(--s2); }
 .wl-actions { grid-column: 5; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); }
