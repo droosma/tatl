@@ -50,8 +50,9 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 }
 @media (min-width: 1024px) {
   /* App shell: the page never scrolls; the list and the work area each scroll on their own. */
-  body.home { padding-inline: 28px; box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-  .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); padding-bottom: var(--s2); }
+  body.home { padding-inline: 28px; padding-bottom: var(--s3); box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); }
+  #user:empty { display: none; } /* signed in: the empty line takes no height */
   .home-list { overflow-y: auto; overflow-x: hidden; } /* guard: nothing may scroll sideways */
   /* #480 stopped the RIGHT bleed; the LEFT bleed clipped the orb ring, so both sides are gone now (#487).
      The trail line and the day dot move with the orbs so they keep running through the orb centres. */
