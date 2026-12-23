@@ -112,6 +112,13 @@ public class JoinPlanTests
     }
 
     [Fact]
+    public void Check_RepeatedRecordingBesideAnotherOne_IsTooFew()
+    {
+        var rec = Rec();
+        Assert.Equal(JoinRefusal.TooFew, JoinPlan.Check(Tenant, [Cand(rec), Cand(rec), Cand(Rec())]));
+    }
+
+    [Fact]
     public void Check_TwoEligibleParts_ReturnsNull() =>
         Assert.Null(JoinPlan.Check(Tenant, Pair(Rec(), Rec())));
 
