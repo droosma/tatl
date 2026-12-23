@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl users</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121126" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/settings.css"><link rel="stylesheet" href="/css/users.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<body hidden>
+<header class="top">
+  <a class="brand" href="/"><img src="/icons/fairy.svg" alt="" width="36" height="36">Tatl</a>
+  <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="vh">Profile</span></summary><div class="menu"><p class="who">Signed in as<strong></strong></p><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
+</header>
+<main id="users" hidden>
+  <a class="backlink" href="/"><span class="glyph g-back" aria-hidden="true"></span>Recordings</a>
+  <h1>Users</h1>
+  <div class="set-grid">
+    <section class="card set-card set-wide">
+      <form id="add-form">
+        <label for="login">GitHub user name</label>
+        <div class="add-line"><input id="login" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="primary" id="add">Add</button></div>
+      </form>
+      <p role="alert" id="add-error"></p>
+      <p role="status" id="users-status"></p>
+    </section>
+    <section class="card set-card set-wide" aria-label="People">
+      <p role="alert" id="list-error"></p>
+      <ul id="people"></ul>
+    </section>
+  </div>
+</main>
+<script type="module" src="/lib/users-boot.js"></script>
+</body>
+</html>

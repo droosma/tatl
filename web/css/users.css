@@ -1,0 +1,17 @@
+/* Users: the Settings frame with one column. A row is picture, person, then the buttons; on a phone they wrap below. */
+body { max-width: 48rem; }
+.add-line { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.add-line input { flex: 1 1 12rem; width: auto; }
+.user { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; }
+.user + .user { border-top: 1px solid var(--hairline); }
+.user-picture { flex: none; width: 40px; height: 40px; overflow: hidden; }
+.user-picture img { width: 40px; height: 40px; object-fit: cover; }
+.user-who { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.user-tags { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); }
+.user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.user-question { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--s2); }
+.user-question p { flex: 1 1 100%; }
+.set-card .user-note { flex: 1 1 100%; }
+/* A removed person: grey text in --muted (4.5:1 and more in both modes), never faded text. Only the picture fades. */
+.user.removed .user-who strong { color: var(--muted); }
+.user.removed .user-picture { filter: grayscale(1); opacity: .5; }
