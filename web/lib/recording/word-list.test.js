@@ -4,7 +4,7 @@ import { register } from 'node:module';
 
 // The page imports with root paths ("/lib/..."); map them to the web folder for the test.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (spec, context, next) => next(spec.startsWith('/lib/') ? new URL('.' + spec, ${JSON.stringify(new URL('../../', import.meta.url).href)}).href : spec, context);`));
-const { wordItems } = await import('./word-list.js');
+const { wordItems, replaceHeard } = await import('./word-list.js');
 
 const doubt = (heard, likely, line, raw, extra = {}) => ({ heard, likely, lines: [{ line, before: raw, after: raw, edit: null, state: 'open', ...extra }] });
 const change = (line, before, after, edit = null, claudeAfter = after) => ({ line, before, after, claudeAfter, edit });
@@ -65,4 +65,28 @@ test('an edited line and a reverted line are handled', () => {
 
 test('no file gives two empty lists', () => {
   assert.deepEqual(wordItems('a', null), { unsure: [], corrected: [] });
+});
+
+test('the likely words replace every whole-word match of the heard words, in the same case first', () => {
+  assert.equal(replaceHeard('Mira asked Mira, not Miranda or mira.', 'Mira', 'Mara'), 'Mara asked Mara, not Miranda or mira.');
+  assert.equal(replaceHeard('tattle and TATTLE', 'Tattle', 'Tatl'), 'Tatl and Tatl');
+});
+
+const both = (after, raw = 'Ann: the exsport of Tattle waits') => {
+  const claude = raw.replace('exsport', 'export');
+  return wordItems(after, {
+    changes: [change(1, raw, after, 'edited', claude)],
+    doubts: [doubt('Tattle', 'Tatl', 1, raw, { after, edit: 'edited', state: 'changed' })],
+  }).corrected[0];
+};
+
+test('an answer to a possible error leaves the correction of the same line open', () => {
+  const item = both('Ann: the export of Tatl waits');
+  assert.deepEqual([item.state, item.pre, item.old, item.now, item.post], ['open', 'the ', 'exsport', 'export', ' of Tatl waits']);
+  assert.equal(item.restore, 'the exsport of Tatl waits');
+});
+
+test('on a line with both, the correction is changed or put back only when its own words changed', () => {
+  assert.equal(both('Ann: the upload of Tattle waits').state, 'changed');
+  assert.equal(both('Ann: the exsport of Tatl waits').state, 'putback');
 });

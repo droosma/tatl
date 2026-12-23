@@ -6,12 +6,75 @@ import { html, el as node, button, glyph } from '/lib/recording/dom.js';
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Where `heard` stands as whole words in `text`: { start, end } or null. The same case wins. */
-const find = (text, heard) => {
-  if (!heard) return null;
+/** Every place where `heard` stands as whole words in `text`: [{ start, end }]. Only those in the same case, when there are any. */
+const findAll = (text, heard) => {
+  if (!heard) return [];
   const word = `(?<![\\p{L}\\p{N}_])${escape(heard)}(?![\\p{L}\\p{N}_])`;
-  const m = new RegExp(word, 'u').exec(text) ?? new RegExp(word, 'iu').exec(text);
-  return m ? { start: m.index, end: m.index + m[0].length } : null;
+  const exact = [...text.matchAll(new RegExp(word, 'gu'))];
+  const matches = exact.length ? exact : [...text.matchAll(new RegExp(word, 'giu'))];
+  return matches.map((m) => ({ start: m.index, end: m.index + m[0].length }));
+};
+
+/** `text` with `likely` in every place of `heard`. */
+export const replaceHeard = (text, heard, likely) =>
+  findAll(text, heard).reduceRight((out, m) => out.slice(0, m.start) + likely + out.slice(m.end), text);
+
+const words = (text) => [...text.matchAll(/\S+/g)].map((m) => ({ w: m[0], start: m.index, end: m.index + m[0].length }));
+
+/** The words that `a` and `b` share in the same order (longest common subsequence): Map of index in a -> index in b. */
+const shared = (a, b) => {
+  const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) len[i][j] = a[i].w === b[j].w ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+  }
+  const map = new Map();
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i].w === b[j].w) map.set(i++, j++);
+    else if (len[i + 1][j] >= len[i][j + 1]) i++;
+    else j++;
+  }
+  return map;
+};
+
+/** The places where `b` differs from `a`: words [aFrom, aTo) of a became words [bFrom, bTo) of b. */
+const hunks = (a, b) => {
+  const out = [];
+  let i = 0, j = 0;
+  for (const [x, y] of [...shared(a, b), [a.length, b.length]]) {
+    if (x > i || y > j) out.push({ aFrom: i, aTo: x, bFrom: j, bTo: y });
+    i = x + 1;
+    j = y + 1;
+  }
+  return out;
+};
+
+/** True when the words that `to` has in each changed place from `from` still stand, unbroken, in `text`. */
+const stands = (from, to, text) => {
+  const b = words(to), map = shared(b, words(text));
+  return hunks(words(from), b).every(({ bFrom, bTo }) => {
+    // Only removed words: the two neighbours of the gap must still be next to each other.
+    const [first, end] = bTo > bFrom ? [bFrom, bTo] : [Math.max(0, bFrom - 1), Math.min(b.length, bFrom + 1)];
+    for (let k = first; k < end; k++) if (!map.has(k) || map.get(k) !== map.get(first) + k - first) return false;
+    return true;
+  });
+};
+
+/** Claude's correction on a line that the owner also edited for a possible error: where it stands in `text`, and `text` without it. */
+const correctionIn = (before, claude, text) => {
+  const b = words(before), c = words(claude), t = words(text);
+  const map = shared(c, t);
+  const changes = hunks(b, c);
+  const spans = changes.map(({ aFrom, aTo, bFrom, bTo }) => {
+    const old = aTo > aFrom ? before.slice(b[aFrom].start, b[aTo - 1].end) : '';
+    if (bTo > bFrom) return { start: t[map.get(bFrom)].start, end: t[map.get(bTo - 1)].end, put: old };
+    const at = map.has(bFrom) ? t[map.get(bFrom)].start : text.length;
+    return { start: at, end: at, put: at < text.length ? `${old} ` : ` ${old}` };
+  });
+  const restore = spans.reduceRight((out, x) => out.slice(0, x.start) + x.put + out.slice(x.end), text).replace(/ {2,}/g, ' ').trim();
+  const mark = changedRange(before, claude);
+  const marked = words(claude).map((w, i) => ({ ...w, i })).filter((w) => w.start < mark.end && w.end > mark.start && map.has(w.i));
+  const range = marked.length ? { start: t[map.get(marked[0].i)].start, end: t[map.get(marked.at(-1).i)].end } : null;
+  return { range, old: mark.heard, restore };
 };
 
 const cut = (text, range) => (range ? { pre: text.slice(0, range.start), now: text.slice(range.start, range.end), post: text.slice(range.end) } : { pre: text, now: '', post: '' });
@@ -37,16 +100,27 @@ export const wordItems = (transcript, file) => {
         const range = changedRange(splitLine(l.before).text, s.text);
         return { ...item, ...cut(s.text, range), old: range?.heard ?? '' };
       }
-      const found = cut(s.text, find(s.text, d.heard));
+      const found = cut(s.text, findAll(s.text, d.heard)[0]);
       return { ...item, pre: found.pre, heard: found.now, post: found.post };
     });
   });
+  const doubted = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).map((l) => l.line)));
   const corrected = (file?.changes ?? []).map((c) => {
     const s = sentence(c.line, c.after);
-    const state = c.edit === 'reverted' ? 'putback' : c.edit ? 'changed' : 'open';
+    const item = { ...blank, ...s, label: splitLine(c.after).label };
+    const before = splitLine(c.before).text, claude = splitLine(c.claudeAfter ?? c.after).text;
+    let state = c.edit === 'reverted' ? 'putback' : c.edit ? 'changed' : 'open';
+    // The edit belongs to the line. With a possible error on the line, only the corrected words tell whether the correction was answered.
+    if (state === 'changed' && doubted.has(c.line) && before !== claude) {
+      if (stands(before, claude, s.text)) {
+        const { range, old, restore } = correctionIn(before, claude, s.text);
+        return { ...item, ...cut(s.text, range), old, restore, state: 'open' };
+      }
+      if (stands(claude, before, s.text)) state = 'putback';
+    }
     // After Put it back the words of Claude are the old ones, and the restored words are the new ones.
-    const range = changedRange(splitLine((state === 'putback' ? c.claudeAfter : c.before) ?? c.before).text, s.text);
-    return { ...blank, ...s, label: splitLine(c.after).label, ...cut(s.text, range), old: range?.heard ?? '', state };
+    const range = changedRange(state === 'putback' ? claude : before, s.text);
+    return { ...item, ...cut(s.text, range), old: range?.heard ?? '', state };
   });
   const order = (items) => items.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity)).map((item, i) => ({ n: i + 1, ...item }));
   return { unsure: order(unsure), corrected: order(corrected) };
@@ -117,9 +191,19 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     mark();
     li.dataset.editing = '1';
     const input = Object.assign(document.createElement('input'), { value: item.text, ariaLabel: `Line ${item.line} text` });
+    const key = keyOf(item);
+    let known = item.text;
     const submit = () => {
       const v = input.value.trim();
-      if (v) send(item, 'PUT', { after: item.label + v, ...(item.doubt == null ? {} : { checked: [item.doubt] }) }, saveBtn);
+      if (!v) return;
+      // Another answer can change the line while the field is open. Say so before the old text replaces it.
+      const latest = all().find((i) => keyOf(i) === key)?.text ?? known;
+      if (latest !== known) {
+        known = latest;
+        li.querySelector('.wl-msg').replaceChildren(Object.assign(node('span', `The line changed to “${latest}”. Press Save again to replace it.`, 'edit-msg err'), { role: 'alert' }));
+        return;
+      }
+      send(item, 'PUT', { after: item.label + v, ...(item.doubt == null ? {} : { checked: [item.doubt] }) }, saveBtn);
     };
     const saveBtn = needsEdit(button('Save', submit, 'primary'));
     const close = () => { delete li.dataset.editing; box.remove(); render(); if (opener?.isConnected) opener.focus(); };
@@ -152,12 +236,18 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       if (!item.heard) p.append(' ');
       p.append(likely);
     }
-    p.append(item.post);
+    // Every other place of the heard words is marked too: the green box replaces them all.
+    let from = 0;
+    for (const m of item.heard ? findAll(item.post, item.doubt) : []) {
+      p.append(item.post.slice(from, m.start), node('mark', item.post.slice(m.start, m.end), 'wl-heard'));
+      from = m.end;
+    }
+    p.append(item.post.slice(from));
     if (asks && !item.heard) p.append(' ', node('span', `I heard “${item.doubt}”${item.likely ? `, likely “${item.likely}”` : ''}.`, 'meta'));
     return p;
   };
 
-  const use = (item, btn) => send(item, 'PUT', { after: item.label + item.pre + item.likely + item.post, checked: [item.doubt] }, btn);
+  const use = (item, btn) => send(item, 'PUT', { after: item.label + replaceHeard(item.text, item.doubt, item.likely), checked: [item.doubt] }, btn);
 
   const actions = (li, item) => {
     const box = node('div', '', 'wl-actions');
@@ -168,7 +258,9 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     }
     const type = (label) => action('edit', label, '', () => openField(li, item));
     if (filter === 'corrected') {
-      box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', { revert: true }, b)), type('Change it'));
+      // With an answer to a possible error on the line, only the corrected words go back.
+      const back = item.restore == null ? { revert: true } : { after: item.label + item.restore };
+      box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', back, b)), type('Change it'));
     } else {
       if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(item, b)));
       box.append(action('keep', 'Keep', '', (b) => send(item, 'PUT', { checked: [item.doubt] }, b)), type('Type'));
@@ -204,7 +296,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
   }
 
   function render() {
-    const counts = [items?.unsure, items?.corrected].map((l) => (l ?? []).filter((i) => i.state === 'open').length);
+    const counts = [items?.unsure, items?.corrected].map((l) => (l ?? []).filter((i) => i.state === 'open' && i.line != null).length);
     el.querySelectorAll('.wl-n').forEach((n, i) => { n.textContent = counts[i]; });
     for (const b of el.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
     voice.textContent = filter === 'all' ? 'Everything that was said, with my marks in it.'

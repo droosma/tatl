@@ -20,7 +20,7 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -39,12 +39,13 @@ async function open(viewport, options = {}, { fail = false } = {}) {
   await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
   await page.route('**/api/recordings/w1/output-view', (route) => route.fulfill({ body: '<p>The team is on track.</p>', contentType: 'text/html' }));
   await page.route('**/api/recordings/w1/corrections', (route) => route.fulfill({ json: corrections() }));
-  await page.route('**/api/recordings/w1/corrections/**', (route) => {
+  await page.route('**/api/recordings/w1/corrections/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const line = Number(path.split('/')[5]);
     const body = req.postDataJSON();
     calls.push({ method: req.method(), path, body });
+    await hold;
     if (fail) return route.fulfill({ status: 500 });
     if (req.method() === 'DELETE') delete edits[line];
     else if (body.revert) edits[line] = { revert: true };
@@ -191,6 +192,30 @@ test('the keyboard alone answers, types and leaves a field', async () => {
     assert.equal(calls.length, 1);
     await context.close();
   }
+});
+
+test('the other buttons wait while an answer is saved, so no press is lost', async () => {
+  let release;
+  const { context, page, calls } = await open(DESKTOP, {}, { hold: new Promise((r) => { release = r; }) });
+  await item(page, 1).getByRole('button', { name: 'Keep' }).click();
+  const next = item(page, 2).getByRole('button', { name: 'Keep' });
+  assert.equal(await next.getAttribute('aria-disabled'), 'true');
+  release();
+  await next.click(); // Playwright waits until it is enabled
+  await item(page, 2).getByText('Kept as it was.').waitFor();
+  assert.equal(calls.length, 2);
+  await context.close();
+});
+
+test('a field warns before it replaces a line that another answer changed', async () => {
+  const { context, page, calls } = await open(DESKTOP);
+  await item(page, 2).getByRole('button', { name: 'Type', exact: true }).click();
+  await item(page, 3).getByRole('button', { name: 'Use it' }).click();
+  await item(page, 3).getByText('Changed.').waitFor();
+  await item(page, 2).getByRole('button', { name: 'Save' }).click();
+  await item(page, 2).getByRole('alert').getByText('The line changed to').waitFor();
+  assert.equal(calls.length, 1);
+  await context.close();
 });
 
 test('a poll keeps an open field and the focus', async () => {
