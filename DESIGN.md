@@ -136,7 +136,7 @@ Parts (Decided, #336): one recording can hold several uploaded files.
 - A recording with an unfinished part is never queued: `QueueUploaded`, `TryMarkQueuedForRetry`, `ConfirmDetails` and the 10-minute sweeper all wait. The last part to finish queues the recording.
 - Convert, with parts, runs one ffmpeg call: each part to 16 kHz mono, then the concat filter in order (audio only, PATH-only environment, same demuxer whitelist as a single file). The step fingerprint holds the ordered part hashes, so a new order converts again. The joined WAV must stay within the Fast limits (500 MB, 5 hours), else the recording fails with `audio-too-long`. A single-file recording has no part rows and converts as before.
 
-Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner selects 2 or more recordings in the home list's selection mode and joins them into one new joined recording. The rule lives in Tatl.Core (#491): `JoinPlan` decides eligibility and builds the joined recording's details, `IRecordingJoins` is the store port, `JoinManifest` is the `join.json` model. The store (#492), the endpoint (#493) and the list and view changes (#495, #496) build on it. Owner decisions:
+Joined recordings (Decided, owner, 2026-12-20, #421 interview; built, #491 to #496): the owner selects 2 or more recordings in the home list's selection mode and joins them into one new joined recording. The rule lives in Tatl.Core (#491): `JoinPlan` decides eligibility and builds the joined recording's details, `IRecordingJoins` is the store port, `JoinManifest` is the `join.json` model. Owner decisions:
 
 1. Result: glue the parts' `audio.wav` together and run the whole pipeline again (not a combination of existing transcripts, not a folder only).
 2. List: hide the parts. Filters and search match only the joined recording. The joined view lists the parts.
@@ -146,7 +146,12 @@ Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner select
 6. The "Join into one recording" switch on the add screen (#336, #337) stays as it is.
 7. Speaker names: the joined recording proposes names from the parts by time overlap, takes the majority per label, falls back to the Claude proposal, and the owner still confirms on the speakers card (#494).
 
-In the list (#495), Join sits in the selection panel. It sends at once and has no Undo, because deleting the joined recording un-joins it. A refused join keeps the selection and says why.
+In the list (#495), Join sits in the selection panel. It sends at once and has no Undo, because deleting the joined recording un-joins it. A refused join keeps the selection and says why. A joined row shows the number of its parts.
+
+The recording page of a joined recording lists its parts with a link to each (#496, `web/lib/recording/joined.js`). The page of a part links to its joined recording.
+
+- `POST /api/recordings/join` with `{"ids":[<recording ids>]}` creates the joined recording and queues it: 201 with `{id}`. An id that is not a recording of the caller gives 404. A refused join gives 400 with the reason `too-few`, `not-converted`, `nested` or `too-long`. A join that fails halfway is removed.
+- `GET /api/recordings` leaves out the parts and gives a joined row `parts`, their count. `GET /api/recordings/{id}` gives a joined recording `parts` (`id`, `title`, `recordedAt`, `state`) and a part `joinedInto` (`id`, `title`).
 
 The relation lives in a new table `recording_joins (joined_id, part_id, position)`; `Recording` stays as it is, so no positional record change ripples through the code. The join endpoint copies each part's `audio.wav` into the new recording as `original.N.wav` and registers it as a `RecordingPart`, so Convert runs unchanged, and writes `join.json` (part id, number, offset ms, duration ms) for the speaker match. Authorization is on the tenant `(provider, userId)` only; every part must belong to the caller's tenant. The join adds no new pipeline step. Built (#494): the Speakers step takes names from the parts by time overlap (`JoinNames` in Tatl.Pipeline) before its Claude call and asks Claude only for the other labels. A part speaker without a usable name competes with the names in the overlap; when it has the most overlap, the label goes to Claude. Only an attendee of the joined recording is proposed.
 
