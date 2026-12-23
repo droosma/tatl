@@ -121,6 +121,31 @@ test('a reload in the middle keeps the titles and the people', async () => {
   await context.close();
 });
 
+test('a sheet with only the last unfinished part of a join does not join, and sends no order', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  await context.route('**/api/uploads**', () => {}); // the part stays on its way
+  const orders = [];
+  context.on('request', (r) => { if (r.url().endsWith('/parts')) orders.push(r.url()); });
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  const part = await page.evaluate(async () => {
+    const outbox = await import('/lib/outbox.js');
+    const ids = [];
+    for (const name of ['One.m4a', 'Two.m4a']) ids.push(await outbox.addToOutbox(new File([new Uint8Array(4096)], name, { type: 'audio/mp4' })));
+    for (const [i, id] of ids.entries()) await outbox.setJoin(id, { lead: ids[0], part: i + 1 });
+    await outbox.markUploaded(ids[0], 'rec-1');
+    return ids[1];
+  });
+  await page.goto(`${base}/add.html?local=${part}`);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.waitForURL(/\/recording\.html\?local=/);
+  assert.equal(await page.getByRole('heading', { name: 'One recording' }).count(), 0);
+  const stored = await page.evaluate(async () => (await (await import('/lib/outbox.js')).all()).map((r) => r.metadata?.order ?? null));
+  assert.deepEqual(stored, [null, null]);
+  assert.deepEqual(orders, []);
+  await context.close();
+});
+
 test('a failed upload shows Retry and does not stop the others', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
   await context.route('**/api/uploads', async (route) => {

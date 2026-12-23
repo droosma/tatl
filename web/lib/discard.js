@@ -52,8 +52,9 @@ const announce = (...messages) => {
 
 /**
  * Stops the upload of the file (this page, other tabs, the service worker), deletes its record and repairs the join
- * of the other files. Returns true, or false when there was nothing to remove. When the server has the file
- * already, it marks the file uploaded instead and returns 'uploaded'. The caller starts the next sync.
+ * of the other files. Returns true, or false when there is no record. When the file is uploaded already (before the
+ * call or during the wait), or the server has it, nothing is removed and it returns 'uploaded'. In the second case it
+ * marks the file uploaded. The caller starts the next sync.
  */
 export async function discardUpload(localId, outbox, wait = 5000) {
   const record = await outbox.get(localId);
@@ -65,7 +66,7 @@ export async function discardUpload(localId, outbox, wait = 5000) {
     return 'uploaded';
   }
   const change = await outbox.discard(localId, withoutFile);
-  if (!change) return false;
+  if (!change) return (await outbox.get(localId)) ? 'uploaded' : false; // a record without a file is uploaded
   stopUpload(localId);
   for (const id of change.restart) stopUpload(id, true);
   announce({ localId, removed: true }, ...change.restart.map((id) => ({ localId: id, restart: true })));

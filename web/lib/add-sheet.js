@@ -453,7 +453,11 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     typeSelect.value = state.shared.typeId;
     mountTags();
     const recs = (await records()).filter(Boolean);
-    if (recs.length && recs.every((r) => r.join)) { // a reload keeps the join
+    // One part of a larger join is no join: the sheet would send an order with only that part.
+    const [only] = recs;
+    const partial = recs.length === 1 && only.join
+      && (only.join.lead !== only.localId || (await outbox.all()).some((r) => r.localId !== only.localId && r.join?.lead === only.join.lead));
+    if (recs.length && !partial && recs.every((r) => r.join)) { // a reload keeps the join
       state.join = true;
       joinBox.checked = true;
       state.order = recs.sort((a, b) => a.join.part - b.join.part).map((r) => r.localId);
