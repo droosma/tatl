@@ -4,6 +4,12 @@ import { needsOrder } from './list-filter.js';
 /** The next recording that needs the owner, without the one just saved (its state in the list may be old). Or null. */
 export const nextNeeding = (records, savedId) => records.find((r) => r.id === needsOrder(records.filter((x) => x.id !== savedId))[0]) ?? null;
 
+/** Where Start goes: the first recording that needs the owner and is not open, else the open one if it needs the owner. Or null. */
+export function startTarget(records, openId) {
+  const ids = needsOrder(records);
+  return ids.find((id) => id !== openId) ?? ids[0] ?? null;
+}
+
 /** The next finished, unprocessed recording of `shown` after `currentId`, then the ones before it. Or null. */
 export function nextFinished(shown, currentId) {
   const open = (r) => r.state === 'Done' && !r.processedAt && r.id !== currentId;

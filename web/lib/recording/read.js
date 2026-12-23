@@ -121,6 +121,8 @@ export const read = (ctx, { onProcessed } = {}) => {
     $('reopenSpeakers').textContent = r.speakersDone ? 'Change who is who' : 'Match speakers';
     $('tagBlock').hidden = !r.tags?.length;
     $('tagList').replaceChildren(...(r.tags ?? []).map((t) => node('li', t, 'chip')));
+    // The form is what the owner has to fill in. Only on entry: a poll leaves the owner's own tab choice.
+    if (r.state === 'AwaitingDetails' && prevState !== r.state) pick('details');
     // The output and the voices are read again when the recording becomes Done (also after a new run), not at every poll.
     const entered = done && prevState !== 'Done';
     prevState = r.state;

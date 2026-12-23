@@ -12,7 +12,7 @@ import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createWorkPane, isPlainClick, WIDE } from '/lib/work-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
-import { nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
+import { startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
@@ -417,7 +417,7 @@ function renderPeriod() {
   if (p) $('periodText').textContent = periodLabel(p);
 }
 let pickedKind = false;
-// The card above the list: how many need the owner. Start opens the newest one.
+// The card above the list: how many need the owner. Start opens the newest one that is not open yet.
 function renderNeeds() {
   const total = needsOrder(records).length;
   const card = startCard(total);
@@ -426,9 +426,14 @@ function renderNeeds() {
   if (card) { $('startText').textContent = card.text; $('startSub').textContent = card.sub; }
 }
 $('startWalk').addEventListener('click', () => {
-  const record = records.find((r) => r.id === needsOrder(records)[0]);
+  const wide = matchMedia(WIDE).matches; // a narrow screen shows no work area, so nothing counts as open there
+  const record = records.find((r) => r.id === startTarget(records, wide ? pane.id : null));
   if (!record) return;
-  if (matchMedia(WIDE).matches) { openInPane(record, true); return; }
+  if (wide) {
+    if (record.id !== pane.id) openInPane(record, true);
+    else if (!view.focusForm()) $('paneTitle').focus(); // still loading
+    return;
+  }
   keepForNext(record);
   location.href = '/recording.html?id=' + encodeURIComponent(record.id);
 });

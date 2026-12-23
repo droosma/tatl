@@ -20,13 +20,13 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
  * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
- * Returns { refresh(), dirty(), unmount() }. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
+ * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows and focuses what the owner has to fill in; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
 export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
   const { signal } = ac;
   const timers = new Set();
-  let recordingId = id, timer, unmounted = false;
+  let recordingId = id, timer, shownState = null, unmounted = false;
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
   const cancel = (t) => { clearTimeout(t); timers.delete(t); };
   const wait = (ms) => new Promise((r) => later(r, ms));
@@ -91,6 +91,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     if (fill) onRecord(r);
     if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].join(' · '));
     const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
+    shownState = r.state;
     schedule(r);
     onState(r.state);
     return parts;
@@ -182,6 +183,15 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   return {
     refresh: () => poll(),
     dirty: () => order.some((k) => sections[k].dirty?.()),
+    focusForm() {
+      if (!shownState) return false;
+      if (shownState === 'AwaitingDetails') sections.read.showDetails();
+      const form = $({ AwaitingDetails: 'form', AwaitingSpeakers: 'speakers', AwaitingAnswers: 'questions' }[shownState] ?? 'pipeline');
+      form.tabIndex = -1;
+      form.focus({ preventScroll: true });
+      form.scrollIntoView({ block: 'nearest' });
+      return true;
+    },
     unmount() {
       if (unmounted) return;
       unmounted = true;
