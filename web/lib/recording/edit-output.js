@@ -1,6 +1,8 @@
 // The owner's own version of the final text: one large Markdown field in place of the formatted text, the "Edited by you" line
 // with the way back, and the one question before a run replaces that version. The text goes in with `value` only.
 import { html } from '/lib/recording/dom.js';
+import { LOSE_TEXT } from '/lib/walk.js';
+import { isPlainClick } from '/lib/work-pane.js';
 
 export const REPLACE = 'Your own changes in the text will be replaced. Continue?';
 export const CHANGED = 'The text changed meanwhile. Copy your text, then reload.';
@@ -61,7 +63,8 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
     $('editedMark').firstElementChild.textContent = view.mark ? 'Edited by you' : '';
     field.readOnly = view.busy;
     for (const b of $('editForm').querySelectorAll('button')) b.disabled = view.busy;
-    if (view.message) $('editStatus').textContent = view.message;
+    // A poll must not say the alert again.
+    if (view.message && $('editStatus').textContent !== view.message) $('editStatus').textContent = view.message;
   };
   const set = (next) => {
     const was = phase !== 'closed';
@@ -142,6 +145,14 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
     if (act === 'save') save(); else if (act === 'cancel') close();
   }, { signal });
   addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } }, { signal });
+  // Safari on iOS does not reliably ask at beforeunload, so a link that leaves the page asks here. In the work area the list
+  // asks first: then the click is prevented, or the view is gone and this listener with it. A download stays on the page.
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[href]');
+    if (!link || link.matches('[download], [target="_blank"], [href*="/artifacts/"]')) return;
+    if (e.defaultPrevented || !isPlainClick(e) || !dirty()) return;
+    if (confirm(LOSE_TEXT)) discard(); else e.preventDefault(); // discarded: the page does not ask a second time
+  }, { signal });
 
   return { el, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard };
 };

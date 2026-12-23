@@ -282,7 +282,7 @@ How Tatl reads the vault is open:
   - `PUT /api/recordings/{id}/output` takes `{text, baseVersion}`: 409 when `baseVersion` is not the present version or the recording is not `Done`, 400 for an empty text or more than 1 MB. LF line endings. `DELETE /api/recordings/{id}/output/edit` goes back to the text of Tatl. The record has `outputEdited` and `outputVersion` (the SHA-256 of the shown text).
   - A run that can replace the owner's version needs an explicit yes: `POST /retry`, `/speakers/start` and `/speakers/reopen` give 409 with the reason `output-edited` unless `?replaceEdits=true` is given. A save of attendees starts no Speakers run while the owner's version exists.
   - The web page: Edit beside Copy opens one Markdown field. Every action that writes the text again asks first and then sends `replaceEdits=true`. The automatic update after corrections does not start while the owner's version exists or the field is open (#566).
-  - Not in scope: the web page, a history of versions, a merge of the owner's version into a new text.
+  - Not in scope: a history of versions, a merge of the owner's version into a new text.
 - Download name: `<date> - <title> - <type>.md` (`OutputFileName.Of`), for example `2026-12-05 - Weekly sync - Meeting.md`.
 - HTML output (Decided, owner, 2026-12-10; built in #385): next to `output.md`, the owner can get the output as one self-contained HTML page.
   - Claude writes it from the current output (`output.md`, or the owner's version) only when the owner presses a button (side request `html`). It is not part of the pipeline.
