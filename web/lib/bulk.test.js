@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addLabels, addToAll, exact, ignoreCase, keepShown, removeLabel } from './bulk.js';
+import { addLabels, addToAll, exact, ignoreCase, joinRefusalText, joinSelected, keepShown, removeLabel } from './bulk.js';
 
 test('addLabels appends new values and returns null when nothing changes', () => {
   assert.deepEqual(addLabels(['a'], ['b'], exact), ['a', 'b']);
@@ -46,4 +46,27 @@ test('keepShown drops a hidden id', () => {
 test('removeLabel drops the value, attendees without case', () => {
   assert.deepEqual(removeLabel(['Peter', 'Ann'], 'peter', ignoreCase), ['Ann']);
   assert.deepEqual(removeLabel(['a', 'A'], 'a', exact), ['A']);
+});
+
+const answer = (status, body) => async () => ({ status, json: async () => body });
+
+test('joinSelected posts the ids and maps 201 to the new id', async () => {
+  const calls = [];
+  const fetch = async (url, init) => { calls.push([url, init.method, JSON.parse(init.body)]); return answer(201, { id: 'j' })(); };
+  assert.deepEqual(await joinSelected(['a', 'b'], { fetch }), { id: 'j' });
+  assert.deepEqual(calls, [['/api/recordings/join', 'POST', { ids: ['a', 'b'] }]]);
+});
+
+test('joinSelected maps 400 to the reason, anything else to failed', async () => {
+  assert.deepEqual(await joinSelected(['a', 'b'], { fetch: answer(400, { reason: 'nested' }) }), { reason: 'nested' });
+  assert.deepEqual(await joinSelected(['a', 'b'], { fetch: answer(404) }), { reason: 'failed' });
+  assert.deepEqual(await joinSelected(['a', 'b'], { fetch: async () => { throw new Error('offline'); } }), { reason: 'failed' });
+});
+
+test('joinRefusalText covers each reason', () => {
+  assert.equal(joinRefusalText('not-converted', ['Weekly']), 'Weekly is still uploading or converting.');
+  assert.equal(joinRefusalText('not-converted', []), 'A recording is still uploading or converting.');
+  assert.equal(joinRefusalText('nested', []), "A joined recording or its part can't be joined again.");
+  assert.equal(joinRefusalText('too-long', []), 'Together they are longer than 5 hours.');
+  assert.equal(joinRefusalText('failed', []), 'Join failed.');
 });

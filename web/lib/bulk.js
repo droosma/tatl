@@ -1,4 +1,4 @@
-// Pure helpers for "add labels to the selected recordings". No DOM.
+// Helpers for the actions on the selected recordings. No DOM.
 
 /** existing plus added. Returns null when nothing changes. same(a, b) decides if two values are equal. */
 export function addLabels(existing, added, same) {
@@ -39,3 +39,20 @@ export async function addToAll(ids, { added, api }) {
   }
   return { done, failed };
 }
+
+/** Joins the recordings. Resolves { id } of the new one, or { reason }: the server's reason on 400, else 'failed'. */
+export async function joinSelected(ids, { fetch = globalThis.fetch } = {}) {
+  try {
+    const res = await fetch('/api/recordings/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    if (res.status === 201) return { id: (await res.json()).id };
+    if (res.status === 400) return { reason: (await res.json()).reason };
+  } catch { /* offline, or an unreadable answer */ }
+  return { reason: 'failed' };
+}
+
+/** The toast for a refused join. titles: the selected recordings that are not converted yet. */
+export const joinRefusalText = (reason, titles) => ({
+  'not-converted': `${titles[0] ?? 'A recording'} is still uploading or converting.`,
+  nested: "A joined recording or its part can't be joined again.",
+  'too-long': 'Together they are longer than 5 hours.',
+}[reason] ?? 'Join failed.');

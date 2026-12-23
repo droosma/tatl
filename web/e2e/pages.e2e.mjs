@@ -1575,3 +1575,55 @@ for (const [name, failing, toast, typed] of [
     await context.close();
   });
 }
+
+// Two finished rows and a fake join endpoint that answers with status and body. posts holds every request body.
+const joinPage = async (status, body, betaState = 'Done') => {
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  const at = '2026-12-01T10:05:00Z';
+  const posts = [];
+  const rows = [{ id: 'a', title: 'Alpha', state: 'Done', uploadedAt: at }, { id: 'b', title: 'Beta', state: betaState, uploadedAt: at }];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: status === 201 && posts.length ? [{ id: 'j', title: 'Alpha joined', state: 'Queued', uploadedAt: at }] : rows }));
+  await page.route('**/api/recordings/join', (route) => { posts.push(route.request().postDataJSON()); return route.fulfill({ status, json: body }); });
+  await page.goto(`${base}/`);
+  return { context, page, posts };
+};
+const pickRows = async (page, ...titles) => { for (const t of titles) await page.getByRole('button', { name: `Select ${t}` }).click(); };
+
+test('Join with 2 selected posts both ids, ends the selection, reloads and offers Open', async () => {
+  const { context, page, posts } = await joinPage(201, { id: 'j' });
+  await pickRows(page, 'Alpha', 'Beta');
+  await shot(page, 'join-1-selection');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await page.locator('#status').getByText('Joined 2 recordings.').waitFor();
+  assert.deepEqual(posts, [{ ids: ['a', 'b'] }]);
+  await page.getByRole('link', { name: 'Alpha joined' }).waitFor();
+  assert.equal(await page.locator('#bulkBar').isHidden(), true);
+  assert.equal(await page.locator('#status').getByRole('link', { name: 'Open' }).getAttribute('href'), '/recording.html?id=j');
+  await sleep(500); // the toast fades in
+  await shot(page, 'join-2-toast');
+  await context.close();
+});
+
+test('Join with 1 selected asks for more and sends nothing', async () => {
+  const { context, page, posts } = await joinPage(201, { id: 'j' });
+  await pickRows(page, 'Alpha');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await page.locator('#status').getByText('Select 2 or more to join.').waitFor();
+  assert.deepEqual(posts, []);
+  await context.close();
+});
+
+for (const [reason, text, betaState] of [
+  ['not-converted', 'Beta is still uploading or converting.', 'Converting'],
+  ['nested', "A joined recording or its part can't be joined again."],
+  ['too-long', 'Together they are longer than 5 hours.'],
+]) {
+  test(`Join refused with ${reason} says why and keeps the selection`, async () => {
+    const { context, page } = await joinPage(400, { reason }, betaState);
+    await pickRows(page, 'Alpha', 'Beta');
+    await page.getByRole('button', { name: 'Join', exact: true }).click();
+    await page.locator('#status').getByText(text).waitFor();
+    assert.equal(await page.locator('#bulkCount').innerText(), '2 selected');
+    await context.close();
+  });
+}
