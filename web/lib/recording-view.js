@@ -49,7 +49,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     return e.p.then((res) => wrapBody(res.clone()));
   };
 
-  const wrapper = Object.assign(document.createElement('div'), { className: 'rec-view' });
+  const wrapper = Object.assign(document.createElement('div'), { className: localId ? 'rec-view' : 'rec-view loading' }); // loading: the CSS shows a placeholder, not the empty parts
   const $ = (name) => wrapper.querySelector('#' + name);
   const url = () => '/api/recordings/' + encodeURIComponent(recordingId);
   const patch = (body) => request(url(), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -88,6 +88,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   };
   // fill: put the recording's values into the form too (the first show and a save). A poll leaves the form alone.
   function apply(r, { fill = false } = {}) {
+    if (wrapper.classList.contains('failed')) { wrapper.classList.remove('failed'); fill = true; } // a later answer after a failed load
     if (fill) onRecord(r);
     if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].join(' · '));
     const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
@@ -124,6 +125,13 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     await Promise.race([Promise.allSettled(bodies), wait(SLOW)]);
   }
 
+  // No record: the status card and the form have nothing to show, only the message does.
+  const failLoad = (text) => {
+    wrapper.classList.add('failed');
+    ctx.toast(text);
+    sections.details.setEnabled(false);
+  };
+
   async function load() {
     try {
       const mine = globalThis.tatlEarly?.id === recordingId ? globalThis.tatlEarly.response : null;
@@ -135,8 +143,12 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
         await firstPaint(r);
         const fills = apply(r, { fill: true });
         await Promise.race([Promise.allSettled(fills), wait(50)]); // the page shows with its data; a part still out keeps its space
-      } else { ctx.toast(loadError(response.status)); sections.details.setEnabled(false); }
-    } finally { if (!signal.aborted) onReady(); }
+      } else failLoad(loadError(response.status));
+    } catch {
+      if (!signal.aborted) failLoad('The recording did not load. Try again later.');
+    } finally {
+      if (!signal.aborted) { wrapper.classList.remove('loading'); onReady(); }
+    }
   }
 
   // The recording exists: send the metadata typed during the upload, then show the saved recording.

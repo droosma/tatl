@@ -138,3 +138,50 @@ test('at 1440x900 the page does not scroll; the list and the work area scroll on
   await shot('recording-1440');
   await context.close();
 });
+
+// #560: every API answer of the recording takes 300 ms. Each animation frame after the click is sampled.
+async function watchSelection(page, name) {
+  await page.evaluate(() => {
+    window.__frames = [];
+    const shown = (s) => !!document.querySelector('#paneBody ' + s)?.checkVisibility();
+    const sample = () => {
+      const view = document.querySelector('#paneBody .rec-view');
+      window.__frames.push({
+        form: shown('#form'), emptyStatus: shown('#pipeline') && !document.querySelector('#paneBody #state').textContent,
+        status: shown('#pipeline'), waiting: !!view?.classList.contains('loading'),
+        placeholder: view ? getComputedStyle(view, '::after').opacity === '1' : false,
+      });
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await page.getByRole('link', { name }).click();
+}
+const slow = (page) => page.route(/\/api\/recordings\/d[12](\/output-view)?$/, async (route) => { await sleep(300); await route.fallback(); });
+
+test('selecting another recording never shows the empty details form or status card', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await slow(page);
+  await page.getByRole('link', { name: /Weekly sync/ }).click();
+  await page.locator('#paneBody .output-text h3').first().waitFor();
+  await watchSelection(page, /Budget call/);
+  await sleep(250);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/selection-wait.png` });
+  await page.locator('#paneBody h3', { hasText: 'Budget' }).waitFor();
+  await sleep(100);
+  const frames = await page.evaluate(() => window.__frames);
+  assert.ok(frames.some((f) => f.waiting && f.placeholder), 'the placeholder showed during the wait');
+  assert.deepEqual(frames.filter((f) => f.form || f.emptyStatus || (f.waiting && f.status)), []);
+  console.log(`frames sampled: ${frames.length}, while loading: ${frames.filter((f) => f.waiting).length}, with form or empty status: 0`);
+  await context.close();
+});
+
+test('a failed load in the work area shows its message and no empty parts', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.route(/\/api\/recordings\/d2$/, async (route) => { await sleep(300); await route.fulfill({ status: 500, json: {} }); });
+  await watchSelection(page, /Budget call/);
+  await page.locator('#paneBody #recStatus', { hasText: 'did not load (HTTP 500)' }).waitFor();
+  await sleep(100);
+  assert.deepEqual(await page.evaluate(() => window.__frames.filter((f) => f.form || f.status)), []);
+  await context.close();
+});
