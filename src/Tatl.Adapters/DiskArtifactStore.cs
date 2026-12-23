@@ -3,7 +3,7 @@ using Tatl.Core;
 namespace Tatl.Adapters;
 
 /// <summary>Layout: {root}/{provider}/{userId}/{recordingId}/{name}. A write goes to a temp file, then an atomic rename.</summary>
-public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
+public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenantFiles
 {
     public async Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct)
     {
@@ -40,6 +40,13 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore
     public Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(LocalPath(tenant, recordingId, "x"))!;
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteTenant(TenantId tenant, CancellationToken ct)
+    {
+        var dir = Path.Combine(Root(dataRoot), Segment(tenant.Provider), Segment(tenant.UserId));
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         return Task.CompletedTask;
     }

@@ -129,6 +129,13 @@ public interface IArtifactStore
     Task DeletePrefix(TenantId tenant, Guid recordingId, string prefix, CancellationToken ct);
 }
 
+/// <summary>All artifacts of one user.</summary>
+public interface ITenantFiles
+{
+    /// <summary>Deletes the folder of the tenant, also files that no row names. No error when it does not exist.</summary>
+    Task DeleteTenant(TenantId tenant, CancellationToken ct);
+}
+
 public interface IRecordingEvents
 {
     Task UploadCompleted(Recording recording, CancellationToken ct);

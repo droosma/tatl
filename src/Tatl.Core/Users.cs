@@ -10,6 +10,13 @@ public sealed record AppUser(string Provider, string UserId, string? Login, stri
 /// <summary>The result of a change. <see cref="LastAdmin"/>: refused, because no active admin would be left.</summary>
 public enum UserChange { Done, NotFound, LastAdmin }
 
+/// <summary>The rows of one user in the database, apart from the user row itself.</summary>
+public interface IUserDataStore
+{
+    /// <summary>Deletes every row of the tenant in one transaction. The user row stays.</summary>
+    Task DeleteRows(TenantId tenant, CancellationToken ct);
+}
+
 /// <summary>Who exists and which change is allowed.</summary>
 public interface IUserStore
 {

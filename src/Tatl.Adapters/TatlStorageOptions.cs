@@ -22,6 +22,8 @@ public sealed class TatlStorageOptions
             .ValidateDataAnnotations()
             .Validate(o => Path.IsPathFullyQualified(o.DataRoot), "Storage:DataRoot must be an absolute path.")
             .ValidateOnStart();
-        return services.AddSingleton<IArtifactStore>(sp => new DiskArtifactStore(sp.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot));
+        services.AddSingleton(sp => new DiskArtifactStore(sp.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot));
+        services.AddSingleton<ITenantFiles>(sp => sp.GetRequiredService<DiskArtifactStore>());
+        return services.AddSingleton<IArtifactStore>(sp => sp.GetRequiredService<DiskArtifactStore>());
     }
 }

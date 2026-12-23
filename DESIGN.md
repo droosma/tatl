@@ -310,6 +310,7 @@ Built (#569): the host decides access from the stored users (`UserAccess`), not 
 Built (#570): an admin manages the people (users with the status active or blocked) through `/api/users` (`TatlUsers.cs`).
 `POST {login}` finds the numeric id at GitHub (one call without a token, accounts of the type User only) and adds the person as user; a blocked, requested or declined row becomes active. 201, 200 for a row that exists, 404 `not-found`, 503 `github-unavailable`.
 `PATCH /api/users/{provider}/{userId}` takes `{role: "user"|"admin"}` or `{status: "active"|"blocked"}`; the last active admin gives 409 `last-admin`. A change applies before the answer.
+Built (#571): `DELETE /api/users/{provider}/{userId}/data` (`UserDataCleaner.cs`) deletes all data of a blocked person, else 409 `not-blocked`. Order: unfinished uploads, recordings one by one (rows, then folder), all other rows of the tenant, the tenant folder, and the user row last. A clear that stops can run again. A new table with `provider` and `user_id` must be added to `PostgresUserData`; a test fails otherwise. No copy to download and no scheduled clean-up.
 
 ### Tenancy
 
