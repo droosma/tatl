@@ -95,3 +95,24 @@ test('on a line with both, the correction is changed or put back only when its o
   assert.equal(both('Ann: the upload of Tattle waits').state, 'changed');
   assert.equal(both('Ann: the exsport of Tatl waits').state, 'putback');
 });
+
+test('on a line with both, words typed for the correction change it, also when the words of Claude still stand', () => {
+  const before = 'Ann: the exsport waits for Tattle', claude = 'Ann: the export waits for Tattle';
+  const item = (after, state) => wordItems(after, {
+    changes: [change(1, before, after, 'edited', claude)],
+    doubts: [doubt('Tattle', 'Tatl', 1, claude, { after, edit: 'edited', state })],
+  }).corrected[0];
+  assert.equal(item('Ann: the export waits now for Tattle', 'open').state, 'changed');
+  assert.equal(item('Ann: the export waits now for Tattle', 'kept').state, 'changed');
+  assert.equal(item('Ann: the export waits for Tatl', 'changed').state, 'open');
+});
+
+test('a correction that only removed words shows them at their place, also next to an answered possible error', () => {
+  const item = (before, claude, after) => wordItems(after, {
+    changes: [change(1, before, after, 'edited', claude)],
+    doubts: [doubt('Tattle', 'Tatl', 1, claude, { after, edit: 'edited', state: 'changed' })],
+  }).corrected[0];
+  const parts = (i) => [i.state, i.pre, i.old, i.now, i.post];
+  assert.deepEqual(parts(item('we meet um the Tattle team', 'we meet the Tattle team', 'we meet the Tatl team')), ['open', 'we meet ', 'um', '', 'the Tatl team']);
+  assert.deepEqual(parts(item('we meet the Tattle team um', 'we meet the Tattle team', 'we meet the Tatl team')), ['open', 'we meet the Tatl team', 'um', '', '']);
+});

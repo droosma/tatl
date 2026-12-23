@@ -73,7 +73,9 @@ const correctionIn = (before, claude, text) => {
   const restore = spans.reduceRight((out, x) => out.slice(0, x.start) + x.put + out.slice(x.end), text).replace(/ {2,}/g, ' ').trim();
   const mark = changedRange(before, claude);
   const marked = words(claude).map((w, i) => ({ ...w, i })).filter((w) => w.start < mark.end && w.end > mark.start && map.has(w.i));
-  const range = marked.length ? { start: t[map.get(marked[0].i)].start, end: t[map.get(marked.at(-1).i)].end } : null;
+  // A correction that only removed words has no new words to mark: an empty range puts the old ones at their place.
+  const added = changes.some(({ bFrom, bTo }) => bTo > bFrom);
+  const range = added && marked.length ? { start: t[map.get(marked[0].i)].start, end: t[map.get(marked.at(-1).i)].end } : { start: spans[0].start, end: spans[0].start };
   return { range, old: mark.heard, restore };
 };
 
@@ -91,12 +93,13 @@ export const wordItems = (transcript, file) => {
     return { line, who: at.label.replace(/: $/, ''), text: at.text };
   };
   const blank = { pre: '', heard: '', likely: '', old: '', now: '', post: '' };
+  const answer = (l) => l.state ?? (l.edit === 'edited' ? 'changed' : 'open');
   const unsure = (file?.doubts ?? []).flatMap((d) => {
     const likely = /^unclear\.?$/i.test(d.likely ?? '') ? '' : d.likely ?? '';
     if (!d.lines?.length) return [{ ...blank, line: null, who: '', text: '', label: '', doubt: d.heard, heard: d.heard, likely, state: 'open' }];
     return d.lines.map((l) => {
       const s = sentence(l.line, l.after);
-      const item = { ...blank, ...s, label: splitLine(l.after).label, doubt: d.heard, likely, state: l.state ?? (l.edit === 'edited' ? 'changed' : 'open') };
+      const item = { ...blank, ...s, label: splitLine(l.after).label, doubt: d.heard, likely, state: answer(l) };
       if (item.state === 'changed') {
         const range = changedRange(splitLine(l.before).text, s.text);
         return { ...item, ...cut(s.text, range), old: range?.heard ?? '' };
@@ -106,13 +109,15 @@ export const wordItems = (transcript, file) => {
     });
   });
   const doubted = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).map((l) => l.line)));
+  const retyped = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).filter((l) => answer(l) === 'changed').map((l) => l.line)));
   const corrected = (file?.changes ?? []).map((c) => {
     const s = sentence(c.line, c.after);
     const item = { ...blank, ...s, label: splitLine(c.after).label, ...(doubted.has(c.line) ? { checks: true } : {}) };
     const before = splitLine(c.before).text, claude = splitLine(c.claudeAfter ?? c.after).text;
     let state = c.edit === 'reverted' ? 'putback' : c.edit ? 'changed' : 'open';
-    // The edit belongs to the line. With a possible error on the line, only the corrected words tell whether the correction was answered.
-    if (state === 'changed' && doubted.has(c.line) && before !== claude) {
+    // The edit belongs to the line. Without a changed possible error it was typed for the correction; else only the corrected words tell.
+    // Accepted limit: after both kinds of edit, a correction whose words still stand stays open; telling them apart needs a new server field.
+    if (state === 'changed' && retyped.has(c.line) && before !== claude) {
       if (stands(before, claude, s.text)) {
         const { range, old, restore } = correctionIn(before, claude, s.text);
         return { ...item, ...cut(s.text, range), old, restore, state: 'open' };
@@ -192,8 +197,10 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     });
   };
 
-  const openField = (li, item) => {
+  const openField = (li, item, btn) => {
     if (li.dataset.editing) { li.querySelector('input').focus(); return; }
+    // A save runs: the refresh after it builds the row again, so typed text would be lost.
+    if (btn.getAttribute('aria-disabled') === 'true') return;
     const opener = document.activeElement;
     active = keyOf(item);
     mark();
@@ -239,6 +246,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       return p;
     }
     p.append(item.pre);
+    if (item.old && item.pre && !/\s$/.test(item.pre)) p.append(' '); // words removed at the end of the sentence
     const asks = filter === 'unsure' && item.state === 'open';
     if (item.old) p.append(node('del', item.old, 'wl-old'), ' ');
     if (item.now) p.append(node('ins', item.now, 'wl-now'));
@@ -246,7 +254,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     p.append(asks && item.heard ? ' ' : '');
     if (asks) {
       const usable = item.likely && item.heard;
-      const likely = needsEdit(button(usable ? item.likely : '?', () => (usable ? use(item, likely) : openField(li, item)), 'wl-likely'));
+      const likely = needsEdit(button(usable ? item.likely : '?', () => (usable ? use(item, likely) : openField(li, item, likely)), 'wl-likely'));
       likely.setAttribute('aria-label', usable ? `Use “${item.likely}”` : 'Type the words');
       if (!item.heard) p.append(' ');
       p.append(likely);
@@ -275,7 +283,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       box.append(node('span', DONE[item.state], 'wl-done'), undo);
       return box;
     }
-    const type = (label) => action('edit', label, '', () => openField(li, item));
+    const type = (label) => action('edit', label, '', (b) => openField(li, item, b));
     if (filter === 'corrected') {
       // With an answer to a possible error on the line, only the corrected words go back.
       const back = item.restore == null ? { revert: true } : rewrite(item, item.restore);
