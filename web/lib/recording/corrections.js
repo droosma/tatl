@@ -72,6 +72,12 @@ export const corrections = (ctx) => {
   // last start, so the count is the number of lines that differ, not the number of presses.
   const before = new Map(); // line number -> text before the first save
   let shownLines = [], openDoubts = 0, starting = false, startingCount = 0, last = null;
+  // A saved change counts at once: the lines and the record show it only after a refresh.
+  const unshown = new Map(); // line number -> the number of the last update() before the save ended
+  let edited = new Set(); // the lines with new words of the owner, as the host last said
+  let running = null; // a promise while a save that changes words runs
+  let savingForm = null; // its text is on its way, so it is not unsaved
+  let owed = false; // the last possible error is handled, and the start waits for an open field
 
   // While a request runs, the other buttons say that they wait. aria-disabled, so the focus can stay on them.
   const setEditable = () => {
@@ -122,13 +128,15 @@ export const corrections = (ctx) => {
     r.text.replaceChildren(...kids);
   };
 
-  const waiting = () => [...before].filter(([line, text]) => shownLines[line - 1] !== text).length;
-  const unsaved = () => [...el.querySelectorAll('.edit-form input')].some((i) => i.value !== i.defaultValue);
-  const canStart = () => !starting && last?.state === 'Done' && last.outputOutdated === true && waiting() > 0 && !unsaved();
+  const waiting = () => [...before].filter(([line, text]) => unshown.has(line) || shownLines[line - 1] !== text).length;
+  const outdated = () => last?.state === 'Done' && (last.outputOutdated === true || unshown.size > 0);
+  const unsaved = () => [...el.querySelectorAll('.edit-form input')].some((i) => i.value !== i.defaultValue && !savingForm?.contains(i));
+  const canStart = () => !starting && outdated() && waiting() > 0 && !unsaved();
+  const OPEN_FIELD = 'Save or cancel your open field first.';
   const changes = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`;
   const bar = () => {
     const n = waiting();
-    const show = starting || (last?.state === 'Done' && last.outputOutdated === true && n > 0);
+    const show = starting || (outdated() && n > 0);
     $('updateBar').hidden = !show;
     $('updateFairy').hidden = !starting;
     $('updateNow').hidden = starting;
@@ -142,7 +150,7 @@ export const corrections = (ctx) => {
 
   const start = async () => {
     if (!canStart()) {
-      if (unsaved()) $('updateError').textContent = 'Save or cancel your open field first.';
+      if (unsaved()) $('updateError').textContent = OPEN_FIELD;
       return;
     }
     const sent = [...before.keys()];
@@ -151,7 +159,7 @@ export const corrections = (ctx) => {
     $('updateError').textContent = '';
     bar();
     const ok = await post().then((res) => res.ok, () => false);
-    if (ok) for (const line of sent) before.delete(line);
+    if (ok) for (const line of sent) { before.delete(line); unshown.delete(line); }
     if (ctx.signal.aborted) return;
     if (ok) await ctx.poll().catch(() => {});
     else $('updateError').textContent = 'I could not start. Try again.';
@@ -159,13 +167,29 @@ export const corrections = (ctx) => {
     bar();
   };
 
-  // The owner leaves the recording with words that are not in the text yet. One time only.
-  const leave = () => {
-    if (!canStart()) return;
-    before.clear();
-    post().catch(() => {});
+  const autoStart = () => {
+    owed = running !== null || unsaved();
+    if (!running) start();
   };
-  addEventListener('pagehide', leave, { signal: ctx.signal });
+  // The open field closed: drop the message about it, and do the start that waited.
+  const closed = new MutationObserver(() => {
+    if (saving || unsaved()) return;
+    if ($('updateError').textContent === OPEN_FIELD) $('updateError').textContent = '';
+    if (owed) autoStart();
+  });
+  closed.observe(el, { childList: true, subtree: true });
+
+  // The owner leaves the recording with words that are not in the text yet. One time only.
+  // A save that runs ends first, so the start cannot pass it. A page that closes cannot wait for that.
+  const leave = (closing) => {
+    if (starting || last?.state !== 'Done' || unsaved()) return;
+    const send = () => { before.clear(); unshown.clear(); post().catch(() => {}); };
+    const save = running;
+    running = null;
+    if (save && !closing) save.then(() => { if (outdated() && waiting() > 0) send(); });
+    else if (save || (outdated() && waiting() > 0)) send();
+  };
+  addEventListener('pagehide', () => leave(true), { signal: ctx.signal });
   $('updateNow').addEventListener('click', start, { signal: ctx.signal });
 
   // One request for both views. done() runs before the refresh, so the field is closed when the new data comes.
@@ -178,10 +202,22 @@ export const corrections = (ctx) => {
     if (btn) btn.disabled = true;
     const path = `${ctx.url()}/corrections/${line}${method === 'DELETE' ? '/edit' : ''}`;
     const had = before.has(line), old = shownLines[line - 1];
+    // A keep, and the delete of a keep, change no words.
+    const words = method === 'DELETE' ? had || edited.has(line) : body.revert === true || body.after != null;
+    let ended = () => {};
+    if (words) running = new Promise((r) => { ended = r; });
+    savingForm = btn?.closest('.edit-form') ?? null;
     try {
-      const res = await ctx.fetch(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+      // No abort signal and keepalive: the save ends also when the owner leaves.
+      const res = await fetch(path, { method, keepalive: true, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+      if (res.ok && words) {
+        if (!had) before.set(line, old);
+        unshown.set(line, seq);
+      }
+      running = null;
+      ended();
+      if (ctx.signal.aborted) return;
       if (!res.ok) { msg(box, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
-      if (!had) before.set(line, old);
       $('updateError').textContent = '';
       if (btn) celebrate('saved', btn);
       done();
@@ -191,6 +227,9 @@ export const corrections = (ctx) => {
       msg(box, 'Not saved. Try again.', 'err');
     } finally {
       saving = false;
+      running = null;
+      savingForm = null;
+      ended();
       btn?.removeAttribute('aria-busy');
       if (btn) btn.disabled = !canEditNow;
       setEditable();
@@ -302,7 +341,7 @@ export const corrections = (ctx) => {
   let listening = false;
   const update = async (rec) => {
     last = rec;
-    if (rec.state !== 'Done') before.clear(); // a run takes the present words
+    if (rec.state !== 'Done') { before.clear(); unshown.clear(); owed = false; } // a run takes the present words
     bar();
     const vm = viewModel(rec);
     const name = contextTranscript(rec)[0];
@@ -340,6 +379,10 @@ export const corrections = (ctx) => {
         const open = $('lines').querySelector('.edit-form'); // a refresh must not wipe an open edit
         if (!open) { draw(buildLines(text, file)); key = next; }
       }
+      if (file) {
+        for (const [line, asked] of unshown) if (mine > asked) unshown.delete(line); // shownLines has it now
+        edited = new Set([...correctionRows(file).rows.filter((r) => r.edit), ...doubtRows(file.doubts).filter((d) => d.state === 'fixed')].map((r) => r.line));
+      }
     } finally { el.classList.remove('pending'); }
     canEditNow = file?.canEdit !== false;
     const outdated = rec?.state === 'Done' && rec.outputOutdated === true;
@@ -348,7 +391,7 @@ export const corrections = (ctx) => {
     $('rewrite').hidden = !(canEditNow && outdated);
     setEditable();
     bar();
-    if (finished) start(); // the last possible error is handled
+    if (finished || owed) autoStart(); // the last possible error is handled
     const { rows: fixes, gapsText } = correctionRows(file);
     const doubts = doubtRows(file?.doubts);
     const loose = doubts.filter((d) => d.line == null); // a doubt without a line (old drafts) cannot be shown in the text
@@ -364,5 +407,5 @@ export const corrections = (ctx) => {
   };
 
   $('rewrite').addEventListener('click', () => ctx.$('retry').click(), { signal: ctx.signal }); // same handler and confirm as Retry
-  return { el, update, destroy() { leave(); list.destroy(); } };
+  return { el, update, destroy() { closed.disconnect(); leave(false); list.destroy(); } };
 };
