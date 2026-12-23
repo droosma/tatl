@@ -32,7 +32,7 @@ const WORKS = `Works. Tested ${formatWhen(FINISHED)}.`;
 
 // A card with a fake server. `server` holds what GET, PUT and POST /test answer; `posts` counts the tests asked for.
 async function setup(t, make = speechCard, server = {}) {
-  const s = { saved: true, test: null, post: 202, put: 204, posts: 0, gets: 0, offline: false, ...server };
+  const s = { saved: true, test: null, post: 202, put: 204, posts: 0, gets: 0, offline: false, getFails: false, ...server };
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.mock.method(globalThis, 'fetch', async (path, init = {}) => {
     if (s.offline) throw new TypeError('offline');
@@ -40,6 +40,7 @@ async function setup(t, make = speechCard, server = {}) {
     if (path.endsWith('/test')) { s.posts++; if (s.post === 202) s.test = pending; return reply(s.post); }
     if (init.method === 'PUT') { if (s.put < 300) { s.saved = true; s.test = null; } return reply(s.put, { requeued: 0 }); }
     if (init.method === 'DELETE') { s.saved = false; return reply(204); }
+    if (s.getFails) throw new TypeError('offline');
     s.gets++;
     return s.saved ? reply(200, { endpoint: 'https://ears.example/', keyLast4: '1234', tokenLast4: '9876', expiresAbout: '2027-12-01T00:00:00Z', test: s.test }) : reply(404);
   });
@@ -110,6 +111,29 @@ test('409 reads the card again and hides the button', async (t) => {
   await c.press();
   assert.equal(c.row.hidden, true);
 });
+
+test('409 and then a failed GET shows a failure and enables the button', async (t) => {
+  const c = await setup(t, speechCard, { post: 409 });
+  c.s.getFails = true;
+  await c.press();
+  assert.equal(c.line.textContent, 'Could not load the connection. Try again later.');
+  assert.equal(c.button.disabled, false);
+});
+
+for (const [name, make, current] of [['Speech', speechCard, '#current'], ['Claude', claudeCard, '#claude-current']]) {
+  test(`${name}: a poll after a delete elsewhere shows nothing saved and no button`, async (t) => {
+    const c = await setup(t, make);
+    await c.press();
+    c.s.saved = false;
+    await c.tick();
+    assert.match(c.root.querySelector(current).textContent, /^Not set\./);
+    assert.equal(c.row.hidden, true);
+    assert.equal(c.line.textContent, '');
+    const gets = c.s.gets;
+    await c.tick(60_000);
+    assert.equal(c.s.gets, gets, 'no poll after that');
+  });
+}
 
 test('a network error on the press says so; one during a poll is tried again', async (t) => {
   const c = await setup(t);
