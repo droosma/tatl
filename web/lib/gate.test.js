@@ -18,6 +18,8 @@ test('showView shows one view, and none for the app', () => {
   assert.deepEqual(state(), ['signin', false, false, true]);
   showView('denied', doc);
   assert.deepEqual(state(), ['denied', false, true, false]);
+  showView('slow', doc);
+  assert.deepEqual(state(), ['slow', true, true, true]);
   showView('app', doc);
   assert.deepEqual(state(), [undefined, true, true, true]);
 });
