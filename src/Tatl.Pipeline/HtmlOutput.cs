@@ -9,7 +9,7 @@ public static partial class HtmlOutput
 {
     public const string Kind = "html";
     public const string Artifact = "output.html";
-    public const string SourceArtifact = "output.html.source"; // SHA-256 hex of the prompt and the output.md it was made from
+    public const string SourceArtifact = "output.html.source"; // SHA-256 hex of the prompt and the output text it was made from
     public const string Csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
     private static readonly string CspMeta = $"<meta http-equiv=\"Content-Security-Policy\" content=\"{Csp}\">";

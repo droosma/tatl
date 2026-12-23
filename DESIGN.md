@@ -176,6 +176,7 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 | `output.draft.md` | Writing | The audited draft, with its Clarification Questions section and line coordinates. Same fingerprint rule. Written last, so its presence means the step is done. |
 | `answers.json` | The host, on the answers post | Owner input. It holds the SHA-256 of the one draft that `Items` answers, and `Pairs`: the durable, merged list of every question and answer of the recording, unknown answers too (newest wins; skipped questions never enter). Finalize integrates `Items` of the present draft only. The Output step gives `Pairs` to the draft and audit calls as owner-confirmed data and drops equal questions. A file without `Pairs` counts its `Items`. A rerun never discards the file. |
 | `output.md` | Finalizing | The final output, in the CLI format, without line coordinates. Valid for the same draft, answers and output model. The last artifact of the recording pipeline. |
+| `output.edited.json` | The host, on an owner save (`PUT /api/recordings/{id}/output`, #565) | Owner input: `{sourceSha256, text}`. Valid only while `sourceSha256` is the hash of the present `output.md` (or legacy `summary.md`); a new output makes it invalid. Deleted by `DELETE /api/recordings/{id}/output/edit` and with the recording. |
 
 Notes:
 
@@ -268,10 +269,15 @@ How Tatl reads the vault is open:
 ## Output
 
 - `output.md`: the output in the CLI format, without line coordinates. Built. Recordings finished before the rename only have `summary.md` and `summary.draft.md`. These legacy names are still read and the URL stays `output.md`.
+- **Decided (owner, 2026-12-23, #565):** the owner can keep their own version of the final text (`output.edited.json`). `output.md` never changes.
+  - `CurrentOutput` is the one rule for the text to show: the owner's version when it belongs to the present `output.md`, else `output.md`, else the legacy `summary.md`. The output view, the download, the zip and the web page use it. Raw HTML stays off in the output view.
+  - `PUT /api/recordings/{id}/output` takes `{text, baseVersion}`: 409 when `baseVersion` is not the present version or the recording is not `Done`, 400 for an empty text or more than 1 MB. LF line endings. `DELETE /api/recordings/{id}/output/edit` goes back to the text of Tatl. The record has `outputEdited` and `outputVersion` (the SHA-256 of the shown text).
+  - A run that can replace the owner's version needs an explicit yes: `POST /retry`, `/speakers/start` and `/speakers/reopen` give 409 with the reason `output-edited` unless `?replaceEdits=true` is given. A save of attendees starts no Speakers run while the owner's version exists.
+  - Not in scope: the web page, a history of versions, a merge of the owner's version into a new text.
 - Download name: `<date> - <title> - <type>.md` (`OutputFileName.Of`), for example `2026-12-05 - Weekly sync - Meeting.md`.
 - HTML output (Decided, owner, 2026-12-10; built in #385): next to `output.md`, the owner can get the output as one self-contained HTML page.
-  - Claude writes it from `output.md` only when the owner presses a button (side request `html`). It is not part of the pipeline.
-  - It is stored as `output.html` and is valid for `HtmlOutput.SourceHash`, the hash of the prompt and `output.md`.
+  - Claude writes it from the current output (`output.md`, or the owner's version) only when the owner presses a button (side request `html`). It is not part of the pipeline.
+  - It is stored as `output.html` and is valid for `HtmlOutput.SourceHash`, the hash of the prompt and the current output.
   - It has a wide layout (main column `max-width: 70rem`).
   - The transcript can steer Claude, so the page can contain script. Tatl serves it only as a download (`Content-Disposition: attachment`, `nosniff`), never as a page on its own origin. The page has a CSP meta tag (`HtmlOutput.Csp`), and the download response sends the same policy plus `sandbox`.
   - The request uses the `output` step model.

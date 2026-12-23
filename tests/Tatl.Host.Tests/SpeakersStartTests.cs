@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
+using Tatl.Pipeline;
 using Tatl.TestSupport;
 
 namespace Tatl.Host.Tests;
@@ -191,6 +192,28 @@ public class SpeakersStartTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{(await Add()).Id}/speakers/start", null)).StatusCode);
         var named = await Add(attendees: ["Ann", "Bob", "Cy"], map: """{"Guest-1":"Ann","Guest-2":"Bob","Guest-3":"Cy"}""");
         Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{named.Id}")).GetProperty("speakersCanStart").GetBoolean());
+    }
+
+    [Fact]
+    public async Task No_run_replaces_the_owners_version_without_a_yes()
+    {
+        var r = await Add(attendees: ["Ann"]);
+        await Write(r, "output.md", "# Tatl");
+        Assert.True(await CurrentOutput.Save(store, r.Tenant, r.Id, "# Mine", default));
+        var client = await SignedIn();
+
+        await Patch(r, "Ann", "Bob");
+        Assert.Equal(RecordingState.Done, State(r));
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/recordings/{r.Id}/speakers/start", null)).StatusCode);
+        steps.Records["speakers"] = new StepRecord(r.Id, "speakers", "x", "transcript.named.txt", DateTimeOffset.UtcNow);
+        var reopen = await client.PostAsync($"/api/recordings/{r.Id}/speakers/reopen", null);
+        Assert.Equal("output-edited", (await reopen.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        Assert.Equal(RecordingState.Done, State(r));
+        Assert.Empty(recordings.Retried);
+
+        steps.Records.Clear();
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/api/recordings/{r.Id}/speakers/start?replaceEdits=true", null)).StatusCode);
+        Assert.Equal(RecordingState.Queued, State(r));
     }
 
     [Fact]

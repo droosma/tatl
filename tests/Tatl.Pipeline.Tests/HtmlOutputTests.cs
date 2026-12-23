@@ -111,6 +111,22 @@ public class HtmlOutputTests
     }
 
     [Fact]
+    public async Task The_page_is_made_from_the_owners_version_and_an_edit_outdates_the_request()
+    {
+        var (handler, store, cli, rec) = Setup(new Cli(Doc));
+        var before = Request(rec);
+        Assert.True(await CurrentOutput.Save(store, Tenant, rec.Id, "# Mine", default));
+
+        await handler.Handle(before, rec, default);
+        Assert.Equal(0, cli.Calls);
+
+        var mine = HtmlOutput.SourceHash(Encoding.UTF8.GetBytes("# Mine"));
+        await handler.Handle(Request(rec, mine), rec, default);
+        Assert.Equal(1, cli.Calls);
+        Assert.Equal(mine, Encoding.UTF8.GetString(store.Files[HtmlOutput.SourceArtifact]));
+    }
+
+    [Fact]
     public async Task A_stale_request_makes_no_call()
     {
         var (handler, store, cli, rec) = Setup(new Cli(Doc));
