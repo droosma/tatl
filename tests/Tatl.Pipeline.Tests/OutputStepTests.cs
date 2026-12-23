@@ -312,6 +312,17 @@ public class OutputStepTests
     }
 
     [Fact]
+    public void Base_and_audit_prompts_do_not_make_an_action_of_confirming_an_owner()
+    {
+        foreach (var prompt in new[] { OutputPrompts.Base, OutputPrompts.Audit })
+        {
+            var text = prompt.ReplaceLineEndings(" ");
+            Assert.Contains("Finding out who owns an action, or confirming an owner, deadline or decision, is not an action of its own", text);
+            Assert.Contains("only when a named person promised to do it.", text);
+        }
+    }
+
+    [Fact]
     public void Question_template_has_one_block_per_marker()
     {
         var template = OutputPrompts.Base[OutputPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
@@ -324,7 +335,7 @@ public class OutputStepTests
     {
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var before = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|{OutputStep.TypeHash([])}|3|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
+            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|{OutputStep.TypeHash([])}|4|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
         Assert.Equal(before, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
     }
 
@@ -334,7 +345,7 @@ public class OutputStepTests
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
-        Assert.Equal(3, OutputStep.PromptVersion);
+        Assert.Equal(4, OutputStep.PromptVersion);
         Assert.NotEqual(old, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
     }
 

@@ -19,10 +19,10 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
     public const string OutputArtifact = "output.md";
     public const string LegacyOutputArtifact = "summary.md";
     public const string AnswersArtifact = "answers.json";
-    public const int PromptVersion = 2;
+    public const int PromptVersion = 3;
     public const string IntegrateRequest = "Integrate the answers on stdin into the summary. Follow the system prompt.";
 
-    /// <summary>The system text of integrate_answers (summarizer.py), plus the warning rule of #558.</summary>
+    /// <summary>The system text of integrate_answers (summarizer.py), plus the warning rules of #558 and #609.</summary>
     public const string IntegratePrompt =
         "You are a meeting summary editor. You will receive a meeting summary that contains " +
         "a 'Clarification Questions' section, along with answers to some or all questions. " +
@@ -30,8 +30,9 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
         "replaces the matching warning in the text (for example 'Owner unclear — needs confirmation', " +
         "in any language) at every item that the question covers: write the owner, deadline or decision " +
         "there and leave no warning. When an answer does not settle the point (for example only 'No' to " +
-        "a suggested owner), keep the warning without the rejected suggestion. An open question keeps " +
-        "its warning. Remove only " +
+        "a suggested owner), keep the warning without the rejected suggestion. When an answer settles " +
+        "a point, also remove an action that only had to find out or confirm that point, and the " +
+        "question about that action. An open question keeps its warning. Remove only " +
         "the questions that received an answer. Preserve unanswered questions in the Clarification " +
         "Questions section; remove the section only when no unanswered questions remain. Return the " +
         "complete updated summary in the same Markdown format. Preserve the language of the current " +

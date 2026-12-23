@@ -85,7 +85,9 @@ one [MATERIAL] question, with Changes: owner, deadline or decision. Keep that qu
 it is missing. When the transcript suggests a person or a group, the question names it, for example
 "Do Sroor and the testers own this action?", with the yes and no words as Options. Say which action, so
 that the question stands alone. With more than one candidate, the Options are their names. Several items
-with the same doubt can share one question. Do not add a question about a point in the owner-confirmed
+with the same doubt can share one question. Finding out who owns an action, or confirming an owner, deadline or decision, is not an action of
+its own: remove such an action and its question, because the warning at the item itself covers it. Keep it
+only when a named person promised to do it. Do not add a question about a point in the owner-confirmed
 answers, also not when the answer there is "unknown".
 Do not guess the canonical spelling of a proper noun or merge similarly named people. If a
 company, product, project, or person name used in the durable summary may be mistranscribed, add
