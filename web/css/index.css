@@ -102,4 +102,5 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 .start-card button { flex: none; padding: 0 18px; border: 0; border-radius: 22px; background: var(--text); color: var(--bg); font-weight: 600; cursor: pointer; }
 .calm { margin: 0; padding: var(--s3) var(--s1); font: italic 18px/1.4 ui-serif, Georgia, serif; }
 .start-card[hidden], .calm[hidden] { display: none; }
-#status button { min-height: var(--touch); min-width: var(--touch); } /* the Undo button of the toast */
+#status button, #status a { min-height: var(--touch); min-width: var(--touch); } /* Undo and Open in the toast */
+#status a { display: inline-flex; align-items: center; justify-content: center; text-decoration: underline; }

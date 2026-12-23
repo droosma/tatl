@@ -146,6 +146,8 @@ Joined recordings (Decided, owner, 2026-12-20, #421 interview): the owner select
 6. The "Join into one recording" switch on the add screen (#336, #337) stays as it is.
 7. Speaker names: the joined recording proposes names from the parts by time overlap, takes the majority per label, falls back to the Claude proposal, and the owner still confirms on the speakers card (#494).
 
+In the list (#495), Join sits in the selection panel. It sends at once and has no Undo, because deleting the joined recording un-joins it. A refused join keeps the selection and says why.
+
 The relation lives in a new table `recording_joins (joined_id, part_id, position)`; `Recording` stays as it is, so no positional record change ripples through the code. The join endpoint copies each part's `audio.wav` into the new recording as `original.N.wav` and registers it as a `RecordingPart`, so Convert runs unchanged, and writes `join.json` (part id, number, offset ms, duration ms) for the speaker match. Authorization is on the tenant `(provider, userId)` only; every part must belong to the caller's tenant. The join adds no new pipeline step. Built (#494): the Speakers step takes names from the parts by time overlap (`JoinNames` in Tatl.Pipeline) before its Claude call and asks Claude only for the other labels. A part speaker without a usable name competes with the names in the overlap; when it has the most overlap, the label goes to Claude. Only an attendee of the joined recording is proposed.
 
 Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):

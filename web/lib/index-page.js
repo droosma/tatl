@@ -5,7 +5,7 @@ import { connectLive } from '/lib/live.js';
 import { initProfileMenu, forgetKept, userKey, displayName } from '/lib/profile-menu.js';
 import { checkSession } from '/lib/session.js';
 import { showView, viewForSession, viewForList } from '/lib/gate.js';
-import { addLabels, removeLabel, addToAll, exact, ignoreCase, keepShown } from '/lib/bulk.js';
+import { addLabels, removeLabel, addToAll, exact, ignoreCase, keepShown, joinSelected, joinRefusalText } from '/lib/bulk.js';
 import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -176,11 +176,12 @@ function endToast(owner) {
   toastOwner = null;
   $('status').textContent = '';
 }
-// owner: a waiting change.
-function toast(text, undo, owner = null) {
+// owner: a waiting change. link: an element after the text.
+function toast(text, undo, owner = null, link = null) {
   const box = $('status');
   toastOwner = owner;
   box.textContent = text;
+  if (link) box.append(' ', link);
   if (undo) {
     const b = el('button', 'btn quiet', 'Undo');
     b.type = 'button';
@@ -188,7 +189,7 @@ function toast(text, undo, owner = null) {
     box.append(b);
   }
   clearTimeout(toastTimer);
-  if (!owner) toastTimer = setTimeout(() => { box.textContent = ''; }, undo ? 8000 : 4000); // a waiting change ends the toast itself
+  if (!owner) toastTimer = setTimeout(() => { box.textContent = ''; }, undo || link ? 8000 : 4000); // a waiting change ends the toast itself
 }
 
 // true when the recording is gone and the list is drawn again.
@@ -830,6 +831,29 @@ $('bulkProcessed').addEventListener('click', async () => {
   const results = await Promise.all(ids.map((id) => patchInOrder(id, { processed: true })));
   const failed = ids.filter((id, i) => !results[i]?.ok);
   if (failed.length) { mark(failed, false); selected = new Set(failed); render(); toast(`${failed.length} of ${plural(ids.length)} failed.`); }
+});
+// Join sends at once and has no Undo: deleting the joined recording un-joins it.
+const NOT_CONVERTED = ['AwaitingDetails', 'Uploaded', 'Queued', 'Converting'];
+$('bulkJoin').addEventListener('click', async () => {
+  const ids = [...selected];
+  if (ids.length < 2) { toast('Select 2 or more to join.'); return; }
+  const byKeyboard = keyboard;
+  flushPending();
+  openPart('');
+  $('bulkJoin').disabled = true; // a second press would join twice
+  const { id, reason } = await joinSelected(ids);
+  $('bulkJoin').disabled = false;
+  if (!id) { toast(joinRefusalText(reason, records.filter((r) => ids.includes(r.id) && NOT_CONVERTED.includes(r.state)).map((r) => r.title))); return; }
+  clearSelection();
+  const link = el('a', 'btn quiet', 'Open');
+  link.href = '/recording.html?id=' + encodeURIComponent(id);
+  link.addEventListener('click', (e) => {
+    const record = records.find((r) => r.id === id);
+    if (record && isPlainClick(e) && matchMedia(WIDE).matches) { e.preventDefault(); openInPane(record, true); }
+  });
+  toast(`Joined ${ids.length} recordings.`, null, null, link);
+  if (byKeyboard) link.focus(); // the panel is gone, so the focus would be lost
+  reload();
 });
 addEventListener('pagehide', () => flushPending({ keepalive: true }));
 
