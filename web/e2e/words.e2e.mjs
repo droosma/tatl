@@ -20,7 +20,7 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false, hold = null } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -34,7 +34,7 @@ async function open(viewport, options = {}, { fail = false, hold = null } = {}) 
   const corrections = () => ({
     canEdit: true, skipped: [],
     changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null })),
-    doubts: DOUBTS.map(([heard, likely, line]) => ({ heard, likely, lines: [{ line, before: LINES[line - 1], after: edits[line]?.after ?? LINES[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
+    doubts: doubts.map(([heard, likely, line]) => ({ heard, likely, lines: line == null ? [] : [{ line, before: LINES[line - 1], after: edits[line]?.after ?? LINES[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
   });
   await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
   await page.route('**/api/recordings/w1/output-view', (route) => route.fulfill({ body: '<p>The team is on track.</p>', contentType: 'text/html' }));
@@ -48,8 +48,13 @@ async function open(viewport, options = {}, { fail = false, hold = null } = {}) 
     await hold;
     if (fail) return route.fulfill({ status: 500 });
     if (req.method() === 'DELETE') delete edits[line];
-    else if (body.revert) edits[line] = { revert: true };
-    else edits[line] = { after: body.after ?? edits[line]?.after, checked: body.checked ? [...(edits[line]?.checked ?? []), ...body.checked] : edits[line]?.checked };
+    else if (body.revert) edits[line] = { revert: true, checked: edits[line]?.checked };
+    else {
+      const old = edits[line];
+      // As on the server: an edit with text and no checks stays so; an empty list is kept as a list.
+      const checked = old?.after && !old.checked ? undefined : body.checked ? [...(old?.checked ?? []), ...body.checked] : old?.checked;
+      edits[line] = { after: body.after ?? old?.after, revert: body.after ? false : old?.revert, checked };
+    }
     return route.fulfill({ status: 204 });
   });
   await page.route('**/api/recordings/w1/artifacts/**', (route) => route.fulfill({ body: LINES.map((_, i) => text(i + 1)).join('\n'), contentType: 'text/plain' }));
@@ -204,6 +209,67 @@ test('the other buttons wait while an answer is saved, so no press is lost', asy
   await next.click(); // Playwright waits until it is enabled
   await item(page, 2).getByText('Kept as it was.').waitFor();
   assert.equal(calls.length, 2);
+  await context.close();
+});
+
+test('a possible error without a line has no number and is not counted', async () => {
+  const { context, page } = await open(DESKTOP, {}, { doubts: [...DOUBTS, ['Quorum', 'quorum', null]] });
+  const numbers = await page.locator('.wl-num').allTextContents();
+  assert.equal(await label(page, 'unsure'), `Not sure ${Math.max(...numbers.map(Number))}`);
+  await page.getByText('I could not find these in the text.').waitFor();
+  const lost = page.locator('.wl-lost .witem');
+  assert.match(await lost.innerText(), /Quorum/);
+  assert.equal(await lost.locator('button, .wl-num').count(), 0);
+  await chip(page, 'corrected').click();
+  assert.equal(await page.locator('.wl-lost').isVisible(), false);
+  await context.close();
+});
+
+test('Change it on a correction leaves the possible error of the line open, also after Put it back', async () => {
+  // Line 3 has a correction of Claude and a possible error.
+  const { context, page, calls } = await open(DESKTOP, {}, { doubts: [['Thursday', 'Tuesday', 3]] });
+  await item(page, 1).getByRole('button', { name: 'Keep' }).click();
+  await item(page, 1).getByText('Kept as it was.').waitFor();
+  await chip(page, 'corrected').click();
+  await item(page, 2).getByRole('button', { name: 'Put it back' }).click();
+  await item(page, 2).getByText('Put back.').waitFor();
+  await chip(page, 'unsure').click();
+  assert.equal(await page.locator('.witem').count(), 0, 'the kept answer stays after the revert');
+  await chip(page, 'corrected').click();
+  await item(page, 2).getByRole('button', { name: 'Undo all in this sentence' }).click();
+  await item(page, 2).getByRole('button', { name: 'Change it' }).click();
+  await page.getByRole('textbox', { name: 'Line 3 text' }).fill('I can have it ready by Thursday.');
+  await page.keyboard.press('Enter');
+  await item(page, 2).getByText('Changed.').waitFor();
+  assert.deepEqual(calls.at(-1).body, { after: 'Bram: I can have it ready by Thursday.', checked: [] });
+  await chip(page, 'unsure').click();
+  assert.equal(await label(page, 'unsure'), 'Not sure 1');
+  await context.close();
+});
+
+test('Undo says when it takes back more than one answer of the sentence', async () => {
+  const { context, page } = await open(DESKTOP);
+  await item(page, 2).getByRole('button', { name: 'Keep' }).click();
+  await item(page, 2).getByRole('button', { name: 'Undo', exact: true }).waitFor();
+  await item(page, 3).getByRole('button', { name: 'Keep' }).click();
+  await item(page, 3).getByRole('button', { name: 'Undo all in this sentence' }).waitFor();
+  await item(page, 2).getByRole('button', { name: 'Undo all in this sentence' }).click();
+  await item(page, 2).getByRole('button', { name: 'Keep' }).waitFor();
+  await item(page, 3).getByRole('button', { name: 'Keep' }).waitFor();
+  assert.equal(await label(page, 'unsure'), 'Not sure 3');
+  await context.close();
+});
+
+test('an open field hides the other buttons of its row, and Cancel brings them back', async () => {
+  const { context, page, calls } = await open(DESKTOP);
+  const row = item(page, 1);
+  await row.getByRole('button', { name: 'Type', exact: true }).click();
+  assert.equal(await row.locator('.wl-actions button:visible').count(), 0);
+  assert.equal(await row.locator('.wl-likely').evaluate((b) => b.inert), true);
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await row.locator('.wl-actions button:visible').count(), 3);
+  assert.equal(await row.locator('.wl-likely').evaluate((b) => b.inert), false);
+  assert.equal(calls.length, 0);
   await context.close();
 });
 

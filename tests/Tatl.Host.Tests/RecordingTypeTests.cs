@@ -389,6 +389,22 @@ public class RecordingTypeTests : IDisposable
     }
 
     [Fact]
+    public async Task Empty_checked_with_after_answers_no_doubt_and_keeps_earlier_checks()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: helo there", @checked = Array.Empty<string>() }))).StatusCode);
+        Assert.Equal(["open", "open", "open"], await States(client, url));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: helo again", @checked = Array.Empty<string>() }))).StatusCode);
+        Assert.Equal(["kept", "open", "open"], await States(client, url));
+    }
+
+    [Fact]
     public async Task Checks_of_an_earlier_draft_make_room_at_the_limit()
     {
         var r = AddCorrected(RecordingState.Done);

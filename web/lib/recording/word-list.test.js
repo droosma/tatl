@@ -30,9 +30,14 @@ test('no likely words, also when the draft says Unclear', () => {
   assert.deepEqual(unsure.map((i) => i.likely), ['', '']);
 });
 
-test('items come in transcript order, and a possible error without a line comes last as open', () => {
+test('items come in transcript order, and a possible error without a line comes last, without a number', () => {
   const { unsure } = wordItems('one\ntwo', { doubts: [{ heard: 'x', likely: '', lines: [] }, doubt('two', '', 2, 'two'), doubt('one', '', 1, 'one')] });
-  assert.deepEqual(unsure.map((i) => [i.n, i.line, i.state]), [[1, 1, 'open'], [2, 2, 'open'], [3, null, 'open']]);
+  assert.deepEqual(unsure.map((i) => [i.n, i.line, i.state]), [[1, 1, 'open'], [2, 2, 'open'], [null, null, 'open']]);
+});
+
+test('a correction says when its line also has a possible error', () => {
+  const { corrected } = wordItems('a\nb', { changes: [change(1, 'x', 'a'), change(2, 'y', 'b')], doubts: [doubt('b', '', 2, 'b')] });
+  assert.deepEqual(corrected.map((i) => i.checks ?? false), [false, true]);
 });
 
 test('a changed possible error shows the old and the new words, a kept one still marks them', () => {

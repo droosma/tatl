@@ -81,7 +81,8 @@ const cut = (text, range) => (range ? { pre: text.slice(0, range.start), now: te
 
 /**
  * The items of both lists in transcript order, numbered from 1 within each list. `transcript` is the text the page shows,
- * `file` the answer of /corrections. A sentence is pre + (heard, or old and now) + post. A possible error without a line has line null and comes last.
+ * `file` the answer of /corrections. A sentence is pre + (heard, or old and now) + post. A possible error without a line has
+ * line null, no number and comes last. `checks` says that the line of a correction has a possible error.
  */
 export const wordItems = (transcript, file) => {
   const lines = (transcript ?? '').replace(/\r\n/g, '\n').split('\n').map(splitLine);
@@ -107,7 +108,7 @@ export const wordItems = (transcript, file) => {
   const doubted = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).map((l) => l.line)));
   const corrected = (file?.changes ?? []).map((c) => {
     const s = sentence(c.line, c.after);
-    const item = { ...blank, ...s, label: splitLine(c.after).label };
+    const item = { ...blank, ...s, label: splitLine(c.after).label, ...(doubted.has(c.line) ? { checks: true } : {}) };
     const before = splitLine(c.before).text, claude = splitLine(c.claudeAfter ?? c.after).text;
     let state = c.edit === 'reverted' ? 'putback' : c.edit ? 'changed' : 'open';
     // The edit belongs to the line. With a possible error on the line, only the corrected words tell whether the correction was answered.
@@ -122,7 +123,7 @@ export const wordItems = (transcript, file) => {
     const range = changedRange(state === 'putback' ? claude : before, s.text);
     return { ...item, ...cut(s.text, range), old: range?.heard ?? '', state };
   });
-  const order = (items) => items.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity)).map((item, i) => ({ n: i + 1, ...item }));
+  const order = (items) => items.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity)).map((item, i) => ({ n: item.line == null ? null : i + 1, ...item }));
   return { unsure: order(unsure), corrected: order(corrected) };
 };
 
@@ -134,6 +135,10 @@ const MARKUP = `<div class="wl" hidden>
   </div>
   <p class="wl-voice tattle"></p>
   <ol class="wl-list"></ol>
+  <div class="wl-lost" hidden>
+    <p>I could not find these in the text.</p>
+    <ul class="wl-list"></ul>
+  </div>
 </div>`;
 
 const DONE = { changed: 'Changed.', kept: 'Kept as it was.', putback: 'Put back.' };
@@ -144,7 +149,9 @@ const DONE = { changed: 'Changed.', kept: 'Kept as it was.', putback: 'Put back.
  */
 export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) => {
   const el = html(MARKUP);
-  const list = el.querySelector('.wl-list');
+  const list = el.querySelector('ol.wl-list');
+  const lost = el.querySelector('.wl-lost');
+  const lostList = lost.querySelector('ul');
   const voice = el.querySelector('.wl-voice');
   const rows = new Map(); // item key -> li
   const plays = new Map(); // item key -> play button; it lives as long as the view, so a redraw keeps a playing sound
@@ -154,6 +161,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
   const keyOf = (i) => `${filter}|${i.line}|${i.doubt ?? ''}`;
   const all = () => (filter === 'all' ? [] : items?.[filter] ?? []);
   const shown = () => all().filter((i) => filter !== 'unsure' || i.state === 'open' || seen.has(keyOf(i)));
+  const answersOn = (line) => [...items.unsure, ...items.corrected].filter((i) => i.line === line && i.state !== 'open').length;
   const needsEdit = (b) => { b.dataset.needsEdit = '1'; return b; };
   const action = (name, label, cls, onclick) => {
     const b = needsEdit(button('', () => onclick(b), `wl-act ${cls}`));
@@ -203,14 +211,21 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
         li.querySelector('.wl-msg').replaceChildren(Object.assign(node('span', `The line changed to “${latest}”. Press Save again to replace it.`, 'edit-msg err'), { role: 'alert' }));
         return;
       }
-      send(item, 'PUT', { after: item.label + v, ...(item.doubt == null ? {} : { checked: [item.doubt] }) }, saveBtn);
+      send(item, 'PUT', item.doubt == null ? rewrite(item, v) : { after: item.label + v, checked: [item.doubt] }, saveBtn);
     };
     const saveBtn = needsEdit(button('Save', submit, 'primary'));
-    const close = () => { delete li.dataset.editing; box.remove(); render(); if (opener?.isConnected) opener.focus(); };
+    // Only the field answers the row while it is open: another button would replace the line with the text from before.
+    const others = (off) => {
+      for (const b of li.querySelectorAll('.wl-actions button')) b.hidden = off;
+      // inert, not disabled: a poll sets disabled again.
+      for (const b of li.querySelectorAll('.wl-likely')) b.inert = off;
+    };
+    const close = () => { delete li.dataset.editing; box.remove(); others(false); render(); if (opener?.isConnected) opener.focus(); };
     const box = node('div', '', 'edit-form');
     box.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (!saveBtn.disabled) submit(); } };
     box.append(input, saveBtn, button('Cancel', close));
     li.querySelector('.wl-msg').before(box);
+    others(true);
     drawn();
     input.focus();
     input.select();
@@ -247,19 +262,23 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     return p;
   };
 
+  // New words for a correction. On a line with a possible error, the empty list says that they answer none of them.
+  const rewrite = (item, text) => ({ after: item.label + text, ...(item.checks ? { checked: [] } : {}) });
+
   const use = (item, btn) => send(item, 'PUT', { after: item.label + replaceHeard(item.text, item.doubt, item.likely), checked: [item.doubt] }, btn);
 
   const actions = (li, item) => {
     const box = node('div', '', 'wl-actions');
     if (item.state !== 'open') {
-      const undo = needsEdit(button('Undo', () => send(item, 'DELETE', null, undo), 'wl-undo'));
+      // Undo removes every answer of the line, so the button says so when there is more than this one.
+      const undo = needsEdit(button(answersOn(item.line) > 1 ? 'Undo all in this sentence' : 'Undo', () => send(item, 'DELETE', null, undo), 'wl-undo'));
       box.append(node('span', DONE[item.state], 'wl-done'), undo);
       return box;
     }
     const type = (label) => action('edit', label, '', () => openField(li, item));
     if (filter === 'corrected') {
       // With an answer to a possible error on the line, only the corrected words go back.
-      const back = item.restore == null ? { revert: true } : { after: item.label + item.restore };
+      const back = item.restore == null ? { revert: true } : rewrite(item, item.restore);
       box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', back, b)), type('Change it'));
     } else {
       if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(item, b)));
@@ -271,8 +290,8 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
   const build = (item, key) => {
     const li = node('li', '', 'witem');
     li.dataset.line = item.line ?? '';
-    li.append(node('span', `${item.n}`, 'wl-num'));
     if (item.line == null) { li.append(words(li, item)); return li; }
+    li.append(node('span', `${item.n}`, 'wl-num'));
     if (!plays.has(key)) plays.set(key, ctx.player.playButton(item.line, el.parentElement, el.parentElement.querySelector('#clipError'), '', 'transcript'));
     li.append(plays.get(key), node('strong', item.who, 'spk'), words(li, item));
     li.append(node('div', '', 'wl-msg'));
@@ -303,13 +322,16 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       : filter === 'corrected' ? (all().length ? 'I corrected these myself. Did I do it right?' : 'I did not correct anything.')
         : counts[0] ? 'I was not sure about these. Can you help me?' : 'Thank you. Nothing left to check.';
     const visible = shown();
+    const found = visible.filter((i) => i.line != null).length;
+    lost.hidden = found === visible.length;
     const keys = new Set(visible.map(keyOf));
     for (const [key, li] of rows) if (!keys.has(key)) { li.remove(); rows.delete(key); }
     let built = false, refocus = null;
     visible.forEach((item, at) => {
       const key = keyOf(item);
       if (item.state === 'open') seen.add(key);
-      const sig = JSON.stringify(item);
+      // The text of Undo depends on the other answers of the line.
+      const sig = JSON.stringify([item, answersOn(item.line)]);
       let li = rows.get(key);
       // A poll leaves a row alone while its field is open, and every row that did not change.
       if (!li || (li.dataset.sig !== sig && !li.dataset.editing)) {
@@ -322,7 +344,9 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
         rows.set(key, li = fresh);
         built = true;
       }
-      if (list.children[at] !== li) list.insertBefore(li, list.children[at] ?? null);
+      // Items without a line come last, in their own list.
+      const [into, pos] = item.line == null ? [lostList, at - found] : [list, at];
+      if (into.children[pos] !== li) into.insertBefore(li, into.children[pos] ?? null);
     });
     mark();
     if (built) drawn();
@@ -335,6 +359,7 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     seen.clear();
     rows.clear();
     list.replaceChildren();
+    lostList.replaceChildren();
     ctx.player.stop();
     filtered(filter);
     render();

@@ -564,11 +564,12 @@ public static class TatlRecordings
         if (!isChange && heard.Count == 0) return Results.NotFound();
         var isPut = context.Request.Method == HttpMethods.Put;
         // A revert stands alone. Otherwise the body has new words, checked texts (keep the words) or both.
+        // An empty list comes only with new words: they answer no possible error of the line.
         if (isPut && (body is null
             || (body.Revert && (!isChange || body.After is not null || body.Checked is not null))
             || (!body.Revert && body.After is null && body.Checked is null)
             || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r')))
-            || (body.Checked is { } c && (c.Count is 0 or > MaxChecked || c.Any(t => t is null || t.Length > MaxCheckedChars || !heard.Contains(t))))))
+            || (body.Checked is { } c && ((c.Count == 0 && body.After is null) || c.Count > MaxChecked || c.Any(t => t is null || t.Length > MaxCheckedChars || !heard.Contains(t))))))
             return Results.BadRequest();
 
         var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));
@@ -586,7 +587,8 @@ public static class TatlRecordings
             // Checks of doubts that only an earlier draft named make room first.
             if (checks?.Count > MaxChecked) checks = checks.Where(heard.Contains).ToList();
             if (checks?.Count > MaxChecked) return Results.BadRequest();
-            if (checks?.Count == 0) checks = null;
+            // Null would count new words for every doubt, so a sent empty list stays a list.
+            if (checks?.Count == 0 && body!.Checked is null) checks = null;
             // Checked texts alone keep the words: the earlier text or revert of the line stays.
             edits[line] = body!.After is null && !body.Revert
                 ? (old ?? new CorrectionEdit(null, false)) with { Checked = checks }
