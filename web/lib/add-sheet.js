@@ -72,7 +72,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   // --- layout
   const root = h('div', { className: 'sheet' });
   const fairyHost = h('span', { className: 'fairy-host' });
-  const heading = h('h1');
+  const heading = h('h1', { tabIndex: -1 }); // takes the focus when the owner removed the last row
   const subline = h('p', { className: 'meta' });
   const pickInput = h('input', { type: 'file', multiple: true, accept: ACCEPT, className: 'vh', id: `sheet-pick-${n}` });
   const pickLabel = h('label', { className: 'btn dashed', htmlFor: pickInput.id, textContent: 'Drop more here, or choose files' });
@@ -258,8 +258,13 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   async function askRemove(id) {
     const row = rows.get(id);
     if (!row || !(await confirmRemove(row.name))) return;
+    // Set before the removal: the outbox or the channel can take the row away before discardUpload returns.
+    const order = state.join ? state.order : ids();
+    const at = order.indexOf(id);
+    row.focusNext = [...order.slice(at + 1), ...order.slice(0, at).reverse()]; // the next rows, then the earlier ones
     const removed = await discardUpload(id, outbox);
     if (removed !== true) {
+      delete row.focusNext;
       await paint(id); // uploaded while the question was open, or before it
       if (removed === 'uploaded') await tellUploaded(row.name);
       return;
@@ -286,6 +291,18 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     await relayout();
     persistAll();
     onIds(ids());
+    if (row.focusNext) await focusAfterRemove(row.focusNext);
+  }
+
+  // The pressed button is gone: go to the Remove button of the next row that still has one, or to the heading.
+  async function focusAfterRemove(next) {
+    let target = heading;
+    for (const id of next) {
+      if (!rows.has(id) || !(await outbox.get(id))?.file) continue; // an uploaded file has no Remove button
+      target = state.join ? joined.querySelector(`li[data-id="${id}"] .remove-btn`) : rows.get(id).remove;
+      break;
+    }
+    if (document.activeElement === document.body) target.focus(); // not when the owner moved on meanwhile
   }
 
   // --- layout that depends on the number of files

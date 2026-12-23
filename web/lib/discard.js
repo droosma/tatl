@@ -54,7 +54,8 @@ const announce = (...messages) => {
  * Stops the upload of the file (this page, other tabs, the service worker), deletes its record and repairs the join
  * of the other files. Returns true, or false when there is no record. When the file is uploaded already (before the
  * call or during the wait), or the server has it, nothing is removed and it returns 'uploaded'. In the second case it
- * marks the file uploaded. The caller starts the next sync.
+ * marks the file uploaded. A lead that would upload again and that the server has is marked uploaded too, and the
+ * file is removed. The caller starts the next sync.
  */
 export async function discardUpload(localId, outbox, wait = 5000) {
   const record = await outbox.get(localId);
@@ -64,6 +65,16 @@ export async function discardUpload(localId, outbox, wait = 5000) {
     stopUpload(localId); // a retry of the lost answer would upload the file again
     announce({ localId, removed: true }); // the same for the other uploaders
     return 'uploaded';
+  }
+  // A restart forgets the upload url, so a lead that the server has would upload a second time.
+  const records = await outbox.all();
+  for (const id of withoutFile(records, localId)?.restart ?? []) {
+    const { uploadUrl } = records.find((r) => r.localId === id);
+    const leadId = uploadUrl && await onServer(uploadUrl, wait);
+    if (!leadId) continue;
+    await outbox.markUploaded(id, leadId); // its details go after the removal, without the removed part
+    stopUpload(id);
+    announce({ localId: id, removed: true }); // a retry of the lost answer would upload it again
   }
   const change = await outbox.discard(localId, withoutFile);
   if (!change) return (await outbox.get(localId)) ? 'uploaded' : false; // a record without a file is uploaded
