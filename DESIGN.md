@@ -311,6 +311,7 @@ Built (#570): an admin manages the people (users with the status active or block
 `POST {login}` finds the numeric id at GitHub (one call without a token, accounts of the type User only) and adds the person as user; a blocked, requested or declined row becomes active. 201, 200 for a row that exists, 404 `not-found`, 503 `github-unavailable`.
 `PATCH /api/users/{provider}/{userId}` takes `{role: "user"|"admin"}` or `{status: "active"|"blocked"}`; the last active admin gives 409 `last-admin`. A change applies before the answer.
 Built (#571): `DELETE /api/users/{provider}/{userId}/data` (`UserDataCleaner.cs`) deletes all data of a blocked person, else 409 `not-blocked`. Order: unfinished uploads, recordings one by one (rows, then folder), all other rows of the tenant, the tenant folder, and the user row last. A clear that stops can run again. A new table with `provider` and `user_id` must be added to `PostgresUserData`; a test fails otherwise. No copy to download and no scheduled clean-up.
+Built (#573): `GET /api/avatars/github/{userId}` serves the GitHub picture from Tatl's own address (`TatlAvatars`), so the browser does not contact GitHub. A person with access gets their own picture; an admin also gets those of active and blocked users and of open access requests; every other case and every GitHub failure is 404. The host keeps at most 200 pictures in memory for 24 hours, and a failure for 10 minutes.
 
 ### Tenancy
 
