@@ -116,3 +116,43 @@ test('a correction that only removed words shows them at their place, also next 
   assert.deepEqual(parts(item('we meet um the Tattle team', 'we meet the Tattle team', 'we meet the Tatl team')), ['open', 'we meet ', 'um', '', 'the Tatl team']);
   assert.deepEqual(parts(item('we meet the Tattle team um', 'we meet the Tattle team', 'we meet the Tatl team')), ['open', 'we meet the Tatl team', 'um', '', '']);
 });
+
+const mira = (after, extra = {}) => wordItems(after, {
+  changes: extra.changes ?? [],
+  doubts: [doubt('Mira', 'Mira Jansen', 1, extra.before ?? 'Ann: Mira sent the exsport', { after, edit: 'edited', state: 'changed' })],
+});
+
+test('a suggestion that contains the heard words shows the old and the new words', () => {
+  const [item] = mira('Ann: Mira Jansen sent the exsport').unsure;
+  assert.deepEqual([item.state, item.pre, item.old, item.now, item.post], ['changed', '', 'Mira', 'Mira Jansen', ' sent the exsport']);
+});
+
+test('the green box beside an unanswered correction leaves the correction open', () => {
+  const after = 'Ann: Mira Jansen sent the export';
+  const { unsure, corrected: [item] } = mira(after, {
+    before: 'Ann: Mira sent the export',
+    changes: [{ ...change(1, 'Ann: Mira sent the exsport', after, 'edited', 'Ann: Mira sent the export'), changed: false }],
+  });
+  assert.deepEqual([unsure[0].old, unsure[0].now], ['Mira', 'Mira Jansen']);
+  assert.deepEqual([item.state, item.old, item.now, item.restore], ['open', 'exsport', 'export', 'Mira Jansen sent the exsport']);
+});
+
+test('a correction typed by hand beside a changed possible error: both are changed', () => {
+  const after = 'Ann: Mira Jansen sent the export today';
+  const { unsure, corrected } = mira(after, { changes: [{ ...change(1, 'Ann: Mira sent the exsport', after, 'edited', 'Ann: Mira sent the export'), changed: true }] });
+  assert.deepEqual([unsure[0].state, corrected[0].state], ['changed', 'changed']);
+});
+
+test('without typed words for it, a correction is put back when its old words stand, and keeps the line when they cannot be told apart', () => {
+  const item = (after) => mira(after, { changes: [{ ...change(1, 'Ann: Mira sent the exsport', after, 'edited', 'Ann: Mira sent the export'), changed: false }] }).corrected[0];
+  assert.equal(item('Ann: Mira Jansen sent the exsport').state, 'putback');
+  assert.deepEqual([item('Ann: something else').state, item('Ann: something else').restore], ['open', null]);
+});
+
+test('a correction that differs only in spaces has no marks', () => {
+  for (const changed of [false, null]) {
+    const after = 'Ann: Mira Jansen sent it';
+    const [item] = mira(after, { before: 'Ann: Mira sent it', changes: [{ ...change(1, 'Ann: Mira  sent it', after, 'edited', 'Ann: Mira sent it'), changed }] }).corrected;
+    assert.deepEqual([item.state, item.old, item.now, item.pre], ['open', '', '', 'Mira Jansen sent it']);
+  }
+});

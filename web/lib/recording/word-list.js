@@ -64,6 +64,7 @@ const correctionIn = (before, claude, text) => {
   const b = words(before), c = words(claude), t = words(text);
   const map = shared(c, t);
   const changes = hunks(b, c);
+  if (!changes.length) return { range: null, old: '', restore: text }; // only the spaces differ
   const spans = changes.map(({ aFrom, aTo, bFrom, bTo }) => {
     const old = aTo > aFrom ? before.slice(b[aFrom].start, b[aTo - 1].end) : '';
     if (bTo > bFrom) return { start: t[map.get(bFrom)].start, end: t[map.get(bTo - 1)].end, put: old };
@@ -79,12 +80,29 @@ const correctionIn = (before, claude, text) => {
   return { range, old: mark.heard, restore };
 };
 
+/**
+ * The range of a suggestion that contains the heard words ("Mira" to "Mira Jansen"): a comparison of the words would show only
+ * the added ones. null for another suggestion, or when `text` does not have it.
+ */
+const longer = (before, text, heard, likely) => {
+  const olds = findAll(before, heard), news = findAll(text, likely);
+  if (!findAll(likely, heard).length || !olds.length || !news.length) return null;
+  return { start: news[0].start, end: news.at(-1).end, heard: before.slice(olds[0].start, olds.at(-1).end) };
+};
+
 const cut = (text, range) => (range ? { pre: text.slice(0, range.start), now: text.slice(range.start, range.end), post: text.slice(range.end) } : { pre: text, now: '', post: '' });
+
+/** A correction that still waits for an answer, on a line that the owner also edited. */
+const open = (item, before, claude, text) => {
+  const { range, old, restore } = correctionIn(before, claude, text);
+  return { ...item, ...cut(text, range), old, restore, state: 'open' };
+};
 
 /**
  * The items of both lists in transcript order, numbered from 1 within each list. `transcript` is the text the page shows,
  * `file` the answer of /corrections. A sentence is pre + (heard, or old and now) + post. A possible error without a line has
- * line null, no number and comes last. `checks` says that the line of a correction has a possible error.
+ * line null, no number and comes last. `checks` says that the line of a correction has a possible error; `restore` is the line
+ * without that correction, null when its words cannot be told apart from the other words of the line.
  */
 export const wordItems = (transcript, file) => {
   const lines = (transcript ?? '').replace(/\r\n/g, '\n').split('\n').map(splitLine);
@@ -93,15 +111,15 @@ export const wordItems = (transcript, file) => {
     return { line, who: at.label.replace(/: $/, ''), text: at.text };
   };
   const blank = { pre: '', heard: '', likely: '', old: '', now: '', post: '' };
-  const answer = (l) => l.state ?? (l.edit === 'edited' ? 'changed' : 'open');
   const unsure = (file?.doubts ?? []).flatMap((d) => {
     const likely = /^unclear\.?$/i.test(d.likely ?? '') ? '' : d.likely ?? '';
     if (!d.lines?.length) return [{ ...blank, line: null, who: '', text: '', label: '', doubt: d.heard, heard: d.heard, likely, state: 'open' }];
     return d.lines.map((l) => {
       const s = sentence(l.line, l.after);
-      const item = { ...blank, ...s, label: splitLine(l.after).label, doubt: d.heard, likely, state: answer(l) };
+      const item = { ...blank, ...s, label: splitLine(l.after).label, doubt: d.heard, likely, state: l.state };
       if (item.state === 'changed') {
-        const range = changedRange(splitLine(l.before).text, s.text);
+        const before = splitLine(l.before).text;
+        const range = longer(before, s.text, d.heard, likely) ?? changedRange(before, s.text);
         return { ...item, ...cut(s.text, range), old: range?.heard ?? '' };
       }
       const found = cut(s.text, findAll(s.text, d.heard)[0]);
@@ -109,19 +127,21 @@ export const wordItems = (transcript, file) => {
     });
   });
   const doubted = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).map((l) => l.line)));
-  const retyped = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).filter((l) => answer(l) === 'changed').map((l) => l.line)));
+  const retyped = new Set((file?.doubts ?? []).flatMap((d) => (d.lines ?? []).filter((l) => l.state === 'changed').map((l) => l.line)));
   const corrected = (file?.changes ?? []).map((c) => {
     const s = sentence(c.line, c.after);
     const item = { ...blank, ...s, label: splitLine(c.after).label, ...(doubted.has(c.line) ? { checks: true } : {}) };
     const before = splitLine(c.before).text, claude = splitLine(c.claudeAfter ?? c.after).text;
     let state = c.edit === 'reverted' ? 'putback' : c.edit ? 'changed' : 'open';
-    // The edit belongs to the line. Without a changed possible error it was typed for the correction; else only the corrected words tell.
-    // Accepted limit: after both kinds of edit, a correction whose words still stand stays open; telling them apart needs a new server field.
-    if (state === 'changed' && retyped.has(c.line) && before !== claude) {
-      if (stands(before, claude, s.text)) {
-        const { range, old, restore } = correctionIn(before, claude, s.text);
-        return { ...item, ...cut(s.text, range), old, restore, state: 'open' };
-      }
+    // The host says whether words were typed for the correction. If not, the edit answered a possible error or put it back.
+    if (state === 'changed' && c.changed === false) {
+      if (stands(before, claude, s.text)) return open(item, before, claude, s.text);
+      if (!stands(claude, before, s.text)) return { ...item, state: 'open', restore: null };
+      state = 'putback';
+    }
+    // An edit from before the host stored that: with a changed possible error only the corrected words tell.
+    if (state === 'changed' && c.changed == null && retyped.has(c.line)) {
+      if (stands(before, claude, s.text)) return open(item, before, claude, s.text);
       if (stands(claude, before, s.text)) state = 'putback';
     }
     // After Put it back the words of Claude are the old ones, and the restored words are the new ones.
@@ -286,8 +306,10 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     const type = (label) => action('edit', label, '', (b) => openField(li, item, b));
     if (filter === 'corrected') {
       // With an answer to a possible error on the line, only the corrected words go back.
-      const back = item.restore == null ? { revert: true } : rewrite(item, item.restore);
-      box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', back, b)), type('Change it'));
+      const back = item.restore === undefined ? { revert: true } : { after: item.label + item.restore, checked: [], putBack: true };
+      // restore null: a revert would also remove the other new words of the line, so only Change it is offered.
+      if (item.restore !== null) box.append(action('undo', 'Put it back', '', (b) => send(item, 'PUT', back, b)));
+      box.append(type('Change it'));
     } else {
       if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(item, b)));
       box.append(action('keep', 'Keep', '', (b) => send(item, 'PUT', { checked: [item.doubt] }, b)), type('Type'));

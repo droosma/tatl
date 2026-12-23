@@ -28,12 +28,13 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
   const text = (line) => (edits[line]?.revert ? RAW[line] : edits[line]?.after ?? LINES[line - 1]);
   const state = (heard, line) => {
     const e = edits[line];
-    if (!e?.checked?.includes(heard)) return e?.after && !e.checked ? 'changed' : 'open';
-    return text(line).includes(heard) ? 'kept' : 'changed';
+    if (!e?.checked) return e?.after ? 'changed' : 'open';
+    if (!e.checked.includes(heard)) return 'open';
+    return e.changed.includes(heard) ? 'changed' : 'kept';
   };
   const corrections = () => ({
     canEdit: true, skipped: [],
-    changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null })),
+    changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null, changed: edits[line]?.correctionChanged === true })),
     doubts: doubts.map(([heard, likely, line]) => ({ heard, likely, lines: line == null ? [] : [{ line, before: LINES[line - 1], after: edits[line]?.after ?? LINES[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
   });
   await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
@@ -48,12 +49,21 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
     await hold;
     if (fail) return route.fulfill({ status: 500 });
     if (req.method() === 'DELETE') delete edits[line];
-    else if (body.revert) edits[line] = { revert: true, checked: edits[line]?.checked };
     else {
+      // The rules of the host: an edit with text and no checks stays so; an empty list is kept as a list.
       const old = edits[line];
-      // As on the server: an edit with text and no checks stays so; an empty list is kept as a list.
       const checked = old?.after && !old.checked ? undefined : body.checked ? [...(old?.checked ?? []), ...body.checked] : old?.checked;
-      edits[line] = { after: body.after ?? old?.after, revert: body.after ? false : old?.revert, checked };
+      const changed = old?.changed ?? [];
+      if (body.revert) edits[line] = { revert: true, checked, changed: [] };
+      else if (body.after == null) edits[line] = { ...old, checked, changed };
+      else {
+        const answered = body.checked ?? [];
+        edits[line] = {
+          after: body.after, revert: false, checked,
+          changed: body.after === text(line) ? changed : [...changed, ...answered],
+          correctionChanged: body.putBack ? undefined : answered.length ? old?.correctionChanged : true,
+        };
+      }
     }
     return route.fulfill({ status: 204 });
   });
@@ -352,5 +362,20 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   const { context, page } = await open(PHONE, { hasTouch: true });
   await item(page, 1).getByRole('button', { name: 'Type', exact: true }).click();
   await page.locator('#corrections').screenshot({ path: `${dir}/field-390.png` });
+  await context.close();
+});
+
+test('a suggestion that contains the heard words is shown as Changed and leaves the correction of the line open', async () => {
+  // Line 2 has a correction of Claude and a possible error.
+  const { context, page, calls } = await open(DESKTOP, {}, { doubts: [['January', 'January 2027', 2]] });
+  await item(page, 1).getByRole('button', { name: 'Use “January 2027”' }).click();
+  await item(page, 1).getByText('Changed.').waitFor();
+  assert.equal(await item(page, 1).locator('del').textContent(), 'January');
+  assert.equal(await item(page, 1).locator('ins').textContent(), 'January 2027');
+  await chip(page, 'corrected').click();
+  assert.equal(await label(page, 'corrected'), 'Corrected 2');
+  await item(page, 1).getByRole('button', { name: 'Put it back' }).click();
+  await item(page, 1).getByText('Put back.').waitFor();
+  assert.deepEqual(calls.at(-1).body, { after: LINES[1].replace('export', 'exsport').replace('January', 'January 2027'), checked: [], putBack: true });
   await context.close();
 });
