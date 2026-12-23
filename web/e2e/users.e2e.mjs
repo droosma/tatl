@@ -148,6 +148,53 @@ test('the server says that the last admin must stay', async () => {
   await context.close();
 });
 
+test('a clear that runs cannot be cancelled', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { context, page, calls } = await open({ answer: () => gate });
+  const question = page.locator('.user-question');
+  await press(page, 'Rex Removed', 'Clear data');
+  await question.getByRole('button', { name: 'Clear data: Rex Removed' }).click();
+  await row(page, 'Rex Removed').getByText('Working…').waitFor();
+  const cancel = question.getByRole('button', { name: 'Cancel: Rex Removed' });
+  await cancel.click({ force: true });
+  assert.equal(await question.count(), 1, 'Cancel keeps the question');
+  await cancel.press('Escape');
+  assert.equal(await question.count(), 1, 'Escape keeps the question');
+  release();
+  await page.locator('#users-status').getByText('Cleared the data of Rex Removed.').waitFor();
+  assert.equal(calls.length, 1);
+  await context.close();
+});
+
+for (const method of ['PATCH', 'DELETE']) {
+  test(`${method} of a person who is gone: the page says it, and a new row has no old alert`, async () => {
+    const name = method === 'PATCH' ? 'Uma User' : 'Rex Removed';
+    let gone;
+    const { context, page, state } = await open({
+      answer: (sent) => {
+        if (sent !== method) return null;
+        gone = state.people.find((p) => p.name === name);
+        state.people = state.people.filter((p) => p !== gone);
+        return { status: 404, json: { reason: 'not-found' } };
+      },
+    });
+    if (method === 'PATCH') await press(page, name, 'Remove');
+    else {
+      await press(page, name, 'Clear data');
+      await page.locator('.user-question').getByRole('button', { name: `Clear data: ${name}` }).click();
+    }
+    await page.locator('#users-status').getByText(`${name} is not in the list any more.`).waitFor();
+    assert.equal(await row(page, name).count(), 0);
+    state.people.push(gone);
+    await page.fill('#login', 'nia-new');
+    await page.locator('#add').click();
+    await row(page, name).waitFor();
+    assert.equal(await row(page, name).getByRole('alert').count(), 0);
+    await context.close();
+  });
+}
+
 test('a person who is not an admin goes to the home page', async () => {
   const { context, page } = await open({ denied: true });
   await page.waitForURL(`${base}/`);

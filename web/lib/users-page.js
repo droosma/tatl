@@ -7,7 +7,6 @@ export const clearQuestion = (name) => `This deletes all recordings, settings an
 const LAST_ADMIN = 'The last admin must stay. Make another person an admin first.';
 const REASONS = {
   'last-admin': LAST_ADMIN,
-  'not-found': 'This person is not in the list any more.',
   'not-blocked': 'This person has access again. Nothing was deleted.',
 };
 const ADD_REASONS = { 'not-found': 'GitHub has no account of a person with this name.', 'github-unavailable': 'GitHub does not answer. Try again later.' };
@@ -61,7 +60,10 @@ export function startUsersPage(doc = document, loc = location) {
     const list = response?.ok ? await response.json().catch(() => null) : null;
     if (mine !== reads) return;
     listError.textContent = list ? '' : 'Could not load the people. Load the page again.';
-    if (list) rows = usersModel(list);
+    if (list) {
+      rows = usersModel(list);
+      for (const key of errors.keys()) if (!rows.some((r) => r.key === key)) errors.delete(key);
+    }
     main.hidden = false;
     draw();
   }
@@ -126,6 +128,7 @@ export function startUsersPage(doc = document, loc = location) {
     find(row.key, 'cancel')?.focus(); // a second Enter must not delete
   }
   function cancel(row) {
+    if (busy.has(row.key)) return; // the DELETE runs: closing the question would look like a cancel
     asking = null;
     draw();
     find(row.key, 'clear')?.focus();
@@ -139,8 +142,12 @@ export function startUsersPage(doc = document, loc = location) {
     draw();
     const url = `/api/users/${encodeURIComponent(row.provider)}/${encodeURIComponent(row.id)}`;
     const response = await call(action === 'clear' ? fetch(`${url}/data`, { method: 'DELETE' }) : json('PATCH', url, CHANGES[action]));
-    if (!response?.ok) errors.set(row.key, REASONS[await reasonOf(response)] ?? 'That did not work. Try again.');
-    else if (action === 'clear') status.textContent = `Cleared the data of ${row.name}.`;
+    if (!response?.ok) {
+      const reason = await reasonOf(response);
+      // The next list has no row for this person, so the page says it.
+      if (reason === 'not-found') status.textContent = `${row.name} is not in the list any more.`;
+      else errors.set(row.key, REASONS[reason] ?? 'That did not work. Try again.');
+    } else if (action === 'clear') status.textContent = `Cleared the data of ${row.name}.`;
     if (asking === row.key) asking = null;
     await read();
     busy.delete(row.key);
