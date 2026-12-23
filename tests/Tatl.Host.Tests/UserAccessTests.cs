@@ -183,14 +183,63 @@ public class UserAccessTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client));
 
         users.Down = false;
-        var access = host.Services.GetRequiredService<UserAccess>();
-        for (var i = 0; i < 500 && !access.IsLoaded; i++)
-        {
-            time.Advance(UserAccessLoader.RetryAfter);
-            await Task.Delay(10);
-        }
+
+        await BecomesStatus(client, HttpStatusCode.OK, time);
+    }
+
+    [Fact]
+    public async Task A_change_in_the_store_takes_effect_without_a_reload()
+    {
+        var users = new MemoryUsers();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var host = Host(users, time: time);
+        var client = await SignedIn(host, "2");
+        Assert.Equal(HttpStatusCode.OK, await Status(client));
+
+        await users.SetStatus("github", "2", UserStatus.Blocked, default);
+
+        await BecomesStatus(client, HttpStatusCode.Forbidden, time);
+    }
+
+    [Fact]
+    public async Task A_database_that_goes_down_after_a_good_load_lets_nobody_in()
+    {
+        var users = new MemoryUsers();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var host = Host(users, time: time);
+        var client = await SignedIn(host, "1");
+        Assert.Equal(HttpStatusCode.OK, await Status(client));
+
+        users.Down = true;
+
+        await BecomesStatus(client, HttpStatusCode.Forbidden, time);
+    }
+
+    [Fact]
+    public async Task A_caller_that_cancels_during_a_reload_locks_nobody_out()
+    {
+        var users = new MemoryUsers();
+        using var host = Host(users);
+        var client = await SignedIn(host, "1");
+        using var aborted = new CancellationTokenSource();
+        users.Reading = aborted.Cancel;
+
+        await host.Services.GetRequiredService<UserAccess>().Reload(aborted.Token);
 
         Assert.Equal(HttpStatusCode.OK, await Status(client));
+    }
+
+    private static async Task BecomesStatus(HttpClient client, HttpStatusCode expected, FakeTimeProvider time)
+    {
+        var status = await Status(client);
+        for (var i = 0; i < 500 && status != expected; i++)
+        {
+            time.Advance(UserAccessLoader.ReadEvery);
+            await Task.Delay(10);
+            status = await Status(client);
+        }
+
+        Assert.Equal(expected, status);
     }
 
     [Fact]

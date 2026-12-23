@@ -304,7 +304,7 @@ How Tatl reads the vault is open:
 Proposed: GitHub OAuth login, as in Squirrel (Squirrel DESIGN.md D26, D35):
 the app does OAuth itself, a persistent cookie session, and authorization on the immutable GitHub numeric id (`github:<id>`), never on the user name.
 Start with an allow-list, as Squirrel does.
-Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills an empty table (first entry admin). A database that cannot be read lets nobody in.
+Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills an empty table (first entry admin). The host reads the users again every 5 seconds. A database that cannot be read lets nobody in.
 
 ### Tenancy
 
