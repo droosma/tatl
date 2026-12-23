@@ -38,6 +38,10 @@ public static partial class OutputText
     [GeneratedRegex(@"^[ \t]*(?:[-*+•]|\d+[.)])[ \t]")]
     private static partial Regex ListItemRx();
 
+    // A line that holds only line labels, also as a list item.
+    [GeneratedRegex(@"^[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]+)?[\[(]?L\d{4}(?:[ \t]*[-–,][ \t]*L?\d{4})*[\])]?[ \t]*[,;.]?[ \t]*$")]
+    private static partial Regex LabelLineRx();
+
     [GeneratedRegex(@"(?<=\S)(?<!^[ \t]*[-*+•])[ \t]+(?=(?:\*\*|__)?(?:Question|Why|Lines|Options)(?:\*\*|__)?[ \t]*:)", RegexOptions.Multiline)]
     private static partial Regex InlineFieldRx();
 
@@ -87,7 +91,8 @@ public static partial class OutputText
         public bool Has(int line) => line >= Start && line < End;
     }
 
-    private sealed record Block(Span Span, QuestionItem Item);
+    /// <summary>Continued marks a further question under the marker of the block before it.</summary>
+    private sealed record Block(Span Span, QuestionItem Item, bool Continued);
 
     private static List<Span> Sections(string[] lines)
     {
@@ -115,28 +120,42 @@ public static partial class OutputText
     private static List<Block> Blocks(string[] lines)
     {
         var blocks = new List<Block>();
+        // The line of a second "Question:" group and the kind of the marker above it.
+        var resume = -1;
+        var resumeKind = "";
         for (var i = 0; i < lines.Length; i++)
         {
             var marker = MarkerLineRx().Match(lines[i]);
-            if (!marker.Success) continue;
+            var continued = i == resume;
+            if (!marker.Success && !continued) continue;
+            var kind = continued ? resumeKind : marker.Groups["kind"].Value.ToLowerInvariant();
             var body = new List<string>();
             var first = lines[i][marker.Length..];
             // "**[TERM] text**": drop the closing bold of the text.
             var open = marker.Groups["close"].Success ? "" : marker.Groups["open"].Value;
             if (first.Trim().Length > 0) body.Add(first);
             var end = i + 1;
-            for (var j = i + 1; j < lines.Length && !Stops(lines[j]); j++)
+            for (var j = i + 1; j < lines.Length && !StopsBlock(lines[j], body); j++)
             {
+                var afterLines = LastField(body) == "Lines";
                 if (string.IsNullOrWhiteSpace(lines[j]))
                 {
-                    // A blank line ends the block, unless a field follows or the marker still has no text.
+                    // A blank line ends the block, unless a field or a line label follows or the marker still has no text.
                     var next = j + 1;
                     while (next < lines.Length && string.IsNullOrWhiteSpace(lines[next])) next++;
-                    if (next == lines.Length || Stops(lines[next]) || (body.Count > 0 && !IsField(lines[next]) && !FieldFollows(next, body))) break;
+                    if (next == lines.Length || StopsBlock(lines[next], body)
+                        || (body.Count > 0 && !IsField(lines[next]) && !(afterLines && LabelLineRx().IsMatch(lines[next])) && !FieldFollows(next, body))) break;
                     j = next - 1;
                     continue;
                 }
-                if (body.Count > 0 && !IsField(lines[j]) && ListItemRx().IsMatch(lines[j]) && !FieldFollows(j, body)) break;
+                if (Name(lines[j]) is "Question" or "Changes" && Has(body, "Question") && Has(body, Name(lines[j])))
+                {
+                    (resume, resumeKind) = (j, kind);
+                    break;
+                }
+                // Other text ends the block after a Lines value, and a list item ends it after any text.
+                if (body.Count > 0 && !IsField(lines[j]) && !(afterLines && LabelLineRx().IsMatch(lines[j]))
+                    && (afterLines || ListItemRx().IsMatch(lines[j])) && !FieldFollows(j, body)) break;
                 body.Add(lines[j]);
                 end = j + 1;
             }
@@ -144,8 +163,8 @@ public static partial class OutputText
             var text = string.Join("\n", split.Select(l => FieldLineRx().Replace(l, "${name}: ").TrimEnd())).Trim();
             if (open.Length > 0 && text.IndexOf(open, StringComparison.Ordinal) is var at and >= 0) text = text.Remove(at, open.Length).Trim();
             if (text.Length == 0) continue;
-            blocks.Add(new Block(new Span(i, end), ParseItem(marker.Groups["kind"].Value.ToLowerInvariant(), text)));
-            i = end - 1;
+            blocks.Add(new Block(new Span(i, end), ParseItem(kind, text), continued));
+            i = (resume >= end ? resume : end) - 1;
         }
         return blocks;
 
@@ -159,6 +178,16 @@ public static partial class OutputText
         }
 
         static string Name(string line) => FieldLineRx().Match(line).Groups["name"].Value;
+
+        static bool Has(List<string> body, string name) => body.Any(l => Name(l) == name);
+
+        // The last field of the block so far, also an inline one.
+        static string? LastField(List<string> body) =>
+            body.SelectMany(l => InlineFieldRx().Replace(l, "\n").Split('\n')).Select(Name).LastOrDefault(n => n.Length > 0);
+
+        // A bold line under a marker that has no text yet belongs to that question.
+        static bool StopsBlock(string line, List<string> body) =>
+            Stops(line) && !(body.Count == 0 && line.StartsWith("**") && line.Trim().Trim('*').Length > 0 && !SectionHeadingRx().IsMatch(line) && !MarkerLineRx().IsMatch(line));
 
         static bool Stops(string line) =>
             BreakRx().IsMatch(line) || SectionHeadingRx().IsMatch(line) || MarkerLineRx().IsMatch(line) || line.StartsWith('|');
@@ -313,9 +342,12 @@ public static partial class OutputText
         var dropped = blocks.Where(b => drop(b.Item)).ToList();
         if (dropped.Count == 0) return output;
         var spans = dropped.Select(b => b.Span).ToList();
+        // A further question that stays gets its own marker: the one above it can go.
+        var markers = blocks.Except(dropped).Where(b => b.Continued).ToDictionary(b => b.Span.Start, b => $"[{b.Item.Kind.ToUpperInvariant()}]");
         spans.AddRange(Sections(lines).Where(s =>
             dropped.Any(b => s.Has(b.Span.Start)) && blocks.Except(dropped).All(b => !s.Has(b.Span.Start))));
-        return string.Join("\n", lines.Where((_, i) => !spans.Any(s => s.Has(i)))).TrimEnd();
+        var kept = lines.Select((line, i) => markers.TryGetValue(i, out var marker) ? $"{marker}\n{line}" : line);
+        return string.Join("\n", kept.Where((_, i) => !spans.Any(s => s.Has(i)))).TrimEnd();
     }
 
     public static IReadOnlyList<ContextLine> QuestionContext(string question, string transcript, int radius = 1)

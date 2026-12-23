@@ -418,4 +418,40 @@ public sealed class OutputTextTests
         Assert.Equal("1. Is it Java or .NET, or Save()?",
             OutputText.MakeQuestionsReadable("[TERM] Is it Java or .NET, or Save() (L0001)?"));
     }
+
+    [Fact]
+    public void A_repeated_question_field_starts_a_new_item_of_the_same_kind()
+    {
+        const string draft = "### [MATERIAL]\nChanges: owner\nQuestion: A?\nWhy: x\nLines: L0001\n\nChanges: risk\nQuestion: B?\nWhy: y\nLines: L0002";
+        var items = OutputText.ExtractQuestionItems(draft);
+        Assert.Equal([("material", "owner", "A?"), ("material", "risk", "B?")], items.Select(q => (q.Kind, q.Changes!, q.Question)));
+        Assert.Equal("1. A?\n   x\n\n2. B?\n   y", OutputText.MakeQuestionsReadable(draft));
+        var kept = OutputText.RemoveQuestions(draft, q => q.Question == "A?");
+        Assert.Equal(("material", "B?"), Assert.Single(OutputText.ExtractQuestionItems(kept).Select(q => (q.Kind, q.Question))));
+    }
+
+    [Fact]
+    public void A_bold_line_under_an_empty_marker_does_not_drop_the_question()
+    {
+        const string draft = "[TERM]\n**Tool name**\nQuestion: Which tool?\nLines: L0001";
+        Assert.Equal("Which tool?", Assert.Single(OutputText.ExtractQuestionItems(draft)).Question);
+        Assert.Equal("1. Which tool?", OutputText.MakeQuestionsReadable(draft));
+    }
+
+    [Fact]
+    public void Text_directly_after_the_lines_value_stays()
+    {
+        Assert.Equal("1. Who?\nOrdinary text.",
+            OutputText.MakeQuestionsReadable("[TERM]\nQuestion: Who?\nLines: L0002\nOrdinary text."));
+    }
+
+    [Theory]
+    [InlineData("Lines:\n- L0183\n- L0184")]
+    [InlineData("Lines:\n\n- L0183\n- L0184")]
+    public void A_list_of_line_labels_belongs_to_the_block(string field)
+    {
+        var draft = $"[TERM]\nQuestion: Who?\nWhy: x\n{field}\n- Unmarked note.";
+        Assert.Equal([183, 184], Assert.Single(OutputText.ExtractQuestionItems(draft)).Lines);
+        Assert.Equal("1. Who?\n   x\n- Unmarked note.", OutputText.MakeQuestionsReadable(draft));
+    }
 }
