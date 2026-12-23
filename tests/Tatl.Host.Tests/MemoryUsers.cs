@@ -2,7 +2,7 @@ using Tatl.Core;
 
 namespace Tatl.Host.Tests;
 
-/// <summary>The part of the user store that the access decision uses. PostgresUserStoreTests cover the real one.</summary>
+/// <summary>The part of the user store that the access decision and the access requests use. PostgresUserStoreTests cover the real one.</summary>
 public sealed class MemoryUsers : IUserStore
 {
     private readonly Lock gate = new();
@@ -82,6 +82,17 @@ public sealed class MemoryUsers : IUserStore
         if (Down) throw new InvalidOperationException("The database is down.");
     }
 
-    public Task<bool> Request(AppUser user, int maxOpen, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> Request(AppUser user, int maxOpen, CancellationToken ct)
+    {
+        ThrowIfDown();
+        lock (gate)
+        {
+            if (Rows.Any(u => u.Provider == user.Provider && u.UserId == user.UserId)) return Task.FromResult(true);
+            if (Rows.Count(u => u.Status == UserStatus.Requested) >= maxOpen) return Task.FromResult(false);
+            Rows.Add(user with { Role = UserRole.User, Status = UserStatus.Requested });
+            return Task.FromResult(true);
+        }
+    }
+
     public Task<UserChange> Remove(string provider, string userId, CancellationToken ct) => throw new NotSupportedException();
 }

@@ -42,6 +42,7 @@ builder.AddTatlRecordings();
 builder.AddTatlTypes();
 builder.AddTatlLive();
 builder.AddTatlUsers();
+builder.AddTatlAccessRequests();
 var app = builder.Build();
 
 // Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
@@ -77,7 +78,9 @@ if (Directory.Exists(webDir))
 app.UseWebSockets(new() { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapTatlAuth();
+app.MapTatlAccessRequests();
 app.MapTatlUploads();
 app.MapTatlRecordings();
 app.MapTatlTypes();
