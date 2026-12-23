@@ -74,7 +74,8 @@ function rowFor(r, dateText = when(r)) {
   const people = (r.attendees ?? []).join(', ');
   const main = el('span', 'row-main');
   const meta = el('span', 'row-meta');
-  meta.append(el('span', `meta-text${state ? ` tone-${state.tone}` : ''}`, [dateText, state?.text ?? people].filter(Boolean).join(' · ')));
+  const parts = r.parts > 0 ? `${r.parts} part${r.parts === 1 ? '' : 's'}` : '';
+  meta.append(el('span', `meta-text${state ? ` tone-${state.tone}` : ''}`, [dateText, parts, state?.text ?? people].filter(Boolean).join(' · ')));
   for (const t of tagBadges(r.tags)) meta.append(el('span', 'tag', t));
   main.append(el('span', 'row-title', r.title), meta);
   a.append(main);

@@ -1654,3 +1654,56 @@ for (const [reason, text, betaState] of [
     await context.close();
   });
 }
+
+test('a joined row shows its parts, the view lists them, and a part links back; a plain recording shows neither', async () => {
+  const base1 = { state: 'Done', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], artifacts: {} };
+  const views = {
+    j: { ...base1, id: 'j', title: 'Kickoff, whole day', parts: [{ id: 'p1', title: 'Kickoff morning', recordedAt: '2026-12-01T09:00:00Z', state: 'Done' }, { id: 'p2', title: 'Kickoff afternoon', recordedAt: '2026-12-01T13:00:00Z', state: 'Done' }] },
+    p1: { ...base1, id: 'p1', title: 'Kickoff morning', joinedInto: { id: 'j', title: 'Kickoff, whole day' } },
+    x: { ...base1, id: 'x', title: 'Weekly sync' },
+  };
+  const wire = async (page) => {
+    await list(page, [{ ...base1, id: 'j', title: 'Kickoff, whole day', parts: 2 }, views.x]);
+    await page.route(/\/api\/recordings\/(j|p1|x)$/, (route) => route.fulfill({ json: views[new URL(route.request().url()).pathname.split('/').pop()] }));
+  };
+  const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+
+  const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
+  await wire(page);
+  await page.goto(`${base}/`);
+  const row = page.locator('#recordings li', { hasText: 'Kickoff, whole day' });
+  await row.waitFor();
+  assert.match(await row.locator('.meta-text').innerText(), / · 2 parts$/);
+  assert.doesNotMatch(await page.locator('#recordings li', { hasText: 'Weekly sync' }).locator('.meta-text').innerText(), /part/);
+  await sleep(500);
+  await shot(page, 'parts-list-1280');
+
+  await row.locator('a.row').click(); // wide: opens in the work area
+  const parts = page.locator('#partList a');
+  await parts.first().waitFor();
+  assert.deepEqual(await parts.allInnerTexts(), ['Kickoff morning', 'Kickoff afternoon']);
+  assert.equal(await page.locator('#partList li .meta').count(), 2, 'each part has its date');
+  assert.equal(await page.locator('#partOf').isVisible(), false);
+  await sleep(500);
+  await shot(page, 'parts-view-1280');
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${base}/recording.html?id=j`);
+  await parts.first().waitFor();
+  await sleep(500);
+  await shot(page, 'parts-view-390');
+
+  await parts.first().click();
+  await page.waitForURL(/\?id=p1$/);
+  await page.locator('#partOf').waitFor();
+  assert.equal(await page.locator('#partOf').innerText(), 'Part of Kickoff, whole day');
+  assert.equal(await page.locator('#partList').isVisible(), false);
+  await page.locator('#joinedLink').click();
+  await page.waitForURL(/\?id=j$/);
+  await parts.first().waitFor();
+
+  await page.goto(`${base}/recording.html?id=x`);
+  await page.locator('#read').waitFor();
+  assert.equal(await page.locator('#joined').isVisible(), false);
+  await context.close();
+});
