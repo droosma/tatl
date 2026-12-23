@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tatl.Core;
+using Tatl.TestSupport;
 
 namespace Tatl.Host.Tests;
 
@@ -14,7 +15,7 @@ public class ClaudeSettingsTests
 {
     private const string Token = "sk-ant-oat01-0123456789abcdefWXYZ";
 
-    private sealed class MemoryStore : IClaudeConnectionStore
+    internal sealed class MemoryStore(InMemoryConnectionTests tests) : IClaudeConnectionStore
     {
         public ConcurrentDictionary<TenantId, (string Token, DateTimeOffset At)> Rows { get; } = new();
 
@@ -22,6 +23,7 @@ public class ClaudeSettingsTests
         {
             var old = Rows.TryGetValue(tenant, out var r) ? r : default;
             Rows[tenant] = plainToken is null ? (old.Token, old.At) : (plainToken, DateTimeOffset.UtcNow);
+            if (plainToken is not null) tests.Remove(tenant, ConnectionService.Claude);
             return Task.CompletedTask;
         }
 
@@ -34,13 +36,15 @@ public class ClaudeSettingsTests
         public Task Delete(TenantId tenant, CancellationToken ct)
         {
             Rows.TryRemove(tenant, out _);
+            tests.Remove(tenant, ConnectionService.Claude);
             return Task.CompletedTask;
         }
     }
 
     private static (WebApplicationFactory<Program> Host, MemoryStore Store, MemoryRecordings Recordings) Host()
     {
-        var store = new MemoryStore();
+        var tests = new InMemoryConnectionTests();
+        var store = new MemoryStore(tests);
         var recordings = new MemoryRecordings { RequeueCount = 2 };
         var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
@@ -49,6 +53,7 @@ public class ClaudeSettingsTests
             .ConfigureServices(s =>
             {
                 s.AddSingleton<IClaudeConnectionStore>(store);
+                s.AddSingleton<IConnectionTests>(tests);
                 s.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
             }));
         return (host, store, recordings);

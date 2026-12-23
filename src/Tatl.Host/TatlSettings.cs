@@ -16,6 +16,10 @@ public static class TatlSettings
         _ => "Write the output",
     };
 
+    /// <summary>The <c>test</c> field of the connection GET calls. Null when no test of the stored values exists.</summary>
+    public static object? TestView(ConnectionTest? test) =>
+        test is null ? null : new { status = test.Status.ToString().ToLowerInvariant(), reason = test.Reason, finishedAt = test.FinishedAt };
+
     public static void MapTatlSettings(this WebApplication app)
     {
         var group = app.MapGroup("/api/settings/steps").RequireAuthorization(TatlAuth.AllowedPolicy);

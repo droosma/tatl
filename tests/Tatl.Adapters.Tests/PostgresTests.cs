@@ -92,6 +92,71 @@ public class PostgresTests : IClassFixture<PostgresTests.Server>, IAsyncLifetime
         Assert.InRange((DateTimeOffset.UtcNow - (await heartbeat.Latest(default))!.Value).TotalSeconds, -5, 30);
     }
 
+    private async Task<ServiceProvider> ConnectionTestServices()
+    {
+        var services = Services();
+        await services.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
+        return services;
+    }
+
+    [Fact]
+    public async Task Connection_tests_request_lease_finish()
+    {
+        using var services = await ConnectionTestServices();
+        await ConnectionTestsContract.Request_lease_finish(new PostgresConnectionTests(services.GetRequiredService<TatlDbContext>()));
+    }
+
+    [Fact]
+    public async Task Connection_tests_of_a_lost_worker_end_after_three_attempts()
+    {
+        using var services = await ConnectionTestServices();
+        await ConnectionTestsContract.A_lost_worker_ends_after_three_attempts(new PostgresConnectionTests(services.GetRequiredService<TatlDbContext>()));
+    }
+
+    [Fact]
+    public async Task Connection_tests_request_on_an_expired_lease_starts_again()
+    {
+        using var services = await ConnectionTestServices();
+        await ConnectionTestsContract.A_request_on_an_expired_lease_starts_again(new PostgresConnectionTests(services.GetRequiredService<TatlDbContext>()));
+    }
+
+    [Fact]
+    public async Task Save_and_delete_of_a_connection_remove_its_test_and_drop_a_late_result()
+    {
+        var one = TenantId.Parse("github:1");
+        var two = TenantId.Parse("github:2");
+        var endpoint = new Uri("https://mine.cognitiveservices.azure.com/");
+        using var services = await ConnectionTestServices();
+        var tests = new PostgresConnectionTests(services.GetRequiredService<TatlDbContext>());
+        var speech = services.GetRequiredService<ISpeechConnectionStore>();
+        var claude = services.GetRequiredService<IClaudeConnectionStore>();
+        await speech.Save(one, endpoint, "0123456789abcdefABCD", default);
+        await claude.Save(one, "claude-token-0001-abcdefgh", default);
+        await tests.Request(one, ConnectionService.Speech, default);
+        await tests.Request(one, ConnectionService.Claude, default);
+        await tests.Request(two, ConnectionService.Speech, default);
+
+        var lease = (await tests.Lease(TimeSpan.FromMinutes(2), default))!;
+        Assert.Equal((one, ConnectionService.Speech), (lease.Tenant, lease.Service));
+        await speech.Save(one, endpoint, "9999999999abcdefABCD", default);
+        await tests.Finish(lease, null, default);
+        Assert.Null(await tests.Get(one, ConnectionService.Speech, default));
+        Assert.NotNull(await tests.Get(two, ConnectionService.Speech, default));
+        Assert.NotNull(await tests.Get(one, ConnectionService.Claude, default));
+
+        await claude.Save(one, null, default); // nothing changes, so the result stays
+        Assert.NotNull(await tests.Get(one, ConnectionService.Claude, default));
+        await claude.Save(one, "claude-token-0002-abcdefgh", default);
+        Assert.Null(await tests.Get(one, ConnectionService.Claude, default));
+
+        await tests.Request(one, ConnectionService.Speech, default);
+        await tests.Request(one, ConnectionService.Claude, default);
+        await speech.Delete(one, default);
+        await claude.Delete(one, default);
+        Assert.Null(await tests.Get(one, ConnectionService.Speech, default));
+        Assert.Null(await tests.Get(one, ConnectionService.Claude, default));
+    }
+
     [Fact]
     public async Task Speech_store_encrypts_the_key_and_isolates_tenants()
     {

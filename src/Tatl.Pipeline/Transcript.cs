@@ -5,7 +5,7 @@ using Tatl.Core.Pipeline;
 
 namespace Tatl.Pipeline;
 
-public sealed record FastTranscriptionRequest(Uri Endpoint, string Key, Stream Wav, IReadOnlyList<string> Locales, int MaxSpeakers = 10);
+public sealed record FastTranscriptionRequest(Uri Endpoint, string Key, Stream Wav, IReadOnlyList<string> Locales, int MaxSpeakers = 10, int MaxAttempts = 3, TimeSpan? Timeout = null);
 
 public sealed record Phrase(int? Speaker, long OffsetMs, long DurationMs, string Text);
 

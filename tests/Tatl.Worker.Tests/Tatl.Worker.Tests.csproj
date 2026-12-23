@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tatl.Worker\Tatl.Worker.csproj" />
+    <ProjectReference Include="..\Tatl.TestSupport\Tatl.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

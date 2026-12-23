@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Tatl.Core;
 
 namespace Tatl.EndToEnd.Tests;
@@ -9,6 +11,24 @@ public class EndToEndTests(TatlStack stack) : IClassFixture<TatlStack>
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private const string GoodKey = "good-speech-key-0001";
+
+    [Fact]
+    public async Task A_connection_test_runs_in_the_worker_and_the_settings_show_the_result()
+    {
+        await stack.SetSpeechKey(GoodKey, accepted: true);
+        Assert.Equal(HttpStatusCode.Accepted, (await stack.Host.PostAsync("/api/settings/speech/test", null)).StatusCode);
+
+        var deadline = DateTime.UtcNow + Timeout;
+        JsonElement test;
+        do
+        {
+            await Task.Delay(200);
+            test = (await stack.Host.GetFromJsonAsync<JsonElement>("/api/settings/speech")).GetProperty("test");
+        }
+        while (test.GetProperty("status").GetString() is "pending" or "running" && DateTime.UtcNow < deadline);
+
+        Assert.Equal("passed", test.GetProperty("status").GetString());
+    }
 
     [Fact]
     public async Task Upload_reaches_Done_and_the_download_is_the_transcript_and_Done_refuses_a_retry()

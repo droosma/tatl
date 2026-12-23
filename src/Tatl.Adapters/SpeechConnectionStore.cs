@@ -31,7 +31,10 @@ public sealed class SpeechConnectionStore(TatlDbContext db, IDataProtectionProvi
         row.Endpoint = endpoint.AbsoluteUri;
         (row.ProtectedKey, row.KeyLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainKey);
         row.UpdatedAt = DateTimeOffset.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
+        await db.DeleteConnectionTest(tenant, ConnectionService.Speech, ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<SpeechConnection?> Get(TenantId tenant, CancellationToken ct) =>
@@ -49,6 +52,11 @@ public sealed class SpeechConnectionStore(TatlDbContext db, IDataProtectionProvi
         return TenantProtector.TryUnprotect(provider, Purpose, tenant, p, logger, "Speech key");
     }
 
-    public async Task Delete(TenantId tenant, CancellationToken ct) =>
+    public async Task Delete(TenantId tenant, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SpeechConnections.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).ExecuteDeleteAsync(ct);
+        await db.DeleteConnectionTest(tenant, ConnectionService.Speech, ct);
+        await transaction.CommitAsync(ct);
+    }
 }
