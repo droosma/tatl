@@ -3,11 +3,12 @@ using Tatl.Core;
 namespace Tatl.Host;
 
 /// <summary>
-/// Who may enter. The active users of the store are kept in memory; <see cref="Reload"/> reads them again after each change.
+/// Who may enter. The active users of the store are kept in memory; <see cref="UserAccessLoader"/> reads them again every few seconds,
+/// so a change or a failing database takes effect by itself. Call <see cref="Reload"/> to apply a change at once.
 /// Until a read succeeds, and after a read that fails, nobody may enter.
 /// The first read fills an empty store from the setting Auth:AllowedUsers; after that the setting has no effect.
 /// </summary>
-public sealed class UserAccess(IServiceScopeFactory scopes, AllowList setting, TimeProvider time, ILogger<UserAccess> log)
+public sealed class UserAccess(IServiceScopeFactory scopes, AllowList setting, TimeProvider time, IHostApplicationLifetime lifetime, ILogger<UserAccess> log)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile IReadOnlyDictionary<(string Provider, string UserId), UserRole>? active;
@@ -24,7 +25,10 @@ public sealed class UserAccess(IServiceScopeFactory scopes, AllowList setting, T
     public bool IsAdmin(CallerIdentity? caller) =>
         caller is not null && active is { } users && users.TryGetValue((caller.Provider, caller.UserId), out var role) && role == UserRole.Admin;
 
-    /// <summary>Reads the users again. When the read fails it throws, and nobody may enter until a later read succeeds.</summary>
+    /// <summary>
+    /// Reads the users again. When the read fails it throws, and nobody may enter until a later read succeeds.
+    /// <paramref name="ct"/> only ends the wait for another read: an aborted caller must not look like a failing store.
+    /// </summary>
     public async Task Reload(CancellationToken ct)
     {
         await gate.WaitAsync(ct);
@@ -32,7 +36,7 @@ public sealed class UserAccess(IServiceScopeFactory scopes, AllowList setting, T
         {
             using var scope = scopes.CreateScope();
             // No store: Development without a database (Program.cs requires one everywhere else). The setting is the list.
-            var users = scope.ServiceProvider.GetService<IUserStore>() is { } store ? await Read(store, ct) : FromSetting();
+            var users = scope.ServiceProvider.GetService<IUserStore>() is { } store ? await Read(store, lifetime.ApplicationStopping) : FromSetting();
             active = users.Where(u => u.Status == UserStatus.Active).ToDictionary(u => (u.Provider, u.UserId), u => u.Role);
         }
         catch
@@ -71,10 +75,10 @@ public sealed class UserAccess(IServiceScopeFactory scopes, AllowList setting, T
             i == 0 ? UserRole.Admin : UserRole.User, UserStatus.Active, time.GetUtcNow()))];
 }
 
-/// <summary>Loads the users before the host serves requests, and tries again for as long as they are not loaded.</summary>
+/// <summary>Loads the users before the host serves requests, and then reads them again every <see cref="ReadEvery"/>.</summary>
 public sealed class UserAccessLoader(UserAccess users, TimeProvider time, ILogger<UserAccessLoader> log) : BackgroundService
 {
-    public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(5);
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -86,11 +90,8 @@ public sealed class UserAccessLoader(UserAccess users, TimeProvider time, ILogge
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(RetryAfter, time, stoppingToken);
-            if (!users.IsLoaded)
-            {
-                await TryLoad(stoppingToken);
-            }
+            await Task.Delay(ReadEvery, time, stoppingToken);
+            await TryLoad(stoppingToken);
         }
     }
 

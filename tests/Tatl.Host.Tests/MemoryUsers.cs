@@ -11,8 +11,13 @@ public sealed class MemoryUsers : IUserStore
     /// <summary>While true, every read fails, as with a database that is down.</summary>
     public volatile bool Down;
 
+    /// <summary>Runs inside each read, before the token is checked.</summary>
+    public Action? Reading;
+
     public Task<IReadOnlyList<AppUser>> List(CancellationToken ct)
     {
+        Reading?.Invoke();
+        ct.ThrowIfCancellationRequested();
         ThrowIfDown();
         lock (gate) return Task.FromResult<IReadOnlyList<AppUser>>([.. Rows]);
     }
