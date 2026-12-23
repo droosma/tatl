@@ -23,6 +23,7 @@ const element = () => ({
 });
 globalThis.stubForm = element;
 globalThis.Option = class {};
+globalThis.addEventListener = () => {}; // Node has no window
 
 // A Save during the upload with a write that stays open, then the owner types.
 function saveThenType() {
