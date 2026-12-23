@@ -505,6 +505,10 @@ body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: ske
 body.booting > .card:not(.skeleton), body.booting .rec-view .card { display: none; }
 .card.pending { min-height: 12rem; }
 .card.pending > * { visibility: hidden; }
+/* The view until its first record (also in the work area): a quiet block of a fixed height, not the empty parts. It shows after 200 ms. */
+.rec-view.loading > *, .rec-view.failed #pipeline, .rec-view.failed #form { display: none; }
+.rec-view.loading::after { content: ''; display: block; height: 12rem; margin: var(--s4) 0; border-radius: var(--r-card); background: var(--surface-2); opacity: 0; animation: skel-in 0s linear 200ms forwards; }
+body.booting .rec-view::after { display: none; } /* the recording page has its own placeholder */
 @keyframes skel-in { to { opacity: 1; } }
 @keyframes skel-pulse { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: no-preference) { .skeleton .bar { animation: skel-in 0s linear 150ms forwards, skel-pulse 1.6s ease-in-out 150ms infinite; } }

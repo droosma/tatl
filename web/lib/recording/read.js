@@ -126,7 +126,8 @@ export const read = (ctx, { onProcessed } = {}) => {
     // The output and the voices are read again when the recording becomes Done (also after a new run), not at every poll.
     const entered = done && prevState !== 'Done';
     prevState = r.state;
-    if (entered) { if (vm.showOutput) loadOutput(); else $('outputText').textContent = 'This recording has no output.'; }
+    let output; // the first show waits for it a moment, so the view appears in one step
+    if (entered) { if (vm.showOutput) output = loadOutput(); else $('outputText').textContent = 'This recording has no output.'; }
     const voices = done ? `${r.namedTranscript}|${(r.attendees ?? []).join('\n')}` : null;
     if (entered || voices !== voiceKey) {
       voiceKey = voices;
@@ -134,6 +135,7 @@ export const read = (ctx, { onProcessed } = {}) => {
       if (done) loadVoices(r, mine); else $('speakerRows').replaceChildren();
     }
     $('whoSpoke').hidden = !done || ($('speakerRows').childElementCount === 0 && $('reopenSpeakers').hidden);
+    return output;
   };
 
   $('copyOutput').addEventListener('click', async () => {
