@@ -49,11 +49,15 @@ export const details = (ctx) => {
   let deletedTypeId = null, recordingTitle = '', state = null;
   let kept = {}; // what the last Save during the upload kept
   let typed = false; // the owner changed something that no Save has taken yet
+  let sent = null; // the form values of the Save whose answer fills the form
+  let held = false; // the unsaved text was typed during a Save: recording.html asks before it goes
   const touch = () => { typed = true; };
   $('form').addEventListener('input', touch, { signal });
   $('form').addEventListener('change', touch, { signal });
   $('form').addEventListener('click', (e) => { if (e.target.closest('.chip-btn, .suggest-opt')) touch(); }, { signal }); // no input event
-  const values = () => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...chips.get() });
+  // The work area asks through dirty(); this covers recording.html, where a Save would have left with the text saved.
+  addEventListener('beforeunload', (e) => { if (held && typed && !$('form').hidden) { e.preventDefault(); e.returnValue = ''; } }, { signal });
+  const values = (lists = chips.get()) => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...lists });
   // A deleted type is not a valid typeId: leave the type as it is.
   const payload = () => {
     const p = toPayload(values());
@@ -75,12 +79,18 @@ export const details = (ctx) => {
     return withKept(ctx.id(), r, outbox).catch(() => r).then((shown) => { if (!signal.aborted) fillForm(shown); });
   };
   const fillForm = (r) => {
-    typed = false;
+    // Something changed during a Save: the fields that differ from what was sent stay, and so does the unsaved state.
+    const before = typed ? sent : null;
+    const now = before && values(chips.peek());
+    const free = (f) => !before || JSON.stringify(now[f]) === JSON.stringify(before[f]);
+    sent = null;
+    held = !!before;
+    if (!before) typed = false;
     const form = toForm(r);
-    for (const f of ['recordedAt', 'title']) $(f).value = form[f];
-    chips.set(form);
-    setLocales(form.locales);
-    if (document.activeElement !== $('type')) fillTypes($('type'), form.type);
+    for (const f of ['recordedAt', 'title']) if (free(f)) $(f).value = form[f];
+    chips.set(form, ['attendees', 'tags'].filter(free));
+    if (free('locales')) setLocales(form.locales);
+    if (free('type') && document.activeElement !== $('type')) fillTypes($('type'), form.type);
   };
 
   // The phone page leaves for the list, which shows the text; the work pane stays and shows it here.
@@ -97,16 +107,19 @@ export const details = (ctx) => {
       return;
     }
     const was = state;
+    const clicked = values(), body = payload();
+    typed = false; // before the write: what is typed during it stays unsaved
     // A recording on the server does not need the outbox: storage that fails must not stop the Save.
     const join = await pendingJoin(ctx.id(), outbox).catch(() => null);
     let waits = false; // a part of the join still uploads
     const confirm = join ? async () => { waits = !(await confirmJoin(join, outbox, ctx.api)); } : () => ctx.api.confirm(ctx.id());
-    const { res, saved, start } = await saveDetails({ state: was, payload: payload(), patch: ctx.patch, confirm });
+    const { res, saved, start } = await saveDetails({ state: was, payload: body, patch: ctx.patch, confirm }).catch((e) => { held ||= typed; typed = true; throw e; });
+    if (!saved) { held ||= typed; typed = true; }
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
-    typed = false;
     await dropSent(ctx.id(), start, outbox).catch(() => {});
+    sent = clicked;
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
     if (waits) return ctx.toast('Saved. It starts when all files are uploaded.');
@@ -114,7 +127,9 @@ export const details = (ctx) => {
     // The save started a recording that waited for it: this page stays and shows the progress.
     if (start === 'ok' && was === 'AwaitingDetails') return ctx.toast('Saved.');
     // A Done recording that the save put in the queue starts the who-is-who step (#435).
-    done(was === 'Done' && saved.state === 'Queued' ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
+    // Something changed during the Save: stay, so that the owner can save it too.
+    held ||= typed;
+    (typed ? ctx.toast : done)(was === 'Done' && saved.state === 'Queued' ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
   }, { signal });
 
   $('deleteRecording').addEventListener('click', () => {
@@ -134,6 +149,7 @@ export const details = (ctx) => {
       const res = await ctx.fetch(ctx.url(), { method: 'DELETE' });
       if (!res.ok && res.status !== 404) { ctx.toast('Delete failed.'); return; }
       await outbox.removeForRecording(ctx.id());
+      typed = false; // the recording is gone: nothing to ask about
       if (!signal.aborted) ctx.deleted(recordingTitle);
     } finally {
       $('confirmYes').disabled = false;

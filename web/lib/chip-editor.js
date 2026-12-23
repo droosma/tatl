@@ -131,6 +131,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
     element,
     getValues() { commit(); return [...chosen]; },
     peek: () => [...chosen], // the chips so far, without a half-typed draft
+    draft: () => input.value.trim(),
     setSuggestions(list) { known = list; render(); },
   };
 }
@@ -152,7 +153,9 @@ export function formEditors(slots, load, prefix = '') {
     load(name).then((list) => { cache[name] = list; editors[name]?.setSuggestions(list); });
   }
   return {
-    set: (v) => { for (const name of Object.keys(SPECS)) mount(name, v[name] ?? []); },
+    set: (v, names = Object.keys(SPECS)) => { for (const name of names) mount(name, v[name] ?? []); },
+    // Like get(), but a half-typed draft counts as a value and stays in its input.
+    peek: () => Object.fromEntries(Object.keys(SPECS).map((n) => [n, [...editors[n].peek(), ...[editors[n].draft()].filter(Boolean)]])),
     get: () => Object.fromEntries(Object.keys(SPECS).map((n) => [n, editors[n].getValues()])),
   };
 }

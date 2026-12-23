@@ -1576,6 +1576,90 @@ for (const [name, failing, toast, typed] of [
   });
 }
 
+// Text typed while a Save is at the server stays (#608). hold names the request that waits for release().
+const heldSave = async (options, hold, { status = 200 } = {}) => {
+  const { context, page } = await signedIn(options);
+  let rec = { id: 'hs1', state: 'Queued', title: 'Weekly sync', uploadedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'nl-NL' };
+  const patches = [], asked = [];
+  let release, arrived, first = true;
+  const gate = new Promise((r) => { release = r; });
+  const waiting = new Promise((r) => { arrived = r; });
+  const wait = async (name) => { if (name !== hold || !first) return false; first = false; arrived(); await gate; return true; };
+  page.on('dialog', (d) => { asked.push(d.type() === 'beforeunload' ? 'leave' : d.message()); return d.dismiss(); });
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] }));
+  await page.route('**/api/recordings/hs1', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill({ json: rec });
+    const body = route.request().postDataJSON();
+    patches.push(body);
+    if (await wait('PATCH') && status !== 200) return route.fulfill({ status, json: {} });
+    rec = { ...rec, title: body.title, attendees: body.attendees, tags: ['from-server'] };
+    return route.fulfill({ json: rec });
+  });
+  await page.route('**/api/recordings/hs1/confirm', async (route) => { await wait('confirm'); return route.fulfill({ status: 204 }); });
+  return { context, page, patches, asked, release, waiting };
+};
+
+for (const hold of ['PATCH', 'confirm']) {
+  test(`phone recording page: text typed during a held ${hold} stays, leaving asks, and the next Save sends it (#608)`, async () => {
+    const { context, page, patches, asked, release, waiting } = await heldSave(PHONE, hold);
+    await page.goto(`${base}/recording.html?id=hs1`);
+    await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+    await save(page, 'Planning');
+    await waiting;
+    await page.locator('#title').fill('Planning and budget');
+    await page.locator('#attendees').fill('Ann'); // a half-typed name, no Enter
+    release();
+    await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+    await page.getByRole('button', { name: 'Remove from-server' }).waitFor(); // an untouched field shows the saved value
+    assert.equal(await page.inputValue('#title'), 'Planning and budget');
+    assert.equal(await page.inputValue('#attendees'), 'Ann');
+    assert.equal(new URL(page.url()).pathname, '/recording.html');
+    await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+    for (let i = 0; i < 100 && !asked.length; i++) await sleep(50);
+    assert.deepEqual(asked, ['leave']);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL(`${base}/`);
+    assert.equal(patches[1].title, 'Planning and budget');
+    assert.deepEqual(patches[1].attendees, ['Ann']);
+    assert.deepEqual(asked, ['leave'], 'the second Save leaves without a question');
+    await context.close();
+  });
+}
+
+test('work pane: text typed during a held Save stays, and closing the pane asks (#608)', async () => {
+  const { context, page, asked, release, waiting } = await heldSave({ viewport: { width: 1280, height: 800 } }, 'PATCH');
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Weekly sync' }).click();
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await waiting;
+  await page.locator('#title').fill('Planning and budget');
+  release();
+  await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+  assert.equal(await page.inputValue('#title'), 'Planning and budget');
+  await page.locator('#paneTitle').focus();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(asked, ['You typed something that is not saved. Leave it?']);
+  assert.equal(await page.inputValue('#title'), 'Planning and budget');
+  await context.close();
+});
+
+test('phone recording page: a failed held PATCH keeps the text typed during it and asks before it leaves (#608)', async () => {
+  const { context, page, asked, release, waiting } = await heldSave(PHONE, 'PATCH', { status: 500 });
+  await page.goto(`${base}/recording.html?id=hs1`);
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await waiting;
+  await page.locator('#title').fill('Planning and budget');
+  release();
+  await page.locator('#recStatus', { hasText: 'Save failed.' }).waitFor();
+  assert.equal(await page.inputValue('#title'), 'Planning and budget');
+  await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+  for (let i = 0; i < 100 && !asked.length; i++) await sleep(50);
+  assert.deepEqual(asked, ['leave']);
+  await context.close();
+});
+
 // Two finished rows and a fake join endpoint that answers with status and body. posts holds every request body.
 const joinPage = async (status, body, { betaState = 'Done', extra = [], gate } = {}) => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
