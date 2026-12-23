@@ -21,6 +21,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
     builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
     builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();
+    builder.Services.AddScoped<IUserStore, PostgresUserStore>();
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -84,7 +85,11 @@ app.MapTatlSettings();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
-api.MapGet("/me", (HttpContext context) => context.Caller());
+api.MapGet("/me", (HttpContext context, UserAccess users) =>
+{
+    var caller = context.Caller();
+    return new { caller.Provider, caller.UserId, caller.DisplayName, role = users.IsAdmin(caller) ? UserRole.Admin : UserRole.User };
+});
 api.MapTatlClientTelemetry();
 
 

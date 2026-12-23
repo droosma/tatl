@@ -13,14 +13,8 @@ namespace Tatl.Host.Tests;
 
 public class LiveTests : IDisposable
 {
-    private sealed class SwitchAllow : AllowList
-    {
-        public volatile bool Open = true;
-        public override Access Check(CallerIdentity? caller) => caller is null ? Access.Unauthenticated : Open ? Access.Allowed : Access.Forbidden;
-    }
-
     private readonly MemoryRecordings recordings = new();
-    private readonly SwitchAllow allow = new();
+    private readonly MemoryUsers users = new();
     private readonly WebApplicationFactory<Program> host;
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(15);
 
@@ -32,7 +26,7 @@ public class LiveTests : IDisposable
             .ConfigureServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<IRecordingRepository>(recordings));
-                services.Replace(ServiceDescriptor.Singleton<AllowList>(allow));
+                services.AddSingleton<IUserStore>(users);
             }));
 
     public void Dispose() => host.Dispose();
@@ -136,14 +130,23 @@ public class LiveTests : IDisposable
     }
 
     [Fact]
-    public async Task Losing_access_closes_the_socket_with_1008()
+    public async Task A_block_closes_the_socket_with_1008_and_the_next_request_is_403()
     {
-        using var socket = await Connect(await Cookie("1"));
-        allow.Open = false;
+        var cookie = await Cookie("2");
+        using var socket = await Connect(cookie);
+        using var other = await Connect(await Cookie("1"));
+        await users.SetStatus("github", "2", UserStatus.Blocked, default);
+        await host.Services.GetRequiredService<UserAccess>().Reload(default);
+
         using var cts = new CancellationTokenSource(Wait);
         var result = await socket.ReceiveAsync(new byte[16], cts.Token);
         Assert.Equal(WebSocketMessageType.Close, result.MessageType);
         Assert.Equal(WebSocketCloseStatus.PolicyViolation, result.CloseStatus);
+        Assert.Equal(WebSocketState.Open, other.State);
+
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/me")).StatusCode);
     }
 
     [Fact]

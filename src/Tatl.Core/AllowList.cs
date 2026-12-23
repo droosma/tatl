@@ -19,26 +19,27 @@ public enum Access
 }
 
 /// <summary>
-/// The users who may use the API, from the setting Auth:AllowedUsers: comma-separated <c>provider:userId</c> entries,
+/// The setting Auth:AllowedUsers, which only fills an empty user store (the Host's UserAccess decides who may enter): comma-separated <c>provider:userId</c> entries,
 /// for example <c>github:12345678</c>. The user id is the text after the first colon. Entries without a provider or a user id are ignored.
 /// </summary>
-public class AllowList
+public sealed class AllowList
 {
-    private readonly HashSet<(string Provider, string UserId)> entries;
+    private readonly List<(string Provider, string UserId)> entries;
 
-    private AllowList(HashSet<(string, string)> entries) => this.entries = entries;
-
-    /// <summary>For a subclass that decides Check itself (tests).</summary>
-    protected AllowList() : this([]) { }
+    private AllowList(List<(string, string)> entries) => this.entries = entries;
 
     public bool IsEmpty => entries.Count == 0;
 
+    /// <summary>The entries in the order of the setting, without doubles.</summary>
+    public IReadOnlyList<(string Provider, string UserId)> Entries => entries;
+
     public static AllowList Parse(string? setting)
     {
-        var entries = new HashSet<(string, string)>();
+        var entries = new List<(string, string)>();
         foreach (var entry in setting?.Split(',') ?? [])
         {
-            if (entry.Split(':', 2, StringSplitOptions.TrimEntries) is [{ Length: > 0 } provider, { Length: > 0 } userId])
+            if (entry.Split(':', 2, StringSplitOptions.TrimEntries) is [{ Length: > 0 } provider, { Length: > 0 } userId]
+                && !entries.Contains((provider, userId)))
             {
                 entries.Add((provider, userId));
             }
@@ -48,7 +49,7 @@ public class AllowList
     }
 
     /// <summary>The provider and the user id must match exactly (ordinal, case-sensitive). Ids are opaque.</summary>
-    public virtual Access Check(CallerIdentity? caller) =>
+    public Access Check(CallerIdentity? caller) =>
         caller is null ? Access.Unauthenticated
         : entries.Contains((caller.Provider, caller.UserId)) ? Access.Allowed
         : Access.Forbidden;
