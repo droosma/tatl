@@ -81,10 +81,11 @@ public static class TatlAccessRequests
                 return Results.BadRequest();
             }
 
-            using var entered = add ? actions.TryEnter(provider, userId) : null;
-            if (add && entered is null)
+            IResult? refused = null;
+            using var entered = add ? actions.TryEnter(provider, userId, PersonAction.GiveAccess, out refused) : null;
+            if (refused is not null)
             {
-                return PersonActions.Refused();
+                return refused;
             }
 
             if (await store.Get(provider, userId, ct) is not { Status: UserStatus.Requested } user)

@@ -7,7 +7,11 @@ export const isAdmin = (me) => me?.role === 'Admin';
 export const badgeText = (count) => (count > 9 ? '9+' : count > 0 ? String(count) : '');
 export const buttonName = (count) => (count > 0 ? `Profile, ${count} ${count === 1 ? 'person asks' : 'people ask'} for access` : 'Profile');
 export const pictureUrl = (provider, id) => (provider === 'github' && id ? `/api/avatars/github/${encodeURIComponent(id)}` : null);
-export const CLEARING = 'The data of this person is being cleared. Try again in a moment.';
+// The reasons of a 409 of the host when another action for the same person runs.
+export const PERSON_REFUSALS = {
+  clearing: 'The data of this person is being cleared. Try again in a moment.',
+  busy: 'Another change for this person is running. Try again in a moment.',
+};
 
 export const answerLine = (name, add) => (add ? `${name} can use Tatl now.` : `${name} was not added.`);
 
@@ -85,7 +89,7 @@ function startRequests(details, doc, win) {
     else {
       for (const b of buttons) b.removeAttribute('aria-disabled');
       const reason = (await response?.json().catch(() => null))?.reason;
-      const text = reason === 'clearing' ? CLEARING : 'That did not work. Try again.';
+      const text = PERSON_REFUSALS[reason] ?? 'That did not work. Try again.';
       row.li.append(el('p', { textContent: text }));
       status.textContent = text;
     }

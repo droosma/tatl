@@ -1,7 +1,7 @@
 // The Users page of an admin: add a person, change the role, remove, let in again and clear data.
 // usersModel is pure. startUsersPage draws it. Names go in with textContent only.
 import { h, btn, json } from './settings-dom.js';
-import { pictureUrl, CLEARING } from './profile-menu.js';
+import { pictureUrl, PERSON_REFUSALS } from './profile-menu.js';
 
 export const clearQuestion = (name) => `This deletes all recordings, settings and saved keys of ${name}. You cannot undo it.`;
 
@@ -9,9 +9,9 @@ const LAST_ADMIN = 'The last admin must stay. Make another person an admin first
 const REASONS = {
   'last-admin': LAST_ADMIN,
   'not-blocked': 'This person has access again. Nothing was deleted.',
-  clearing: CLEARING,
+  ...PERSON_REFUSALS,
 };
-const ADD_REASONS = { 'not-found': 'GitHub has no account of a person with this name.', 'github-unavailable': 'GitHub does not answer. Try again later.', clearing: CLEARING };
+const ADD_REASONS = { 'not-found': 'GitHub has no account of a person with this name.', 'github-unavailable': 'GitHub does not answer. Try again later.', ...PERSON_REFUSALS };
 const LABELS = { 'make-admin': 'Make admin', 'make-user': 'Make user', remove: 'Remove', 'let-in': 'Let in again', clear: 'Clear data' };
 const CHANGES = { 'make-admin': { role: 'admin' }, 'make-user': { role: 'user' }, remove: { status: 'blocked' }, 'let-in': { status: 'active' } };
 
