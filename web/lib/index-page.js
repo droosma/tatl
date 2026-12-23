@@ -345,10 +345,29 @@ function openSheet(ids, files = [], refused = []) {
   if (files.length) sheet.addFiles(files, refused);
 }
 const addFiles = (files, refused) => {
-  if (!mayLoad) return; // no session: a dropped file is not taken
+  if (homeView === 'signin' || homeView === 'denied') return; // no session or no access: a dropped file is not taken
   if (refused.length) toast(refusedText(refused));
+  if (homeView !== 'app') return void keepUntilKnown(files);
   if (files.length || sheet) openSheet([], files, refused);
 };
+// The session or the access is not known yet: the files wait in the outbox, and the sheet opens with the app.
+let kept = [];
+async function keepUntilKnown(files) {
+  if (!files.length) return;
+  const ids = await Promise.all(files.map((f) => addToOutbox(f)));
+  const channel = new BroadcastChannel('tatl-upload'); // the upload bar reads the outbox again
+  for (const localId of ids) channel.postMessage({ localId });
+  channel.close();
+  kept.push(...ids);
+  if (homeView === 'app') openKept(); // the answer came while the files were stored
+  else toast('Kept on this device.');
+}
+function openKept() {
+  if (!kept.length) return;
+  const ids = kept;
+  kept = [];
+  openSheet(ids);
+}
 $('pick').addEventListener('change', (event) => {
   const { accepted, refused } = acceptFiles(event.target.files);
   event.target.value = '';
@@ -357,13 +376,14 @@ $('pick').addEventListener('change', (event) => {
 listenForDrops(addFiles);
 // A press on the upload bar opens the sheet again.
 addEventListener('tatl-open-sheet', (event) => {
-  if (!matchMedia(WIDE).matches) return;
+  if (homeView !== 'app' || !matchMedia(WIDE).matches) return; // without the work area the link goes to the add page
   event.preventDefault();
   openSheet(event.detail.ids);
 });
 
 let records = [];
 let mayLoad = false; // true once the session allows requests for recordings
+let homeView = 'wait'; // the view that shows: 'wait', 'slow', 'app', 'signin' or 'denied'
 let drawn = new Date();
 let reloading = false;
 let query = parseQuery(location.search);
@@ -578,21 +598,22 @@ async function onLive(m) {
 // The view waits for the session. 'signin' and 'denied' end all loading.
 function enter(next) {
   clearTimeout(slow);
+  homeView = next;
   showView(next);
-  if (next === 'app') return;
+  if (next === 'app') return openKept();
   mayLoad = false;
   forgetKept();
   hostLive?.close();
 }
-// A network that hangs must not leave a blank page: the local recordings stay usable.
-const slow = setTimeout(() => showView('app'), 3000);
+// A network that hangs must not leave a blank page. The app does not show before the access is known.
+const slow = setTimeout(() => { homeView = 'slow'; showView('slow'); }, 3000);
 checkSession().catch(() => ({ state: 'offline' })).then(({ state, principal: me }) => {
+  if (me) { $('noAccessName').textContent = displayName(me); $('noAccessWho').hidden = false; }
   const next = viewForSession(state);
   if (next !== 'app') return enter(next);
   mayLoad = true;
   if (state !== 'ok') return enter('app'); // offline
   initProfileMenu({ details: document.querySelector('details.profile'), me });
-  $('noAccessName').textContent = displayName(me);
   who = userKey(me);
   $('add').hidden = false;
   restoreKept(); // after the parts above the list have their size, so the scroll position is the one that was kept
@@ -820,6 +841,8 @@ function keepForNext(r) {
   sessionStorage.setItem('tatl.list', JSON.stringify({ user: who, records, y: scrollY || document.querySelector('.home-list').scrollTop })); // wide screens: the list column scrolls, not the page
 }
 // Back from a recording: draw the kept list at the same scroll position, but only after /.auth/me named the same user.
+// Accepted: this shows the app before the list answer. A user whose access was removed since sees the titles that
+// this tab showed already, until the 403 of the list replaces them with the no access view.
 function restoreKept() {
   try {
     const kept = JSON.parse(sessionStorage.getItem('tatl.list'));

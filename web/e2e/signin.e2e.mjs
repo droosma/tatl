@@ -98,3 +98,64 @@ test('offline the app shows with the local recording, not a view', async () => {
   assert.deepEqual(await visible(page, '#gate'), []);
   await context.close();
 });
+
+const drop = (page, name) => page.evaluate((n) => {
+  const data = new DataTransfer();
+  data.items.add(new File([new Uint8Array(1000)], n, { type: 'audio/mp4' }));
+  document.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+}, name);
+const kept = (page) => page.evaluate(async () => (await (await import('/lib/outbox.js')).all()).length);
+
+test('a session answer that takes long shows a waiting state, not the app, and keeps a dropped file', async () => {
+  const { context, page } = await open();
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/.auth/me', async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/`);
+  await page.getByText('Still waiting for Tatl.').waitFor();
+  assert.deepEqual(await visible(page, '#q, #filters, #recordings, #pane, #loadError, #gate'), []);
+  await drop(page, 'Slow.m4a');
+  await page.getByText('Kept on this device.').waitFor();
+  assert.equal(await kept(page), 1);
+  answer();
+  await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
+  assert.deepEqual(await visible(page, APP), []);
+  await context.close();
+});
+
+test('a list answer that takes long never shows the app to an account without access', async () => {
+  const { context, page } = await open({ signedIn: true });
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/api/recordings', async (route) => { await held; await route.fulfill({ status: 403, body: '' }); });
+  await page.goto(`${base}/`);
+  await page.getByText('Still waiting for Tatl.').waitFor();
+  assert.deepEqual(await visible(page, '#q, #filters, #recordings, #pane, #loadError, #gate'), []);
+  answer();
+  await page.getByRole('heading', { name: 'You are not on the list yet' }).waitFor();
+  assert.deepEqual(await visible(page, APP), []);
+  await context.close();
+});
+
+test('a file dropped while the session is unknown opens the sheet when the app shows', async () => {
+  const { context, page } = await open({ signedIn: true });
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/.auth/me', async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/`);
+  await page.getByText('Still waiting for Tatl.').waitFor();
+  await drop(page, 'Early.m4a');
+  await page.getByText('Kept on this device.').waitFor();
+  answer();
+  await page.locator('#pane.sheet-open').waitFor();
+  await context.close();
+});
+
+test('a session without access and without a name shows no empty name', async () => {
+  const { context, page } = await open();
+  await page.route('**/.auth/me', (route) => route.fulfill({ status: 403, body: '' }));
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'You are not on the list yet' }).waitFor();
+  assert.equal((await page.locator('.no-access p').innerText()).includes('signed in as'), false);
+  await context.close();
+});

@@ -12,6 +12,7 @@
   <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="vh">Profile</span></summary><div class="menu"><p class="who">Signed in as<strong></strong></p><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
 </header>
 <p id="status" class="toast" role="status"></p>
+<p id="slow" class="calm">Still waiting for Tatl. A file you drop here stays on this device.</p>
 <p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
 <div class="home-grid">
 <div class="home-list">
@@ -98,7 +99,7 @@
 <main id="noAccess" class="no-access" hidden>
   <img src="/icons/fairy-listen.svg" alt="" width="140" height="140">
   <h1>You are not on the list yet</h1>
-  <p>You are signed in as <strong id="noAccessName"></strong>. Ask the admin of this Tatl to add you, then reload this page.</p>
+  <p><span id="noAccessWho" hidden>You are signed in as <strong id="noAccessName"></strong>.</span> Ask the admin of this Tatl to add you, then reload this page.</p>
   <div class="no-access-actions"><form method="post" action="/.auth/logout"><button type="submit" class="gate-button">Sign out</button></form></div>
 </main>
 </div>
