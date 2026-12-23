@@ -39,6 +39,7 @@ mark.hit.now { outline: 2px solid var(--link); }
 .witem .spk { grid-column: 3; grid-row: 1; padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
 .wl-text { grid-column: 4; grid-row: 1; margin: 0; padding-top: 10px; line-height: 2; overflow-wrap: anywhere; }
 .witem[data-line=""] .wl-text { grid-column: 2 / -1; }
+.wl-lost > p { margin: var(--s3) 0; color: var(--muted); }
 .wl-heard { background: var(--attn-bg); color: inherit; text-decoration: underline wavy var(--attn); text-underline-offset: 4px; }
 .wl-old { color: var(--muted); }
 .wl-now { border: 1px solid var(--ok); border-radius: 6px; padding: 1px 6px; background: var(--ok-bg); color: var(--ok); text-decoration: none; }
