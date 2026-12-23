@@ -85,20 +85,23 @@ export const corrections = (ctx) => {
     return out;
   };
   const asks = (item) => item.doubt != null && item.state === 'open';
-  const markButton = (l, r, item, words) => {
+  // The first `used` characters of the words are also in the mark before: Find marks them there only.
+  const markButton = (l, r, item, words, used) => {
     const doubt = item.doubt ?? '';
     const b = button('', () => toggle(l, r, doubt), 'fix');
-    const inner = words ? withHits(words) : null;
+    const inner = words ? [...(used ? [words.slice(0, used)] : []), ...withHits(words.slice(used))] : null;
     b.dataset.doubt = doubt;
     b.append(node('sup', `${item.n}`, 'wnum'), ...marks(item, item.now && inner, item.heard && inner));
     if (asks(item)) b.append(' ', node('span', suggestion(item), 'wl-likely'));
     b.setAttribute('aria-expanded', String(r.open === doubt));
-    const said = [item.old, words].filter(Boolean).join(', now ');
+    // Heard words that the line does not have are still named.
+    const said = [item.old, words || (item.old ? '' : doubt)].filter(Boolean).join(', now ');
     b.setAttribute('aria-label', `${item.doubt == null ? 'Correction' : 'Possible error'} ${item.n}: ${said}${asks(item) && item.likely ? `, maybe ${item.likely}` : ''}`);
     return b;
   };
   const drawText = (l, r) => {
-    // The words of each item, and the other places of its heard words. Words that two items share go to the first.
+    // The words of each item, and the other places of its heard words. Words that two items share show in both marks, as in the
+    // lists; the other places are marked only where no item is.
     const spans = l.items.flatMap((item) => {
       const start = item.pre.length, end = start + (item.now || item.heard).length;
       return [{ start, end, item }, ...moreHeard(item).map((m) => ({ start: end + m.start, end: end + m.end }))];
@@ -111,8 +114,8 @@ export const corrections = (ctx) => {
       kids.push(...withHits(l.text.slice(done, from)));
       if (!item) kids.push(...marks({}, null, withHits(l.text.slice(from, to))));
       else {
-        if (item.old && from && !/\s$/.test(l.text.slice(0, from))) kids.push(' ');
-        kids.push(markButton(l, r, item, l.text.slice(from, to)));
+        if ((item.old || start < done) && from && !/\s$/.test(l.text.slice(0, from))) kids.push(' ');
+        kids.push(markButton(l, r, item, l.text.slice(start, end), Math.max(0, Math.min(done, end) - start)));
       }
       done = to;
     }
@@ -130,8 +133,8 @@ export const corrections = (ctx) => {
   };
   function toggle(l, r, doubt) {
     const field = r.box.querySelector('.edit-form input');
-    // Another mark of the line must not throw away typed words.
-    if (field && field.value !== field.defaultValue && r.open !== doubt) { field.focus(); return; }
+    // A press on a mark, this one or another of the line, must not throw away typed words.
+    if (field && field.value !== field.defaultValue) { field.focus(); return; }
     if (r.open === doubt) {
       show(r, null);
       [...r.text.querySelectorAll('.fix')].find((b) => b.dataset.doubt === doubt)?.focus();
