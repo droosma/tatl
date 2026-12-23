@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -5,10 +6,11 @@ using Microsoft.Extensions.Options;
 using Tatl.Core;
 using Tatl.Core.Pipeline;
 using Tatl.Pipeline;
+using Xunit.Abstractions;
 
 namespace Tatl.Pipeline.Tests;
 
-public class SpeakersStepTests
+public class SpeakersStepTests(ITestOutputHelper output)
 {
     private static readonly TenantId Tenant = new("github", "1");
     private const string Transcript = "[Guest-1]: Hi, Ann here, I lead the project.\n[Guest-2]: Thanks Ann.\n[Guest-1]: Next topic.\n";
@@ -48,7 +50,7 @@ public class SpeakersStepTests
         store.Files["transcript.raw.txt"] = Encoding.UTF8.GetBytes(transcript);
         var rec = new Recording(Guid.NewGuid(), Tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, "t", attendees ?? ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
         var cli = new Cli(reply);
-        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), RecordingTitles.Of([]));
         return (step, new StepContext(rec, store, default), store, cli);
     }
 
@@ -150,7 +152,7 @@ public class SpeakersStepTests
         await step.Run(ctx);
         store.Files[SpeakersStep.AskArtifact] = Encoding.UTF8.GetBytes("""{"label":"Guest-2","lines":[2]}""");
         var second = new Cli("""[{"label":"Guest-2","attendee":"Ann","reason":"r"}]""");
-        var again = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(second, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()));
+        var again = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(second, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()), RecordingTitles.Of([]));
 
         var result = await again.Run(ctx);
 
@@ -224,5 +226,116 @@ public class SpeakersStepTests
         await step.Run(ctx);
         Assert.DoesNotContain("## Guest-1", cli.Stdin.Single());
         Assert.Contains("## Guest-2", cli.Stdin.Single());
+    }
+
+    private const string PartResponse = """{"phrases":[{"speaker":7,"offsetMilliseconds":0,"durationMilliseconds":5000,"text":"Hi"},{"speaker":8,"offsetMilliseconds":5000,"durationMilliseconds":4000,"text":"Thanks"}]}""";
+
+    /// <summary>Artifacts per recording: a joined recording reads the folders of its parts.</summary>
+    private sealed class Folders : IArtifactStore
+    {
+        public readonly Dictionary<(Guid Id, string Name), byte[]> Files = [];
+        public void Put(Guid id, string name, string text) => Files[(id, name)] = Encoding.UTF8.GetBytes(text);
+        public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
+        public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
+        public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); Files[(id, name)] = m.ToArray(); return Task.CompletedTask; }
+        public Task<Stream?> OpenRead(TenantId t, Guid id, string name, CancellationToken ct) =>
+            Task.FromResult<Stream?>(t == Tenant && Files.TryGetValue((id, name), out var b) ? new MemoryStream(b) : null);
+        public string LocalPath(TenantId t, Guid id, string name) => name;
+        public string TempPath(TenantId t, Guid id, string name) => Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".tmp");
+    }
+
+    /// <summary>A repository that only answers Get, with the title of each known recording of the tenant.</summary>
+    public class RecordingTitles : DispatchProxy
+    {
+        private Dictionary<Guid, string> titles = [];
+
+        public static IRecordingRepository Of(Dictionary<Guid, string> titles)
+        {
+            var proxy = Create<IRecordingRepository, RecordingTitles>();
+            ((RecordingTitles)(object)proxy).titles = titles;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            method?.Name == nameof(IRecordingRepository.Get) && args is [TenantId tenant, Guid id, _]
+                ? Task.FromResult(tenant == Tenant && titles.TryGetValue(id, out var title)
+                    ? new Recording(id, tenant, "a.m4a", "audio/mp4", 1, DateTimeOffset.UtcNow, null, title, [], [], "nl-NL", RecordingState.Done, null)
+                    : null)
+                : throw new NotSupportedException(method?.Name);
+    }
+
+    /// <summary>A joined recording of one part. The part names its speakers 7 and 8 after the given map.</summary>
+    private static (SpeakersStep step, StepContext ctx, Folders store, Cli cli, Guid part) Joined(string partMap, string reply = Reply)
+    {
+        var part = Guid.NewGuid();
+        var rec = new Recording(Guid.NewGuid(), Tenant, "joined.wav", "audio/wav", 1, DateTimeOffset.UtcNow, null, "t", ["Ann", "Bob"], [], "nl-NL", RecordingState.Correcting, null);
+        var store = new Folders();
+        store.Put(rec.Id, "transcript.raw.txt", Transcript);
+        store.Put(rec.Id, TranscribeStep.ResponseArtifact, SpeechResponse);
+        store.Files[(rec.Id, JoinManifest.Name)] = JoinManifest.Serialize([new JoinPart(part, 1, 0, 10_000)]);
+        store.Put(part, TranscribeStep.ResponseArtifact, PartResponse);
+        store.Put(part, SpeakersStep.MapArtifact, partMap);
+        var cli = new Cli(reply);
+        var step = new SpeakersStep(new InMemoryStepSettingsStore(), new Connections(), new ClaudeCall(cli, NullLogger<ClaudeCall>.Instance), Options.Create(new PipelineOptions()),
+            RecordingTitles.Of(new() { [part] = "Kickoff" }));
+        return (step, new StepContext(rec, store, default), store, cli, part);
+    }
+
+    private static List<SpeakerProposal> Proposal(Folders store, StepContext ctx) =>
+        JsonSerializer.Deserialize<List<SpeakerProposal>>(store.Files[(ctx.Recording.Id, SpeakersStep.ProposalArtifact)])!;
+
+    [Fact]
+    public async Task A_joined_recording_with_all_labels_matched_stores_the_proposal_without_a_Claude_call()
+    {
+        var (step, ctx, store, cli, _) = Joined("""{"Guest-7":"ann","Guest-8":"Bob"}""");
+
+        Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
+
+        Assert.Empty(cli.Stdin);
+        output.WriteLine(Encoding.UTF8.GetString(store.Files[(ctx.Recording.Id, SpeakersStep.ProposalArtifact)]));
+        Assert.Equal([new("Guest-1", "Ann", "same speaker in Kickoff"), new("Guest-2", "Bob", "same speaker in Kickoff")], Proposal(store, ctx));
+    }
+
+    [Theory]
+    [InlineData("""{"Guest-7":"Ann"}""")]
+    [InlineData("""{"Guest-7":"Ann","Guest-8":"Zed"}""")] // Zed is no attendee of the joined recording
+    public async Task Claude_gets_only_the_label_that_the_parts_do_not_name(string partMap)
+    {
+        var (step, ctx, store, cli, _) = Joined(partMap);
+
+        await step.Run(ctx);
+
+        Assert.DoesNotContain("## Guest-1", Assert.Single(cli.Stdin));
+        Assert.Contains("## Guest-2", cli.Stdin[0]);
+        Assert.Equal([new("Guest-1", "Ann", "same speaker in Kickoff"), new("Guest-2", "Bob", "guess")], Proposal(store, ctx));
+    }
+
+    [Fact]
+    public async Task A_renamed_speaker_of_a_part_changes_the_fingerprint_and_the_proposal_without_asking_Claude_again()
+    {
+        var (step, ctx, store, cli, part) = Joined("""{"Guest-7":"Ann"}""");
+        await step.Run(ctx);
+        var before = await step.Fingerprint(ctx);
+        await step.Run(ctx);
+        Assert.Single(cli.Stdin);
+
+        store.Put(part, SpeakersStep.MapArtifact, """{"Guest-7":"Bob"}""");
+        Assert.NotEqual(before, await step.Fingerprint(ctx));
+        Assert.Equal(RecordingState.AwaitingSpeakers, (await step.Run(ctx)).WaitIn);
+
+        Assert.Equal([new("Guest-1", "Bob", "same speaker in Kickoff"), new("Guest-2", "Bob", "guess")], Proposal(store, ctx));
+        Assert.Single(cli.Stdin);
+    }
+
+    [Fact]
+    public async Task A_part_without_names_is_skipped_and_Claude_gets_every_label()
+    {
+        var (step, ctx, store, cli, part) = Joined("{}");
+        store.Files.Remove((part, SpeakersStep.MapArtifact));
+
+        await step.Run(ctx);
+
+        Assert.Contains("## Guest-1", Assert.Single(cli.Stdin));
+        Assert.Contains("## Guest-2", cli.Stdin[0]);
     }
 }

@@ -14,12 +14,15 @@ public sealed record SpeakerProposal(string Label, string? Attendee, string Reas
 public sealed record SpeakerAsk(string Label, List<int> Lines);
 
 /// <summary>Proposes an attendee name for each Guest label with one Claude call, waits for the owner's speakers.json, then writes the named transcript.</summary>
-public sealed class SpeakersStep(IStepSettingsStore settings, IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, ILogger<SpeakersStep>? log = null) : IPipelineStep
+public sealed class SpeakersStep(IStepSettingsStore settings, IClaudeConnectionStore connections, ClaudeCall claude, IOptions<PipelineOptions> options, IRecordingRepository recordings, ILogger<SpeakersStep>? log = null) : IPipelineStep
 {
     public const string ProposalArtifact = "speakers.proposal.json";
     public const string AskArtifact = "speakers.ask.json";
     public const string MapArtifact = "speakers.json";
     public const string NamedArtifact = "transcript.named.txt";
+    /// <summary>The state of the part names that the proposal of a joined recording was made from.</summary>
+    public const string JoinStateArtifact = "speakers.join.json";
+    private const string JoinReason = "same speaker in ";
     public const int PromptVersion = 1;
     public const string Request = "Match each Guest label to an attendee. Follow the system prompt.";
 
@@ -52,7 +55,22 @@ Rules:
     /// <summary>Static so the host can compute the fingerprint for a recording with changed attendees.</summary>
     public static async Task<string> ComputeFingerprint(StepContext ctx, IStepSettingsStore settings) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         $"{Hash((await TranscriptChain.Input(ctx, settings)).Bytes)}|{string.Join(',', ctx.Recording.Attendees)}|{Hash(await StepArtifacts.TryRead(ctx, MapArtifact) ?? [])}|{Hash(await StepArtifacts.TryRead(ctx, AskArtifact) ?? [])}" +
-        $"|{(await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model}|{PromptVersion}|{SystemPrompt}")));
+        $"|{(await settings.Get(ctx.Recording.Tenant, PipelineSteps.Speakers, ctx.Ct)).Model}|{PromptVersion}|{SystemPrompt}" +
+        // Nothing is added without join.json, so the fingerprint of every other recording stays as it was.
+        (await JoinState(ctx) is { } join ? $"|{join}" : ""))));
+
+    /// <summary>The hashes of the parts' speakers.json files in join order. Null for a recording without join.json.</summary>
+    private static async Task<string?> JoinState(StepContext ctx)
+    {
+        if (await StepArtifacts.TryRead(ctx, JoinManifest.Name) is not { } manifest) return null;
+        var hashes = new List<string>();
+        foreach (var part in JoinManifest.Parse(manifest))
+            hashes.Add(Hash(await StepArtifacts.TryRead(PartContext(ctx, part), MapArtifact) ?? []));
+        return string.Join(',', hashes);
+    }
+
+    /// <summary>Reads the artifacts of a part, always in the tenant of the joined recording.</summary>
+    private static StepContext PartContext(StepContext ctx, JoinPart part) => ctx with { Recording = ctx.Recording with { Id = part.RecordingId } };
 
     public async Task<StepResult> Run(StepContext ctx)
     {
@@ -78,26 +96,68 @@ Rules:
         }
 
         var saved = await StepArtifacts.TryRead(ctx, MapArtifact) is { } mapBytes ? Deserialize<Dictionary<string, string?>>(mapBytes) : null;
-        if (await LoadProposals(ctx) is null)
+        var existing = await LoadProposals(ctx);
+        var join = await JoinState(ctx);
+        // A part was renamed after the proposal. After the owner saved the names there is nothing to propose again.
+        var stale = existing is not null && saved is null && join is not null
+            && await StepArtifacts.LoadState<string>(ctx, JoinStateArtifact, state => state == join) is null;
+        if (existing is null || stale)
         {
             // Labels that already have a name keep it: ask only for the others.
             var open = Speakers.GuestLabels(input).Intersect(SpeakerStart.Unnamed(Speakers.GuestLabels(input), saved ?? [], rec.Attendees)).ToList();
-            var excerpts = open.Select(label =>
+            var fromParts = join is null ? [] : (await ProposeFromParts(ctx)).Where(p => open.Contains(p.Label)).ToList();
+            var matched = fromParts.Select(p => p.Label).ToHashSet();
+            // Claude answered these before: do not ask again.
+            var kept = (existing ?? []).Where(p => open.Contains(p.Label) && !matched.Contains(p.Label) && !p.Reason.StartsWith(JoinReason, StringComparison.Ordinal)).ToList();
+            var ask = open.Except(matched).Except(kept.Select(p => p.Label)).ToList();
+            var excerpts = ask.Select(label =>
                 $"## {label}\n" + string.Join("\n---\n", Speakers.Pick(input, label, 0, 5).Select(e => string.Join("\n", e.Context.Select(l => $"[{l.Label}]: {l.Text}")))));
-            await StepArtifacts.WriteJson(ctx, ProposalArtifact, open.Count == 0 ? [] : await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}"));
-            await CutSamples(ctx, input);
+            List<SpeakerProposal> claudes = ask.Count == 0 ? [] : await Propose(ctx, $"## Attendees\n{Attendees(rec)}\n\n{string.Join("\n\n", excerpts)}");
+            List<SpeakerProposal> proposals = [.. fromParts, .. kept, .. claudes.Where(p => !matched.Contains(p.Label))];
+            await StepArtifacts.WriteJson(ctx, ProposalArtifact, proposals.OrderBy(p => open.IndexOf(p.Label)).ToList());
+            if (join is not null) await StepArtifacts.WriteJson(ctx, JoinStateArtifact, join);
+            if (existing is null) await CutSamples(ctx, input);
             return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
         }
 
         if (saved is null) return new StepResult(ProposalArtifact, RecordingState.AwaitingSpeakers);
         var named = Speakers.ApplyNames(input, new SpeakerMap(saved));
         var bytes = new UTF8Encoding(false).GetBytes(named);
-        var existing = await StepArtifacts.TryRead(ctx, NamedArtifact);
+        var earlier = await StepArtifacts.TryRead(ctx, NamedArtifact);
         // A first named file without a name would change the input of Output for nothing, and so would a rewrite with the same bytes.
-        if (existing is null && named == input) return new StepResult((await TranscriptChain.Input(ctx, settings)).Name, Unchanged: true);
-        if (existing is not null && existing.AsSpan().SequenceEqual(bytes)) return new StepResult(NamedArtifact, Unchanged: true);
+        if (earlier is null && named == input) return new StepResult((await TranscriptChain.Input(ctx, settings)).Name, Unchanged: true);
+        if (earlier is not null && earlier.AsSpan().SequenceEqual(bytes)) return new StepResult(NamedArtifact, Unchanged: true);
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, NamedArtifact, new MemoryStream(bytes), ctx.Ct);
         return new StepResult(NamedArtifact);
+    }
+
+    /// <summary>A name for each label that a part names at the same moment. A part without a transcript or names is skipped.</summary>
+    private async Task<List<SpeakerProposal>> ProposeFromParts(StepContext ctx)
+    {
+        var rec = ctx.Recording;
+        if (await ReadPhrases(ctx) is not { } joined) return [];
+        var parts = new List<(JoinPart Part, IReadOnlyList<Phrase> Phrases, IReadOnlyDictionary<string, string?> Names)>();
+        var titles = new Dictionary<Guid, string>();
+        foreach (var part in JoinManifest.Parse(await StepArtifacts.Read(ctx, JoinManifest.Name)))
+        {
+            var partCtx = PartContext(ctx, part);
+            if (await recordings.Get(rec.Tenant, part.RecordingId, ctx.Ct) is not { } recording) continue;
+            if (await ReadPhrases(partCtx) is not { } phrases || await StepArtifacts.LoadState<Dictionary<string, string?>>(partCtx, MapArtifact, _ => true) is not { } map) continue;
+            // Only an attendee of the joined recording can be proposed, with the spelling of its list.
+            var names = map.ToDictionary(p => p.Key, p => rec.Attendees.FirstOrDefault(a => string.Equals(a, p.Value, StringComparison.OrdinalIgnoreCase)));
+            parts.Add((part, phrases, names));
+            titles[part.RecordingId] = recording.Title;
+        }
+
+        return JoinNames.Match(joined, parts).Select(m => new SpeakerProposal(m.Key, m.Value.Name, JoinReason + titles[m.Value.Part.RecordingId])).ToList();
+    }
+
+    /// <summary>The phrases of speech.response.json, or null when it is missing or has no text.</summary>
+    private static async Task<IReadOnlyList<Phrase>?> ReadPhrases(StepContext ctx)
+    {
+        if (await StepArtifacts.TryRead(ctx, TranscribeStep.ResponseArtifact) is not { } bytes) return null;
+        try { return TranscriptFormatter.ParseResponse(Encoding.UTF8.GetString(bytes)); }
+        catch (Exception e) when (e is JsonException or PipelineFailure) { return null; }
     }
 
     /// <summary>One voice clip per label, so the naming page plays at once. A sample is a convenience: a failure only logs.</summary>
