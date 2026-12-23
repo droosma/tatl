@@ -64,7 +64,13 @@ export const corrections = (ctx) => {
   let nextAt = -1, canEditNow = true, saving = false, key = null, seq = 0, query = '', model = [], hits = [], at = -1;
   const rows = new Map(); // line number -> { div, body, textBox }
 
-  const setEditable = () => { for (const b of el.querySelectorAll('[data-needs-edit]')) b.disabled = !canEditNow; };
+  // While a request runs, the other buttons say that they wait. aria-disabled, so the focus can stay on them.
+  const setEditable = () => {
+    for (const b of el.querySelectorAll('[data-needs-edit]')) {
+      b.disabled = !canEditNow;
+      if (saving) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    }
+  };
   const needsEdit = (b) => { b.dataset.needsEdit = '1'; return b; };
   const msg = (box, text, cls) => {
     box.querySelector('.edit-msg')?.remove();
@@ -111,6 +117,7 @@ export const corrections = (ctx) => {
   const save = async (line, method, body, { box, btn, done }) => {
     if (saving) return; // a second press must not send a second request
     saving = true;
+    setEditable();
     msg(box, '');
     btn?.setAttribute('aria-busy', 'true');
     if (btn) btn.disabled = true;
@@ -128,6 +135,7 @@ export const corrections = (ctx) => {
       saving = false;
       btn?.removeAttribute('aria-busy');
       if (btn) btn.disabled = !canEditNow;
+      setEditable();
     }
   };
   const saveLine = (l, r, method, body, btn) => save(l.line, method, body, { box: r.box, btn, done: () => { r.box.replaceChildren(); r.open = false; } });
