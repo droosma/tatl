@@ -19,13 +19,13 @@ public static partial class OutputText
     // One rule for the question section: a heading of level 1 to 4 or a bold line, with an optional number and colon.
     private const string SectionHeading = @"[ \t]*(?:#{1,4}[ \t]*\*{0,2}|\*\*)[ \t]*(?:\d+[.)][ \t]*)?Clarification Questions[ \t]*:?[ \t]*(?:\*\*)?[ \t]*:?[ \t]*";
 
-    // A marker may carry a list sign, a number or bold.
-    private const string Marker = @"[ \t]*(?:[-*+•][ \t]+)?(?:\d+[.)][ \t]*)?(?<open>\*\*|__)?[ \t]*(?:\d+[.)][ \t]*)?\[(?<kind>MATERIAL|TERM|IDENTITY)\]:?(?<close>\*\*|__)?:?[ \t]*(?:\d+[.)][ \t]*)?";
+    // A marker may carry a heading sign, a list sign, a number or bold.
+    private const string Marker = @"[ \t]*(?:#{1,6}[ \t]+)?(?:[-*+•][ \t]+)?(?:\d+[.)][ \t]*)?(?<open>\*\*|__)?[ \t]*(?:\d+[.)][ \t]*)?\[(?<kind>MATERIAL|TERM|IDENTITY)\]:?(?<close>\*\*|__)?:?[ \t]*(?:\d+[.)][ \t]*)?";
 
     [GeneratedRegex("^" + SectionHeading + "$", RegexOptions.IgnoreCase)]
     private static partial Regex SectionHeadingRx();
 
-    // A heading, a bold line that is a title, or a rule. Each ends a section and a question block.
+    // A heading, a bold line that is a title, or a rule. Each ends a question block. A marker line is checked first.
     [GeneratedRegex(@"^(?:[ \t]{0,3}#{1,6}[ \t]|\*\*(?![ \t]*(?:\d+[.)][ \t]*)?\[)(?!(?:Changes|Question|Why|Lines|Options)\b)[^*?\n]+\*\*:?[ \t]*$|[ \t]*(?:-{3,}|\*{3,})[ \t]*$)")]
     private static partial Regex BreakRx();
 
@@ -38,16 +38,16 @@ public static partial class OutputText
     [GeneratedRegex(@"^[ \t]*(?:[-*+•]|\d+[.)])[ \t]")]
     private static partial Regex ListItemRx();
 
-    [GeneratedRegex(@"(?<=\S)[ \t]+(?=(?:Question|Why|Lines|Options):)")]
+    [GeneratedRegex(@"(?<=\S)(?<!^[ \t]*[-*+•])[ \t]+(?=(?:\*\*|__)?(?:Question|Why|Lines|Options)(?:\*\*|__)?[ \t]*:)", RegexOptions.Multiline)]
     private static partial Regex InlineFieldRx();
 
     [GeneratedRegex(@"\bL\d{4}(?:[ \t]*[-–,][ \t]*L?\d{4})*\b")]
     private static partial Regex BareLabelRx();
 
-    [GeneratedRegex(@"[ \t]*[(\[][ \t,;:–-]*[)\]]")]
+    [GeneratedRegex(@"[ \t]*(?<!\w)[(\[][ \t,;:–-]*[)\]]")]
     private static partial Regex EmptyBracketRx();
 
-    [GeneratedRegex(@"\s+(?=[?.!,;]|$)|(?<=\s)\s+")]
+    [GeneratedRegex(@"\s+(?=[?.!,;](?:\s|$)|$)|(?<=\s)\s+")]
     private static partial Regex ExtraSpaceRx();
 
     [GeneratedRegex(@"^(Changes|Question|Why|Lines|Options):[ \t]*(.*?)(?=^(?:Changes|Question|Why|Lines|Options):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
@@ -95,11 +95,20 @@ public static partial class OutputText
         for (var i = 0; i < lines.Length; i++)
         {
             if (!SectionHeadingRx().IsMatch(lines[i])) continue;
+            var level = Level(lines[i]);
             var end = i + 1;
-            while (end < lines.Length && !BreakRx().IsMatch(lines[end]) && !SectionHeadingRx().IsMatch(lines[end])) end++;
+            while (end < lines.Length && !Ends(lines[end], level)) end++;
             sections.Add(new Span(i, end));
         }
         return sections;
+
+        // A subheading stays in the section. A "##" heading always ends it, also after a "#" section heading.
+        static bool Ends(string line, int level) =>
+            SectionHeadingRx().IsMatch(line)
+            || (!MarkerLineRx().IsMatch(line) && BreakRx().IsMatch(line) && (level == 0 || Level(line) <= Math.Max(level, 2)));
+
+        // The number of heading signs; 0 for a bold line or a rule.
+        static int Level(string line) => line.TrimStart().TakeWhile(c => c == '#').Count();
     }
 
     /// <summary>Every marked question block, in or outside a section, in document order.</summary>
@@ -123,23 +132,33 @@ public static partial class OutputText
                     // A blank line ends the block, unless a field follows or the marker still has no text.
                     var next = j + 1;
                     while (next < lines.Length && string.IsNullOrWhiteSpace(lines[next])) next++;
-                    if (next == lines.Length || Stops(lines[next]) || (body.Count > 0 && !IsField(lines[next]))) break;
+                    if (next == lines.Length || Stops(lines[next]) || (body.Count > 0 && !IsField(lines[next]) && !FieldFollows(next, body))) break;
                     j = next - 1;
                     continue;
                 }
-                if (body.Count > 0 && !IsField(lines[j]) && ListItemRx().IsMatch(lines[j])) break;
+                if (body.Count > 0 && !IsField(lines[j]) && ListItemRx().IsMatch(lines[j]) && !FieldFollows(j, body)) break;
                 body.Add(lines[j]);
                 end = j + 1;
             }
-            var text = string.Join("\n", body.Select(l => FieldLineRx().Replace(l, "${name}: ").TrimEnd())).Trim();
+            var split = InlineFieldRx().Replace(string.Join("\n", body), "\n").Split('\n');
+            var text = string.Join("\n", split.Select(l => FieldLineRx().Replace(l, "${name}: ").TrimEnd())).Trim();
             if (open.Length > 0 && text.IndexOf(open, StringComparison.Ordinal) is var at and >= 0) text = text.Remove(at, open.Length).Trim();
-            if (text.StartsWith("Question:", StringComparison.Ordinal) || text.StartsWith("Changes:", StringComparison.Ordinal))
-                text = InlineFieldRx().Replace(text, "\n");
             if (text.Length == 0) continue;
             blocks.Add(new Block(new Span(i, end), ParseItem(marker.Groups["kind"].Value.ToLowerInvariant(), text)));
             i = end - 1;
         }
         return blocks;
+
+        // A question, reason or line field that the block still lacks comes before the next stop.
+        bool FieldFollows(int from, List<string> body)
+        {
+            var have = body.Select(Name).ToHashSet();
+            for (var k = from; k < lines.Length && !Stops(lines[k]); k++)
+                if (Name(lines[k]) is "Question" or "Why" or "Lines" && !have.Contains(Name(lines[k]))) return true;
+            return false;
+        }
+
+        static string Name(string line) => FieldLineRx().Match(line).Groups["name"].Value;
 
         static bool Stops(string line) =>
             BreakRx().IsMatch(line) || SectionHeadingRx().IsMatch(line) || MarkerLineRx().IsMatch(line) || line.StartsWith('|');
@@ -169,7 +188,7 @@ public static partial class OutputText
         var number = 0;
         for (var i = 0; i < lines.Length; i++)
         {
-            if (BreakRx().IsMatch(lines[i]) || SectionHeadingRx().IsMatch(lines[i])) number = 0;
+            if (!blocks.ContainsKey(i) && (BreakRx().IsMatch(lines[i]) || SectionHeadingRx().IsMatch(lines[i]))) number = 0;
             if (blocks.TryGetValue(i, out var block))
             {
                 var question = Readable(block.Item.Question);
@@ -212,7 +231,11 @@ public static partial class OutputText
     {
         var raw = OptionsLineRx().Replace(Lf(rawWithOptions), "").Trim();
         var fields = FieldRx().Matches(raw).GroupBy(f => f.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value.Trim());
-        if (!fields.TryGetValue("Question", out var question) || question.Length == 0)
+        var named = fields.TryGetValue("Question", out var question) && question.Length > 0;
+        // Free text with fields after it: the text before the first field is the question.
+        if (!named && FieldRx().Match(raw) is { Success: true, Index: > 0 } first)
+            question = raw[..first.Index].Trim();
+        if (string.IsNullOrEmpty(question))
         {
             var legacy = LegacyWhyRx().Match(raw);
             if (legacy.Success)
@@ -234,7 +257,7 @@ public static partial class OutputText
         var changes = fields.GetValueOrDefault("Changes")?.ToLowerInvariant();
         var why = fields.GetValueOrDefault("Why");
         var options = FieldRx().Matches(rawWithOptions).FirstOrDefault(f => f.Groups[1].Value == "Options")?.Groups[2].Value;
-        var lines = LineNumbers(fields.GetValueOrDefault("Lines") ?? question);
+        var lines = LineNumbers(fields.GetValueOrDefault("Lines") ?? (named ? question : raw));
         return new QuestionItem(kind, changes is not null && ChangeValues.Contains(changes) ? changes : null, question,
             string.IsNullOrEmpty(why) ? null : why, lines, raw, ParseOptions(options));
     }

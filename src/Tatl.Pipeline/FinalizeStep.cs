@@ -69,7 +69,8 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
             final = answers.Items.Count == 0 ? draft : await Integrate(ctx, draft, answers.Items);
         }
 
-        final = OutputText.RemoveQualitySection(OutputText.RemoveCoordinates(OutputText.MakeQuestionsReadable(final)));
+        // The quality section goes first: a question marker ends it, and the readable text has no marker.
+        final = OutputText.RemoveCoordinates(OutputText.MakeQuestionsReadable(OutputText.RemoveQualitySection(final)));
         await ctx.Artifacts.Write(rec.Tenant, rec.Id, OutputArtifact, new MemoryStream(new UTF8Encoding(false).GetBytes(final)), ctx.Ct);
         return new StepResult(OutputArtifact);
     }
