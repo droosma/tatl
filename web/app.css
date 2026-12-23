@@ -196,6 +196,8 @@ button:disabled { opacity: .6; cursor: default; }
 .g-stop { mask-image: url(/icons/glyph-stop.svg); }
 .g-ask { mask-image: url(/icons/glyph-ask.svg); }
 .g-edit { mask-image: url(/icons/glyph-edit.svg); }
+.g-keep { mask-image: url(/icons/glyph-keep.svg); }
+.g-undo { mask-image: url(/icons/glyph-undo.svg); }
 
 /* --- home: add a recording --- */
 .add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }

@@ -31,6 +31,7 @@ const open = async (recording, corrections) => {
   await page.route('**/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: lines.join('\n') || 'Guest-1: nothing changed here', contentType: 'text/plain' }));
   await page.goto(`${base}/recording.html?id=t1`);
   if (recording.state === 'Done') await page.getByRole('tab', { name: 'Word for word' }).click(); // the corrections are in this tab
+  if (recording.state === 'Done') await page.locator('[data-filter="all"]').click();
   return { context, page };
 };
 test('Done shows both downloads and the corrections in the text as text', async () => {
@@ -99,6 +100,7 @@ const editable = async (viewport, options = {}, doubts = []) => {
   });
   await page.goto(`${base}/recording.html?id=t1`);
   await page.getByRole('tab', { name: 'Word for word' }).click();
+  await page.locator('[data-filter="all"]').click();
   await page.locator('#lines .wline').first().waitFor();
   return { context, page, calls };
 };
@@ -215,6 +217,7 @@ const saving = async (put, state = 'Done', viewport = { width: 390, height: 844 
   await page.route('**/api/recordings/t1/retry', (route) => { s.retries++; return route.fulfill({ status: 204 }); });
   await page.goto(`${base}/recording.html?id=t1`);
   await page.getByRole('tab', { name: 'Word for word' }).click(); // before Done too: the tab opens when chosen
+  await page.locator('[data-filter="all"]').click();
   await page.locator('#lines .fix').waitFor();
   return { context, page, s };
 };
@@ -344,6 +347,7 @@ test('3000 lines open in under 300 ms and Find reaches the last line', async () 
     await new Promise((r) => setTimeout(r, 300)); // the lines are built when the data is there, also in a tab that is not shown
     const t0 = performance.now();
     tab.click();
+    document.querySelector('[data-filter="all"]').click();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     return performance.now() - t0 + performance.getEntriesByName('words-draw')[0].duration;
   });
