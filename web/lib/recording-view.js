@@ -88,7 +88,12 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   };
   // fill: put the recording's values into the form too (the first show and a save). A poll leaves the form alone.
   function apply(r, { fill = false } = {}) {
-    if (wrapper.classList.contains('failed')) { wrapper.classList.remove('failed'); fill = true; } // a later answer after a failed load
+    if (wrapper.classList.contains('failed')) { // a later answer after a failed load
+      wrapper.classList.remove('failed');
+      sections.details.setEnabled(true);
+      ctx.toast('');
+      fill = true;
+    }
     if (fill) onRecord(r);
     if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].join(' · '));
     const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
@@ -144,7 +149,8 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
         const fills = apply(r, { fill: true });
         await Promise.race([Promise.allSettled(fills), wait(50)]); // the page shows with its data; a part still out keeps its space
       } else failLoad(loadError(response.status));
-    } catch {
+    } catch (error) {
+      console.error(error); // a render error after a good answer lands here too
       if (!signal.aborted) failLoad('The recording did not load. Try again later.');
     } finally {
       if (!signal.aborted) { wrapper.classList.remove('loading'); onReady(); }
