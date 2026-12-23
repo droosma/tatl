@@ -90,9 +90,9 @@ export const details = (ctx) => {
     event.preventDefault();
     if (!ctx.id()) {
       const patch = patchOf();
-      await keepDetails(ctx.localId, patch, outbox, kept);
+      typed = false; // before the write: what is typed during it is not kept
+      await keepDetails(ctx.localId, patch, outbox, kept).catch((e) => { typed = true; throw e; });
       kept = patch;
-      typed = false;
       done('Kept. It is saved when the upload is done.');
       return;
     }
