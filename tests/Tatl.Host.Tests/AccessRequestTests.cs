@@ -92,12 +92,12 @@ public class AccessRequestTests(Xunit.Abstractions.ITestOutputHelper output) : I
     }
 
     [Fact]
-    public async Task A_blocked_person_sees_none_and_can_ask_nothing()
+    public async Task A_blocked_person_sees_blocked_and_can_ask_nothing()
     {
         var blocked = await SignedIn("9");
         users.Rows.Add(Row("9", UserStatus.Blocked));
 
-        Assert.Equal(None, await Call(blocked, HttpMethod.Get, Mine));
+        Assert.Equal((HttpStatusCode.OK, """{"state":"blocked"}"""), await Call(blocked, HttpMethod.Get, Mine));
         Assert.Equal(HttpStatusCode.Forbidden, (await Call(blocked, HttpMethod.Post, Mine)).Status);
         Assert.Equal(UserStatus.Blocked, users.Rows.Single(u => u.UserId == "9").Status);
     }

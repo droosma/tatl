@@ -4,7 +4,7 @@ import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
 import { initProfileMenu, forgetKept, userKey, displayName } from '/lib/profile-menu.js';
 import { checkSession } from '/lib/session.js';
-import { showView, viewForSession, viewForList } from '/lib/gate.js';
+import { showView, viewForSession, viewForList, startAccessRequest } from '/lib/gate.js';
 import { addLabels, removeLabel, addToAll, exact, ignoreCase, keepShown, joinSelected, joinRefusalText } from '/lib/bulk.js';
 import { defer, flushPending } from '/lib/defer.js';
 import { fillChoosePart, fillDeletePart, plural } from '/lib/bulk-panel.js';
@@ -598,6 +598,7 @@ async function onLive(m) {
 
 // The view waits for the session. 'signin' and 'denied' end all loading.
 function enter(next) {
+  if (next === 'denied' && homeView !== 'denied') startAccessRequest();
   clearTimeout(slow);
   homeView = next;
   showView(next);

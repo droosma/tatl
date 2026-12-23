@@ -37,11 +37,13 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
 .no-access { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding: var(--s5); text-align: center; }
 .no-access img { width: 140px; height: 140px; }
 .no-access h1 { font-size: 40px; }
+.no-access h1:focus-visible { outline: none; } /* focused only so that a screen reader reads the new title */
 .no-access p { max-width: 460px; color: #B8B4D8; font-size: 18px; }
 .no-access p strong { color: #F2F0FB; }
-/* A column, so the later "Ask for access" button goes above Sign out. */
+.no-access #askError { color: #FFB4B4; }
 .no-access-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .no-access .gate-button { width: 220px; }
+.gate .gate-button.outline { color: #F2F0FB; background: transparent; border: 1px solid #B8B4D8; }
 
 /* --- phone: the two columns become one, with the fairy beside the name --- */
 @media (max-width: 599px) {
