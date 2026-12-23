@@ -24,6 +24,7 @@ public sealed class JoinApiTests : IDisposable
     {
         this.output = output;
         joins = new((tenant, id) => recordings.Items.TryGetValue(id, out var r) && r.Tenant == tenant);
+        recordings.Deleted = joins.RecordingDeleted;
         host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
             .UseSetting("Auth:AllowedUsers", "github:1, github:2")
@@ -168,6 +169,7 @@ public sealed class JoinApiTests : IDisposable
 
     [Theory]
     [InlineData("one", "too-few")]
+    [InlineData("twice", "too-few")]
     [InlineData("converting", "not-converted")]
     [InlineData("part", "nested")]
     [InlineData("joined", "nested")]
@@ -187,6 +189,7 @@ public sealed class JoinApiTests : IDisposable
             await Store.Write(a.Tenant, id, ArtifactNames.Wav, new MemoryStream(new byte[100]), default);
         }
         else if (scenario == "one") ids = [a.Id];
+        else if (scenario == "twice") ids = [a.Id, a.Id];
         else if (scenario == "converting") ids = [a.Id, (await Seed("b", 1, state: RecordingState.Converting)).Id];
         else ids = [a.Id, (await Seed("b", 1, 44 + 32_000L * 3600 * 5)).Id]; // one second over 5 h together
         var count = recordings.Items.Count;
@@ -221,5 +224,44 @@ public sealed class JoinApiTests : IDisposable
 
         Assert.Equal(2, recordings.Items.Count);
         Assert.Equal(2, Directory.GetDirectories(Path.GetDirectoryName(Path.GetDirectoryName(Store.LocalPath(first.Tenant, first.Id, "x")))!).Length);
+    }
+
+    [Fact]
+    public async Task Join_that_cannot_be_queued_is_discarded_and_the_parts_return()
+    {
+        var first = await Seed("first", 0);
+        var second = await Seed("second", 10);
+        recordings.FailNextQueue = true;
+        var client = await SignedIn();
+
+        await Assert.ThrowsAnyAsync<Exception>(async () => (await Join(client, first.Id, second.Id)).EnsureSuccessStatusCode());
+
+        Assert.Equal([second.Id, first.Id], (await List(client)).Select(r => r.GetProperty("id").GetGuid()));
+        Assert.Empty(await joins.AllParts(first.Tenant, default));
+        Assert.Equal(2, Directory.GetDirectories(Path.GetDirectoryName(Path.GetDirectoryName(Store.LocalPath(first.Tenant, first.Id, "x")))!).Length);
+    }
+
+    [Theory]
+    [InlineData("taken", HttpStatusCode.BadRequest)]
+    [InlineData("deleted", HttpStatusCode.NotFound)]
+    public async Task Join_that_loses_a_part_after_the_check_creates_nothing(string race, HttpStatusCode status)
+    {
+        var first = await Seed("first", 0);
+        var second = await Seed("second", 10);
+        var winner = await Seed("winner", 20);
+        // Runs when the new recording is stored: after the check and the copies, before joins.Add.
+        recordings.Added = async () =>
+        {
+            if (race == "taken") await joins.Add(first.Tenant, winner.Id, [first.Id], default);
+            else await recordings.Delete(first.Tenant, first.Id, default);
+        };
+        var client = await SignedIn();
+        var count = recordings.Items.Count - (race == "deleted" ? 1 : 0);
+
+        var response = await Join(client, first.Id, second.Id);
+
+        Assert.Equal(status, response.StatusCode);
+        if (race == "taken") Assert.Equal("nested", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        Assert.Equal(count, recordings.Items.Count);
     }
 }
