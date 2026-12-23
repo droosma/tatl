@@ -1660,6 +1660,63 @@ test('phone recording page: a failed held PATCH keeps the text typed during it a
   await context.close();
 });
 
+// Submits as the Enter key does. Playwright does not click a button that says it is disabled.
+const submitAgain = (page) => page.evaluate(() => document.getElementById('form').requestSubmit());
+const reloadAsks = async (page, asked) => {
+  await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+  for (let i = 0; i < 100 && !asked.length; i++) await sleep(50);
+  assert.deepEqual(asked, ['leave']);
+};
+
+test('phone recording page: a second Save during a held PATCH does nothing, and a reload asks before the answer (#608)', async () => {
+  const { context, page, patches, asked, release, waiting } = await heldSave(PHONE, 'PATCH');
+  await page.goto(`${base}/recording.html?id=hs1`);
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await waiting;
+  await page.locator('#title').fill('Planning and budget');
+  await submitAgain(page);
+  await reloadAsks(page, asked);
+  release();
+  await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+  assert.equal(await page.inputValue('#title'), 'Planning and budget');
+  assert.equal(new URL(page.url()).pathname, '/recording.html');
+  assert.equal(patches.length, 1);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForURL(`${base}/`);
+  assert.equal(patches[1].title, 'Planning and budget');
+  await context.close();
+});
+
+test('work pane: closing the pane during a held Save asks, also with nothing typed during it (#608)', async () => {
+  const { context, page, asked, release, waiting } = await heldSave({ viewport: { width: 1280, height: 800 } }, 'PATCH');
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Weekly sync' }).click();
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await waiting;
+  await page.locator('#paneTitle').focus();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(asked, ['You typed something that is not saved. Leave it?']);
+  release();
+  await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+  await context.close();
+});
+
+test('phone recording page: text typed and removed during a held Save leaves as a plain Save does (#608)', async () => {
+  const { context, page, asked, release, waiting } = await heldSave(PHONE, 'PATCH');
+  await page.goto(`${base}/recording.html?id=hs1`);
+  await page.waitForFunction(() => document.getElementById('title')?.value === 'Weekly sync');
+  await save(page, 'Planning');
+  await waiting;
+  await page.locator('#title').fill('Planning!');
+  await page.locator('#title').fill('Planning');
+  release();
+  await page.waitForURL(`${base}/`);
+  assert.deepEqual(asked, []);
+  await context.close();
+});
+
 // Two finished rows and a fake join endpoint that answers with status and body. posts holds every request body.
 const joinPage = async (status, body, { betaState = 'Done', extra = [], gate } = {}) => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
