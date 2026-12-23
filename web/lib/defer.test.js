@@ -29,16 +29,18 @@ test('a second action sends the first at once', async () => {
   assert.deepEqual(log, ['apply a', 'send a', 'apply b', 'send b']);
 });
 
-test('the clock stops and goes on', async () => {
+test('the clock stops and goes on', (t) => {
+  // A mock clock: with real timers a loaded machine fails this test.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const log = [];
   const h = make(log, 'a', 60);
-  await sleep(30);
+  t.mock.timers.tick(30);
   h.pause();
-  await sleep(100);
+  t.mock.timers.tick(100);
   assert.deepEqual(log, ['apply a']);
   h.resume();
-  await sleep(15);
+  t.mock.timers.tick(29);
   assert.deepEqual(log, ['apply a']);
-  await sleep(60);
+  t.mock.timers.tick(1);
   assert.deepEqual(log, ['apply a', 'send a']);
 });
