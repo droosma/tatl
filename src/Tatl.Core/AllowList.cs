@@ -19,7 +19,7 @@ public enum Access
 }
 
 /// <summary>
-/// The setting Auth:AllowedUsers, which only fills an empty user store (the Host's UserAccess decides who may enter): comma-separated <c>provider:userId</c> entries,
+/// The setting Auth:AllowedUsers, which only fills a user store without people (the Host's UserAccess decides who may enter): comma-separated <c>provider:userId</c> entries,
 /// for example <c>github:12345678</c>. The user id is the text after the first colon. Entries without a provider or a user id are ignored.
 /// </summary>
 public sealed class AllowList

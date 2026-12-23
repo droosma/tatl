@@ -337,7 +337,7 @@ Policies (`TatlAuth.cs`): `Allowed` needs an active user, `Admin` an active admi
 | `POST /api/access-requests/{provider}/{userId}` | `Admin` | `{"add": true}` adds the person, `false` declines |
 | `GET /api/avatars/github/{userId}` | `Allowed` | The GitHub picture |
 
-Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills an empty table (first entry admin). The host reads the users again every 5 seconds. A database that cannot be read lets nobody in.
+Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills a table without active or blocked people (first entry admin). Access requests do not count, so a request that comes first cannot keep the listed people out (audit #578). The host reads the users again every 5 seconds. A database that cannot be read lets nobody in.
 Built (#570): an admin manages the people (users with the status active or blocked) through `/api/users` (`TatlUsers.cs`).
 `POST {login}` finds the numeric id at GitHub (one call without a token, accounts of the type User only) and adds the person as user; a blocked, requested or declined row becomes active. 201, 200 for a row that exists, 404 `not-found`, 503 `github-unavailable`.
 `PATCH /api/users/{provider}/{userId}` takes `{role: "user"|"admin"}` or `{status: "active"|"blocked"}`; the last active admin gives 409 `last-admin`. A change applies before the answer.

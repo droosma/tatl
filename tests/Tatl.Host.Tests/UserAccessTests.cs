@@ -116,6 +116,18 @@ public class UserAccessTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(1, logs.Count(NoEffect));
     }
 
+    [Fact]
+    public async Task An_access_request_from_before_the_first_seed_does_not_keep_the_setting_out()
+    {
+        var users = new MemoryUsers();
+        users.Rows.Add(User("1", UserRole.User, UserStatus.Requested));
+        using var host = Host(users);
+        var admin = await SignedIn(host, "1");
+
+        Assert.Equal(HttpStatusCode.OK, await Status(admin, "/test-admin/"));
+        Assert.Equal(["1", "2"], users.Rows.Select(u => u.UserId));
+    }
+
     [Theory]
     [InlineData(UserStatus.Requested)]
     [InlineData(UserStatus.Declined)]
@@ -124,7 +136,7 @@ public class UserAccessTests(Xunit.Abstractions.ITestOutputHelper output)
     {
         var users = new MemoryUsers();
         users.Rows.Add(User("1", UserRole.Admin, status));
-        using var host = Host(users);
+        using var host = Host(users, setting: "");
         var client = await SignedIn(host, "1");
 
         Assert.Equal(HttpStatusCode.Forbidden, await Status(client));

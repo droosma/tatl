@@ -27,8 +27,13 @@ public sealed class MemoryUsers : IUserStore
         ThrowIfDown();
         lock (gate)
         {
-            if (Rows.Count > 0) return Task.FromResult(0);
-            Rows.AddRange(users);
+            if (Rows.Any(u => u.Status is UserStatus.Active or UserStatus.Blocked)) return Task.FromResult(0);
+            foreach (var user in users)
+            {
+                var i = Rows.FindIndex(u => u.Provider == user.Provider && u.UserId == user.UserId);
+                if (i < 0) Rows.Add(user);
+                else Rows[i] = Rows[i] with { Status = user.Status, Role = user.Role };
+            }
             return Task.FromResult(users.Count);
         }
     }

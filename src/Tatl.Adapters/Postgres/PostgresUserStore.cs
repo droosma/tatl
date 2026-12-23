@@ -78,12 +78,25 @@ public sealed class PostgresUserStore(TatlDbContext db) : IUserStore
 
     public Task<int> Seed(IReadOnlyList<AppUser> users, CancellationToken ct) => Locked(async () =>
     {
-        if (await db.Users.AnyAsync(ct))
+        // An access request can reach the table before the first seed. It must not keep the listed people out.
+        if (await db.Users.AnyAsync(r => r.Status == UserStatus.Active || r.Status == UserStatus.Blocked, ct))
         {
             return 0;
         }
 
-        await Insert(users, ct);
+        List<AppUser> added = [];
+        foreach (var user in users)
+        {
+            var updated = await Row(user.Provider, user.UserId).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Status, user.Status)
+                .SetProperty(r => r.Role, user.Role), ct);
+            if (updated == 0)
+            {
+                added.Add(user);
+            }
+        }
+
+        await Insert(added, ct);
         return users.Count;
     }, ct);
 

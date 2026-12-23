@@ -95,7 +95,7 @@ public static class TatlAccessRequests
                 await store.SetStatus(provider, userId, UserStatus.Declined, ct);
             }
 
-            await users.Reload(ct);
+            await users.Reload(CancellationToken.None);
             return Results.NoContent();
         });
     }
