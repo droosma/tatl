@@ -48,9 +48,6 @@ public sealed class PostgresRecordingJoins(TatlDbContext db) : IRecordingJoins
     public async Task<IReadOnlySet<Guid>> AllParts(TenantId tenant, CancellationToken ct) =>
         await Rows(tenant).Select(j => j.PartId).ToHashSetAsync(ct);
 
-    public async Task Remove(TenantId tenant, Guid joinedId, CancellationToken ct) =>
-        await Rows(tenant).Where(j => j.JoinedId == joinedId).ExecuteDeleteAsync(ct);
-
     private IQueryable<RecordingRow> Owned(TenantId tenant) =>
         db.Recordings.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId);
 

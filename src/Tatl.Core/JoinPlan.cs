@@ -15,10 +15,10 @@ public sealed record JoinDetails(string Title, DateTimeOffset? RecordedAt, IRead
 /// <summary>The one tested rule for who may be joined and what the joined recording looks like. Pure: no I/O.</summary>
 public static class JoinPlan
 {
-    /// <summary>The total audio of a joined recording is at most 5 hours. ConvertStep.MaxJoinedDuration in Tatl.Pipeline is this value.</summary>
+    /// <summary>The total audio of a joined recording is at most 5 hours.</summary>
     public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(5);
 
-    /// <summary>The joined WAV is at most 500 MB. This is the tighter Fast limit: 5 h of 16 kHz mono WAV is about 576 MB, so it binds at about 4.55 h. ConvertStep.MaxJoinedBytes in Tatl.Pipeline is this value.</summary>
+    /// <summary>The joined WAV is at most 500 MB. This is the tighter Fast limit: 5 h of 16 kHz mono WAV is about 576 MB, so it binds at about 4.55 h.</summary>
     public const long MaxBytes = 500L * 1024 * 1024;
 
     private const int WavHeaderBytes = 44;
@@ -31,6 +31,9 @@ public static class JoinPlan
         part.WavBytes > WavHeaderBytes && // a header-only or truncated WAV has no audio
         part.Recording.State is not (RecordingState.Uploaded or RecordingState.Queued or RecordingState.Converting);
 
+    /// <summary>True when a joined WAV of this size is over <see cref="MaxBytes"/> or <see cref="MaxDuration"/>. The join check and Convert both use it.</summary>
+    public static bool Exceeds(long wavBytes) => wavBytes > MaxBytes || DurationMs(wavBytes) > (long)MaxDuration.TotalMilliseconds;
+
     /// <summary>The first refusal in the order TooFew, OtherTenant, NotConverted, Nested, TooLong. Null when the parts may be joined. TooFew covers fewer than two parts and every list that holds the same recording more than once.</summary>
     public static JoinRefusal? Check(TenantId tenant, IReadOnlyList<JoinCandidate> parts)
     {
@@ -39,8 +42,7 @@ public static class JoinPlan
         if (parts.Any(p => !IsConverted(p))) return JoinRefusal.NotConverted;
         if (parts.Any(p => p.IsJoinedOrPart)) return JoinRefusal.Nested;
         long dataBytes = parts.Sum(p => Math.Max(0, p.WavBytes - WavHeaderBytes));
-        if (dataBytes / WavBytesPerMs > (long)MaxDuration.TotalMilliseconds) return JoinRefusal.TooLong;
-        if (WavHeaderBytes + dataBytes > MaxBytes) return JoinRefusal.TooLong; // the joined WAV has one header
+        if (Exceeds(WavHeaderBytes + dataBytes)) return JoinRefusal.TooLong; // the joined WAV has one header
         return null;
     }
 
@@ -99,7 +101,7 @@ public static class JoinManifest
         JsonSerializer.Deserialize<Document>(json, Json)?.Parts ?? throw new JsonException($"'{Name}' is null.");
 }
 
-/// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Every method takes the tenant; a recording of another tenant is never read or changed.</summary>
+/// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Deleting a recording removes its rows, so deleting the joined recording un-joins the parts. Every method takes the tenant; a recording of another tenant is never read or changed.</summary>
 public interface IRecordingJoins
 {
     /// <summary>Stores the parts in the given order, all or nothing. Throws <see cref="InvalidOperationException"/> when a part is already in a join, or a recording is not one of the tenant.</summary>
@@ -116,7 +118,4 @@ public interface IRecordingJoins
 
     /// <summary>Every part id of the tenant that is part of a join.</summary>
     Task<IReadOnlySet<Guid>> AllParts(TenantId tenant, CancellationToken ct);
-
-    /// <summary>Un-joins: removes the relation. The parts stay as their own recordings, unchanged.</summary>
-    Task Remove(TenantId tenant, Guid joinedId, CancellationToken ct);
 }

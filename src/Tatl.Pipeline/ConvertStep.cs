@@ -79,11 +79,6 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
     /// <summary>ffmpeg demuxers for the upload types: m4a, mp3, wav, ogg, aac, opus (ogg), webm. Both the full names and their parts are listed.</summary>
     public const string InputFormats = "mov,mp4,m4a,3gp,3g2,mj2,mp3,wav,ogg,aac,matroska,webm";
 
-    /// <summary>The Fast transcription limits of DESIGN.md, held once in JoinPlan so the pre-check and the step cannot drift apart. The WAV is 32000 bytes per second, so the size limit is the tighter one.</summary>
-    public const long MaxJoinedBytes = JoinPlan.MaxBytes;
-    public static readonly TimeSpan MaxJoinedDuration = JoinPlan.MaxDuration;
-    private const int WavHeaderBytes = 44, WavBytesPerSecond = 32000;
-
     public string Name => "convert";
 
     private static IReadOnlyList<string> Sources(StepContext ctx) =>
@@ -137,8 +132,8 @@ public sealed class ConvertStep(IProcessRunner process, IOptions<PipelineOptions
             }
 
             await using var wav = File.OpenRead(temp);
-            if (ctx.Parts is { Count: > 0 } && (wav.Length > MaxJoinedBytes || TimeSpan.FromSeconds((double)Math.Max(0, wav.Length - WavHeaderBytes) / WavBytesPerSecond) > MaxJoinedDuration))
-                throw new PipelineFailure(FailureCode.AudioTooLong, $"The joined WAV is {wav.Length} bytes. The limit is {MaxJoinedBytes} bytes or {MaxJoinedDuration}.");
+            if (ctx.Parts is { Count: > 0 } && JoinPlan.Exceeds(wav.Length))
+                throw new PipelineFailure(FailureCode.AudioTooLong, $"The joined WAV is {wav.Length} bytes. The limit is {JoinPlan.MaxBytes} bytes or {JoinPlan.MaxDuration}.");
             await ctx.Artifacts.Write(r.Tenant, r.Id, ArtifactName, wav, ctx.Ct);
             return new StepResult(ArtifactName);
         }

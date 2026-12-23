@@ -65,8 +65,8 @@ test('joinSelected maps 400 to the reason, anything else to failed', async () =>
 
 test('joinRefusalText covers each reason', () => {
   assert.equal(joinRefusalText('not-converted', ['Weekly']), 'Weekly is still uploading or converting.');
-  assert.equal(joinRefusalText('not-converted', []), 'A recording is still uploading or converting.');
+  assert.equal(joinRefusalText('not-converted', []), 'A recording has no converted audio.');
   assert.equal(joinRefusalText('nested', []), "A joined recording or its part can't be joined again.");
-  assert.equal(joinRefusalText('too-long', []), 'Together they are longer than 5 hours.');
+  assert.equal(joinRefusalText('too-long', []), 'Together they are over the limit of 5 hours or 500 MB.');
   assert.equal(joinRefusalText('failed', []), 'Join failed.');
 });
