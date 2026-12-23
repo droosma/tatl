@@ -53,7 +53,7 @@ test('chevron SVGs parse and hold no style or script', () => {
 });
 
 test('profile menu glyphs are plain SVG paths', () => {
-  for (const n of ['profile', 'settings', 'signout']) {
+  for (const n of ['profile', 'settings', 'signout', 'users']) {
     const svg = readFileSync(new URL(`icons/glyph-${n}.svg`, root), 'utf8');
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24">[\s\S]*<\/svg>\s*$/, n);
     assert.doesNotMatch(svg, /<script|<style|style=/, n);

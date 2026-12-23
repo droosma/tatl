@@ -27,7 +27,7 @@ test('signed-in user sees their name, and each recording links to its form with 
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [{ id: 'r1', title: 'Weekly sync', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' }] }));
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Weekly sync' }).waitFor();
-  assert.equal(await page.getByText(/^Signed in as/).count(), 1, 'only inside the menu');
+  assert.equal(await page.locator('details.profile .who strong').textContent(), 'dev-user');
   const link = page.getByRole('link', { name: 'Weekly sync' });
   assert.equal(await link.getAttribute('href'), '/recording.html?id=r1');
   assert.equal(await page.locator('.meta-text').innerText().then((t) => t.split(' · ').pop()), 'In line');

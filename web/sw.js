@@ -134,6 +134,7 @@ export const SHELL_FILES = [
   '/icons/glyph-profile.svg',
   '/icons/glyph-settings.svg',
   '/icons/glyph-signout.svg',
+  '/icons/glyph-users.svg',
   '/icons/glyph-tattling.svg',
   '/icons/glyph-transcribing.svg',
   '/icons/glyph-upload.svg',
