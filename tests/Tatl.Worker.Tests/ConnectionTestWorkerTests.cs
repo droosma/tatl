@@ -19,6 +19,17 @@ public class ConnectionTestWorkerTests
         public Task Run(TenantId tenant, CancellationToken ct) => throws is null ? Task.CompletedTask : Task.FromException(throws);
     }
 
+    private sealed class BlockingTester : IConnectionTester
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConnectionService Service => ConnectionService.Speech;
+        public Task Run(TenantId tenant, CancellationToken ct)
+        {
+            Started.SetResult();
+            return Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
     private sealed class Logs : ILogger<ConnectionTestWorker>
     {
         public ConcurrentBag<string> Lines { get; } = [];
@@ -64,5 +75,21 @@ public class ConnectionTestWorkerTests
         Assert.Equal((ConnectionTestStatus.Failed, reason), (test.Status, test.Reason));
         Assert.NotEmpty(logs.Lines);
         Assert.DoesNotContain(logs.Lines, l => l.Contains(Secret));
+    }
+
+    [Fact]
+    public async Task A_worker_stop_leaves_the_test_running_for_the_next_worker()
+    {
+        var tester = new BlockingTester();
+        var (worker, tests, _) = Setup(tester);
+        await tests.Request(Tenant, ConnectionService.Speech, default);
+        using var stop = new CancellationTokenSource();
+        var run = worker.ProcessOne(stop.Token);
+        await tester.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.Equal(ConnectionTestStatus.Running, (await tests.Get(Tenant, ConnectionService.Speech, default))!.Status);
     }
 }

@@ -47,7 +47,7 @@ public sealed class PostgresConnectionTests(TatlDbContext db) : IConnectionTests
         var rows = await db.Database.SqlQuery<LeasedRow>($"""
             WITH picked AS (
                 SELECT provider, user_id, service FROM connection_tests
-                WHERE status = 'Pending' OR (status = 'Running' AND leased_until < now())
+                WHERE status = 'Pending' OR (status = 'Running' AND leased_until < now() AND attempts < {IConnectionTests.MaxAttempts})
                 ORDER BY requested_at
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1)

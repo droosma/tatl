@@ -59,7 +59,6 @@ public class ConnectionTestApiTests
         await tests.Finish(lease, $"{name}-auth", default);
 
         var text = await (await client.GetAsync(url)).Content.ReadAsStringAsync();
-        Console.WriteLine($"GET {url}: {text}");
         var test = JsonDocument.Parse(text).RootElement.GetProperty("test");
         Assert.Equal(("failed", $"{name}-auth"), (test.GetProperty("status").GetString(), test.GetProperty("reason").GetString()));
         Assert.Equal(JsonValueKind.String, test.GetProperty("finishedAt").ValueKind);
