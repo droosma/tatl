@@ -475,6 +475,55 @@ test('leaving to another recording starts one update', async () => {
   await context.close();
 });
 
+test('leaving before the save and the refresh end starts one update', async () => {
+  for (const at of ['save', 'refresh']) {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const { context, page, calls, starts } = await open(DESKTOP, {}, at === 'save' ? { hold: gate } : {});
+    const other = { ...REC, id: 'w2', title: 'Planning' };
+    await page.route('**/api/recordings', (route) => route.fulfill({ json: [REC, other] }));
+    await page.route('**/api/recordings/w2', (route) => route.fulfill({ json: other }));
+    await page.goto(`${base}/?open=w1`);
+    await page.getByRole('tab', { name: 'Word for word' }).click();
+    await item(page, 1).waitFor();
+    if (at === 'refresh') await page.route('**/api/recordings/w1', async (route) => { await gate; return route.abort(); });
+    const answered = at === 'refresh' && page.waitForResponse('**/corrections/**');
+    await item(page, 1).getByRole('button', { name: 'Use it' }).click();
+    if (at === 'refresh') await answered;
+    else await page.waitForTimeout(100);
+    assert.equal(calls.length, 1);
+    await page.locator('li[data-id="w2"] a.row').click();
+    if (at === 'save') {
+      await waitForStarts(page, starts, 0); // the start does not pass the save
+      release();
+    }
+    await waitForStarts(page, starts, 1);
+    release();
+    await context.close();
+  }
+});
+
+test('a start that waits for an open field follows when the field closes', async () => {
+  for (const close of ['Cancel', 'Save']) {
+    const { context, page, starts } = await open(DESKTOP);
+    await change(page, 1);
+    await chip(page, 'all').click();
+    await page.locator('.wline[data-line="2"] .fix').click();
+    await page.getByRole('button', { name: 'Change it' }).click();
+    await page.keyboard.type('half typed');
+    await chip(page, 'unsure').click();
+    await change(page, 1, 'Keep'); // the filter shows the two open items again
+    await item(page, 2).getByRole('button', { name: 'Use it' }).click();
+    await bar(page).getByText('Save or cancel your open field first.').waitFor();
+    await waitForStarts(page, starts, 0);
+    await chip(page, 'all').click();
+    await page.locator('.wline').getByRole('button', { name: close, exact: true }).click();
+    await waitForStarts(page, starts, 1);
+    assert.equal(await page.getByText('Save or cancel your open field first.').count(), 0, close);
+    await context.close();
+  }
+});
+
 test('keeping words starts nothing and shows no bar', async () => {
   const { context, page, starts } = await open(DESKTOP);
   for (const n of [1, 2, 3]) await change(page, n, 'Keep');
