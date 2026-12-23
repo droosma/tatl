@@ -467,9 +467,11 @@ public static class TatlRecordings
         catch (Exception e) { logger.LogError(e, "Could not remove the half-made joined recording {Recording}", id); }
     }
 
-    public sealed record EditPut(string? After, bool Revert);
+    public sealed record EditPut(string? After, bool Revert, IReadOnlyList<string?>? Checked = null);
 
     private const int MaxEditChars = 2000;
+    private const int MaxChecked = 20;
+    private const int MaxCheckedChars = 200;
 
     // No job runs in these states, so the host may rewrite the transcripts.
     private static readonly RecordingState[] EditableStates =
@@ -515,7 +517,7 @@ public static class TatlRecordings
             ? OutputText.ExtractDoubts(Encoding.UTF8.GetString(await ReadAll(recording, OutputStep.DraftArtifact, artifacts, ct, OutputStep.LegacyDraftArtifact)))
             : [];
 
-    /// <summary>A null body removes the edit of the line. A line of a Claude change or of a doubt of the current draft can change.</summary>
+    /// <summary>A null body removes every owner change of the line. A line of a Claude change or of a doubt of the current draft can change.</summary>
     private static async Task<IResult> ChangeEdit(Guid id, int line, EditPut? body, HttpContext context, IRecordingRepository repository, IArtifactStore artifacts)
     {
         var ct = context.RequestAborted;
@@ -523,20 +525,40 @@ public static class TatlRecordings
         if (await ReadJson<CorrectionsFile>(recording, CorrectStep.CorrectionsArtifact, artifacts, ct) is not { } corrections
             || !EditableStates.Contains(recording.State)) return Results.Conflict();
         var isChange = corrections.Changes.Any(c => c.Line == line);
-        if (!isChange && !(await ReadDoubts(recording, artifacts, ct)).Any(d => d.Lines.Contains(line))) return Results.NotFound();
+        var heard = (await ReadDoubts(recording, artifacts, ct)).Where(d => d.Lines.Contains(line)).Select(d => d.Heard).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!isChange && heard.Count == 0) return Results.NotFound();
         var isPut = context.Request.Method == HttpMethods.Put;
-        if (isPut && (body is null || (body.Revert && !isChange) || body.Revert == (body.After is not null)
-            || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r'))))) return Results.BadRequest();
+        // A revert stands alone. Otherwise the body has new words, checked texts (keep the words) or both.
+        if (isPut && (body is null
+            || (body.Revert && (!isChange || body.After is not null || body.Checked is not null))
+            || (!body.Revert && body.After is null && body.Checked is null)
+            || (body.After is { } a && (a.Length == 0 || a.Length > MaxEditChars || a.AsSpan().ContainsAny('\n', '\r')))
+            || (body.Checked is { } c && (c.Count is 0 or > MaxChecked || c.Any(t => t is null || t.Length > MaxCheckedChars || !heard.Contains(t))))))
+            return Results.BadRequest();
 
         var raw = Encoding.UTF8.GetString(await ReadAll(recording, TranscribeStep.TranscriptArtifact, artifacts, ct));
         var hash = CorrectedText.RawHash(raw);
         var current = await ReadEdits(recording, artifacts, ct);
         var edits = current?.RawSha256 == hash && current.Edits is not null ? new Dictionary<int, CorrectionEdit>(current.Edits) : [];
-        if (isPut) edits[line] = new CorrectionEdit(body!.After, body.Revert);
-        else edits.Remove(line);
+        if (!isPut) edits.Remove(line);
+        else
+        {
+            var old = edits.GetValueOrDefault(line);
+            // An edit with text and no checks already counts for every doubt of the line, so it gets no list.
+            IReadOnlyList<string>? checks = old is { After: not null, Checked: null } ? null
+                : (old?.Checked ?? []).Concat(body!.Checked?.OfType<string>() ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (checks?.Count > MaxChecked) return Results.BadRequest();
+            if (checks?.Count == 0) checks = null;
+            // Checked texts alone keep the words: the earlier text or revert of the line stays.
+            edits[line] = body!.After is null && !body.Revert
+                ? (old ?? new CorrectionEdit(null, false)) with { Checked = checks }
+                : new CorrectionEdit(body.After, body.Revert, checks);
+        }
         var file = new EditsFile(hash, edits);
 
         await WriteJson(recording, CorrectedText.EditsArtifact, file, artifacts, ct);
+        // A keep changes no words, so the transcripts stay and the output does not become outdated.
+        if (isPut && !body!.Revert && body.After is null) return Results.NoContent();
         var corrected = CorrectedText.Build(raw, corrections.Changes, file);
         await WriteText(recording, CorrectStep.CorrectedArtifact, corrected, artifacts, ct);
         if (await ReadJson<Dictionary<string, string?>>(recording, SpeakersStep.MapArtifact, artifacts, ct) is { } map)

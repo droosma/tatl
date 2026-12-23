@@ -348,6 +348,62 @@ public class RecordingTypeTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, (await (await SignedIn()).PutAsync($"/api/recordings/{r.Id}/corrections/2", Json(new { after = "x" }))).StatusCode);
     }
 
+    private const string TwoDoubts = "# Notes\n\n## Transcript Quality Review\n\nHeard: helo\nLikely: hello\nLines: L0001\n\nHeard: Guest\nLikely: guest\nLines: L0001\n\nHeard: ok\nLikely: okay\nLines: L0002\n";
+
+    private static async Task<string[]> States(HttpClient client, string url) =>
+        (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("doubts").EnumerateArray()
+            .Select(d => d.GetProperty("lines")[0].GetProperty("state").GetString()!).ToArray();
+
+    [Fact]
+    public async Task Checked_alone_keeps_one_doubt_and_after_changes_the_other()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "GUEST" } }))).StatusCode);
+        Assert.Equal(["open", "kept", "open"], await States(client, url));
+        Assert.False((await client.GetFromJsonAsync<JsonElement>($"/api/recordings/{r.Id}")).GetProperty("outputOutdated").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { after = "[Guest-1]: hello", @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(["changed", "kept", "open"], await States(client, url));
+        Assert.StartsWith("[Guest-1]: hello\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+
+        // A keep after a change leaves the new words.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/2", Json(new { @checked = new[] { "ok" } }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{url}/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+        Assert.Equal(["changed", "kept", "kept"], await States(client, url));
+        Assert.StartsWith("[Guest-1]: hello\n", Encoding.UTF8.GetString(files["transcript.corrected.txt"]));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{url}/1/edit")).StatusCode);
+        Assert.Equal(["open", "open", "kept"], await States(client, url));
+    }
+
+    [Fact]
+    public async Task Checked_is_rejected_for_bad_input_another_tenant_and_a_running_job()
+    {
+        var r = AddCorrected(RecordingState.Done);
+        files["output.draft.md"] = Encoding.UTF8.GetBytes(TwoDoubts);
+        var client = await SignedIn();
+        var url = $"/api/recordings/{r.Id}/corrections";
+        foreach (var body in new object[]
+        {
+            new { @checked = new[] { "ok" } }, new { @checked = Array.Empty<string>() }, new { @checked = new string?[] { null } },
+            new { @checked = Enumerable.Repeat("helo", 21) }, new { @checked = new[] { new string('x', 201) } },
+            new { revert = true, @checked = new[] { "helo" } },
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync($"{url}/1", Json(body))).StatusCode);
+
+        var foreign = AddCorrected(RecordingState.Done);
+        recordings.Items[foreign.Id] = recordings.Items[foreign.Id] with { Tenant = new TenantId("github", "999") };
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync($"/api/recordings/{foreign.Id}/corrections/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+
+        var running = AddCorrected(RecordingState.Writing);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsync($"/api/recordings/{running.Id}/corrections/1", Json(new { @checked = new[] { "helo" } }))).StatusCode);
+        Assert.False(files.ContainsKey("transcript.edits.json"));
+    }
+
     [Fact]
     public async Task Legacy_draft_gives_doubts_without_lines()
     {

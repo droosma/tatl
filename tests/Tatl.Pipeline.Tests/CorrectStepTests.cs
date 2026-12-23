@@ -264,6 +264,46 @@ public class CorrectStepTests
         Assert.Equal("a\nB\nc\n", CorrectedText.Build(raw, Changes, new EditsFile("other", new Dictionary<int, CorrectionEdit> { [2] = new("mine", false) })));
     }
 
+    private const string DoubtRaw = "[Guest-1]: helo tatl\n";
+
+    private static string[] DoubtStates(EditsFile? edits, string raw = DoubtRaw, params string[] heard) =>
+        CorrectedText.DoubtRows(raw, (heard.Length > 0 ? heard : ["helo", "tatl"]).Select(h => new TranscriptDoubt(h, "", [1])).ToList(), edits)
+            .Select(d => d.Lines[0].State).ToArray();
+
+    private static EditsFile DoubtEdit(string? after, params string[]? checks) =>
+        new(CorrectedText.RawHash(DoubtRaw), new Dictionary<int, CorrectionEdit> { [1] = new(after, false, checks) });
+
+    [Theory]
+    [InlineData(null, "helo", "kept", "open")]
+    [InlineData("[Guest-1]: hello tatl", "helo", "changed", "open")]
+    [InlineData("[Guest-1]: helo Tatl", "tatl", "open", "changed")]
+    [InlineData("[Guest-1]: helo Tatl", "helo,tatl", "kept", "changed")]
+    [InlineData("[Guest-1]: hello tatl", "HELO,TATL", "changed", "kept")]
+    public void DoubtRows_gives_each_possible_error_of_a_line_its_own_state(string? after, string checks, string first, string second)
+    {
+        Assert.Equal([first, second], DoubtStates(DoubtEdit(after, checks.Split(','))));
+    }
+
+    [Fact]
+    public void DoubtRows_reads_a_file_without_checks_as_before_and_drops_checks_of_another_raw_text()
+    {
+        var old = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            rawSha256 = CorrectedText.RawHash(DoubtRaw),
+            edits = new Dictionary<string, object> { ["1"] = new { after = "[Guest-1]: hello tatl", revert = false } },
+        });
+        Assert.Equal(["changed", "changed"], DoubtStates(CorrectStep.ReadEdits(old)));
+        Assert.Equal(["open", "open"], DoubtStates(DoubtEdit(null, "helo"), "[Guest-1]: helo tatl again\n"));
+    }
+
+    [Fact]
+    public void DoubtRows_keeps_a_check_when_a_new_draft_names_the_same_doubt_again()
+    {
+        var edits = DoubtEdit(null, "helo");
+        Assert.Equal(["kept"], DoubtStates(edits, DoubtRaw, "helo"));
+        Assert.Equal(["open", "kept"], DoubtStates(edits, DoubtRaw, "tatl", "Helo"));
+    }
+
     [Fact]
     public async Task A_rerun_of_Correct_keeps_the_owner_edits_and_the_fingerprint()
     {
