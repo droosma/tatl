@@ -16,17 +16,39 @@ public static partial class OutputText
     public const int ExtractionChunkChars = 30_000;
     public const int ChunkOverlapLines = 8;
 
-    private const string Marker = @"(?:\d+\.\s*)?\[(?:MATERIAL|TERM|IDENTITY)\]\s*(?:\d+\.\s*)?";
+    // One rule for the question section: a heading of level 1 to 4 or a bold line, with an optional number and colon.
+    private const string SectionHeading = @"[ \t]*(?:#{1,4}[ \t]*\*{0,2}|\*\*)[ \t]*(?:\d+[.)][ \t]*)?Clarification Questions[ \t]*:?[ \t]*(?:\*\*)?[ \t]*:?[ \t]*";
 
-    [GeneratedRegex(@"(?:^|\n)(?:##?\s*\*{0,2}|\*{2})Clarification Questions\*{0,2}\s*\n(.*?)(?=\n##?\s|\n\*{2}[A-Z]|\z)",
-        RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex SectionRx();
+    // A marker may carry a list sign, a number or bold.
+    private const string Marker = @"[ \t]*(?:[-*+•][ \t]+)?(?:\d+[.)][ \t]*)?(?<open>\*\*|__)?[ \t]*(?:\d+[.)][ \t]*)?\[(?<kind>MATERIAL|TERM|IDENTITY)\]:?(?<close>\*\*|__)?:?[ \t]*(?:\d+[.)][ \t]*)?";
 
-    [GeneratedRegex(@"^(?:\d+\.\s*)?\[(?<kind>MATERIAL|TERM|IDENTITY)\]\s*(?:\d+\.\s*)?(?<text>.+?)(?=^" + Marker + @"|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
-    private static partial Regex ItemRx();
+    [GeneratedRegex("^" + SectionHeading + "$", RegexOptions.IgnoreCase)]
+    private static partial Regex SectionHeadingRx();
 
-    [GeneratedRegex(@"(?:^|\n)##\s*Clarification Questions\s*\n.*?(?=\n##\s|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex RemoveSectionRx();
+    // A heading, a bold line that is a title, or a rule. Each ends a section and a question block.
+    [GeneratedRegex(@"^(?:[ \t]{0,3}#{1,6}[ \t]|\*\*(?![ \t]*(?:\d+[.)][ \t]*)?\[)(?!(?:Changes|Question|Why|Lines|Options)\b)[^*?\n]+\*\*:?[ \t]*$|[ \t]*(?:-{3,}|\*{3,})[ \t]*$)")]
+    private static partial Regex BreakRx();
+
+    [GeneratedRegex("^" + Marker)]
+    private static partial Regex MarkerLineRx();
+
+    [GeneratedRegex(@"^[ \t]*(?:[-*+•][ \t]+)?(?:\*\*|__)?(?<name>Changes|Question|Why|Lines|Options)(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*")]
+    private static partial Regex FieldLineRx();
+
+    [GeneratedRegex(@"^[ \t]*(?:[-*+•]|\d+[.)])[ \t]")]
+    private static partial Regex ListItemRx();
+
+    [GeneratedRegex(@"(?<=\S)[ \t]+(?=(?:Question|Why|Lines|Options):)")]
+    private static partial Regex InlineFieldRx();
+
+    [GeneratedRegex(@"\bL\d{4}(?:[ \t]*[-–,][ \t]*L?\d{4})*\b")]
+    private static partial Regex BareLabelRx();
+
+    [GeneratedRegex(@"[ \t]*[(\[][ \t,;:–-]*[)\]]")]
+    private static partial Regex EmptyBracketRx();
+
+    [GeneratedRegex(@"\s+(?=[?.!,;]|$)|(?<=\s)\s+")]
+    private static partial Regex ExtraSpaceRx();
 
     [GeneratedRegex(@"^(Changes|Question|Why|Lines|Options):[ \t]*(.*?)(?=^(?:Changes|Question|Why|Lines|Options):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex FieldRx();
@@ -47,7 +69,7 @@ public static partial class OutputText
     [GeneratedRegex(@"\*{0,2}Why this matters\*{0,2}\s*:\s*", RegexOptions.IgnoreCase)]
     private static partial Regex LegacyWhyRx();
 
-    [GeneratedRegex(@"(?:^|\n)##\s*Transcript Quality Review[ \t]*\n(.*?)(?=\n##\s|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:^|\n)##\s*Transcript Quality Review[ \t]*\n(.*?)(?=\n##\s|\n" + SectionHeading + @"(?:\n|\z)|\n" + Marker + @"|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex QualityRx();
 
     [GeneratedRegex(@"^(Heard|Likely|Lines):[ \t]*(.*?)(?=^(?:Heard|Likely|Lines):|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
@@ -59,12 +81,120 @@ public static partial class OutputText
     [GeneratedRegex(@"^Options:.*(?:\n|\z)", RegexOptions.Multiline)]
     private static partial Regex OptionsLineRx();
 
-    /// <summary>The text without Options lines inside the Clarification Questions section. A write-up line "Options:" elsewhere stays.</summary>
+    /// <summary>The lines from Start up to, not including, End.</summary>
+    private readonly record struct Span(int Start, int End)
+    {
+        public bool Has(int line) => line >= Start && line < End;
+    }
+
+    private sealed record Block(Span Span, QuestionItem Item);
+
+    private static List<Span> Sections(string[] lines)
+    {
+        var sections = new List<Span>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (!SectionHeadingRx().IsMatch(lines[i])) continue;
+            var end = i + 1;
+            while (end < lines.Length && !BreakRx().IsMatch(lines[end]) && !SectionHeadingRx().IsMatch(lines[end])) end++;
+            sections.Add(new Span(i, end));
+        }
+        return sections;
+    }
+
+    /// <summary>Every marked question block, in or outside a section, in document order.</summary>
+    private static List<Block> Blocks(string[] lines)
+    {
+        var blocks = new List<Block>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var marker = MarkerLineRx().Match(lines[i]);
+            if (!marker.Success) continue;
+            var body = new List<string>();
+            var first = lines[i][marker.Length..];
+            // "**[TERM] text**": drop the closing bold of the text.
+            var open = marker.Groups["close"].Success ? "" : marker.Groups["open"].Value;
+            if (first.Trim().Length > 0) body.Add(first);
+            var end = i + 1;
+            for (var j = i + 1; j < lines.Length && !Stops(lines[j]); j++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[j]))
+                {
+                    // A blank line ends the block, unless a field follows or the marker still has no text.
+                    var next = j + 1;
+                    while (next < lines.Length && string.IsNullOrWhiteSpace(lines[next])) next++;
+                    if (next == lines.Length || Stops(lines[next]) || (body.Count > 0 && !IsField(lines[next]))) break;
+                    j = next - 1;
+                    continue;
+                }
+                if (body.Count > 0 && !IsField(lines[j]) && ListItemRx().IsMatch(lines[j])) break;
+                body.Add(lines[j]);
+                end = j + 1;
+            }
+            var text = string.Join("\n", body.Select(l => FieldLineRx().Replace(l, "${name}: ").TrimEnd())).Trim();
+            if (open.Length > 0 && text.IndexOf(open, StringComparison.Ordinal) is var at and >= 0) text = text.Remove(at, open.Length).Trim();
+            if (text.StartsWith("Question:", StringComparison.Ordinal) || text.StartsWith("Changes:", StringComparison.Ordinal))
+                text = InlineFieldRx().Replace(text, "\n");
+            if (text.Length == 0) continue;
+            blocks.Add(new Block(new Span(i, end), ParseItem(marker.Groups["kind"].Value.ToLowerInvariant(), text)));
+            i = end - 1;
+        }
+        return blocks;
+
+        static bool Stops(string line) =>
+            BreakRx().IsMatch(line) || SectionHeadingRx().IsMatch(line) || MarkerLineRx().IsMatch(line) || line.StartsWith('|');
+
+        static bool IsField(string line) => FieldLineRx().IsMatch(line) || LegacyWhyRx().IsMatch(line);
+    }
+
+    /// <summary>The text without Options lines of question sections and blocks. A write-up line "Options:" elsewhere stays.</summary>
     public static string RemoveOptions(string text)
     {
-        text = Lf(text);
-        var body = SectionRx().Match(text).Groups[1];
-        return body.Success ? text[..body.Index] + OptionsLineRx().Replace(body.Value, "") + text[(body.Index + body.Length)..] : text;
+        var lines = Lf(text).Split('\n');
+        var spans = Sections(lines).Concat(Blocks(lines).Select(b => b.Span)).ToList();
+        return string.Join("\n", lines.Where((line, i) =>
+            !(spans.Any(s => s.Has(i)) && FieldLineRx().Match(line) is { Success: true } f && f.Groups["name"].Value == "Options")));
+    }
+
+    /// <summary>
+    /// Writes each marked question as its question and reason: no marker, field names, Lines or line labels.
+    /// Field lines that are left in a question section go too. All other text stays.
+    /// </summary>
+    public static string MakeQuestionsReadable(string output)
+    {
+        var lines = Lf(output).Split('\n');
+        var sections = Sections(lines);
+        var blocks = Blocks(lines).ToDictionary(b => b.Span.Start);
+        var result = new List<string>();
+        var number = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (BreakRx().IsMatch(lines[i]) || SectionHeadingRx().IsMatch(lines[i])) number = 0;
+            if (blocks.TryGetValue(i, out var block))
+            {
+                var question = Readable(block.Item.Question);
+                var why = Readable(block.Item.Why ?? "");
+                result.Add($"{++number}. {(question.Length > 0 ? question : why)}");
+                if (question.Length > 0 && why.Length > 0) result.Add($"   {why}");
+                i = block.Span.End - 1;
+                continue;
+            }
+            var field = FieldLineRx().Match(lines[i]);
+            if (!field.Success || !sections.Any(s => s.Has(i))) result.Add(lines[i]);
+            else if (field.Groups["name"].Value is "Question" or "Why") result.Add(Readable(lines[i][field.Length..]));
+        }
+        return string.Join("\n", result);
+    }
+
+    private static string Readable(string text)
+    {
+        var kept = text.Split('\n')
+            .Select(l => FieldLineRx().Match(l) is { Success: true } f
+                ? f.Groups["name"].Value is "Question" or "Why" ? l[f.Length..] : ""
+                : l);
+        text = DashLabelRx().Replace(QuotedLabelRx().Replace(ParenLabelRx().Replace(string.Join(" ", kept).Trim(), ""), ""), "");
+        text = EmptyBracketRx().Replace(BareLabelRx().Replace(text, ""), "");
+        return ExtraSpaceRx().Replace(text, "").Trim();
     }
 
     private static IReadOnlyList<string> ParseOptions(string? value) =>
@@ -75,14 +205,8 @@ public static partial class OutputText
     public static IReadOnlyList<string> ExtractQuestions(string output) =>
         ExtractQuestionItems(output).Select(q => q.Raw).ToList();
 
-    public static IReadOnlyList<QuestionItem> ExtractQuestionItems(string output)
-    {
-        var match = SectionRx().Match(Lf(output));
-        if (!match.Success) return [];
-        var section = match.Groups[1].Value.Trim();
-        if (section.Length == 0 || section.Contains("no clarification", StringComparison.OrdinalIgnoreCase)) return [];
-        return ItemRx().Matches(section).Select(m => ParseItem(m.Groups["kind"].Value.ToLowerInvariant(), m.Groups["text"].Value.Trim())).ToList();
-    }
+    public static IReadOnlyList<QuestionItem> ExtractQuestionItems(string output) =>
+        Blocks(Lf(output).Split('\n')).Select(b => b.Item).ToList();
 
     private static QuestionItem ParseItem(string kind, string rawWithOptions)
     {
@@ -151,20 +275,24 @@ public static partial class OutputText
     public static string RemoveQualitySection(string summary) =>
         QualityRx().Replace(Lf(summary), "").TrimEnd();
 
-    public static string RemoveQuestionsSection(string output) =>
-        RemoveSectionRx().Replace(Lf(output), "").TrimEnd();
+    public static string RemoveQuestionsSection(string output)
+    {
+        var lines = Lf(output).Split('\n');
+        var sections = Sections(lines);
+        return string.Join("\n", lines.Where((_, i) => !sections.Any(s => s.Has(i)))).TrimEnd();
+    }
 
-    /// <summary>Removes the question items that <paramref name="drop"/> accepts. The section goes when no item is left.</summary>
+    /// <summary>Removes the question items that <paramref name="drop"/> accepts. A section goes when it loses its last item.</summary>
     public static string RemoveQuestions(string output, Func<QuestionItem, bool> drop)
     {
-        var text = Lf(output);
-        var match = SectionRx().Match(text);
-        if (!match.Success) return output;
-        var body = match.Groups[1];
-        var items = ItemRx().Matches(body.Value.Trim()).Select(m => (m.Value, drop(ParseItem(m.Groups["kind"].Value.ToLowerInvariant(), m.Groups["text"].Value.Trim())))).ToList();
-        if (!items.Any(i => i.Item2)) return output;
-        if (items.All(i => i.Item2)) return RemoveQuestionsSection(text);
-        return text[..body.Index] + "\n" + string.Concat(items.Where(i => !i.Item2).Select(i => i.Value)) + text[(body.Index + body.Length)..];
+        var lines = Lf(output).Split('\n');
+        var blocks = Blocks(lines);
+        var dropped = blocks.Where(b => drop(b.Item)).ToList();
+        if (dropped.Count == 0) return output;
+        var spans = dropped.Select(b => b.Span).ToList();
+        spans.AddRange(Sections(lines).Where(s =>
+            dropped.Any(b => s.Has(b.Span.Start)) && blocks.Except(dropped).All(b => !s.Has(b.Span.Start))));
+        return string.Join("\n", lines.Where((_, i) => !spans.Any(s => s.Has(i)))).TrimEnd();
     }
 
     public static IReadOnlyList<ContextLine> QuestionContext(string question, string transcript, int radius = 1)
