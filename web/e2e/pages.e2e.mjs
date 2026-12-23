@@ -1577,13 +1577,13 @@ for (const [name, failing, toast, typed] of [
 }
 
 // Two finished rows and a fake join endpoint that answers with status and body. posts holds every request body.
-const joinPage = async (status, body, betaState = 'Done') => {
+const joinPage = async (status, body, { betaState = 'Done', extra = [], gate } = {}) => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
   const at = '2026-12-01T10:05:00Z';
   const posts = [];
-  const rows = [{ id: 'a', title: 'Alpha', state: 'Done', uploadedAt: at }, { id: 'b', title: 'Beta', state: betaState, uploadedAt: at }];
-  await page.route('**/api/recordings', (route) => route.fulfill({ json: status === 201 && posts.length ? [{ id: 'j', title: 'Alpha joined', state: 'Queued', uploadedAt: at }] : rows }));
-  await page.route('**/api/recordings/join', (route) => { posts.push(route.request().postDataJSON()); return route.fulfill({ status, json: body }); });
+  const rows = [{ id: 'a', title: 'Alpha', state: 'Done', uploadedAt: at }, { id: 'b', title: 'Beta', state: betaState, uploadedAt: at }, ...extra.map((r) => ({ state: 'Done', uploadedAt: at, ...r }))];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: status === 201 && posts.length ? [{ id: 'j', title: 'Alpha joined', state: 'Queued', uploadedAt: at }, ...rows.slice(2)] : rows }));
+  await page.route('**/api/recordings/join', async (route) => { posts.push(route.request().postDataJSON()); await gate; return route.fulfill({ status, json: body }); });
   await page.goto(`${base}/`);
   return { context, page, posts };
 };
@@ -1601,6 +1601,33 @@ test('Join with 2 selected posts both ids, ends the selection, reloads and offer
   assert.equal(await page.locator('#status').getByRole('link', { name: 'Open' }).getAttribute('href'), '/recording.html?id=j');
   await sleep(500); // the toast fades in
   await shot(page, 'join-2-toast');
+  await page.locator('#status').getByRole('link', { name: 'Open' }).click();
+  await page.locator('#paneTitle').getByText('Alpha joined').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/', 'the pane opens it, the page stays');
+  await context.close();
+});
+
+test('a row picked while Join runs stays selected', async () => {
+  let answer;
+  const gate = new Promise((resolve) => { answer = resolve; });
+  const { context, page, posts } = await joinPage(201, { id: 'j' }, { extra: [{ id: 'c', title: 'Gamma' }], gate });
+  await pickRows(page, 'Alpha', 'Beta');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await pickRows(page, 'Gamma');
+  answer();
+  await page.locator('#status').getByText('Joined 2 recordings.').waitFor();
+  await page.getByRole('link', { name: 'Alpha joined' }).waitFor();
+  assert.deepEqual(posts, [{ ids: ['a', 'b'] }]);
+  assert.equal(await page.locator('#bulkCount').innerText(), '1 selected');
+  await context.close();
+});
+
+test('Join refused from the keyboard keeps the focus on the button', async () => {
+  const { context, page } = await joinPage(400, { reason: 'too-long' });
+  await pickRows(page, 'Alpha', 'Beta');
+  await page.getByRole('button', { name: 'Join', exact: true }).press('Enter');
+  await page.locator('#status').getByText('Together they are longer than 5 hours.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'bulkJoin');
   await context.close();
 });
 
@@ -1619,7 +1646,7 @@ for (const [reason, text, betaState] of [
   ['too-long', 'Together they are longer than 5 hours.'],
 ]) {
   test(`Join refused with ${reason} says why and keeps the selection`, async () => {
-    const { context, page } = await joinPage(400, { reason }, betaState);
+    const { context, page } = await joinPage(400, { reason }, { betaState });
     await pickRows(page, 'Alpha', 'Beta');
     await page.getByRole('button', { name: 'Join', exact: true }).click();
     await page.locator('#status').getByText(text).waitFor();
