@@ -100,6 +100,18 @@ public class FinalizeStepTests
         Assert.DoesNotContain("Transcript Quality Review", Output(store));
     }
 
+    [Theory]
+    [InlineData("### Verduidelijkingsvragen\n\n")]
+    [InlineData("**Verduidelijkingsvragen**\n\n")]
+    [InlineData("")]
+    public async Task Quality_removal_keeps_an_open_question_without_a_known_heading(string heading)
+    {
+        var (step, ctx, store, _) = Setup($"# Summary\n\n## Transcript Quality Review\n\nHeard: x\nLines: L0001\n\n{heading}[TERM]\nQuestion: Who?\nLines: L0002\n", items: 0);
+        await step.Run(ctx);
+        Assert.Contains("1. Who?", Output(store));
+        Assert.DoesNotContain("Heard", Output(store));
+    }
+
     [Fact]
     public async Task Unmarked_question_section_is_removed()
     {

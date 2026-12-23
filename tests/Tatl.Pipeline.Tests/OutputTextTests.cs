@@ -326,6 +326,8 @@ public sealed class OutputTextTests
     [InlineData("- **[TERM]**\n")]
     [InlineData("1. **[TERM]**\n\n")]
     [InlineData("**1. [TERM]**\n")]
+    [InlineData("### [TERM]\n")]
+    [InlineData("### 1. [TERM]\n\n")]
     public void Every_marker_form_gives_one_question(string marker)
     {
         var item = Assert.Single(OutputText.ExtractQuestionItems($"## Clarification Questions\n\n{marker}Question: Is it A or B?\nWhy: Both.\nLines: L0001\n"));
@@ -377,5 +379,43 @@ public sealed class OutputTextTests
         var draft = $"## Transcript Quality Review\n\nHeard: a\nLines: L0001\n\n{heading}\n\n[TERM]\nQuestion: Who?\nLines: L0002\n";
         Assert.Equal([1], Assert.Single(OutputText.ExtractDoubts(draft)).Lines);
         Assert.Contains("Who?", OutputText.RemoveQualitySection(draft));
+    }
+
+    [Theory]
+    [InlineData("[MATERIAL]\nChanges:\n- owner\n- deadline\nQuestion: Who owns X?\nWhy: Two.\nLines: L0001\n")]
+    [InlineData("[MATERIAL]\nQuestion: Who owns X?\n- Anna\n- Bram\n\nWhy: Two.\nLines: L0001\n")]
+    public void A_list_inside_a_block_keeps_the_later_fields(string block)
+    {
+        var item = Assert.Single(OutputText.ExtractQuestionItems(block));
+        Assert.StartsWith("Who owns X?", item.Question);
+        Assert.Equal("Two.", item.Why);
+        Assert.Equal([1], item.Lines);
+        Assert.DoesNotContain("Lines", OutputText.MakeQuestionsReadable(block));
+    }
+
+    [Theory]
+    [InlineData("- [TERM] Is it A or B? Why: Both. Lines: L0001")]
+    [InlineData("- **[TERM]** **Question:** Is it A or B? **Why:** Both. **Lines:** L0001")]
+    public void Inline_fields_are_split_from_free_and_bold_text(string block)
+    {
+        var item = Assert.Single(OutputText.ExtractQuestionItems(block));
+        Assert.Equal(("Is it A or B?", "Both."), (item.Question, item.Why));
+        Assert.Equal([1], item.Lines);
+        Assert.Equal("1. Is it A or B?\n   Both.", OutputText.MakeQuestionsReadable(block));
+    }
+
+    [Fact]
+    public void A_subheading_stays_inside_the_question_section()
+    {
+        const string draft = "## Clarification Questions\n\n### Material\n\n### [MATERIAL]\nQuestion: Who?\nLines: L0001\n\n## Next\n";
+        Assert.Equal("## Next", OutputText.RemoveQuestionsSection(draft).Trim());
+        Assert.Equal("## Next", OutputText.RemoveQuestions(draft, _ => true).Trim());
+    }
+
+    [Fact]
+    public void Cleanup_keeps_punctuation_that_starts_a_word_and_empty_calls()
+    {
+        Assert.Equal("1. Is it Java or .NET, or Save()?",
+            OutputText.MakeQuestionsReadable("[TERM] Is it Java or .NET, or Save() (L0001)?"));
     }
 }
