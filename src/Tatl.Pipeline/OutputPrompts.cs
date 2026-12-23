@@ -1,6 +1,6 @@
 namespace Tatl.Pipeline;
 
-/// <summary>The CLI summary prompts, word for word (summarizer.py).</summary>
+/// <summary>The CLI summary prompts (summarizer.py), with the rules that Tatl added.</summary>
 public static class OutputPrompts
 {
     public static string Base { get; } = Read("output-base.md");
@@ -79,6 +79,14 @@ wording), Likely (probable meaning or "unclear") and Lines (1 to 3 transcript li
 the transcript; remove the inference instead. Keep every clarification question that meets the material rule, and remove the rest.
 Prefix every retained question with the literal marker [MATERIAL]. Questions without material
 impact must not receive this marker and must be removed.
+Every action, decision or deadline that the draft marks as unclear or as needing confirmation (for
+example "⚠️ Owner unclear — needs confirmation", in any wording or language) is material. It must have
+one [MATERIAL] question, with Changes: owner, deadline or decision. Keep that question, and add it when
+it is missing. When the transcript suggests a person or a group, the question names it, for example
+"Do Sroor and the testers own this action?", with the yes and no words as Options. Say which action, so
+that the question stands alone. With more than one candidate, the Options are their names. Several items
+with the same doubt can share one question. Do not add a question about a point in the owner-confirmed
+answers, also not when the answer there is "unknown".
 Do not guess the canonical spelling of a proper noun or merge similarly named people. If a
 company, product, project, or person name used in the durable summary may be mistranscribed, add
 a [TERM] clarification question. If it remains unclear whether two names refer to one person or

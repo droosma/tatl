@@ -19,14 +19,19 @@ public sealed class FinalizeStep(IClaudeConnectionStore connections, ClaudeCall 
     public const string OutputArtifact = "output.md";
     public const string LegacyOutputArtifact = "summary.md";
     public const string AnswersArtifact = "answers.json";
-    public const int PromptVersion = 1;
+    public const int PromptVersion = 2;
     public const string IntegrateRequest = "Integrate the answers on stdin into the summary. Follow the system prompt.";
 
-    /// <summary>The system text of integrate_answers (summarizer.py), word for word.</summary>
+    /// <summary>The system text of integrate_answers (summarizer.py), plus the warning rule of #558.</summary>
     public const string IntegratePrompt =
         "You are a meeting summary editor. You will receive a meeting summary that contains " +
         "a 'Clarification Questions' section, along with answers to some or all questions. " +
-        "Integrate each supplied answer into the relevant sections of the summary. Remove only " +
+        "Integrate each supplied answer into the relevant sections of the summary. An answer also " +
+        "replaces the matching warning in the text (for example 'Owner unclear — needs confirmation', " +
+        "in any language) at every item that the question covers: write the owner, deadline or decision " +
+        "there and leave no warning. When an answer does not settle the point (for example only 'No' to " +
+        "a suggested owner), keep the warning without the rejected suggestion. An open question keeps " +
+        "its warning. Remove only " +
         "the questions that received an answer. Preserve unanswered questions in the Clarification " +
         "Questions section; remove the section only when no unanswered questions remain. Return the " +
         "complete updated summary in the same Markdown format. Preserve the language of the current " +

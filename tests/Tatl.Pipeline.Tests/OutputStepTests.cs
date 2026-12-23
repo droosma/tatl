@@ -295,6 +295,23 @@ public class OutputStepTests
     }
 
     [Fact]
+    public void Base_and_audit_prompts_require_a_question_for_each_unclear_item()
+    {
+        foreach (var prompt in new[] { OutputPrompts.Base, OutputPrompts.Audit })
+        {
+            var text = prompt.ReplaceLineEndings(" ");
+            Assert.Contains("marks as unclear or as needing confirmation", text);
+            Assert.Contains("[MATERIAL]", text);
+            Assert.Contains("owner, deadline or decision", text);
+            Assert.Contains("\"Do Sroor and the testers own this action?\"", text);
+            Assert.Contains("yes and no words as", text);
+            Assert.Contains("are their names", text.Replace("`", ""));
+            Assert.Contains("can share one question", text);
+        }
+        Assert.Contains("add it when it is missing", OutputPrompts.Audit.ReplaceLineEndings(" "));
+    }
+
+    [Fact]
     public void Question_template_has_one_block_per_marker()
     {
         var template = OutputPrompts.Base[OutputPrompts.Base.LastIndexOf("## Clarification Questions", StringComparison.Ordinal)..];
@@ -303,11 +320,11 @@ public class OutputStepTests
     }
 
     [Fact]
-    public void Fingerprint_ignores_the_prompt_text_so_finished_recordings_stay_current()
+    public void Fingerprint_covers_the_prompt_version_and_not_the_prompt_text()
     {
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var before = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|{OutputStep.TypeHash([])}|2|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
+            $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|{OutputStep.TypeHash([])}|3|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
         Assert.Equal(before, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
     }
 
@@ -317,7 +334,7 @@ public class OutputStepTests
         var bytes = Encoding.UTF8.GetBytes("a\n");
         var old = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{CorrectStep.CorrectedArtifact}|{Convert.ToHexString(SHA256.HashData(bytes))}|m|1|{OutputText.ExtractionChunkChars}|{OutputText.ChunkOverlapLines}")));
-        Assert.Equal(2, OutputStep.PromptVersion);
+        Assert.Equal(3, OutputStep.PromptVersion);
         Assert.NotEqual(old, OutputStep.ComputeFingerprint(CorrectStep.CorrectedArtifact, bytes, "m", ""));
     }
 

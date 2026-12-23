@@ -138,6 +138,14 @@ public class FinalizeStepTests
     }
 
     [Fact]
+    public void Integrate_prompt_replaces_the_warning_of_an_answered_question_only()
+    {
+        Assert.Contains("An answer also replaces the matching warning in the text", FinalizeStep.IntegratePrompt);
+        Assert.Contains("An open question keeps its warning.", FinalizeStep.IntegratePrompt);
+        Assert.Equal(2, FinalizeStep.PromptVersion);
+    }
+
+    [Fact]
     public async Task Options_never_reach_the_model_or_the_output()
     {
         var draft = "# Summary\n\n## Clarification Questions\n\n[MATERIAL]\nChanges: owner\nQuestion: Who owns X?\nWhy: Two.\nLines: L0010\nOptions: Anna | Bram\n";
