@@ -41,6 +41,8 @@ test('Start moves on from the open recording, also after a reload, and shows the
   await page.locator('#startWalk').click();
   await title(page, 'Alpha call');
   await page.locator('#form').waitFor();
+  // The pane title and the empty form show before the record is loaded: the first fill would overwrite what is typed.
+  await page.waitForFunction(() => document.getElementById('title').value === 'Alpha call');
 
   await page.locator('#title').fill('Typed, not saved');
   const asked = [];
