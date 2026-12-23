@@ -287,6 +287,8 @@ How Tatl reads the vault is open:
 
 **Decided (owner, 2026-12-17, #457).** `web/settings.html` is one page of cards, in two columns (one on a phone), one module per card (`settings-page.js`): the Speech connection, the Claude connection, the model per step, people, tags and "What I write" (the output types). `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
 
+**Decided (owner, 2026-12-22, #540).** A connection test runs on a press and after a change, never on a schedule. The host stores the request (`POST /api/settings/speech/test` and `.../claude/test`; the client asks for it), the worker runs it with the saved connection, and the settings GET calls show the result in `test`. Saving or deleting a connection removes its result. Only a reason code is stored, never a key, a token or a service reply.
+
 ## Identity, tenancy and Azure access
 
 ### Login
@@ -376,7 +378,7 @@ Setup:
 
 Signals (labels in brackets; every label has a fixed set of values):
 - Pipeline: `tatl.step.duration` (s) [step, outcome, reason]; `tatl.job.lease_expired` ({lease}); `tatl.job.attempts` ({attempt}); `tatl.queue.pending` ({job}); `tatl.queue.oldest_pending_age` (s); `tatl.recordings.stuck` ({recording}); `tatl.artifacts.bytes` (By).
-- Claude: `tatl.claude.duration` (s) [step, model, result]; `tatl.claude.tokens` ({token}) [type]; `tatl.claude.cost_usd` (USD) [step, model].
+- Claude: `tatl.claude.duration` (s) [step, model, result] (a connection test has the step `connection-test`); `tatl.claude.tokens` ({token}) [type]; `tatl.claude.cost_usd` (USD) [step, model].
 - Speech: `tatl.speech.duration` (s) [result]; `tatl.speech.audio_seconds` (s); `tatl.speech.errors` ({error}) [reason].
 - Usage: `tatl.recordings.created` ({recording}) [source]; `tatl.recordings.done` ({recording}) [output_type]; `tatl.recordings.deleted` ({recording}); `tatl.recordings.retried` ({recording}); `tatl.audio.seconds` (s); `tatl.details.auto_confirmed` ({recording}); `tatl.questions.asked` ({question}) [kind]; `tatl.questions.answered` ({question}) [result]; `tatl.questions.skip_all` ({recording}); `tatl.speakers.labels` ({speaker}) [result]; `tatl.speakers.ask_again` ({speaker}); `tatl.state.duration` (s) [state]; `tatl.recording.time_to_done` (s).
 - Health: `tatl.health.db` (1); `tatl.health.worker` (1); `tatl.health.worker.heartbeat_age` (s).

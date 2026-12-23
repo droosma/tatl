@@ -82,6 +82,8 @@ Each user opens Settings after sign-in. It is one page of cards. Two cards hold 
 
 Tatl runs a user's jobs only with that user's own token.
 
+The API can test a saved connection: `POST /api/settings/speech/test` and `POST /api/settings/claude/test` give 202, or 409 when nothing is saved. The worker sends 2 seconds of silence to Speech, or a one-word question to Claude. The GET calls show the result in `test`: `pending`, `running`, `passed` or `failed` with a reason code. Saving or deleting the connection removes the result. Tatl runs no scheduled tests.
+
 ### Data Protection certificate
 
 The Data Protection key ring (cookie keys and Speech key encryption) is encrypted with a PFX certificate.

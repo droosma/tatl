@@ -31,6 +31,9 @@ public class WorkerWiringTests : IDisposable
         Assert.Single(host.Services.GetServices<IHostedService>().OfType<Tatl.Worker.Worker>());
         using var scope = host.Services.CreateScope();
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<PipelineRunner>());
+        Assert.Single(host.Services.GetServices<IHostedService>().OfType<ConnectionTestWorker>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Tatl.Core.IConnectionTests>());
+        Assert.Equal(Enum.GetValues<Tatl.Core.ConnectionService>(), scope.ServiceProvider.GetServices<Tatl.Pipeline.IConnectionTester>().Select(t => t.Service));
         Assert.Equal(["convert", "transcribe", "correct", "speakers", "output", "finalize"], scope.ServiceProvider.GetServices<IPipelineStep>().Select(s => s.Name));
     }
 }

@@ -11,7 +11,6 @@ namespace Tatl.Pipeline;
 public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscriptionClient
 {
     public const string ApiVersion = "2024-11-15";
-    public const int Attempts = 3;
 
     public TimeSpan[] Backoff { get; init; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)];
 
@@ -30,6 +29,9 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
 
     private async Task<string> Send(FastTranscriptionRequest request, CancellationToken ct)
     {
+        // The limit covers all attempts. Its cancellation is a timeout, not a stop of the caller.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (request.Timeout is { } timeout) limit.CancelAfter(timeout);
         var url = $"{request.Endpoint.AbsoluteUri.TrimEnd('/')}/speechtotext/transcriptions:transcribe?api-version={ApiVersion}";
         var definition = JsonSerializer.Serialize(new
         {
@@ -48,18 +50,18 @@ public sealed class AzureFastTranscriptionClient(HttpClient http) : IFastTranscr
             var def = new StringContent(definition, System.Text.Encoding.UTF8, "application/json");
             message.Content = new MultipartFormDataContent { { audio, "audio", "audio.wav" }, { def, "definition" } };
 
-            using var response = await http.SendAsync(message, ct);
-            if (response.StatusCode == HttpStatusCode.OK) return await response.Content.ReadAsStringAsync(ct);
+            using var response = await http.SendAsync(message, limit.Token);
+            if (response.StatusCode == HttpStatusCode.OK) return await response.Content.ReadAsStringAsync(limit.Token);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new PipelineFailure(FailureCode.SpeechAuth, $"Speech returned HTTP {(int)response.StatusCode}.");
 
             var retryable = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
-            if (!retryable || attempt == Attempts)
+            if (!retryable || attempt >= request.MaxAttempts)
             {
-                var detail = (await response.Content.ReadAsStringAsync(ct)).Trim();
+                var detail = (await response.Content.ReadAsStringAsync(limit.Token)).Trim();
                 throw new PipelineFailure(FailureCode.SpeechUnavailable, $"Transcription failed: HTTP {(int)response.StatusCode} {detail[..Math.Min(detail.Length, 500)]}");
             }
 
-            await Task.Delay(Backoff[Math.Min(attempt - 1, Backoff.Length - 1)], ct);
+            await Task.Delay(Backoff[Math.Min(attempt - 1, Backoff.Length - 1)], limit.Token);
         }
     }
 }

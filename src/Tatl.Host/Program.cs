@@ -20,6 +20,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
     builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
     builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
+    builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -89,10 +90,21 @@ api.MapTatlClientTelemetry();
 
 // Per-user Azure Speech connection. The key is write-only: GET returns the last 4 characters.
 var speech = api.MapGroup("/settings/speech");
-speech.MapGet("", async (HttpContext context, [FromServices] ISpeechConnectionStore store, CancellationToken ct) =>
+speech.MapGet("", async (HttpContext context, [FromServices] ISpeechConnectionStore store, [FromServices] IConnectionTests tests, CancellationToken ct) =>
     await store.Get(TenantId.Of(context.Caller()), ct) is { } c
-        ? Results.Json(new { endpoint = c.Endpoint, keyLast4 = c.KeyLast4, updatedAt = c.UpdatedAt })
+        ? Results.Json(new { endpoint = c.Endpoint, keyLast4 = c.KeyLast4, updatedAt = c.UpdatedAt, test = TatlSettings.TestView(await tests.Get(c.Tenant, ConnectionService.Speech, ct)) })
         : Results.NotFound());
+speech.MapPost("/test", async (HttpContext context, [FromServices] ISpeechConnectionStore store, [FromServices] IConnectionTests tests, CancellationToken ct) =>
+{
+    var tenant = TenantId.Of(context.Caller());
+    if (await store.Get(tenant, ct) is null)
+    {
+        return Results.Conflict();
+    }
+
+    await tests.Request(tenant, ConnectionService.Speech, ct);
+    return Results.Accepted();
+});
 speech.MapPut("", async (SpeechPut body, HttpContext context, [FromServices] ISpeechConnectionStore store, CancellationToken ct) =>
 {
     if (!SpeechSettings.TryParseEndpoint(body.Endpoint, out var endpoint) || !SpeechSettings.IsValidKey(body.Key))
@@ -111,10 +123,21 @@ speech.MapDelete("", async (HttpContext context, [FromServices] ISpeechConnectio
 
 // Per-user Claude token. The models are per step (step settings). The token is write-only: GET returns the last 4 characters.
 var claude = api.MapGroup("/settings/claude");
-claude.MapGet("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, CancellationToken ct) =>
+claude.MapGet("", async (HttpContext context, [FromServices] IClaudeConnectionStore store, [FromServices] IConnectionTests tests, CancellationToken ct) =>
     await store.Get(TenantId.Of(context.Caller()), ct) is { } c
-        ? Results.Json(new { tokenLast4 = c.TokenLast4, savedAt = c.SavedAt, expiresAbout = c.ExpiresAbout })
+        ? Results.Json(new { tokenLast4 = c.TokenLast4, savedAt = c.SavedAt, expiresAbout = c.ExpiresAbout, test = TatlSettings.TestView(await tests.Get(c.Tenant, ConnectionService.Claude, ct)) })
         : Results.NotFound());
+claude.MapPost("/test", async (HttpContext context, [FromServices] IClaudeConnectionStore store, [FromServices] IConnectionTests tests, CancellationToken ct) =>
+{
+    var tenant = TenantId.Of(context.Caller());
+    if (await store.Get(tenant, ct) is null)
+    {
+        return Results.Conflict();
+    }
+
+    await tests.Request(tenant, ConnectionService.Claude, ct);
+    return Results.Accepted();
+});
 claude.MapPut("", async (ClaudePut body, HttpContext context, [FromServices] IClaudeConnectionStore store,
     [FromServices] IRecordingRepository recordings, CancellationToken ct) =>
 {

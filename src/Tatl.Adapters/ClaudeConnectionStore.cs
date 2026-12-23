@@ -32,13 +32,17 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
             db.ClaudeConnections.Add(row = new ClaudeConnectionRow { Provider = tenant.Provider, UserId = tenant.UserId });
         }
 
-        if (plainToken is not null)
+        if (plainToken is null)
         {
-            (row.ProtectedToken, row.TokenLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainToken);
-            row.SavedAt = DateTimeOffset.UtcNow;
+            return; // the stored values do not change, so the test result stays
         }
 
+        (row.ProtectedToken, row.TokenLast4) = TenantProtector.Protect(provider, Purpose, tenant, plainToken);
+        row.SavedAt = DateTimeOffset.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
+        await db.DeleteConnectionTest(tenant, ConnectionService.Claude, ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<ClaudeConnection?> Get(TenantId tenant, CancellationToken ct) =>
@@ -56,6 +60,11 @@ public sealed class ClaudeConnectionStore(TatlDbContext db, IDataProtectionProvi
         return TenantProtector.TryUnprotect(provider, Purpose, tenant, p, logger, "Claude token");
     }
 
-    public async Task Delete(TenantId tenant, CancellationToken ct) =>
+    public async Task Delete(TenantId tenant, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.ClaudeConnections.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).ExecuteDeleteAsync(ct);
+        await db.DeleteConnectionTest(tenant, ConnectionService.Claude, ct);
+        await transaction.CommitAsync(ct);
+    }
 }

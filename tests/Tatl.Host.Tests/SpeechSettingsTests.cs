@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Tatl.Core;
+using Tatl.TestSupport;
 
 namespace Tatl.Host.Tests;
 
@@ -15,13 +16,14 @@ public class SpeechSettingsTests
     private const string Key = "0123456789abcdefABCD";
     private const string Endpoint = "https://mine.cognitiveservices.azure.com/";
 
-    private sealed class MemoryStore : ISpeechConnectionStore
+    internal sealed class MemoryStore(InMemoryConnectionTests tests) : ISpeechConnectionStore
     {
         private readonly ConcurrentDictionary<TenantId, (Uri Endpoint, string Key, DateTimeOffset At)> rows = new();
 
         public Task Save(TenantId tenant, Uri endpoint, string plainKey, CancellationToken ct)
         {
             rows[tenant] = (endpoint, plainKey, DateTimeOffset.UtcNow);
+            tests.Remove(tenant, ConnectionService.Speech);
             return Task.CompletedTask;
         }
 
@@ -34,6 +36,7 @@ public class SpeechSettingsTests
         public Task Delete(TenantId tenant, CancellationToken ct)
         {
             rows.TryRemove(tenant, out _);
+            tests.Remove(tenant, ConnectionService.Speech);
             return Task.CompletedTask;
         }
     }
@@ -52,13 +55,14 @@ public class SpeechSettingsTests
     private static (WebApplicationFactory<Program> Host, CaptureLogs Logs) Host()
     {
         var logs = new CaptureLogs();
-        var store = new MemoryStore();
+        var tests = new InMemoryConnectionTests();
+        var store = new MemoryStore(tests);
         var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
             .UseSetting("Auth:AllowedUsers", "github:1, github:2")
             .UseSetting("Auth:FakeLogin:Enabled", "true")
             .ConfigureLogging(l => l.AddProvider(logs))
-            .ConfigureServices(s => s.AddSingleton<ISpeechConnectionStore>(store)));
+            .ConfigureServices(s => s.AddSingleton<ISpeechConnectionStore>(store).AddSingleton<IConnectionTests>(tests)));
         return (host, logs);
     }
 

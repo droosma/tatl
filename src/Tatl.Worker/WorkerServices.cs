@@ -50,6 +50,10 @@ public static class WorkerServices
         builder.Services.AddHostedService<Worker>();
         builder.Services.AddScoped<ISideRequestHandler, ClipHandler>();
         builder.Services.AddHostedService<SideRequestWorker>();
+        builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();
+        builder.Services.AddScoped<IConnectionTester, SpeechConnectionTester>();
+        builder.Services.AddScoped<IConnectionTester, ClaudeConnectionTester>();
+        builder.Services.AddHostedService<ConnectionTestWorker>();
         return builder;
     }
 }
