@@ -28,7 +28,7 @@ async function open(o = {}) {
     state.answers.push([id, route.request().postDataJSON()]);
     const status = o.answerStatus?.(state.answers.length) ?? 204;
     if (status === 204) state.people = state.people.filter((p) => p.id !== id);
-    return route.fulfill({ status });
+    return route.fulfill(status === 409 ? { status, json: { reason: o.answerReason } } : { status });
   });
   await page.goto(`${base}${o.path ?? '/'}`);
   await page.locator('details.profile .who strong').filter({ hasText: /./ }).waitFor({ state: 'attached' });
@@ -197,6 +197,25 @@ test('a failed answer says so and can be tried again', async () => {
   await rows(page).getByText('Nia New can use Tatl now.').waitFor();
   await context.close();
 });
+
+for (const [reason, text] of [
+  ['clearing', 'The data of this person is being cleared. Try again in a moment.'],
+  ['busy', 'Another change for this person is running. Try again in a moment.'],
+]) {
+  test(`an answer refused with ${reason} says why, the row stays and the buttons work again`, async () => {
+    const { context, page, state } = await open({ requests: 1, answerStatus: () => 409, answerReason: reason });
+    await summary(page).click();
+    await page.getByRole('button', { name: 'Add Nia New', exact: true }).click();
+    await row(page, 'Nia New').getByText(text).waitFor();
+    assert.equal(await rows(page).count(), 1);
+    assert.equal(await row(page, 'Nia New').locator('button').count(), 2);
+    assert.equal(await row(page, 'Nia New').locator('button[aria-disabled]').count(), 0);
+    await page.getByRole('button', { name: 'Add Nia New', exact: true }).click();
+    await row(page, 'Nia New').getByText(text).waitFor();
+    assert.equal(state.answers.length, 2);
+    await context.close();
+  });
+}
 
 test('the keyboard alone opens the menu, answers and closes it', async () => {
   const { context, page, state } = await open({ requests: 2 });

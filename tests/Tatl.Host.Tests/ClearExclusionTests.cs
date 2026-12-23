@@ -104,6 +104,22 @@ public sealed class ClearExclusionTests(Xunit.Abstractions.ITestOutputHelper out
     }
 
     [Fact]
+    public async Task While_another_request_gives_access_the_answer_is_busy()
+    {
+        var admin = await Admin();
+        var actions = host!.Services.GetRequiredService<PersonActions>();
+        using var other = actions.TryEnter("github", "42", PersonAction.GiveAccess, out _);
+        var busy = (HttpStatusCode.Conflict, (string?)"busy");
+        var before = users.Rows.ToList();
+
+        Assert.Equal(busy, await LetIn(admin));
+        Assert.Equal(busy, await Send(admin, HttpMethod.Post, "/api/users", new { login = "grace" }));
+        Assert.Equal(busy, await Clear(admin));
+        Assert.Equal(busy, await Send(admin, HttpMethod.Post, "/api/access-requests/github/42", new { add = true }));
+        Assert.Equal(before, users.Rows);
+    }
+
+    [Fact]
     public async Task A_clear_that_fails_does_not_keep_the_person_locked()
     {
         var admin = await Admin();

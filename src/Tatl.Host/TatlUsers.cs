@@ -121,10 +121,10 @@ public static class TatlUsers
                 return Reason("not-found", StatusCodes.Status404NotFound);
             }
 
-            using var entered = actions.TryEnter(TatlAuth.GitHubProvider, found.Id);
+            using var entered = actions.TryEnter(TatlAuth.GitHubProvider, found.Id, PersonAction.GiveAccess, out var refused);
             if (entered is null)
             {
-                return PersonActions.Refused();
+                return refused!;
             }
 
             var existed = await store.Get(TatlAuth.GitHubProvider, found.Id, ct) is not null;
@@ -150,10 +150,11 @@ public static class TatlUsers
             var ct = context.RequestAborted;
             var caller = context.Caller();
             // Only the status active gives access.
-            using var entered = status == UserStatus.Active ? actions.TryEnter(provider, userId) : null;
-            if (status == UserStatus.Active && entered is null)
+            IResult? refused = null;
+            using var entered = status == UserStatus.Active ? actions.TryEnter(provider, userId, PersonAction.GiveAccess, out refused) : null;
+            if (refused is not null)
             {
-                return PersonActions.Refused();
+                return refused;
             }
 
             if (await store.Get(provider, userId, ct) is not { } person || !IsPerson(person))
@@ -183,10 +184,10 @@ public static class TatlUsers
             [FromServices] IUserStore store, [FromServices] UserDataCleaner cleaner, PersonActions actions, ILogger<UserDataCleaner> log) =>
         {
             // Held from before the status is read until the clear ends, so nobody gives this person access meanwhile.
-            using var entered = actions.TryEnter(provider, userId);
+            using var entered = actions.TryEnter(provider, userId, PersonAction.Clear, out var refused);
             if (entered is null)
             {
-                return PersonActions.Refused();
+                return refused!;
             }
 
             if (await store.Get(provider, userId, context.RequestAborted) is not { } person || !IsPerson(person))
