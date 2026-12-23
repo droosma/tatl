@@ -19,6 +19,7 @@ const REC = {
 const SOURCE = '# Weekly sync\n\nThe team is on track.\n\n- Owner unclear: the export\n';
 const OWN = 'My own words.';
 const REPLACE = 'Your own changes in the text will be replaced. Continue?';
+const LOSE = 'You typed something that is not saved. Leave it?';
 const SIZES = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 /** Answers every dialog with the present value of `say` and keeps what was asked. */
 const dialogs = (page, say = { yes: true }) => {
@@ -279,12 +280,14 @@ for (const size of SIZES) {
     await sleep(300);
     await page.evaluate(() => history.back());
     await sleep(300);
-    assert.deepEqual(d.asked, ['leave', 'leave']);
+    assert.deepEqual(d.asked, [LOSE, 'leave']); // the link asks itself: iOS does not reliably ask at beforeunload
     assert.match(page.url(), /recording\.html/);
     assert.match(await field(page).inputValue(), / more/);
     d.say.yes = true;
+    d.asked.length = 0;
     await page.getByRole('link', { name: 'Recordings' }).click();
     await page.waitForURL(`${base}/`);
+    assert.deepEqual(d.asked, [LOSE]); // one question only
     await context.close();
   });
 }
@@ -343,6 +346,43 @@ test('every action that writes the text again asks first with an own version', a
     d.say.yes = true;
     await button.click();
     await sleep(300);
+    assert.deepEqual(seen.posts, [`${path}?replaceEdits=true`], name);
+    await context.close();
+  }
+});
+
+test('Accept anyway asks first with an own version: it has no refusal of its own', async () => {
+  const { context, page } = await open(SIZES[0], { state: 'Failed', failureReason: 'speech-truncated', failureDetail: 0.4, outputEdited: true });
+  const posts = [];
+  await page.route('**/api/recordings/r1/accept-transcript', (route) => { posts.push(route.request().method()); return route.fulfill({ status: 202, body: '' }); });
+  const d = dialogs(page, { yes: false });
+  const accept = page.getByRole('button', { name: 'Accept anyway' });
+  await accept.click();
+  await sleep(300);
+  assert.deepEqual([d.asked, posts], [[REPLACE], []]);
+  d.say.yes = true;
+  await accept.click();
+  await sleep(300);
+  assert.deepEqual([d.asked, posts], [[REPLACE, REPLACE], ['POST']]);
+  await context.close();
+});
+
+test('a run asks first while the open field has unsaved text, and drops that text after a yes', async () => {
+  const actions = [['Write it again', 'retry'], ['Write output again', 'retry'], ['Change who is who', 'speakers/reopen']];
+  for (const [name, path] of actions) {
+    const { context, page, seen } = await open(SIZES[0], { outputOutdated: true }); // no own version yet
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    await field(page).fill('half typed');
+    const d = dialogs(page, { yes: false });
+    const button = page.getByRole('button', { name, exact: true });
+    await button.click();
+    await sleep(300);
+    assert.deepEqual([d.asked, seen.posts], [[REPLACE], []], name);
+    assert.equal(await field(page).inputValue(), 'half typed', name);
+    d.say.yes = true;
+    await button.click();
+    await field(page).waitFor({ state: 'hidden' });
     assert.deepEqual(seen.posts, [`${path}?replaceEdits=true`], name);
     await context.close();
   }
