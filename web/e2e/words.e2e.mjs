@@ -247,6 +247,33 @@ test('Change it on a correction leaves the possible error of the line open, also
   await context.close();
 });
 
+test('Change it on a line with a possible error answers the correction, and Undo then takes back the whole sentence', async () => {
+  const { context, page } = await open(DESKTOP, {}, { doubts: [['Thursday', 'Tuesday', 3]] });
+  await chip(page, 'corrected').click();
+  await item(page, 2).getByRole('button', { name: 'Change it' }).click();
+  await page.getByRole('textbox', { name: 'Line 3 text' }).fill(`${LINES[2].slice('Bram: '.length)} Really.`);
+  await page.keyboard.press('Enter');
+  await item(page, 2).getByText('Changed.').waitFor();
+  assert.equal(await label(page, 'corrected'), 'Corrected 1');
+  await chip(page, 'unsure').click();
+  await item(page, 1).getByRole('button', { name: 'Keep' }).click();
+  await item(page, 1).getByRole('button', { name: 'Undo all in this sentence' }).waitFor();
+  await context.close();
+});
+
+test('no field opens while a save runs, so no typed text is lost', async () => {
+  let release;
+  const { context, page } = await open(DESKTOP, {}, { hold: new Promise((r) => { release = r; }) });
+  await item(page, 2).getByRole('button', { name: 'Keep' }).click();
+  // Playwright does not click an aria-disabled button, a person can.
+  await item(page, 2).getByRole('button', { name: 'Type', exact: true }).evaluate((b) => b.click());
+  await item(page, 3).getByRole('button', { name: 'Type', exact: true }).evaluate((b) => b.click());
+  assert.equal(await page.locator('.witem input').count(), 0);
+  release();
+  await item(page, 2).getByText('Kept as it was.').waitFor();
+  await context.close();
+});
+
 test('Undo says when it takes back more than one answer of the sentence', async () => {
   const { context, page } = await open(DESKTOP);
   await item(page, 2).getByRole('button', { name: 'Keep' }).click();
