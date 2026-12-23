@@ -108,6 +108,33 @@ public sealed class OutputTextTests
     }
 
     [Fact]
+    public void Both_prompts_require_yes_and_no_for_a_yes_no_question()
+    {
+        foreach (var prompt in new[] { OutputPrompts.Base, OutputPrompts.Audit })
+            foreach (var part in new[]
+            {
+                "Required for a question that yes or no can answer",
+                "the first two options are exactly the words for yes and no in the transcript language (",
+                "Ja | Nee",
+                "Add a third option only when the transcript supports a more exact answer.",
+                "does not apply to yes and no.",
+                "Any other question: two or three answers. Each is a complete answer that the transcript supports. If there are no good options, leave the line out.",
+            })
+                Assert.Contains(part, prompt);
+    }
+
+    [Fact]
+    public void Identity_example_block_has_yes_and_no()
+    {
+        var example = OutputPrompts.Base[OutputPrompts.Base.LastIndexOf("[IDENTITY]\n", StringComparison.Ordinal)..];
+        Assert.Equal(["Yes", "No"], One(example.Trim()).Options);
+    }
+
+    [Fact]
+    public void A_yes_no_block_in_Dutch_gives_two_options() =>
+        Assert.Equal(["Ja", "Nee"], One("[IDENTITY]\nQuestion: Zijn Kees en Koos dezelfde persoon?\nWhy: Twee namen.\nLines: L0001\nOptions: Ja | Nee").Options);
+
+    [Fact]
     public void Old_free_text_item_keeps_the_whole_text()
     {
         var item = Assert.Single(OutputText.ExtractQuestionItems("## Clarification Questions\n\n1. [MATERIAL] Who owns X (L0002, L0005)?\n"));
