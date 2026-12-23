@@ -40,7 +40,8 @@ public static class TatlAccessRequests
             {
                 UserStatus.Active => Results.Conflict(),
                 UserStatus.Requested or UserStatus.Declined => State("asked"),
-                _ => State("none"), // no row, and a blocked person
+                UserStatus.Blocked => State("blocked"), // the page then has no button
+                _ => State("none"),
             };
         });
 

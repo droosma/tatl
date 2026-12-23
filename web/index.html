@@ -99,9 +99,11 @@
 </main>
 <main id="noAccess" class="no-access" hidden>
   <img src="/icons/fairy-listen.svg" alt="" width="140" height="140">
-  <h1>You are not on the list yet</h1>
-  <p><span id="noAccessWho" hidden>You are signed in as <strong id="noAccessName"></strong>.</span> Ask the admin of this Tatl to add you, then reload this page.</p>
-  <div class="no-access-actions"><form method="post" action="/.auth/logout"><button type="submit" class="gate-button">Sign out</button></form></div>
+  <h1 id="noAccessTitle" tabindex="-1">You are not on the list yet</h1>
+  <p id="noAccessText"><span id="noAccessWho" hidden>You are signed in as <strong id="noAccessName"></strong>.</span> Only people on the list can use this Tatl.</p>
+  <p id="noAccessAsked" hidden>You can come in as soon as you are added. Reload this page to try again.</p>
+  <p id="askError" role="alert" hidden>I could not ask. Try again.</p>
+  <div class="no-access-actions"><button type="button" id="askAccess" class="gate-button" hidden>Ask for access</button><form method="post" action="/.auth/logout"><button type="submit" class="gate-button outline">Sign out</button></form></div>
 </main>
 </div>
 <template id="fairy-tpl"><svg class="fairy" xmlns="http://www.w3.org/2000/svg" viewBox="16 -8 480 480" aria-hidden="true" focusable="false">

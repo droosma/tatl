@@ -1,7 +1,9 @@
 // Run: npm run e2e --prefix web. The home page shows the sign-in view, the no access view or the app (#556).
+// Without access the person can ask for it (#576).
 // E2E_SHOTS=<dir> saves the screenshots of both views for the PR proof.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser, sleep } from './harness.mjs';
 
 const APP = 'header.top, #q, #filters, #recordings, #pane, #loadError, #status';
@@ -156,6 +158,93 @@ test('a session without access and without a name shows no empty name', async ()
   await page.route('**/.auth/me', (route) => route.fulfill({ status: 403, body: '' }));
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'You are not on the list yet' }).waitFor();
-  assert.equal((await page.locator('.no-access p').innerText()).includes('signed in as'), false);
+  assert.equal((await page.locator('#noAccessText').innerText()).includes('signed in as'), false);
+  await context.close();
+});
+
+// A real person who is not on the list. Each test takes its own, because of the limit of calls for each person.
+async function stranger(userId, options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  await context.request.get(`${base}/.auth/login/github?userId=${userId}&post_login_redirect_uri=/`);
+  const posts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/access-request')) posts.push(r.url()); });
+  return { context, page, posts };
+}
+const askButton = (page) => page.getByRole('button', { name: 'Ask for access' });
+const heading = (page, name) => page.getByRole('heading', { name }).waitFor();
+const buttons = (page) => page.locator('#noAccess button').evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => e.innerText));
+const axe = async (page) => assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id), []);
+
+for (const [width, height, userId] of [[1440, 900, '21'], [390, 844, '22']]) {
+  test(`at ${width} px: ask once with two quick presses, and see it at once after a reload`, async () => {
+    const { context, page, posts } = await stranger(userId, { viewport: { width, height }, reducedMotion: 'reduce' });
+    await page.goto(`${base}/`);
+    await askButton(page).waitFor();
+    assert.deepEqual(await buttons(page), ['Ask for access', 'Sign out']);
+    await axe(page);
+    await shots(page, `ask-before-${userId}`);
+    await page.setViewportSize({ width, height });
+    await askButton(page).evaluate((b) => { b.click(); b.click(); });
+    await heading(page, 'I asked the admin');
+    await page.getByText('You can come in as soon as you are added. Reload this page to try again.').waitFor();
+    assert.deepEqual(await buttons(page), ['Sign out']);
+    assert.equal(posts.length, 1);
+    await axe(page);
+    await shots(page, `ask-after-${userId}`);
+    await page.reload();
+    await heading(page, 'I asked the admin');
+    assert.deepEqual(await buttons(page), ['Sign out']);
+    assert.equal(posts.length, 1);
+    await context.close();
+  });
+
+  test(`at ${width} px: a failure shows a message and the button stays`, async () => {
+    const { context, page } = await stranger(`3${userId}`, { viewport: { width, height } });
+    await page.route('**/api/access-request', (route) => route.request().method() === 'POST' ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await page.goto(`${base}/`);
+    await askButton(page).click();
+    await page.getByRole('alert').filter({ hasText: 'I could not ask. Try again.' }).waitFor();
+    assert.deepEqual(await buttons(page), ['Ask for access', 'Sign out']);
+    await axe(page);
+    await page.unroute('**/api/access-request');
+    await askButton(page).click();
+    await heading(page, 'I asked the admin');
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await context.close();
+  });
+
+  test(`at ${width} px: a blocked person sees no button, and an added person comes in after a reload`, async () => {
+    const id = `4${userId}`;
+    const { context, page } = await stranger(id, { viewport: { width, height } });
+    await page.goto(`${base}/`);
+    await askButton(page).click();
+    await heading(page, 'I asked the admin');
+    const admin = await browser.newContext();
+    await admin.request.get(`${base}/.auth/login/github?userId=1&post_login_redirect_uri=/`);
+    assert.equal((await admin.request.post(`${base}/api/access-requests/github/${id}`, { data: { add: true } })).status(), 204);
+    await page.reload();
+    await page.locator('#add').waitFor();
+    assert.equal((await admin.request.patch(`${base}/api/users/github/${id}`, { data: { status: 'blocked' } })).ok(), true);
+    await page.reload();
+    await heading(page, 'You are not on the list yet');
+    await sleep(500); // the answer about the request is in
+    assert.deepEqual(await buttons(page), ['Sign out']);
+    await axe(page);
+    await admin.close();
+    await context.close();
+  });
+}
+
+test('the button does not show before the answer about an earlier request', async () => {
+  const { context, page } = await stranger('50');
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/api/access-request', async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/`);
+  await heading(page, 'You are not on the list yet');
+  assert.deepEqual(await buttons(page), ['Sign out']);
+  answer();
+  await askButton(page).waitFor();
   await context.close();
 });
