@@ -105,6 +105,18 @@ public static class TatlUploads
     internal static async Task<TenantId?> ReadOwner(string dir, string fileId, CancellationToken ct) =>
         fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? TenantId.Parse(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
 
+    /// <summary>Removes the uploads of the tenant that are not a recording yet.</summary>
+    internal static async Task DeleteUploads(TenantId tenant, TusDiskStore store, string dir, CancellationToken ct)
+    {
+        foreach (var owner in Directory.GetFiles(dir, "*.owner"))
+        {
+            // Compared as text: a damaged owner file of someone else must not stop this.
+            if (await File.ReadAllTextAsync(owner, ct) != tenant.ToString()) continue;
+            await store.DeleteFileAsync(Path.GetFileNameWithoutExtension(owner), ct);
+            File.Delete(owner);
+        }
+    }
+
     // The request token is not used: a client disconnect must not leave a complete upload without a recording.
     private static async Task Complete(FileCompleteContext ctx, TusDiskStore store, string dir)
     {

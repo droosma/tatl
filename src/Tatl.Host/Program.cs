@@ -22,6 +22,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
     builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();
     builder.Services.AddScoped<IUserStore, PostgresUserStore>();
+    builder.Services.AddScoped<IUserDataStore, PostgresUserData>();
 }
 else if (!builder.Environment.IsDevelopment())
 {

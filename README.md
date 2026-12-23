@@ -44,6 +44,8 @@ The user id must be an active user. At the first start, `Auth:AllowedUsers` fill
 
 An admin manages the users with `GET /api/users`, `POST /api/users` with `{"login": "<GitHub user name>"}` and `PATCH /api/users/{provider}/{userId}` with `{"role": "user"|"admin"}` or `{"status": "active"|"blocked"}`. There is no page for this yet. The host looks up the numeric id at `api.github.com` without a token, so GitHub limits the number of lookups per hour (`503 github-unavailable`). The last active admin stays (`409 last-admin`).
 
+`DELETE /api/users/{provider}/{userId}/data` deletes all data of a blocked person: recordings and their files, unfinished uploads, output types, step settings, the connections, waiting jobs, and then the person. A person who is not blocked gives `409 not-blocked`. This cannot be undone. When it stops halfway, the person stays in the list as blocked: run it again. It does not remove the data from backups.
+
 ### Run behind an HTTPS tunnel
 
 A tunnel gives the phone an `https://` address and forwards to `http://localhost:5023`.

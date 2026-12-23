@@ -75,7 +75,10 @@ public static class TatlUsers
     public sealed record AddBody(string? Login);
     public sealed record ChangeBody(string? Role, string? Status);
 
-    public static void AddTatlUsers(this WebApplicationBuilder builder) =>
+    public static void AddTatlUsers(this WebApplicationBuilder builder)
+    {
+        // A factory: without a database (Development) the stores are missing, and only a call may notice that.
+        builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<UserDataCleaner>(sp));
         builder.Services.AddHttpClient<IGitHubUsers, GitHubUsers>(http =>
             {
                 http.Timeout = GitHubUsers.Timeout;
@@ -84,6 +87,7 @@ public static class TatlUsers
             })
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers(); // the default loggers write the URL, and the URL holds the login
+    }
 
     public static void MapTatlUsers(this WebApplication app)
     {
@@ -158,6 +162,26 @@ public static class TatlUsers
             log.LogInformation("User {AdminId} set {Field} of user {UserId} to {Value}.",
                 caller.UserId, role is null ? "status" : "role", userId, (object?)role ?? status);
             return Results.Ok(View((await store.Get(provider, userId, ct))!, caller));
+        });
+
+        // Deletes everything of a blocked person, and then the person.
+        group.MapDelete("/{provider}/{userId}/data", async (string provider, string userId, HttpContext context,
+            [FromServices] IUserStore store, [FromServices] UserDataCleaner cleaner, ILogger<UserDataCleaner> log) =>
+        {
+            if (await store.Get(provider, userId, context.RequestAborted) is not { } person || !IsPerson(person))
+            {
+                return Reason("not-found", StatusCodes.Status404NotFound);
+            }
+
+            if (person.Status != UserStatus.Blocked)
+            {
+                return Reason("not-blocked", StatusCodes.Status409Conflict);
+            }
+
+            // A caller that goes away does not stop the clear halfway.
+            await cleaner.Clear(new TenantId(person.Provider, person.UserId), CancellationToken.None);
+            log.LogInformation("User {AdminId} cleared the data of user {UserId}.", context.Caller().UserId, person.UserId);
+            return Results.NoContent();
         });
     }
 
