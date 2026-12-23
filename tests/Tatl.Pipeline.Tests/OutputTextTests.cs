@@ -294,4 +294,88 @@ public sealed class OutputTextTests
         var draft = "# S\n\n## Clarification Questions\n\n[TERM]\nQuestion: Is it A or B?\nWhy: x\nLines: L0001\nOptions: A | B\n";
         Assert.DoesNotContain("Clarification", AnswerPairs.DropAnswered(draft, [new AnswerItem("Is it A or B?", "A")]));
     }
+
+    public static TheoryData<string> Headings => new()
+    {
+        "# Clarification Questions", "## Clarification Questions", "### Clarification Questions", "#### Clarification Questions",
+        "## 11. Clarification Questions", "## Clarification Questions:", "**11. Clarification Questions**",
+        "**Clarification Questions**:", "## **Clarification Questions:**",
+    };
+
+    [Theory]
+    [MemberData(nameof(Headings))]
+    public void Every_heading_form_gives_one_question_and_the_next_section_stays(string heading)
+    {
+        var draft = $"# S\n\n{heading}\n\n[TERM]\nQuestion: Is it A or B?\nWhy: Both.\nLines: L0001\nOptions: A | B\n\n## Next\n\nOptions: rent\n";
+        var item = Assert.Single(OutputText.ExtractQuestionItems(draft));
+        Assert.Equal("Is it A or B?", item.Question);
+        var removed = OutputText.RemoveQuestionsSection(draft);
+        Assert.DoesNotContain("Is it A or B?", removed);
+        Assert.Contains("## Next\n\nOptions: rent", removed);
+        Assert.DoesNotContain("A | B", OutputText.RemoveOptions(draft));
+        Assert.Contains("Options: rent", OutputText.RemoveOptions(draft));
+        Assert.Equal("# S\n\n## Next\n\nOptions: rent", OutputText.RemoveQuestions(draft, _ => true).Replace("\n\n\n", "\n\n"));
+    }
+
+    [Theory]
+    [InlineData("[TERM]\n")]
+    [InlineData("- [TERM]\n")]
+    [InlineData("* [TERM]\n")]
+    [InlineData("**[TERM]**\n")]
+    [InlineData("1. [TERM]\n")]
+    [InlineData("- **[TERM]**\n")]
+    [InlineData("1. **[TERM]**\n\n")]
+    [InlineData("**1. [TERM]**\n")]
+    public void Every_marker_form_gives_one_question(string marker)
+    {
+        var item = Assert.Single(OutputText.ExtractQuestionItems($"## Clarification Questions\n\n{marker}Question: Is it A or B?\nWhy: Both.\nLines: L0001\n"));
+        Assert.Equal(("term", "Is it A or B?", "Both."), (item.Kind, item.Question, item.Why));
+        Assert.Equal([1], item.Lines);
+    }
+
+    [Theory]
+    [InlineData("- [TERM] Question: Is it A or B? Why: Both. Lines: L0001")]
+    [InlineData("**[TERM] Question: Is it A or B?**\nWhy: Both.\nLines: L0001")]
+    [InlineData("- [TERM]\n  - **Question:** Is it A or B?\n  - **Why**: Both.\n  - Lines: L0001")]
+    public void Decorated_and_one_line_blocks_are_parsed(string block)
+    {
+        var item = One(block);
+        Assert.Equal(("Is it A or B?", "Both."), (item.Question, item.Why));
+        Assert.Equal([1], item.Lines);
+    }
+
+    [Fact]
+    public void A_marked_block_under_a_translated_heading_is_a_question()
+    {
+        const string draft = "## Verduidelijkingsvragen\n\n[TERM]\nQuestion: A of B?\nLines: L0001\n\nGewone tekst.\n";
+        Assert.Equal("A of B?", Assert.Single(OutputText.ExtractQuestionItems(draft)).Question);
+        Assert.Equal("## Verduidelijkingsvragen\n\n1. A of B?\n\nGewone tekst.\n", OutputText.MakeQuestionsReadable(draft));
+    }
+
+    [Fact]
+    public void Ordinary_text_with_square_brackets_gives_no_question()
+    {
+        const string text = "# S\n\nThe [TERM] sheet is due.\n- [ ] send it\n- [term] lower case\n- [Anna] owns [MATERIAL] costs.\n";
+        Assert.Empty(OutputText.ExtractQuestionItems(text));
+        Assert.Equal(text, OutputText.MakeQuestionsReadable(text));
+    }
+
+    [Fact]
+    public void Open_questions_become_readable_text_and_other_text_stays()
+    {
+        const string draft = "## Clarification Questions\n\n[MATERIAL]\nChanges: owner\nQuestion: Who owns X?\nWhy: \"ABC\" (L0183: \"door\") is unclear at L0184.\nLines: L0183\n\n" +
+            "[TERM] Is it A or B (L0002)? **Why this matters**: both.\n- Unmarked note.\n\n## Next\n\nLines: of code\n";
+        Assert.Equal("## Clarification Questions\n\n1. Who owns X?\n   \"ABC\" is unclear at.\n\n2. Is it A or B?\n   both.\n- Unmarked note.\n\n## Next\n\nLines: of code\n",
+            OutputText.MakeQuestionsReadable(draft));
+    }
+
+    [Theory]
+    [InlineData("### Clarification Questions")]
+    [InlineData("**11. Clarification Questions**")]
+    public void Quality_removal_keeps_the_following_question_section(string heading)
+    {
+        var draft = $"## Transcript Quality Review\n\nHeard: a\nLines: L0001\n\n{heading}\n\n[TERM]\nQuestion: Who?\nLines: L0002\n";
+        Assert.Equal([1], Assert.Single(OutputText.ExtractDoubts(draft)).Lines);
+        Assert.Contains("Who?", OutputText.RemoveQualitySection(draft));
+    }
 }

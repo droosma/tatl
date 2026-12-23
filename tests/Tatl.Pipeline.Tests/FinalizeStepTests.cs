@@ -211,4 +211,21 @@ public class FinalizeStepTests
         var (b, cb, _, _) = Setup(Material, items: 1);
         Assert.NotEqual(await a.Fingerprint(ca), await b.Fingerprint(cb));
     }
+
+    [Theory]
+    [MemberData(nameof(OutputTextTests.Headings), MemberType = typeof(OutputTextTests))]
+    public async Task Every_heading_form_waits_then_keeps_the_open_question_readable(string heading)
+    {
+        var draft = $"# Summary\n\n{heading}\n\n- **[TERM]**\nQuestion: Is it A or B?\nWhy: Both.\nLines: L0001\nOptions: A | B\n";
+        var (step, ctx, _, _) = Setup(draft);
+        Assert.Equal(RecordingState.AwaitingAnswers, (await step.Run(ctx)).WaitIn);
+
+        (step, ctx, var store, _) = Setup(draft, items: 0);
+        await step.Run(ctx);
+        Assert.Equal($"# Summary\n\n{heading}\n\n1. Is it A or B?\n   Both.", Output(store));
+
+        (step, ctx, store, _) = Setup(draft, items: 1, reply: () => Ok("# Summary\n\nIt is A.\n"));
+        await step.Run(ctx);
+        Assert.Equal("# Summary\n\nIt is A.", Output(store));
+    }
 }

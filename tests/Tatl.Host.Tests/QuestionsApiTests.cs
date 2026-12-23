@@ -133,6 +133,18 @@ public class QuestionsApiTests : IDisposable
         Assert.Equal("owner is unknown.", q.GetProperty("why").GetString());
     }
 
+    [Fact]
+    public async Task Another_heading_and_marker_form_works_from_get_to_post()
+    {
+        const string draft = "# S\n\n**11. Clarification Questions**\n\n- **[TERM]**\nQuestion: Is it A or B?\nWhy: Both.\nLines: L0003\n";
+        var r = await Add(RecordingState.AwaitingAnswers, ("summary.draft.md", draft), ("transcript.corrected.txt", Transcript));
+        var client = await SignedIn("1");
+        var questions = (await (await client.GetAsync($"/api/recordings/{r.Id}/questions")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("questions");
+        Assert.Equal("Is it A or B?", Assert.Single(questions.EnumerateArray()).GetProperty("text").GetString());
+        var post = await client.PostAsync($"/api/recordings/{r.Id}/answers", Json("A"));
+        Assert.Equal(HttpStatusCode.Accepted, post.StatusCode);
+    }
+
     [Theory]
     [InlineData("transcript.raw.txt")]
     [InlineData("transcript.named.txt")]
