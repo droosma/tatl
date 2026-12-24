@@ -107,6 +107,8 @@ for (const scheme of ['light', 'dark']) {
       }
 
       await page.locator('details.profile > summary').click(); // axe runs with the menu open
+      // The menu fades in: axe must read the colors at the end, not through a half-transparent menu.
+      await page.locator('details.profile .menu').evaluate((menu) => Promise.all(menu.getAnimations({ subtree: true }).map((a) => a.finished)));
       const { violations } = await new AxeBuilder({ page }).analyze();
       const bad = violations.filter((v) => ['serious', 'critical'].includes(v.impact));
       console.log(`axe ${name} ${scheme}: ${violations.length} violations, ${bad.length} serious or critical`);
