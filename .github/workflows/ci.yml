@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,8 +25,34 @@ jobs:
       - run: dotnet test tests/Tatl.Host.Tests -c Release --no-build --filter FullyQualifiedName~ReleaseGuardTests
       - run: npm ci --prefix web
       - run: npm test --prefix web
+
+  # The browser tests in four parts side by side, split by time (web/e2e/run.mjs).
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: dotnet build Tatl.slnx
+      - run: npm ci --prefix web
       - run: npx --prefix web playwright install --with-deps chromium
-      - run: npm run e2e --prefix web
+      - run: npm run e2e --prefix web -- --shard ${{ matrix.shard }}/4
+
+  # The branch protection requires this name. always() and the exact result: a skipped or cancelled job fails it.
+  build:
+    needs: [test, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = success && test "${{ needs.e2e.result }}" = success
 
   shellcheck:
     name: shellcheck (deploy)
