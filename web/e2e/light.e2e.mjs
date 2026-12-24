@@ -98,6 +98,76 @@ test('a moment keeps her; done goes back to rest by itself', async () => {
   await context.close();
 });
 
+test('a moment still ends when her seat is removed earlier in the same turn, and a later call waits for it', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('a'), 'ask'));
+  await rest(page);
+  await page.evaluate(() => {
+    document.getElementById('a').remove();
+    window.light.moment(document.getElementById('b'), 'done', 1500);
+    window.light.seat(document.getElementById('c'), 'ask');
+  });
+  await sleep(500);
+  assert.deepEqual(await page.evaluate(() => [window.light.state().seat.id, window.light.state().mood]), ['b', 'done']);
+  await page.waitForFunction(() => window.light.state().seat.id === 'c' && window.light.state().mood === 'ask', null, { timeout: 5000 });
+  await context.close();
+});
+
+const drawing = (page) => page.evaluate(() => document.querySelector('.light-body').toDataURL());
+
+test('a voice moves her in mood listen only, and the loop stops after it ends', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('b'), 'listen'));
+  await rest(page);
+  const before = await drawing(page);
+  assert.equal(await page.evaluate(() => {
+    window.light.hear(1);
+    window.__voice = setInterval(() => window.light.hear(1), 50);
+    return window.light.state().resting;
+  }), false, 'the voice wakes her');
+  await sleep(500);
+  assert.notEqual(await drawing(page), before, 'she moves to the voice');
+  await page.evaluate(() => clearInterval(window.__voice));
+  await rest(page);
+  await page.evaluate(() => {
+    window.__voice = setInterval(() => window.light.hear(1), 50);
+    window.light.seat(document.getElementById('b'), 'rest');
+  });
+  await rest(page); // the voice goes on, but she does not move to it in another mood
+  await context.close();
+});
+
+test('act() plays a gesture and she comes back to rest', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('b')));
+  await rest(page);
+  const before = await drawing(page);
+  assert.equal(await page.evaluate(() => { window.light.act('nod'); return window.light.state().resting; }), false);
+  await sleep(250);
+  assert.notEqual(await drawing(page), before, 'she moves');
+  await rest(page);
+  assert.equal(await onSeat(page, 'b'), true);
+  await context.close();
+});
+
+test('a removed seat that was out of view still gives her the light of rest', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => {
+    document.getElementById('b').style.display = 'none';
+    window.light.seat(document.getElementById('b'), 'trouble');
+  });
+  await rest(page);
+  const before = await page.evaluate(() => {
+    const n = window.light.state().frames;
+    document.getElementById('b').remove();
+    return n;
+  });
+  await frames(page, 3);
+  assert.ok(await page.evaluate(() => window.light.state().frames) > before, 'she draws the change of mood');
+  assert.equal(await page.evaluate(() => window.light.state().mood), 'rest');
+  await context.close();
+});
+
 test('a hidden tab stops the frames', async () => {
   const { context, page } = await open();
   await page.evaluate(() => window.light.seat(document.getElementById('b'), 'ask'));
@@ -140,6 +210,9 @@ test('reduced motion: no frame after the first drawing, and the mood is right', 
   assert.deepEqual(await counted(), [0, 0]);
   const ink = await page.evaluate(() => document.querySelector('.light-body').toDataURL() !== Object.assign(document.createElement('canvas'), { width: document.querySelector('.light-body').width, height: document.querySelector('.light-body').height }).toDataURL());
   assert.equal(ink, true, 'she is drawn');
+  await page.evaluate(() => window.light.seat(document.getElementById('b'), 'trouble', { size: 60 }));
+  assert.equal(await page.evaluate(() => window.light.state().size), 60, 'a new size is drawn');
+  assert.deepEqual(await counted(), [0, 0]);
   await context.close();
 });
 
