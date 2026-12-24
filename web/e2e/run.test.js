@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { choose, split, TESTS } from './run.mjs';
@@ -133,4 +133,11 @@ test('--changed runs the tests of committed and new files, and --list runs nothi
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A promise counts as true, so such a wait passes at once and checks nothing (#723). Use `until` of harness.mjs.
+test('no waitForFunction gets a function that returns a promise', () => {
+  const bad = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.mjs'))
+    .filter((f) => /waitForFunction\(\s*(async\b|(\(\)\s*=>\s*)?import\()/.test(readFileSync(join(import.meta.dirname, f), 'utf8')));
+  assert.deepEqual(bad, []);
 });

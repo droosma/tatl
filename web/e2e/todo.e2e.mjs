@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. The list as a to-do list: tick, direct selection, tags, Start card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const signedIn = async (options) => {
   const context = await browser.newContext(options);
@@ -166,8 +166,7 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   assert.deepEqual(await page.locator('#recordings li:is([data-mood=ask], [data-mood=sleep]) .meta-text').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Paused, I try again soon', 'Tell me who is who']);
   // She waits at the left of Start while nothing is open.
   const seated = () => page.evaluate(async () => { const { state } = await import('/lib/light.js'); return [state().seat?.id ?? '', state().mood]; });
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id === 'startSeat');
-  assert.deepEqual(await seated(), ['startSeat', 'ask']);
+  await until(async () => assert.deepEqual(await seated(), ['startSeat', 'ask']));
   const [seat, start] = await Promise.all([page.locator('#startSeat').boundingBox(), page.locator('#startWalk').boundingBox()]);
   assert.ok(seat.x + seat.width <= start.x);
 
@@ -180,8 +179,11 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Questions here'); // #451: on a wide screen Start opens the work area
   assert.equal(new URL(page.url()).searchParams.get('open'), 'n2');
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id !== 'startSeat'); // something is open: home
-  assert.equal((await seated())[1], 'rest');
+  await until(async () => { // something is open: home
+    const [seat, mood] = await seated();
+    assert.notEqual(seat, 'startSeat');
+    assert.equal(mood, 'rest');
+  });
   await context.close();
 });
 

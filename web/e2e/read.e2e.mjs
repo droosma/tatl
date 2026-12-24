@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, until } from './harness.mjs';
 
 const NAMED = [
   'Mara: Good morning everybody.',
@@ -908,7 +908,7 @@ for (const size of SIZES) {
     await page.locator('#outputText h2').waitFor();
     await startEdit(page);
     await field(page).fill('My change');
-    await page.waitForFunction(() => import('/lib/light.js').then((light) => light.state().seat?.matches('.edit-seat')));
+    await until(async () => assert.ok(await page.evaluate(async () => !!(await import('/lib/light.js')).state().seat?.matches('.edit-seat')), 'she sits at the edit'));
     const [slot, button] = [await page.locator('.edit-seat').boundingBox(), await save(page).boundingBox()];
     assert.ok(slot.x + slot.width <= button.x && Math.abs(slot.y + slot.height / 2 - button.y - button.height / 2) < 8, JSON.stringify([slot, button]));
     await save(page).click();

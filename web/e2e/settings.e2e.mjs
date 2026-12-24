@@ -91,10 +91,11 @@ test('switch a step off and on', async () => {
 });
 
 /** Her mood and the connection she sits at; "home" when she is at none. */
-const seated = (page, want) => page.waitForFunction(async (w) => {
+const place = (page) => page.evaluate(async () => {
   const s = (await import('/lib/light.js')).state();
-  return `${s.seat?.closest('.conn')?.id ?? 'home'} ${s.mood}` === w;
-}, want, { timeout: 20000 });
+  return `${s.seat?.closest('.conn')?.id ?? 'home'} ${s.mood}`;
+});
+const seated = (page, want) => until(async () => assert.equal(await place(page), want), 20000);
 
 test('the fairy sits at a missing or rejected connection, listens during a test, and is done after it', async () => {
   const { context, page, state } = await open({ claude: null });
@@ -111,7 +112,7 @@ test('the fairy sits at a missing or rejected connection, listens during a test,
   await page.locator('#form').getByRole('button', { name: 'Save' }).click();
   await seated(page, 'speech trouble');
   await link(page, 'Tags').click();
-  await page.waitForFunction(async () => !(await import('/lib/light.js')).state().seat?.closest('.conn'));
+  await until(async () => assert.match(await place(page), /^home /));
   await context.close();
 });
 

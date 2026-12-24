@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base } from './harness.mjs';
+import { base, until } from './harness.mjs';
 import { open, PHONE, link, hash, shot, visible } from './settings-open.mjs';
 
 const row = (page, name) => page.locator('#types').getByRole('link', { name, exact: true });
@@ -182,6 +182,9 @@ test('the name field stops at 60 characters, as the API does', async () => {
   await context.close();
 });
 
+/** Her mood, and whether she sits at the trial. */
+const trialSeat = (page) => page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, !!s.seat?.closest('.set-trial')]; });
+
 test('try a text that is not saved: wait, then the result under the field; the saved type has not changed', async () => {
   let polls = 0;
   const { context, page, calls } = await open({
@@ -192,10 +195,10 @@ test('try a text that is not saved: wait, then the result under the field; the s
   await page.locator('#type-t1-instr').fill('Only the decisions, as a list.');
   await button(page, 'Try it').click();
   await types.getByText('Writing a trial with Roadmap review…').waitFor();
-  await page.waitForFunction(async () => { const s = (await import('/lib/light.js')).state(); return s.mood === 'think' && !!s.seat?.closest('.set-trial'); });
+  await until(async () => assert.deepEqual(await trialSeat(page), ['think', true]));
   await types.getByText('A trial with Roadmap review. The recording did not change.').waitFor({ timeout: 15000 });
   await types.locator('.set-trial-body h2').waitFor();
-  await page.waitForFunction(async () => !(await import('/lib/light.js')).state().seat?.closest('.set-trial'));
+  await until(async () => assert.equal((await trialSeat(page))[1], false));
   assert.deepEqual(calls, [['POST', 'try', { recordingId: null, instructions: 'Only the decisions, as a list.' }]], 'no PUT of the type');
   assert.equal(await page.locator('#types .set-trial').count(), 1);
   await shot(page, 'trial-1440-light');

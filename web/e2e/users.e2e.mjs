@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const person = (id, login, name, role = 'User', status = 'active', isMe = false) => ({ provider: 'github', id, login, name, role, status, isMe });
 const PEOPLE = () => [
@@ -288,6 +288,7 @@ test('the keyboard alone: add, change, clear with Escape and with the yes', asyn
 
 const asks = (page) => page.locator('#ask-list .ask');
 const badge = (page) => page.locator('details.profile .badge');
+const mood = (page) => page.evaluate(async () => (await import('/lib/light.js')).state().mood);
 const TWO = () => [ASK('7', 'nia-new', 'Nia New'), ASK('8', 'bram-baker', 'Bram Baker')];
 
 for (const width of [1440, 390]) {
@@ -297,7 +298,7 @@ for (const width of [1440, 390]) {
     await page.getByRole('heading', { name: 'Asks for access' }).waitFor();
     assert.match(await asks(page).first().innerText(), /nia-new, Asked /);
     assert.ok((await page.locator('#ask-list').boundingBox()).y < (await page.locator('#add-form').boundingBox()).y, 'the requests come first');
-    await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'ask');
+    await until(async () => assert.equal(await mood(page), 'ask'));
     assert.ok(await page.evaluate(async () => (await import('/lib/light.js')).state().seat.matches('#ask-list .ask-seat')), 'she sits at the request');
 
     await page.locator('#ask-list').getByRole('button', { name: 'Add Nia New', exact: true }).click();
@@ -310,7 +311,7 @@ for (const width of [1440, 390]) {
     await page.locator('#asks').waitFor({ state: 'hidden' });
     assert.equal(await row(page, 'Bram Baker').count(), 0);
     assert.deepEqual(state.answers, [['github/7', { add: true }], ['github/8', { add: false }]]);
-    await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'rest');
+    await until(async () => assert.equal(await mood(page), 'rest'));
     await context.close();
   });
 

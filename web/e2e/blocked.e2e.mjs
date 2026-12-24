@@ -1,7 +1,7 @@
 // Run: node web/e2e/blocked.e2e.mjs. The notice of a recording that stands still (no token, paused, failed), and the corrections of a done one. E2E_SHOTS=<dir> saves screenshots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const RECORDING = {
   id: 't1', state: 'BlockedAuth', failureReason: 'claude-not-configured', failureDetail: null, title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z',
@@ -89,7 +89,7 @@ for (const [name, c] of Object.entries(STILL)) {
       for (const b of await page.locator('#pipeline :is(button, a):visible').all()) assert.ok((await b.boundingBox()).height >= 44);
       for (const gone of ['#state', '#steps', '#fairyHost', '#tattle']) assert.equal(await page.locator(gone).isVisible(), false, gone);
       // She sits in the notice.
-      await page.waitForFunction(async (mood) => { const l = await import('/lib/light.js'); return l.state().mood === mood && l.state().seat?.id === 'haltSeat'; }, c.mood);
+      await until(async () => assert.deepEqual(await page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.id]; }), [c.mood, 'haltSeat']));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.E2E_SHOTS) {
         await page.waitForTimeout(2500); // she has landed
