@@ -98,13 +98,19 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   .swipe .actions { right: calc(var(--touch) + var(--s3)); background: var(--surface-2); border-radius: var(--r-control); }
 }
 
-.start-card { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0; padding: 10px 12px 10px 14px; border-radius: 16px; background: var(--attn-bg); color: var(--attn); }
-.start-card img { flex: none; pointer-events: none; }
-.start-text { flex: 1; min-width: 0; }
-.start-text strong { display: block; font-size: 17px; line-height: 1.25; }
-.start-text span { font-size: var(--fs-small); }
-.start-card button { flex: none; padding: 0 18px; background: var(--primary); color: var(--on-primary); }
+/* The strip above the list: 56 px in both states, so that no row moves when the last one is answered. */
+.strip { display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; height: 56px; margin: var(--s2) 0; padding: 0 6px 0 16px; border-radius: var(--r-block); color: var(--m-ink); background: linear-gradient(100deg, var(--ask-tint) 45%, color-mix(in srgb, var(--ask-light) 20%, var(--ask-tint))); }
+.strip strong { flex: 1; min-width: 0; font: var(--ui-strong); }
+.strip-seat { flex: none; width: 40px; height: 40px; }
+.strip .btn.mood { flex: none; height: var(--touch); background: color-mix(in srgb, var(--m-light) 26%, transparent); }
+.strip .btn.mood:hover { background: color-mix(in srgb, var(--m-light) 34%, transparent); }
+@media (prefers-color-scheme: dark) {
+  .strip .btn.mood { color: color-mix(in srgb, var(--m-ink) 72%, #FFFFFF); background: color-mix(in srgb, var(--m-light) 11%, transparent); }
+  .strip .btn.mood:hover { background: color-mix(in srgb, var(--m-light) 15%, transparent); }
+}
+.strip-calm { display: flex; flex-direction: column; justify-content: center; height: 56px; margin: var(--s2) 0; padding: 0 10px; font: italic 18px/22px var(--font-voice); }
+.strip-calm a { align-self: flex-start; color: var(--trouble-ink); }
 .calm { margin: 0; padding: var(--s3) var(--s1); font: italic 18px/1.4 ui-serif, Georgia, serif; }
-.start-card[hidden], .calm[hidden] { display: none; }
+.strip[hidden], .strip-calm[hidden], .strip-calm a[hidden], .calm[hidden] { display: none; }
 #status button, #status a { min-height: var(--touch); min-width: var(--touch); } /* Undo and Open in the toast */
 #status a { display: inline-flex; align-items: center; justify-content: center; text-decoration: underline; }

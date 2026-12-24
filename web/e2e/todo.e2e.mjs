@@ -155,24 +155,84 @@ test('tags: none, two, five with +3; long title; nothing overlaps at 400 and 390
   }
 });
 
-test('Start card opens the newest recording that needs you; with none the line is calm', async () => {
+test('the strip counts who needs you without a paused one, and Start opens the newest one', async () => {
   const { context, page } = await signedIn();
-  const data = rows();
+  const data = [...rows(), { id: 'q', title: 'Out of breath', state: 'BlockedQuota', uploadedAt: at('07') }];
   await wire(page, data, []);
   await page.goto(`${base}/`);
-  await page.getByText('2 recordings need you').waitFor();
-  assert.equal(await page.locator('.start-card img').evaluate((e) => getComputedStyle(e).pointerEvents), 'none');
-  assert.deepEqual(await page.locator('#recordings .meta-text.tone-attn').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Tell me who is who']);
+  await page.getByText('2 need you', { exact: true }).waitFor();
+  assert.equal((await page.locator('#startCard').boundingBox()).height, 56);
+  assert.equal(await page.locator('#startCard img').count(), 0);
+  assert.deepEqual(await page.locator('#recordings .meta-text.tone-attn').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Resting, I try again soon', 'Tell me who is who']);
+  // She waits at the left of Start while nothing is open.
+  const seated = () => page.evaluate(async () => { const { state } = await import('/lib/light.js'); return [state().seat?.id ?? '', state().mood]; });
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id === 'startSeat');
+  assert.deepEqual(await seated(), ['startSeat', 'ask']);
+  const [seat, start] = await Promise.all([page.locator('#startSeat').boundingBox(), page.locator('#startWalk').boundingBox()]);
+  assert.ok(seat.x + seat.width <= start.x);
+
+  await page.locator('#filterButton').click();
+  await page.getByLabel('Paused').check();
+  assert.deepEqual(await page.locator('.row-title').allInnerTexts(), ['Out of breath']);
+  await page.getByLabel('Paused').uncheck();
+  await page.keyboard.press('Escape');
+
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Questions here'); // #451: on a wide screen Start opens the work area
   assert.equal(new URL(page.url()).searchParams.get('open'), 'n2');
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id !== 'startSeat'); // something is open: home
+  assert.equal((await seated())[1], 'rest');
   await context.close();
+});
+
+test('with nothing to ask the line says so, and its link opens the failed recording', async () => {
+  const quiet = rows().filter((r) => !r.state.startsWith('Awaiting'));
   const calm = await signedIn();
-  await wire(calm.page, rows().filter((r) => !r.state.startsWith('Awaiting')), []);
+  await wire(calm.page, [...quiet, { id: 'q', title: 'Out of breath', state: 'BlockedQuota', uploadedAt: at('07') }], []);
   await calm.page.goto(`${base}/`);
-  await calm.page.getByText('You\'re all caught up. I\'ll take care of the rest.').waitFor();
+  await calm.page.getByText('Nothing to ask.').waitFor();
   assert.equal(await calm.page.locator('#startCard').isHidden(), true);
+  assert.equal(await calm.page.locator('#stuckLink').isHidden(), true);
+  assert.equal((await calm.page.locator('#calmLine').boundingBox()).height, 56);
   await calm.context.close();
+
+  const failed = { id: 'f', title: 'Broken one', state: 'Failed', uploadedAt: at('08') };
+  for (const width of [1440, 390]) {
+    const { context, page } = await signedIn({ viewport: { width, height: 844 } });
+    await wire(page, [...quiet, failed], []);
+    await page.goto(`${base}/`);
+    await page.getByRole('link', { name: 'One recording is stuck.' }).click();
+    if (width > 1024) await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Broken one');
+    else await page.waitForURL(/recording\.html\?id=f$/);
+    await context.close();
+  }
+
+  const two = await signedIn();
+  await wire(two.page, [...quiet, failed, { ...failed, id: 'g', title: 'Broken two' }], []);
+  await two.page.goto(`${base}/`);
+  await two.page.getByRole('link', { name: '2 recordings are stuck.' }).click();
+  assert.deepEqual((await two.page.locator('.row-title').allInnerTexts()).sort(), ['Broken one', 'Broken two']);
+  assert.equal(new URL(two.page.url()).search, '?status=failed');
+  await two.context.close();
+});
+
+test('proof shots of the strip', { skip: !process.env.E2E_SHOTS }, async () => {
+  const data = rows();
+  data.push({ id: 'n3', title: 'Which kind of meeting', state: 'AwaitingType', uploadedAt: at('07') });
+  const none = [...rows().filter((r) => !r.state.startsWith('Awaiting')), { id: 'f', title: 'Broken one', state: 'Failed', uploadedAt: at('08') }];
+  for (const [name, list] of [['need', data], ['calm', none]]) {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      for (const colorScheme of ['light', 'dark']) {
+        const { context, page } = await signedIn({ viewport: { width, height }, colorScheme });
+        await wire(page, list, []);
+        await page.goto(`${base}/`);
+        await page.locator('#recordings li').first().waitFor();
+        await page.waitForTimeout(2500); // her flight to the strip ends
+        await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${width}-${colorScheme}.png` });
+        await context.close();
+      }
+    }
+  }
 });
 
 test('delete still asks, by keyboard; at 390 px row, tick and icon are 44 px', async () => {

@@ -215,9 +215,8 @@ Proposed, based on Squirrel's PWA.
 
 Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home list filters and sorts in the browser. The server returns the full list and has no filter parameters.
 
-- **Decided (owner, #617), not built yet:** a recording that waits for the Claude usage limit (`BlockedQuota`) has its own group `paused` and does not count as "needs you": the owner can do nothing there. This changes the groups below.
 - **Decided (owner, #617), not built yet:** the work area opens the next recording by itself: the newest that needs the owner, else the newest finished one, else the calm state. It takes no focus, and `?open=` wins. After Escape it stays empty until the owner chooses.
-- Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth, BlockedQuota), `working` (every other state, also an unknown one), `done` (Done, not processed), `processed` (Done with a processed mark) and `failed` (Failed). `statusGroup(record)` in `list-filter.js` is the only place that maps a record to a group.
+- Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth), `paused` (BlockedQuota: Tatl goes on by itself, so it does not need the owner; owner, #617), `working` (every other state, also an unknown one), `done` (Done, not processed), `processed` (Done with a processed mark) and `failed` (Failed). `statusGroup(record)` in `list-filter.js` is the only place that maps a record to a group.
 - Decided (owner, 2026-12-17, #449): the owner marks a Done recording as processed with the tick of the row, and in the read view (Processed button, also in the fixed bar on a phone). The mark is the nullable column `processed_at`, set only by `PATCH /api/recordings/{id}` with `{"processed": true|false}` (409 when not Done). It is not a `RecordingState`. A processed row is muted. A row shows its state in words, not in a chip. `SetState` clears the mark when it sets `Done`. Tatl never sets it.
 - Match rule: status is any-of. Tags and attendees are all-of and ignore case.
 - Sort: `recorded` (newest first, default), `recorded-asc`, `uploaded` and `title`.
@@ -241,7 +240,7 @@ Decided (owner, 2026-12-05; code in `web/lib/date-groups.js`): the home list sho
 - Row date: today shows the time (`11:02`). This week shows weekday and time (`Wed 14:08`). Other groups of this year use the `formatWhen` format (`Thu 22 Oct, 14:08`). Earlier years add the year (`Wed 10 Dec 2025, 10:00`).
 - The page draws the groups again at local midnight (`msToNextDay`), so Today does not go stale.
 - Period filter URL format: `?period=2026-12-17` (day), `?period=2026-w50` (ISO week, ISO week-year) and `?period=2026-m12` (month). `isoWeek` gives the week.
-- Start card (replaces the Needs-you button, owner, 2026-12-17, #449): it shows a count of the recordings with `statusGroup(state) === 'needs'` and hides when there are none. Without any, a calm line says nobody needs the owner. Start opens the first one, newest to oldest by `recordedAt ?? uploadedAt` (`needsOrder`), and walks on after each save.
+- Start strip (replaces the Start card of #449; owner, #617, #628): a strip of 56 px in the ask tint with "3 need you" (`statusGroup(record) === 'needs'`) and Start. With nobody to ask it gives way to the line "Nothing to ask.", and a link names a failed recording: one opens it, several show the Failed filter (`calmLine`). Start opens the first one, newest to oldest by `recordedAt ?? uploadedAt` (`needsOrder`), and walks on after each save. The fairy sits left of Start while somebody needs the owner and nothing is open in the work area.
 - Delete: a small red trash button on each row. It always asks first ("Delete for good?"). A recording in any state can be deleted, also one that is still working (since #280).
 
 ## Tags and context (Obsidian vault)

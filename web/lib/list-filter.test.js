@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, needsOrder, parseQuery, statusGroup, toSearch } from './list-filter.js';
+import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, needsOrder, calmLine, parseQuery, statusGroup, toSearch } from './list-filter.js';
 
 const q = (o) => ({ ...EMPTY_QUERY, ...o });
 const titles = (rs) => rs.map((r) => r.title);
@@ -8,7 +8,8 @@ const titles = (rs) => rs.map((r) => r.title);
 test('statusGroup maps records to groups', () => {
   const g = (state, processedAt) => statusGroup({ state, processedAt });
   assert.equal(g('AwaitingSpeakers'), 'needs');
-  assert.equal(g('BlockedQuota'), 'needs');
+  assert.equal(g('BlockedAuth'), 'needs');
+  assert.equal(g('BlockedQuota'), 'paused');
   for (const s of ['Writing', 'Summarizing', 'Nope']) assert.equal(g(s), 'working');
   assert.equal(g('Done'), 'done');
   assert.equal(g('Done', '2026-12-17T10:00:00Z'), 'processed');
@@ -169,4 +170,25 @@ test('text matches title, attendee and tag without case or accents, and works wi
 test('the text round-trips through q and round-trips', () => {
   assert.equal(toSearch(q({ text: 'ann' })), '?q=ann');
   assert.equal(parseQuery('?q=%20ann%20').text, 'ann');
+});
+
+test('a list with each state: the count, the order and the groups', () => {
+  const states = ['Uploading', 'Uploaded', 'Queued', 'Converting', 'Transcribing', 'Correcting', 'AwaitingSpeakers', 'Writing', 'AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'Finalizing', 'Done', 'Failed', 'BlockedAuth', 'BlockedQuota'];
+  const records = states.map((state, i) => ({ id: state, title: state, state, uploadedAt: new Date(Date.UTC(2026, 11, 1, 10, i)).toISOString() }));
+  assert.deepEqual(needsOrder(records), ['BlockedAuth', 'AwaitingDetails', 'AwaitingType', 'AwaitingAnswers', 'AwaitingSpeakers']);
+  const of = (status) => titles(applyQuery(records, q({ status: [status] }))).sort();
+  assert.deepEqual(of('paused'), ['BlockedQuota']);
+  assert.deepEqual(of('failed'), ['Failed']);
+  assert.deepEqual(of('done'), ['Done']);
+  assert.equal(of('needs').length, 5);
+  assert.equal(of('working').length, 8);
+  assert.equal(of('open').length, states.length);
+  assert.equal(toSearch(parseQuery('?status=paused')), '?status=paused');
+});
+
+test('calmLine names one failed recording, or counts several', () => {
+  const failed = (id) => ({ id, state: 'Failed' });
+  assert.deepEqual(calmLine([{ id: 'p', state: 'BlockedQuota' }, { id: 'd', state: 'Done' }]), { text: '', stuck: null });
+  assert.deepEqual(calmLine([failed('a'), { id: 'd', state: 'Done' }]), { text: 'One recording is stuck.', stuck: 'a' });
+  assert.deepEqual(calmLine([failed('a'), failed('b')]), { text: '2 recordings are stuck.', stuck: null });
 });
