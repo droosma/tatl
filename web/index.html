@@ -7,8 +7,9 @@
   <a class="brand" href="/">Tatl<span data-home data-perch></span></a>
   <label class="search" for="q"><span class="vh">Find a recording</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg><input type="search" id="q" placeholder="Find a title, a person or a tag" autocomplete="off"></label>
   <span class="spacer"></span>
+  <button id="searchButton" class="icon-btn" type="button" aria-label="Search" title="Search"><span class="glyph g-search" aria-hidden="true"></span></button>
   <span data-upload-slot></span>
-  <input class="vh" type="file" id="pick" multiple accept=".m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm"><label class="btn primary" id="add" for="pick" hidden>Add recordings</label>
+  <input class="vh" type="file" id="pick" multiple accept=".m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm"><label class="btn primary" id="add" for="pick" hidden><span class="glyph g-plus" aria-hidden="true"></span><span>Add<span class="add-rest"> recordings</span></span></label>
   <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="badge" aria-hidden="true" hidden></span><span class="vh">Profile</span></summary><div class="menu"><div class="who"><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><p><strong></strong><span class="role" hidden></span></p></div><section class="requests" aria-label="Access requests" hidden><h2>Asks for access</h2><ul></ul><p class="vh" role="status"></p></section><a class="users-link" href="/users.html" hidden><span class="glyph g-users" aria-hidden="true"></span>Users</a><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
 </header>
 <p id="status" class="toast" role="status"></p>
@@ -16,10 +17,12 @@
 <p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
 <div class="home-grid">
 <div class="home-list">
-<div class="list-head"><h1 class="vh">Recordings</h1><button id="filterButton" type="button" aria-controls="filters">More filters</button></div>
 <section id="startCard" class="strip" data-mood="ask" aria-label="Recordings that need you" hidden><strong id="startText"></strong><span id="startSeat" class="strip-seat" data-perch></span><button id="startWalk" class="btn mood" type="button">Start</button></section>
 <p id="calmLine" class="strip-calm" hidden><span>Nothing to ask.</span> <a id="stuckLink" hidden></a></p>
-<div class="pills" id="pills" role="group" aria-label="Show"><button type="button" data-pill="open">Open</button><button type="button" data-pill="needs">Needs you</button><button type="button" data-pill="processed">Processed</button><button type="button" data-pill="all">All</button></div>
+<div class="list-head"><h1 class="vh">Recordings</h1>
+  <div class="pills" id="pills" role="group" aria-label="Show"><button type="button" class="tab" data-pill="open">Open</button><button type="button" class="tab" data-pill="needs">Needs you</button><button type="button" class="tab" data-pill="processed">Processed</button><button type="button" class="tab" data-pill="all">All</button></div>
+  <button id="filterButton" class="icon-btn" type="button" aria-controls="filters" title="More filters"><span class="glyph g-filter" aria-hidden="true"></span><span class="vh">More filters</span></button>
+</div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <aside id="filters" aria-label="Filters">
   <button id="filtersClose" type="button">Close</button>

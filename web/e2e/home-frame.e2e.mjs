@@ -98,6 +98,7 @@ test('everything processed: the work area says All told', async () => {
     const done = await open({ width, height: 900 }, '', [RECORDS[3]], {}, true);
     assert.equal(await done.page.locator('#allTold').innerText(), 'All told. Nothing left to read.');
     assert.equal(await done.page.locator('#noMatch').isVisible(), false);
+    if (width < 700) await done.page.locator('#searchButton').click();
     await done.page.getByPlaceholder('Find a title, a person or a tag').fill('zzz');
     assert.equal(await done.page.locator('#noMatch').isVisible(), true); // a search brings the Clear filters link back
     await done.context.close();
@@ -146,6 +147,85 @@ test('a finished recording opens in the work area', async () => {
 });
 
 
+const MANY = Array.from({ length: 14 }, (_, i) => ({ id: `m${i}`, title: `Meeting ${i}`, state: i === 1 ? 'AwaitingSpeakers' : 'Done', uploadedAt: at(String(20 - i).padStart(2, '0')), attendees: ['Mara'], tags: ['planning'] }));
+
+for (const [width, height] of [[390, 844], [360, 740]]) {
+  test(`phone ${width}x${height}: the first row is in sight at once, and Add leaves the last row free`, async () => {
+    const { context, page } = await open({ width, height }, '', MANY, { hasTouch: true, isMobile: true });
+    await page.locator('#startCard').waitFor();
+    const first = await page.locator('#recordings li').first().boundingBox();
+    assert.ok(first.y <= 215, `first row at ${first.y}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll');
+    const [seat, text] = await Promise.all([page.locator('#startSeat').boundingBox(), page.locator('#startText').boundingBox()]);
+    assert.ok(seat.x + seat.width <= text.x, 'her seat is the left end of the strip');
+    const add = await page.locator('#add').boundingBox();
+    assert.equal(add.height, 56);
+    assert.ok(width - (add.x + add.width) <= 17 && height - (add.y + add.height) <= 17, `Add at the bottom right: ${JSON.stringify(add)}`);
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const last = await page.locator('#recordings li').last().boundingBox();
+    assert.ok(last.y + last.height <= add.y, `last row ends at ${last.y + last.height}, Add starts at ${add.y}`);
+    await context.close();
+  });
+
+  test(`phone ${width}x${height}: search opens in the header, filters, stays with text and closes with Escape`, async () => {
+    const { context, page } = await open({ width, height }, '', MANY, { hasTouch: true, isMobile: true });
+    const q = page.locator('#q');
+    const button = page.getByRole('button', { name: 'Search', exact: true });
+    assert.equal(await q.isVisible(), false);
+    await button.tap();
+    assert.equal(await q.evaluate((e) => e === document.activeElement), true);
+    assert.equal(await page.locator('.top .brand').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll');
+    await q.pressSequentially('Meeting 13');
+    assert.deepEqual(await titles(page), ['Meeting 13']);
+    await q.evaluate((e) => e.blur());
+    assert.equal(await q.isVisible(), true, 'it stays while it has text');
+    await q.focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await q.isVisible(), false);
+    assert.equal(await q.inputValue(), '');
+    assert.equal((await titles(page)).length, MANY.length);
+    assert.equal(await button.evaluate((e) => e === document.activeElement), true);
+    await page.keyboard.press('Enter'); // the keyboard opens it too
+    assert.equal(await q.isVisible(), true);
+    await q.evaluate((e) => e.blur());
+    assert.equal(await q.isVisible(), false, 'empty and left: it closes');
+    await context.close();
+  });
+
+  test(`phone ${width}x${height}: Add opens the file picker by touch and keyboard, and hides while you select`, async () => {
+    const { context, page } = await open({ width, height }, '', MANY, { hasTouch: true, isMobile: true });
+    // Listen from the start: a listener added at the press can be too late for the browser.
+    let pickers = 0;
+    page.on('filechooser', () => { pickers += 1; });
+    const opened = async (count) => { for (let i = 0; pickers < count; i++) { assert.ok(i < 100, `${pickers} pickers, not ${count}`); await page.waitForTimeout(50); } };
+    await page.evaluate(() => 0);
+    await page.locator('#add').tap();
+    await opened(1);
+    assert.equal(await page.locator('#pick').getAttribute('multiple'), '');
+    await page.getByLabel('Add recordings').focus();
+    await page.keyboard.press('Enter');
+    await opened(2);
+    await page.getByRole('button', { name: 'Select Meeting 0', exact: true }).focus();
+    await page.keyboard.press('Space');
+    await page.locator('#bulkBar').waitFor();
+    assert.equal(await page.locator('#add').isVisible(), false);
+    await page.locator('#bulkDone').tap();
+    assert.equal(await page.locator('#add').isVisible(), true);
+    await context.close();
+  });
+}
+
+for (const width of [1024, 1440]) {
+  test(`at ${width} px the search field and the work area share one left edge`, async () => {
+    const { context, page } = await open({ width, height: 900 });
+    const [search, pane] = await Promise.all([page.locator('.top .search').boundingBox(), page.locator('#pane').boundingBox()]);
+    assert.ok(Math.abs(search.x - pane.x) <= 1, `search at ${search.x}, work area at ${pane.x}`);
+    assert.equal(await page.locator('#searchButton').isVisible(), false);
+    await context.close();
+  });
+}
+
 test('proof shots', { skip: !process.env.E2E_SHOTS }, async () => {
   const people = [['Mara Jansen', 'Bram de Vries'], ['Tess Koning'], ['Olaf Visser', 'Ines Mulder'], ['Ines Mulder'], ['Bram de Vries', 'Tess Koning', 'Mara Jansen']];
   const names = ['Roadmap review for the second quarter', 'Supplier call about the new packaging and pallet sizes', 'Warehouse planning with the night shift leads', 'Budget check-in with finance', 'Interview with a candidate for the planner role', 'Customer visit: feedback on the delivery windows', 'Weekly sync of the small projects team', 'Kick-off for the autumn campaign with the shop owners'];
@@ -157,6 +237,7 @@ test('proof shots', { skip: !process.env.E2E_SHOTS }, async () => {
     const context = await browser.newContext({ viewport, ...options });
     const page = await context.newPage();
     await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 })); // no picture of a real person in the shots
     await page.route('**/api/recordings', (route) => route.fulfill({ json: many }));
     // The work area mounts the recording view: it reads the one recording too.
   await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { attendees: [], tags: [], locales: 'en-US', ...many.find((r) => route.request().url().endsWith('/' + r.id)), artifacts: { raw: true, corrected: true, output: true } } }));
@@ -179,7 +260,15 @@ test('proof shots', { skip: !process.env.E2E_SHOTS }, async () => {
     }
     await context.close();
   }
-  const { context, page } = await openMany({ width: 390, height: 844 }, { colorScheme: 'dark' });
-  await shot(page, 'home-390-dark');
-  await context.close();
+  for (const scheme of ['light', 'dark']) {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const { context, page } = await openMany({ width, height }, { colorScheme: scheme });
+      await page.locator('#recordings li').first().waitFor();
+      await shot(page, `list-${width}-${scheme}`);
+      if (width < 700) await page.locator('#searchButton').click();
+      await page.locator('#q').pressSequentially('planning');
+      await shot(page, `search-${width}-${scheme}`);
+      await context.close();
+    }
+  }
 });

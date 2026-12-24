@@ -40,7 +40,8 @@ for (const width of [1440, 1024, 390]) {
     test(`at ${width} px the upload bar ${failed ? 'with a failed upload' : 'with files on their way'} fits the top bar`, async () => {
       const { context, page } = await openWithFiles({ width, height: 900 }, { failed });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll');
-      const parts = ['.top .brand', '.top .search', '.top .upload-bar > details > summary', '#add', '.top .profile summary'];
+      // On a phone the search is a button.
+      const parts = ['.top .brand', width < 700 ? '#searchButton' : '.top .search', '.top .upload-bar > details > summary', '#add', '.top .profile summary'];
       const boxes = await Promise.all(parts.map((p) => box(page, p)));
       for (let i = 0; i < boxes.length; i++) {
         assert.ok(boxes[i], `${parts[i]} has a box`);

@@ -279,6 +279,8 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
 .g-plus { mask-image: url(/icons/glyph-plus.svg); }
+.g-search { mask-image: url(/icons/glyph-search.svg); }
+.g-filter { mask-image: url(/icons/glyph-filter.svg); }
 .g-play { mask-image: url(/icons/glyph-play.svg); }
 .g-stop { mask-image: url(/icons/glyph-stop.svg); }
 .g-ask { mask-image: url(/icons/glyph-ask.svg); }
