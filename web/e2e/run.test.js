@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { split } from './run.mjs';
+import { choose, split, TESTS } from './run.mjs';
 
 const files = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs'));
 
@@ -52,5 +52,74 @@ test('a wrong --shard value stops with an error and runs nothing', () => {
     assert.notEqual(status, 0, args.join(' '));
     assert.match(stderr, /wrong arguments/, args.join(' '));
     assert.deepEqual(ran, [], args.join(' '));
+  }
+});
+
+const chosen = (...changed) => choose(changed, files);
+const fixed = ['header.e2e.mjs', 'first-paint.e2e.mjs', 'layout.e2e.mjs'];
+
+test('a changed page module or test file chooses its tests', () => {
+  assert.deepEqual(chosen('web/lib/users-page.js'), { run: ['users.e2e.mjs'], left: [] });
+  assert.deepEqual(chosen('web/e2e/walk.e2e.mjs'), { run: ['walk.e2e.mjs'], left: [] });
+  assert.deepEqual(chosen('web/e2e/deleted.e2e.mjs'), { run: [], left: [] });
+});
+
+test('a shared file, the harness, server code and an unknown module give the fixed set', () => {
+  for (const path of ['web/app.css', 'web/css/parts.css', 'web/sw.js', 'web/lib/light.js', 'web/e2e/harness.mjs', 'src/Tatl.Host/TatlLive.cs', 'web/lib/brand-new.js']) {
+    assert.deepEqual(chosen(path), { run: fixed, left: [] }, path);
+  }
+});
+
+test('docs, unit tests and files outside web/ and src/ choose no test', () => {
+  assert.deepEqual(chosen('DESIGN.md', 'docs/design/tokens.css', 'web/vendor/README.md', 'web/lib/walk.test.js', 'tests/Tatl.Tests/A.cs', 'factory.toml'), { run: [], left: [] });
+});
+
+test('over the limit, the changed test files stay, then the shortest', () => {
+  assert.deepEqual(chosen('web/lib/settings-page.js'), { run: ['parts.e2e.mjs'], left: ['settings.e2e.mjs'] });
+  assert.deepEqual(chosen('web/e2e/pages.e2e.mjs', 'web/lib/recording/read.js', 'web/lib/top-title.js'), {
+    run: ['pages.e2e.mjs', 'header.e2e.mjs'],
+    left: ['read.e2e.mjs'],
+  });
+});
+
+test('each page, module and style sheet has an entry, and each entry names files that exist', () => {
+  const web = join(import.meta.dirname, '..');
+  const sources = ['', 'css', 'lib', 'lib/recording'].flatMap((dir) =>
+    readdirSync(join(web, dir))
+      .filter((f) => /\.(js|css|html)$/.test(f) && !f.endsWith('.test.js'))
+      .map((f) => (dir ? `${dir}/${f}` : f)));
+  assert.deepEqual(sources.filter((f) => !TESTS[f]), [], 'add the file to TESTS in e2e/run.mjs');
+  assert.deepEqual(Object.keys(TESTS).filter((f) => !existsSync(join(web, f))), [], 'remove the entry from TESTS');
+  assert.deepEqual([...new Set(Object.values(TESTS).flat())].filter((name) => !files.includes(`${name}.e2e.mjs`)), []);
+});
+
+test('--changed runs the tests of committed and new files, and --list runs nothing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-changed-'));
+  try {
+    const git = (...args) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir }).status, 0, args.join(' '));
+    const write = (path, text) => writeFileSync(join(dir, path), text);
+    mkdirSync(join(dir, 'web', 'e2e'), { recursive: true });
+    mkdirSync(join(dir, 'web', 'lib'));
+    copyFileSync(join(import.meta.dirname, 'run.mjs'), join(dir, 'web', 'e2e', 'run.mjs'));
+    for (const name of ['users', 'walk', 'bulk']) write(`web/e2e/${name}.e2e.mjs`, `console.log('ran ${name}');`);
+    const changed = (...args) => spawnSync(process.execPath, [join(dir, 'web', 'e2e', 'run.mjs'), '--changed', 'main', ...args], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('switch', '-q', '-c', 'work');
+    assert.match(changed().stdout, /no browser test to run/);
+    write('web/lib/users-page.js', '1');
+    git('add', '.');
+    git('commit', '-q', '-m', 'page');
+    write('web/lib/walk.js', '1');
+    const listed = changed('--list');
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.match(listed.stdout, /chosen: walk.*\n.*chosen: users/);
+    assert.doesNotMatch(listed.stdout, /^ran /m);
+    const ran = changed();
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.deepEqual([...ran.stdout.matchAll(/^ran (\S+)$/gm)].map((m) => m[1]), ['walk', 'users']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

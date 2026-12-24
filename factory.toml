@@ -55,6 +55,8 @@ steps = [
   { name = "build",       run = ["dotnet", "build", "Tatl.slnx"] },
   { name = "test-dotnet", run = ["dotnet", "test", "Tatl.slnx", "--no-build", "--filter", "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"] },
   { name = "test-web",    run = ["npm", "test", "--prefix", "web"] },
+  # Only the browser tests of the changed files, at most 180 s. CI runs all of them.
+  { name = "test-e2e-changed", run = ["node", "web/e2e/run.mjs", "--changed", "origin/main"] },
 ]
 
 [submit]
