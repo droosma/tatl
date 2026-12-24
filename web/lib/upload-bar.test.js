@@ -10,7 +10,8 @@ test('two files of 100 and 300 bytes with 100 sent each: 50% and two rows', () =
   const m = barModel(new Map([['a', file(100, 100)], ['b', file(300, 100)]]));
   assert.equal(m.hidden, false);
   assert.equal(m.percent, 50); // 200 of 400 bytes
-  assert.equal(m.text, 'Uploading 2 files · 50%');
+  assert.equal(m.text, '2 files, 50%');
+  assert.equal(m.spoken, 'Uploading 2 files');
   assert.equal(m.rows.length, 2);
 });
 
@@ -21,7 +22,7 @@ test('percent is weighted by bytes', () => {
 test('a file that lands does not lower the percentage', () => {
   const before = barModel(new Map([['a', file(100, 100)], ['b', file(100, 0, 'waiting')]]));
   const after = barModel(new Map([['a', file(100, 100, 'uploaded')], ['b', file(100, 0, 'waiting')]]));
-  assert.equal(after.text, 'Uploading 1 file · 50%');
+  assert.equal(after.text, '1 file, 50%');
   assert.ok(after.percent >= before.percent);
   assert.deepEqual(after.rows.map((r) => r.text), ['Uploaded', 'Waiting']);
 });

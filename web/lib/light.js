@@ -217,11 +217,11 @@ export function seat(el, name = 'rest', options) {
 }
 
 /** A seat that nothing takes from her for ms. What asks for her meanwhile waits, and the last call wins then. */
-export function moment(el, name, ms) {
+export function moment(el, name, ms, options) {
   held ??= pending ?? wanted;
   clearTimeout(momentTimer);
   momentTimer = setTimeout(endMoment, ms);
-  schedule(request(el, name));
+  schedule(request(el, name, options));
 }
 
 /** nod, greet, shake, celebrate, startle. In the air she does it after she lands. */

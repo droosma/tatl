@@ -1,4 +1,4 @@
-// The upload bar: files in the outbox that are not uploaded yet, on every page.
+// The upload status in the header: one label for the files in the outbox that are not uploaded yet, on every page but add.
 const plural = (n) => `${n} file${n === 1 ? '' : 's'}`;
 const pct = (sent, size) => (size ? Math.min(100, Math.floor((sent / size) * 100)) : 0);
 const ROW_TEXT = { waiting: 'Waiting', uploaded: 'Uploaded', failed: 'Upload failed' };
@@ -17,12 +17,14 @@ export function barModel(files, { online = true, auth = false, running = true } 
     const p = f.state === 'uploaded' ? 100 : pct(f.sent, f.size);
     return { localId: f.localId, name: f.name, percent: p, text: f.state === 'uploading' ? `Uploading ${p}%` : ROW_TEXT[f.state] };
   });
-  let text = `Uploading ${plural(left)} · ${percent}%`;
+  let text = `${plural(left)}, ${percent}%`;
+  let spoken = `Uploading ${plural(left)}`; // without the number: a screen reader hears it once
   let action = null;
   if (!online) text = `${plural(left)} ${left === 1 ? 'waits' : 'wait'} for a connection.`;
   else if (auth) { text = 'Sign in to continue the upload.'; action = 'login'; }
   else if (!running) { text = `${plural(left)} ${left === 1 ? 'is' : 'are'} not uploaded yet.`; action = 'retry'; }
-  return { hidden: left === 0, text, percent, action, rows };
+  if (action || !online) spoken = text;
+  return { hidden: left === 0, text, spoken, percent, action, rows };
 }
 /**
  * Brings files in step with the outbox records. A record without a file is uploaded. A file whose record is gone
@@ -40,7 +42,7 @@ export function settle(files, records) {
   return lands;
 }
 
-/** Mounts the bar after header.top and keeps it in step with the outbox, the channel and the service worker. */
+/** Mounts the label in header.top and keeps it in step with the outbox, the channel and the service worker. */
 export async function startUploadBar() {
   const header = document.querySelector('header.top');
   if (!header) return;
@@ -53,9 +55,10 @@ export async function startUploadBar() {
   const bar = document.createElement('section');
   bar.className = 'upload-bar';
   bar.hidden = true;
-  bar.innerHTML = '<details><summary><span class="ub-text"></span><progress max="100"></progress></summary><ul></ul></details><p class="ub-act"></p><span class="vh" role="status"></span>';
-  const slot = header.querySelector('[data-upload-slot]'); // the home page keeps the bar inside the top bar
-  if (slot) slot.replaceWith(bar); else header.after(bar);
+  bar.innerHTML = '<details><summary><span class="ub-text"></span></summary><ul></ul></details><p class="ub-act"></p><span class="vh" role="status"></span>';
+  const slot = header.querySelector('[data-upload-slot]'); // the home page names its place; elsewhere it stands before the profile
+  if (slot) slot.replaceWith(bar); else header.insertBefore(bar, header.querySelector('.profile'));
+  const onAdd = location.pathname === '/add.html'; // the rows of the sheet say it there; only the way to sign in stays
   const $ = (s) => bar.querySelector(s);
   let announced = '';
   const rows = new Map(); // localId -> the nodes of its row
@@ -66,12 +69,9 @@ export async function startUploadBar() {
 
   function render() {
     const m = barModel(files, state);
-    bar.hidden = m.hidden;
+    bar.hidden = m.hidden || (onAdd && m.action !== 'login');
     $('.ub-text').textContent = m.text;
-    $('summary progress').hidden = m.action !== null || !state.online;
-    $('summary progress').value = m.percent;
-    const label = m.text.replace(/ · \d+%$/, '');
-    if (label !== announced) { announced = label; $('[role=status]').textContent = label; }
+    if (m.spoken !== announced) { announced = m.spoken; $('[role=status]').textContent = m.spoken; }
     const act = $('.ub-act');
     act.replaceChildren();
     if (m.action === 'login') {
@@ -105,7 +105,7 @@ export async function startUploadBar() {
       row.text.textContent = m.text;
       row.remove.hidden = files.get(m.localId)?.state === 'uploaded';
     }
-    if (location.pathname !== '/add.html' && files.size) { // a press opens the sheet again
+    if (!onAdd && files.size) { // a press opens the sheet again
       open.href = `/add.html?local=${[...files.keys()].join(',')}`;
       if (openItem.parentNode !== list) list.append(openItem);
     } else openItem.remove();

@@ -518,7 +518,7 @@ td:nth-child(3) { color: var(--text); }
 .labels .note { flex-basis: 100%; color: var(--muted); font-size: var(--fs-small); }
 .labels .icon { padding: 0; }
 
-/* Upload bar: in the normal flow after header.top, never sticky (the home list heads stick at fixed offsets) */
+/* Upload status: one label in header.top. A press opens the list of files. */
 .upload-bar { margin: var(--s2) 0; padding: var(--s2) var(--s3); background: var(--info-bg); color: var(--info); border-radius: var(--r-control); }
 .upload-bar[hidden] { display: none; }
 .upload-bar summary { display: grid; gap: var(--s1, 4px); cursor: pointer; }
@@ -529,6 +529,16 @@ td:nth-child(3) { color: var(--text); }
 .upload-bar .ub-act { margin: var(--s2) 0 0; }
 .upload-bar .ub-act:empty { display: none; }
 .upload-bar a { color: var(--link); }
+.top .upload-bar { position: relative; display: flex; align-items: center; gap: var(--s2); min-width: 0; margin: 0; padding: 0 var(--s3); border-radius: 22px; }
+body:not(.home) > .top .upload-bar:has(.ub-act:empty) { flex: none; } /* "2 files, 40%" stays on one line */
+body:not(.home) > .top .upload-bar { margin-left: auto; }
+body:not(.home) > .top .upload-bar:not([hidden]) + .profile { margin-left: 0; }
+.top .upload-bar summary { min-height: var(--touch); align-content: center; font-variant-numeric: tabular-nums; }
+.top .upload-bar .ub-act { margin: 0; }
+.top .upload-bar .ub-act button { white-space: nowrap; }
+.top .upload-bar details[open] > ul { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 12; box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); max-height: 60vh; overflow-y: auto; margin: 0; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.top .upload-bar li { grid-template-columns: 1fr auto; }
+.top .upload-bar[hidden] { display: none; }
 
 /* --- recording page: first paint --- */
 /* The parts of the page wait while the skeleton (css/parts.css) holds their place. */

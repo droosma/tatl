@@ -229,7 +229,7 @@ test('the upload bar shows progress on the home and settings pages and hides at 
   await page.goto(`${base}/`);
   const bar = page.locator('.upload-bar');
   await bar.waitFor({ state: 'visible', timeout: 30000 });
-  assert.match(await bar.locator('.ub-text').innerText(), /Uploading \d files? · \d+%/);
+  assert.match(await bar.locator('.ub-text').innerText(), /^\d files?, \d+%$/);
   await page.setViewportSize({ width: 390, height: 800 });
   await bar.locator('summary').click();
   await shot(page, 'bar-home-rows');
@@ -239,7 +239,7 @@ test('the upload bar shows progress on the home and settings pages and hides at 
   await shot(page, 'bar-settings');
   const percentOf = async () => Number((await bar.locator('.ub-text').innerText()).match(/(\d+)%/)?.[1] ?? -1);
   const first = await percentOf();
-  await page.waitForFunction((n) => Number(document.querySelector('.upload-bar progress')?.value) > n, first, { timeout: 30000 });
+  await page.waitForFunction((n) => Number(document.querySelector('.upload-bar .ub-text')?.textContent.match(/(\d+)%/)?.[1]) > n, first, { timeout: 30000 });
   await uploaded(page);
   await bar.waitFor({ state: 'hidden', timeout: 15000 });
   await context.close();

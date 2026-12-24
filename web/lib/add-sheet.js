@@ -27,13 +27,43 @@ const button = (text, onClick, props = {}) => h('button', { type: 'button', text
 const glyph = (name) => h('span', { className: `glyph ${name}`, ariaHidden: 'true' });
 const iconButton = (name, label, onClick, className) => h('button', { type: 'button', onclick: onClick, className: `icon-btn ${className}`, ariaLabel: label, title: label }, glyph(name));
 
-/** Calls onFiles(files, refusedNames) for files dropped anywhere on the page. */
-export function listenForDrops(onFiles) {
+const DRAG_GONE_MS = 260; // dragover repeats while files are over the window: when it stops, they are gone
+const HOLD_MS = 600000; // she stays in the frame as long as it does: her seat leaves the page with it
+const CATCH_MS = 1600; // at the first file, then she goes on to where the sheet wants her
+
+/**
+ * Calls onFiles(files, refusedNames) for files dropped anywhere on the page. While files are over the window, a frame
+ * covers the page and she comes to the half of the pointer. takes() is false when a dropped file would not be taken.
+ */
+export function listenForDrops(onFiles, takes = () => true) {
   const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
-  document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  let veil = null;
+  let away = 0;
+  const hide = () => { clearTimeout(away); veil?.remove(); veil = null; };
+  function show(x) {
+    if (!veil) {
+      const spot = () => { const e = h('span', { className: 'drop-spot', ariaHidden: 'true' }); e.dataset.perch = ''; return e; };
+      veil = h('div', { className: 'drop-veil' }, spot(), spot(), h('p', { className: 'tattle', textContent: 'Let go. I catch it.' }), h('p', { className: 'meta', textContent: 'm4a, mp3, wav or aac' }));
+      veil.dataset.mood = 'listen';
+      document.body.append(veil);
+    }
+    const side = x < innerWidth / 2 ? '0' : '1';
+    if (veil.dataset.side === side) return;
+    veil.dataset.side = side;
+    light().then(({ moment }) => { if (veil?.dataset.side === side) moment(veil.children[side], 'listen', HOLD_MS, { size: 88 }); });
+  }
+  document.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (!takes()) return;
+    show(e.clientX);
+    clearTimeout(away);
+    away = setTimeout(hide, DRAG_GONE_MS);
+  });
   document.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    hide();
     const { accepted, refused } = acceptFiles(e.dataTransfer.files);
     onFiles(accepted, refused);
   });
@@ -230,6 +260,8 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     row.line = h('span', { className: 'meta file-line' });
     row.main = h('div', { className: 'row-name' });
     row.more = h('div', { className: 'row-more', hidden: true });
+    row.spot = h('span', { className: 'row-spot', ariaHidden: 'true' }); // she catches the file here
+    row.spot.dataset.perch = '';
     row.moreButton = iconButton('g-chevron-right', `More for ${name}`, () => {
       if (!row.more.hidden) return closeMore(row);
       row.more.replaceChildren(moreFields(id));
@@ -238,7 +270,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     }, 'more');
     row.moreButton.setAttribute('aria-expanded', 'false');
     row.el = h('section', { className: 'sheet-row', ariaLabel: name },
-      row.ring, row.main, h('div', { className: 'row-state' }, row.state, row.retry), h('div', { className: 'row-ends' }, row.moreButton, row.remove), row.more);
+      row.ring, row.main, row.spot, h('div', { className: 'row-state' }, row.state, row.retry), h('div', { className: 'row-ends' }, row.moreButton, row.remove), row.more);
     row.el.dataset.file = name;
     list.append(row.el);
     paintChips(id);
@@ -372,6 +404,10 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     refreshJoin();
   }
 
+  function catchFile(id) {
+    light().then(({ moment }) => { const row = rows.get(id); if (alive && row && !state.started && !state.join) moment(row.spot, 'listen', CATCH_MS); });
+  }
+
   // --- join: one recording from several parts, as before
   const records = () => Promise.all(ids().map((id) => outbox.get(id)));
   async function refreshJoin() {
@@ -474,6 +510,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     if (state.join) { joinBox.checked = false; await applyJoin(false); }
     for (const id of newIds) await addRow(id);
     await relayout();
+    catchFile(newIds[0]);
     onIds(ids());
     sharedChanged();
     upload();
@@ -516,6 +553,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       await showJoin(true);
     }
     await relayout();
+    if (first.length) catchFile(first[0]); // files that came with the page, as after a drop on a narrow home page
     sharedChanged();
     onIds(ids());
     upload();

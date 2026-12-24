@@ -19,6 +19,9 @@ test('a failed file is removed after the question, Cancel keeps it, and it stays
   const sheet = page.locator('.sheet-row');
   await sheet.getByRole('button', { name: `Remove ${NAME}` }).waitFor();
 
+  const addPage = page.url();
+  assert.equal(await page.locator('.upload-bar').isHidden(), true, 'the add page says it in the rows');
+  await page.goto(`${base}/`);
   await page.locator('.upload-bar summary').click();
   const remove = page.locator('.upload-bar').getByRole('button', { name: `Remove ${NAME}` });
   await remove.waitFor();
@@ -28,19 +31,21 @@ test('a failed file is removed after the question, Cancel keeps it, and it stays
   assert.match(await question.innerText(), /only copy/);
   await shot(page, 'remove-2-question');
   await question.getByRole('button', { name: 'Cancel' }).click();
-  assert.equal(await sheet.count(), 1);
+  assert.equal(await page.evaluate(async () => (await (await import('/lib/outbox.js')).all()).length), 1);
   assert.equal(await remove.count(), 1);
 
   await remove.click();
   await question.getByRole('button', { name: 'Remove' }).click();
   await page.locator('.upload-bar').waitFor({ state: 'hidden' });
-  await sheet.waitFor({ state: 'detached' });
   await shot(page, 'remove-3-after');
 
-  await page.reload();
+  await page.goto(addPage);
   await page.locator('.sheet h1').waitFor();
   await sleep(2500); // the bar reads the outbox again
   assert.equal(await sheet.count(), 0);
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await sleep(500);
   assert.equal(await page.locator('.upload-bar').isHidden(), true);
   await context.close();
 });
