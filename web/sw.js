@@ -135,7 +135,7 @@ export const SHELL_FILES = [
   '/icons/glyph-chevron-dark.svg',
   '/icons/glyph-chevron-left.svg',
   '/icons/glyph-chevron-right.svg',
-  '/icons/glyph-plus.svg',
+  '/icons/glyph-plus.svg', '/icons/glyph-search.svg', '/icons/glyph-filter.svg',
   '/icons/glyph-play.svg',
   '/icons/glyph-stop.svg',
   '/icons/glyph-ask.svg',

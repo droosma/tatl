@@ -1,6 +1,6 @@
 /* The sign-in view and the no access view of the home page. They always have the night look. */
 body.home[data-view]:not([data-view="slow"]) > :not(#gate) { display: none !important; }
-body.home[data-view="slow"] > :not(header.top, #status, #slow), body.home[data-view="slow"] :is(.search, .profile) { display: none !important; }
+body.home[data-view="slow"] > :not(header.top, #status, #slow), body.home[data-view="slow"] :is(.search, #searchButton, .profile) { display: none !important; }
 body.home:not([data-view="slow"]) > #slow { display: none; }
 body.home[data-view="signin"], body.home[data-view="denied"] { display: block; max-width: none; height: auto; margin: 0; padding: 0; overflow: visible; background: #0D0C1E; }
 

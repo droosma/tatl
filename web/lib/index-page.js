@@ -596,10 +596,11 @@ function render() {
   renderNeeds();
   renderPeriod();
   const active = activeCount(query);
-  $('filterButton').textContent = 'More filters';
+  $('filterButton').querySelector('.badge')?.remove();
   if (active) { const badge = el('span', 'badge', String(active)); badge.setAttribute('aria-label', `${active} on`); $('filterButton').append(badge); }
   for (const b of $('pills').children) b.setAttribute('aria-pressed', String(b.dataset.pill === pillOf(query)));
   if ($('q').value.trim() !== query.text) $('q').value = query.text; // a reload or a clear sets the box; typing keeps its spaces
+  syncSearch();
   $('paneEmpty').textContent = told || (records.length > 0 && records.every(isProcessed)) ? 'All told. Nothing left to read.' : 'Pick a finished recording. I read it to you here.';
   for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
 }
@@ -617,6 +618,21 @@ function setQuery(next) {
   render();
 }
 $('q').addEventListener('input', (e) => setQuery({ ...query, text: e.target.value.trim() }));
+// On a phone the field is folded into a button (css/index.css). It is open while it has the focus or holds text.
+const header = document.querySelector('header.top');
+function syncSearch() {
+  header.toggleAttribute('data-search', !!$('q').value.trim() || document.activeElement === $('q'));
+}
+$('searchButton').addEventListener('click', () => { header.setAttribute('data-search', ''); $('q').focus(); });
+$('q').addEventListener('focusout', syncSearch);
+$('q').addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || !matchMedia('(max-width: 699px)').matches) return; // the wide field clears itself
+  e.preventDefault();
+  e.stopPropagation(); // this Escape closes the search only: the selection stays
+  setQuery({ ...query, text: '' });
+  header.removeAttribute('data-search');
+  $('searchButton').focus();
+});
 $('pills').addEventListener('click', (e) => { const k = e.target.closest('button')?.dataset.pill; if (k) setQuery({ ...query, status: PILLS[k] }); });
 $('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
 for (const b of document.querySelectorAll('#periodSet .seg button')) {
