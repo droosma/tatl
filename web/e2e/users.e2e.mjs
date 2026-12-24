@@ -305,7 +305,7 @@ for (const width of [1440, 390]) {
     await badge(page).getByText('1').waitFor();
     await row(page, 'Nia New').waitFor();
     await page.locator('#ask-list').getByRole('button', { name: 'Do not add Bram Baker' }).click();
-    await page.locator('#users-status').getByText('Bram Baker was not added.').waitFor();
+    await page.locator('#users-status').getByText('Bram Baker is not added.').waitFor();
     await badge(page).waitFor({ state: 'hidden' });
     await page.locator('#asks').waitFor({ state: 'hidden' });
     assert.equal(await row(page, 'Bram Baker').count(), 0);
@@ -374,7 +374,7 @@ for (const [what, reply, text] of [
 
 for (const [button, said, next] of [
   ['Add Nia New', 'Nia New can use Tatl now.', 'Change Nia New'],
-  ['Do not add Nia New', 'Nia New was not added.', 'login'],
+  ['Do not add Nia New', 'Nia New is not added.', 'login'],
 ]) {
   test(`keyboard, ${button}: the focus does not go to the next request`, async () => {
     const { context, page, state } = await open({ requests: TWO() });
