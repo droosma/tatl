@@ -948,6 +948,8 @@ const FILTER_ROWS = [
   { id: 'f-failed', title: 'Alpha', state: 'Failed', uploadedAt: '2026-12-02T10:05:00Z' },
   { id: 'f-type', title: 'Bravo', state: 'AwaitingType', uploadedAt: '2026-12-03T10:05:00Z' },
 ];
+// The filter part of the address: `open=` names the recording in the work area, which opens by itself on a wide screen.
+const filtersOf = (page) => { const url = new URL(page.url()); url.searchParams.delete('open'); return url.search; };
 const titles = (page) => page.locator('.row-title').allInnerTexts();
 
 test('the filter panel filters, sorts, keeps the query in the URL and clears', async () => {
@@ -958,7 +960,7 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   await page.locator('#filterButton').click();
   await page.getByLabel('Failed').check();
   assert.deepEqual(await titles(page), ['Alpha']);
-  assert.equal(new URL(page.url()).search, '?status=failed');
+  assert.equal(filtersOf(page), '?status=failed');
   await page.reload();
   await page.locator('#recordings li').first().waitFor();
   await page.locator('#filterButton').click();
@@ -969,10 +971,10 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   assert.ok(second - first <= 48, `status rows are ${second - first} px apart`);
   await page.getByRole('link', { name: 'Clear filters' }).click();
   assert.equal(await page.locator('#recordings li').count(), 3);
-  assert.equal(new URL(page.url()).search, '');
+  assert.equal(filtersOf(page), '');
   await page.selectOption('#sort', 'title');
   assert.deepEqual(await titles(page), ['Alpha', 'Bravo', 'Charlie']);
-  assert.equal(new URL(page.url()).search, '?sort=title');
+  assert.equal(filtersOf(page), '?sort=title');
   await context.close();
 });
 
@@ -989,7 +991,7 @@ test('a live state message moves a row in and out of the active status filter', 
   await send({ type: 'state', id: 'f-done', state: 'Failed', step: 3 });
   await page.getByRole('link', { name: 'Charlie' }).waitFor({ state: 'detached' });
   assert.deepEqual(await titles(page), ['Alpha']);
-  assert.equal(new URL(page.url()).search, '?status=done');
+  assert.equal(filtersOf(page), '?status=done');
   await context.close();
 });
 
@@ -1011,7 +1013,7 @@ test('the filter panel lists tags and attendees with counts and filters with AND
   await page.getByLabel('vertimart (2)').check();
   await page.getByLabel('weekly (1)').check();
   assert.deepEqual(await titles(page), ['One']);
-  assert.equal(new URL(page.url()).search, '?tag=vertimart&tag=weekly');
+  assert.equal(filtersOf(page), '?tag=vertimart&tag=weekly');
   await page.getByLabel('weekly (1)').uncheck();
   await page.getByLabel('ann (2)').check();
   assert.deepEqual(await titles(page), ['Two', 'One']);
@@ -1215,7 +1217,7 @@ test('the period filter shows one week as a flat list with a chip, keeps it in t
   await shot(page, 'period-panel');
   await page.locator('#periodInput').fill('2026-W50');
   await shot(page, 'period-panel-filled');
-  assert.equal(new URL(page.url()).search, '?period=2026-w50');
+  assert.equal(filtersOf(page), '?period=2026-w50');
   const check = async () => {
     assert.deepEqual(await titles(page), ['Inside']);
     assert.equal(await page.locator('.day-head').count(), 0);
@@ -1230,7 +1232,7 @@ test('the period filter shows one week as a flat list with a chip, keeps it in t
   assert.ok(box.width >= 44 && box.height >= 44, `clear button is ${box.width} x ${box.height}`);
   await page.getByRole('button', { name: 'Clear the period' }).click();
   assert.ok(await page.locator('.day-head').count() > 0);
-  assert.equal(new URL(page.url()).search, '');
+  assert.equal(filtersOf(page), '');
   await context.close();
 });
 
@@ -1384,10 +1386,10 @@ test('a press on a row in selection mode does not navigate; after Done it does',
 test('a press on a Done row in selection mode does not open the pane on a wide screen', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
   await bulkPage(page);
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/?open=none`);
   await page.locator('#recordings li').first().waitFor();
   await page.getByRole('button', { name: 'Select Alpha' }).click();
-  assert.equal(new URL(page.url()).search, '');
+  assert.equal(new URL(page.url()).search, '?open=none');
   assert.equal(await page.locator('#pane[data-open]').count(), 0);
   await context.close();
 });

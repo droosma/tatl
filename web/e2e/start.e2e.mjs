@@ -62,10 +62,22 @@ test('with only the open recording left, Start shows and focuses its form; its o
   await shot(page, 'start-awaiting-details');
   await page.locator('#tab-words').click();
   await page.locator('#startWalk').click();
-  assert.equal(await focused(page), 'form');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('#form') !== null && document.activeElement.matches('input, select, textarea')), true);
   assert.equal(await page.locator('#form').isVisible(), true);
   await page.goto(`${base}/recording.html?id=a`);
   await page.locator('#form').waitFor();
   await shot(page, 'start-own-page');
+  await context.close();
+});
+
+test('the first press of Start goes into the recording that opened by itself, the next press walks on', async () => {
+  const { context, page } = await home([rec('a', 'Alpha call', 'AwaitingDetails', '05'), rec('b', 'Bravo call', 'AwaitingSpeakers', '04')]);
+  await title(page, 'Alpha call');
+  await page.waitForFunction(() => document.getElementById('title').value === 'Alpha call');
+  await page.locator('#startWalk').click();
+  assert.equal(await page.locator('#paneTitle').innerText(), 'Alpha call');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('#form') !== null && document.activeElement.matches('input, select, textarea')), true);
+  await page.locator('#startWalk').click();
+  await title(page, 'Bravo call');
   await context.close();
 });

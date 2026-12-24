@@ -24,7 +24,7 @@ const LONG = [
   rec('crowd', 'Crowd', 'Done', '10', { attendees: ['Maximiliaan van der Westhuizen-Jansen', 'Alexandra de Groot'], tags: ['finance-and-planning-2027'] }),
 ];
 
-const open = async (options, data = rows()) => {
+const open = async (options, data = rows(), search = '') => {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const calls = [];
@@ -40,7 +40,7 @@ const open = async (options, data = rows()) => {
     return route.fulfill({ json: r });
   });
   await page.route('**/api/recordings/*/output-view', (route) => route.fulfill({ body: '<h3>Notes</h3><p>Go.</p>', contentType: 'text/html' }));
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/${search}`);
   await page.locator('#recordings li').first().waitFor();
   await sleep(700); // the live socket reloads the list once on open; let that redraw pass
   return { context, page, calls };
@@ -142,7 +142,7 @@ test('touch: tap the marker to select, swipe to reach Mark processed and Delete'
 });
 
 test('keyboard: the list is one Tab stop with arrows; select, mark processed and delete; the skip link', async () => {
-  const { context, page, calls } = await open({ viewport: { width: 1440, height: 900 } });
+  const { context, page, calls } = await open({ viewport: { width: 1440, height: 900 } }, rows(), '?open=none');
   assert.equal(await page.locator('#skip').isHidden(), true, 'nothing is open yet');
   assert.equal(await page.locator('#recordings [tabindex="0"]').count(), 3, 'marker, link and trash of the first row');
   await row(page, 'ask').locator('a.row').focus();
