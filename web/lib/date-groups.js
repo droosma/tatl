@@ -38,14 +38,15 @@ export function groupKey(date, now) {
   return `year-${d.getFullYear()}`;
 }
 
+/** The time in a row: short, so that the state has room. The group head says the rest. */
 export function rowWhen(date, key) {
   const d = new Date(date);
   if (key === 'today') return d.toLocaleTimeString(undefined, time);
-  if (key === 'this-week') return d.toLocaleString(undefined, { weekday: 'short', ...time });
+  if (key === 'this-week' || key === 'last-week') return d.toLocaleString(undefined, { weekday: 'short', ...time });
   if (key.startsWith('year-')) {
     return d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...time });
   }
-  return formatWhen(d);
+  return formatWhen(d, false);
 }
 
 const short = (d, o) => d.toLocaleDateString(undefined, o);

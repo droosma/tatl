@@ -78,8 +78,8 @@ test('rowWhen formats', () => {
   assert.equal(rowWhen(d, 'today'), d.toLocaleTimeString(undefined, t));
   assert.equal(rowWhen(d, 'this-week'), d.toLocaleString(undefined, { weekday: 'short', ...t }));
   const short = { weekday: 'short', day: 'numeric', month: 'short', ...t };
-  assert.equal(rowWhen(d, 'month-2026-10'), d.toLocaleString(undefined, short));
-  assert.equal(rowWhen(d, 'last-week'), d.toLocaleString(undefined, short));
+  assert.equal(rowWhen(d, 'month-2026-10'), d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }));
+  assert.equal(rowWhen(d, 'last-week'), d.toLocaleString(undefined, { weekday: 'short', ...t }));
   assert.equal(rowWhen(d, 'year-2025'), d.toLocaleString(undefined, { ...short, year: 'numeric' }));
 });
 

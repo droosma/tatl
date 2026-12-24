@@ -15,22 +15,22 @@ export function reaction(prevState, nextState) {
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
 const REASONS = {
-  'speech-not-configured': { text: 'No Azure Speech connection is set up.', action: SETTINGS },
-  'speech-auth': { text: 'The Speech key was rejected. Check the key and the endpoint.', action: SETTINGS },
-  'speech-unavailable': { text: 'Azure Speech is not available now. Try again later.' },
-  'speech-truncated': { text: 'The transcript ends before the audio does. Accept it as it is, or transcribe again.' },
-  'speech-empty': { text: 'Azure Speech found no speech. Check the audio and the locales.' },
-  'ffmpeg-missing': { text: 'The server cannot find ffmpeg. Ask the server owner to install it.' },
-  'ffmpeg-failed': { text: 'ffmpeg could not convert the audio. The file may be damaged.' },
-  'original-missing': { text: 'The uploaded file is missing. Upload the recording again.' },
-  'audio-too-long': { text: 'The joined recording is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.' },
-  'claude-not-configured': { text: 'No Claude token is set up.', action: SETTINGS },
-  'claude-auth': { text: 'The Claude token was rejected or has expired. Save a new token.', action: SETTINGS },
-  'claude-quota': { text: 'The Claude usage limit is reached. Tatl tries again in about an hour.' },
-  'claude-missing': { text: 'The server cannot find the Claude Code CLI. Ask the server owner to install it.' },
-  'claude-unavailable': { text: 'Claude did not answer in time. Try again later.' },
-  'claude-failed': { text: 'Claude could not finish the step. Try again. The server log has details.' },
-  internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.' },
+  'speech-not-configured': { text: 'No Azure Speech connection is set up.', short: 'No Speech connection', action: SETTINGS },
+  'speech-auth': { text: 'The Speech key was rejected. Check the key and the endpoint.', short: 'Speech key rejected', action: SETTINGS },
+  'speech-unavailable': { text: 'Azure Speech is not available now. Try again later.', short: 'Azure Speech is away' },
+  'speech-truncated': { text: 'The transcript ends before the audio does. Accept it as it is, or transcribe again.', short: 'Transcript ends early' },
+  'speech-empty': { text: 'Azure Speech found no speech. Check the audio and the locales.', short: 'No speech found' },
+  'ffmpeg-missing': { text: 'The server cannot find ffmpeg. Ask the server owner to install it.', short: 'ffmpeg is missing' },
+  'ffmpeg-failed': { text: 'ffmpeg could not convert the audio. The file may be damaged.', short: 'Audio did not convert' },
+  'original-missing': { text: 'The uploaded file is missing. Upload the recording again.', short: 'Uploaded file missing' },
+  'audio-too-long': { text: 'The joined recording is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.', short: 'Recording too long' },
+  'claude-not-configured': { text: 'No Claude token is set up.', short: 'No Claude token', action: SETTINGS },
+  'claude-auth': { text: 'The Claude token was rejected or has expired. Save a new token.', short: 'Claude token rejected', action: SETTINGS },
+  'claude-quota': { text: 'The Claude usage limit is reached. Tatl tries again in about an hour.', short: 'Claude usage limit' },
+  'claude-missing': { text: 'The server cannot find the Claude Code CLI. Ask the server owner to install it.', short: 'Claude Code is missing' },
+  'claude-unavailable': { text: 'Claude did not answer in time. Try again later.', short: 'Claude did not answer' },
+  'claude-failed': { text: 'Claude could not finish the step. Try again. The server log has details.', short: 'Claude could not finish' },
+  internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.', short: 'Unexpected error' },
 };
 
 /** The five named steps of the work view. */
@@ -87,8 +87,9 @@ export function recentWhen(value, now = new Date()) {
   return word ? `${word}, ${new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : formatWhen(value);
 }
 
+/** `text` explains the problem; `short` names it in a list row. */
 export function reasonView(code) {
-  return REASONS[code] ?? { text: 'The job failed for an unknown reason. Try again.' };
+  return REASONS[code] ?? { text: 'The job failed for an unknown reason. Try again.', short: 'That did not go well' };
 }
 
 /** Text for a failed load of one recording: not signed in, not found or other. */

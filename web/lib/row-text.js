@@ -1,23 +1,63 @@
 // Pure words of a list row. No DOM.
+import { reasonView } from './status.js';
+
 const WORK = {
   Uploading: 'Carrying it over', Uploaded: 'In line', Queued: 'In line', Converting: 'Unwrapping the audio',
   Transcribing: 'Listening to every word', Correcting: 'Fixing the names', Writing: 'Writing it up', Finalizing: 'Writing it up',
 };
 const NEEDS = { AwaitingSpeakers: 'Tell me who is who', AwaitingType: 'Choose a type', AwaitingDetails: 'Save the details' };
 
-/** { text, tone } for the second line, after the date. tone 'attn' | 'bad' | 'muted'. Done gives null: the people go there. */
-export function stateLine(r) {
+// mood is the color, shape is the drawing (lib/marker-svg.js), word is the state in one word.
+const mark = (mood, shape, word) => ({ mood, shape, word });
+const QUEUED = mark('listen', 'bars', 'In line');
+const WRITING = mark('think', 'pen', 'Writing');
+const MARKS = {
+  Uploading: mark('listen', 'bars', 'Uploading'),
+  Uploaded: QUEUED,
+  Queued: QUEUED,
+  Converting: mark('listen', 'bars', 'Listening'),
+  Transcribing: mark('listen', 'bars', 'Listening'),
+  Correcting: mark('think', 'pen', 'Correcting'),
+  AwaitingSpeakers: mark('ask', 'people', 'Needs you'),
+  AwaitingAnswers: mark('ask', 'question', 'Needs you'),
+  AwaitingType: mark('ask', 'page', 'Needs you'),
+  AwaitingDetails: mark('ask', 'edit', 'Needs you'),
+  Writing: WRITING,
+  Finalizing: WRITING,
+  Done: mark('done', 'check', 'Done'),
+  Failed: mark('trouble', 'mark', 'Failed'),
+  BlockedAuth: mark('sleep', 'key', 'Needs a token'),
+  BlockedQuota: mark('sleep', 'moon', 'Paused'),
+};
+
+const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
+
+/** { mood, shape, word } of a recording. A state this page does not know reads as work. */
+export const marker = (record) => {
+  if (isProcessed(record)) return { ...MARKS.Done, word: 'Processed' };
+  return MARKS[record.state] ?? mark('listen', 'bars', 'Working');
+};
+
+/** The state words of a row. Done gives null: the people go there. */
+function stateText(r) {
+  if (isProcessed(r)) return 'Processed';
   if (r.state === 'AwaitingAnswers') {
     const n = r.questionCount;
-    return { text: Number.isInteger(n) && n > 0 ? `I have ${n} question${n === 1 ? '' : 's'}` : 'I have questions', tone: 'attn' };
+    return Number.isInteger(n) && n > 0 ? `I have ${n} question${n === 1 ? '' : 's'}` : 'I have questions';
   }
-  if (NEEDS[r.state]) return { text: NEEDS[r.state], tone: 'attn' };
-  if (r.state === 'BlockedAuth') return { text: 'Give me a Claude token', tone: 'attn' };
-  if (r.state === 'BlockedQuota') return { text: 'Resting, I try again soon', tone: 'attn' };
-  if (r.state === 'Failed') return { text: 'That did not go well', tone: 'bad' };
+  if (NEEDS[r.state]) return NEEDS[r.state];
+  if (r.state === 'BlockedAuth') return 'Needs a Claude token';
+  if (r.state === 'BlockedQuota') return 'Paused, I try again soon';
+  if (r.state === 'Failed') return reasonView(r.failureReason).short;
   if (r.state === 'Done') return null;
-  return { text: WORK[r.state] ?? 'I am working on it', tone: 'muted' };
+  return WORK[r.state] ?? 'I am working on it';
 }
+
+/** The second line after the time: the state, or else the people, and the tags. */
+export const rowLine = (record) => {
+  const state = stateText(record);
+  return { state, people: state ? '' : (record.attendees ?? []).join(', '), tags: tagBadges(record.tags) };
+};
 
 /** At most two tags, then "+N" for the rest. */
 export function tagBadges(tags = []) {

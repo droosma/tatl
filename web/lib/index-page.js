@@ -1,4 +1,4 @@
-import { stateView, formatWhen, needsYou } from '/lib/status.js';
+import { formatWhen } from '/lib/status.js';
 import { groundLoaded } from '/lib/backdrop.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
@@ -14,7 +14,8 @@ import { mountSheet, listenForDrops, refusedText } from '/lib/add-sheet.js';
 import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createWorkPane, isPlainClick, LONG_TITLE, WIDE } from '/lib/work-pane.js';
-import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
+import { marker, rowLine, startCard } from '/lib/row-text.js';
+import { markerSvg } from '/lib/marker-svg.js';
 import { light } from '/lib/light-boot.js';
 import { startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, calmLine, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
@@ -45,24 +46,36 @@ function pick(id, range) {
   $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .pick`)?.focus(); // a redraw must not drop the keyboard position
 }
 
-// A processed row is a Done row with the owner's mark. 'Processed' is not a state, so it stays out of STATES.
+// A processed row is a Done row with the owner's mark.
 const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
-const viewOf = (r) => (isProcessed(r) ? { ...stateView(r.state), chip: 'Processed', tone: 'muted' } : stateView(r.state));
 
+const glyph = (name) => {
+  const e = el('span', `glyph g-${name}`);
+  e.setAttribute('aria-hidden', 'true');
+  return e;
+};
+const button = (className, label, ...kids) => {
+  const b = el('button', className);
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.append(...kids);
+  return b;
+};
+
+// The marker is the select button: under the pointer or with focus it shows as a checkbox (CSS).
 function rowFor(r, dateText = when(r)) {
-  const view = viewOf(r);
-  const li = el('li', 'swipe' + (selected.has(r.id) ? ' picked' : ''));
+  const on = selected.has(r.id);
+  const look = marker(r);
+  const li = el('li', 'swipe' + (on ? ' picked' : '') + (isProcessed(r) ? ' past' : ''));
+  li.dataset.id = r.id;
+  li.dataset.mood = look.mood;
   const track = el('div', 'track');
   const line = el('div', 'rowx');
-  const on = selected.has(r.id);
-  const orb = el('button', `orb pick tone-${view.tone}` + (needsYou(r.state) ? ' needs-you' : ''));
-  orb.type = 'button';
-  orb.setAttribute('aria-pressed', String(on));
-  orb.setAttribute('aria-label', `Select ${r.title}`);
-  const glyph = el('span', `glyph g-${on ? 'check' : view.glyph}`);
-  glyph.setAttribute('aria-hidden', 'true');
-  orb.append(glyph);
-  orb.addEventListener('click', (e) => pick(r.id, e.shiftKey));
+  const box = el('span', 'box');
+  box.append(glyph('check'));
+  const pickButton = button('pick', `Select ${r.title}`, markerSvg(look), box);
+  pickButton.setAttribute('aria-pressed', String(on));
+  pickButton.addEventListener('click', (e) => pick(r.id, e.shiftKey));
   const a = el('a', 'row');
   a.href = '/recording.html?id=' + encodeURIComponent(r.id);
   if (pane.id === r.id) a.setAttribute('aria-current', 'true');
@@ -72,41 +85,36 @@ function rowFor(r, dateText = when(r)) {
     if (matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
     keepForNext(r);
   });
-  const state = stateLine(r);
-  const people = (r.attendees ?? []).join(', ');
-  const main = el('span', 'row-main');
-  const meta = el('span', 'row-meta');
+  const { state, people, tags } = rowLine(r);
   const parts = r.parts > 0 ? `${r.parts} part${r.parts === 1 ? '' : 's'}` : '';
-  meta.append(el('span', `meta-text${state ? ` tone-${state.tone}` : ''}`, [dateText, parts, state?.text ?? people].filter(Boolean).join(' · ')));
-  for (const t of tagBadges(r.tags)) meta.append(el('span', 'tag', t));
+  const text = el('span', 'meta-text', [dateText, parts, people].filter(Boolean).join(' · '));
+  if (state) text.append(' · ', el('span', isProcessed(r) ? 'state' : 'state tells', state));
+  const meta = el('span', 'row-meta');
+  meta.append(text);
+  if (!state) meta.append(el('span', 'vh', look.word)); // no state words on the line: the marker still needs its word
+  const tagBox = el('span', 'tags');
+  tagBox.append(...tags.map((t) => el('span', 'tag', t)));
+  meta.append(tagBox);
+  const main = el('span', 'row-main');
   main.append(el('span', 'row-title', r.title), meta);
   a.append(main);
-  line.append(orb, a);
-  if (r.state === 'Done') line.append(tickButton(r));
-  const del = el('button', 'del');
-  del.type = 'button';
-  del.setAttribute('aria-label', `Delete ${r.title}`);
-  del.append(el('span', 'glyph g-delete'));
-  del.firstChild.setAttribute('aria-hidden', 'true');
+  line.append(pickButton, a);
+  const del = button('del', `Delete ${r.title}`, glyph('delete'));
+  del.title = 'Delete';
   del.addEventListener('click', () => askDelete(li, r));
   const actions = el('div', 'actions');
+  if (r.state === 'Done') actions.append(tickButton(r));
   actions.append(del);
   track.append(line, actions);
   li.append(track);
-  li.dataset.id = r.id;
   return li;
 }
 
 function tickButton(r) {
   const done = isProcessed(r);
-  const tick = el('button', 'tick');
-  tick.type = 'button';
+  const tick = button('tick', `Mark ${r.title} as ${done ? 'not ' : ''}processed`, glyph('check'));
+  tick.title = done ? 'Mark not processed' : 'Mark processed';
   tick.setAttribute('aria-pressed', String(done));
-  tick.setAttribute('aria-label', `Mark ${r.title} as ${done ? 'not ' : ''}processed`);
-  const ring = el('span', 'ring');
-  ring.append(el('span', 'glyph g-check'));
-  ring.firstChild.setAttribute('aria-hidden', 'true');
-  tick.append(ring);
   tick.addEventListener('click', () => setProcessed(r, !done));
   return tick;
 }
@@ -146,20 +154,15 @@ async function setProcessed(record, processed) {
 // The confirm row replaces the row. Keep or Escape puts the row back and focuses its trash button.
 function askDelete(li, record) {
   const track = li.firstChild;
-  const orb = el('span', 'orb tone-bad');
-  orb.append(el('span', 'glyph g-delete'));
-  orb.firstChild.setAttribute('aria-hidden', 'true');
   const main = el('span', 'row-main');
   main.append(el('span', 'row-title', record.title), el('span', 'row-meta', 'Delete for good?'));
   const keep = el('button', 'btn quiet', 'Keep');
   keep.type = 'button';
   const yes = el('button', 'btn yes');
   yes.type = 'button';
-  const glyph = el('span', 'glyph g-delete');
-  glyph.setAttribute('aria-hidden', 'true');
-  yes.append(glyph, 'Delete');
+  yes.append(glyph('delete'), 'Delete');
   const asking = el('div', 'row asking');
-  asking.append(orb, main, keep, yes);
+  asking.append(main, keep, yes);
   const restore = () => { asking.replaceWith(track); track.querySelector('.del').focus(); };
   const shownAt = Date.now();
   keep.addEventListener('click', restore);
@@ -293,10 +296,39 @@ async function processedNext(opened) {
   await saving;
 }
 function markCurrent(id) {
+  $('skip').hidden = !id;
+  if (id) rove(id);
   for (const a of $('recordings').querySelectorAll('a.row')) {
     if (a.closest('li').dataset.id === id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
   }
 }
+
+// The list is one Tab stop: Tab goes through the controls of one row, the arrow keys go to another row.
+const STOPS = '.pick, a.row, .actions button';
+let stopId = null;
+const listItems = () => [...$('recordings').querySelectorAll('li[data-id]')];
+function rove(id) {
+  if (id) stopId = id;
+  const items = listItems();
+  const at = items.find((li) => li.dataset.id === stopId) ?? items[0];
+  for (const li of items) for (const b of li.querySelectorAll(STOPS)) b.tabIndex = li === at ? 0 : -1;
+}
+$('recordings').addEventListener('focusin', (e) => {
+  const id = e.target.closest('li[data-id]')?.dataset.id;
+  if (id && id !== stopId) rove(id);
+});
+$('recordings').addEventListener('keydown', (e) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  const li = e.target.closest('li[data-id]');
+  if (!step || !li || e.altKey || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  const items = listItems();
+  const next = items[items.indexOf(li) + step];
+  if (!next) return;
+  const same = ['pick', 'tick', 'del'].find((c) => e.target.classList.contains(c));
+  ((same && next.querySelector('.' + same)) || next.querySelector('a.row')).focus();
+});
+$('skip').addEventListener('click', (e) => { e.preventDefault(); $('paneTitle').focus(); });
 // The choice sits in the URL next to the filter values.
 function syncUrl() {
   const filters = toSearch(query);
@@ -530,6 +562,7 @@ function render() {
   const swiped = [...$('recordings').querySelectorAll('.track')].filter((t) => t.scrollLeft > 0).map((t) => [t.closest('li').dataset.id, t.scrollLeft]);
   selected = keepShown(selected, shown);
   $('recordings').replaceChildren(...listNodes(shown, query, drawn));
+  rove();
   renderBar(shown);
   for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
   $('empty').hidden = records.length > 0;
@@ -650,11 +683,21 @@ async function onLive(m) {
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
+    known.failureReason = null;
     if (m.state === 'Done') known.processedAt = null; // a run again gives a new output
     render();
+    if (m.state === 'Failed') nameFailure(known);
   } else {
     await reload();
   }
+}
+
+// The live message has no reason: read it, so that the row can name the problem.
+async function nameFailure(record) {
+  const view = await bulkApi.get(record.id).catch(() => null);
+  if (!view?.failureReason || record.state !== 'Failed') return;
+  record.failureReason = view.failureReason;
+  render();
 }
 
 // The view waits for the session. 'signin' and 'denied' end all loading.

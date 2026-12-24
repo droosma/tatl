@@ -7,7 +7,6 @@ body.home > .top { margin-inline: calc(-1 * var(--home-pad)); padding-inline: ma
 .top .brand, .top .btn { flex: none; white-space: nowrap; }
 .list-head { justify-content: flex-end; margin: 0; padding: var(--s2) 0; background: var(--bg); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
 body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .day-head) { background: transparent; backdrop-filter: none; } /* nothing under them: no box */
-.row[aria-current="true"] { background: var(--info-bg); border-radius: 14px; }
 .top label.btn { margin: 0; }
 .top .search { flex: 1 1 10rem; max-width: 32.5rem; display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); margin: 0; padding: 0 var(--s4); background: var(--surface); border: 1px solid var(--border); border-radius: 22px; font-weight: 400; }
 .top .search:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -57,12 +56,9 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   body.home { --home-pad: 28px; padding-bottom: var(--s3); box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); }
   .home-list { overflow-y: auto; overflow-x: hidden; } /* guard: nothing may scroll sideways */
-  /* #480 stopped the RIGHT bleed; the LEFT bleed clipped the orb ring, so both sides are gone now (#487).
-     The trail line and the day dot move with the orbs so they keep running through the orb centres. */
-  .home-list .day-head { margin: 0; padding-right: 0; }
+  /* #480 stopped the RIGHT bleed, #487 the left one. */
+  .home-list .day-head { margin: 0; padding-right: 0; padding-left: var(--s3); }
   .home-list .rows { margin: 0; } /* no 8 px bleed of .rows on either side */
-  .home-list .group::before { left: 27px; } /* the orb centre moved 8 px right: the trail follows */
-  .home-list .day-head::before { left: 21px; } /* the day dot keeps the orb centre (was calc(var(--s4) + 13px) with the -16 px margin) */
   .pane { display: block; min-height: 0; overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
   .pane-head, .pane-body { display: none; }
   .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
@@ -73,29 +69,48 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
 }
 
-/* To-do list: pick icon at the left, tick at the right, Start card above. */
-.rowx { flex: 0 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; padding: 6px; border-radius: 14px; scroll-snap-align: start; }
-.swipe.picked .rowx { background: var(--surface-2); }
-.rowx:has(.row[aria-current="true"]) { background: var(--info-bg); }
+/* A row: the marker (the select button), the title and one second line. The actions are in .actions (app.css). */
+.rowx { flex: 0 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; min-height: 60px; padding: 0 6px; border-radius: 14px; scroll-snap-align: start; }
+@media (hover: hover) { .swipe:hover .rowx { background: var(--tone); } }
+.swipe.picked .rowx, .rowx:has(.row[aria-current="true"]) { background: var(--pick); }
 .rowx .row { flex: 1; width: auto; min-width: 0; min-height: 48px; padding: 2px 4px; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
-.rowx .row[aria-current="true"] { background: none; }
-.rowx .row:hover { background: none; }
-.rowx .pick { width: var(--touch); height: var(--touch); padding: 0; border: 0; cursor: pointer; }
-.rowx .pick[aria-pressed="true"] { color: var(--pick-line); background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
-.rowx .row-title, .rowx .meta-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rowx .row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.rowx .meta-text { flex: 0 1 auto; min-width: 0; }
-.rowx .meta-text.tone-attn { color: var(--attn); }
-.rowx .meta-text.tone-bad { color: var(--danger); }
-.rowx .tag { flex: none; max-width: 5.5rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 7px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 18px; }
-.tick { flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; background: none; cursor: pointer; }
-.tick .ring { display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--muted); color: transparent; }
-.tick .ring .glyph { width: 14px; height: 14px; }
-.tick[aria-pressed="true"] .ring { border-color: var(--ok); background: var(--ok); color: var(--surface); }
-.tick:focus-visible, .pick:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.rowx .row[aria-current="true"], .rowx .row:hover { background: none; }
+.rowx .row-title { font: var(--ui-strong); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rowx .row-meta { display: flex; align-items: center; min-width: 0; height: 20px; overflow: hidden; font: var(--meta); white-space: nowrap; }
+.rowx .meta-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rowx .state.tells { color: var(--m-ink); }
+/* Tags take only the space that is left. A tag that does not fit wraps to a line that is not shown: the empty first item makes even the first tag wrap. */
+.rowx .tags { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: var(--s2); height: 20px; overflow: hidden; }
+.rowx .tags::before { content: ""; height: 20px; }
+.rowx .tag { flex: none; color: var(--muted); }
+
+.rowx .pick { display: grid; place-items: center; flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; background: none; cursor: pointer; }
+.pick > * { grid-area: 1 / 1; transition: opacity var(--t-fast); }
+.marker-ground { fill: var(--m-tint); }
+.marker-sign { fill: none; stroke: var(--m-ink); stroke-width: 1.95; stroke-linecap: round; stroke-linejoin: round; }
+.swipe.past .marker { filter: saturate(.4); opacity: .75; }
+.pick .box { display: grid; place-items: center; box-sizing: border-box; width: 22px; height: 22px; border: 2px solid var(--edge); border-radius: 6px; background: var(--sheet); color: transparent; opacity: 0; }
+.pick .box .glyph { width: 16px; height: 16px; }
+.pick[aria-pressed="true"] .box { border-color: var(--pick-line); background: var(--pick-line); color: var(--sheet); }
 @media (hover: hover) {
-  .swipe .actions { right: calc(var(--touch) + var(--s3)); background: var(--surface-2); border-radius: var(--r-control); }
+  .swipe:hover .pick .marker { opacity: 0; }
+  .swipe:hover .pick .box { opacity: 1; }
 }
+.swipe:has(:focus-visible) .pick .marker, .swipe.picked .pick .marker, body.selecting .pick .marker { opacity: 0; }
+.swipe:has(:focus-visible) .pick .box, .swipe.picked .pick .box, body.selecting .pick .box { opacity: 1; }
+
+.tick { flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; color: var(--muted); background: var(--tone); cursor: pointer; }
+.tick .glyph { width: 20px; height: 20px; }
+.tick[aria-pressed="true"] { color: var(--surface); background: var(--ok); }
+.tick:focus-visible, .pick:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.row.asking { min-height: 60px; padding: 0 var(--s2) 0 var(--s4); border-radius: 14px; background: var(--trouble-tint); color: var(--trouble-ink); }
+.asking .row-meta { color: inherit; }
+
+/* The way past the list: in sight only with focus. Without the work area there is nothing to skip to. */
+.skip { padding: 0 var(--s3); }
+.skip:not(:focus) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1023px) { .skip { display: none; } }
 
 /* The strip above the list: 56 px in both states, so that no row moves when the last one is answered. */
 .strip { display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; height: 56px; margin: var(--s2) 0; padding: 0 6px 0 16px; border-radius: var(--r-block); color: var(--m-ink); background: linear-gradient(100deg, var(--ask-tint) 45%, color-mix(in srgb, var(--ask-light) 20%, var(--ask-tint))); }

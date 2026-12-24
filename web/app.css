@@ -298,22 +298,23 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .row-main { flex: 1; min-width: 0; }
 .row-title { display: block; font-weight: 600; line-height: var(--lh-tight); }
 .row-meta { display: block; color: var(--muted); font-size: var(--fs-small); }
-.rows li + li { border-top: 1px solid var(--hairline); }
 
-/* --- home: row delete. Touch swipes the track, a mouse hovers or focuses the row. --- */
+/* --- home: row actions. Touch swipes the track, a mouse hovers or focuses the row. --- */
 .swipe { position: relative; }
 .swipe .track { display: flex; align-items: center; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .swipe .track::-webkit-scrollbar { display: none; }
 .swipe .row { flex: 0 0 100%; scroll-snap-align: start; }
 .actions { flex: none; display: flex; gap: var(--s2); margin: 0 var(--s2); scroll-snap-align: end; }
-.del { flex: none; width: 44px; height: 44px; padding: 0; color: var(--danger); background: var(--danger-bg); }
+.del { flex: none; width: 44px; height: 44px; padding: 0; border: 0; color: var(--muted); background: var(--tone); }
+.del:hover { color: var(--danger); background: var(--danger-bg); } /* red only under the pointer */
 .del .glyph, .yes .glyph { width: 20px; height: 20px; }
 @media (hover: hover) and (pointer: fine) {
   .swipe .track { position: relative; overflow: hidden; } /* the absolute .actions is clipped only when the track is its containing block */
   .swipe .actions { position: absolute; right: var(--s2); top: 50%; margin: 0; opacity: 0; transform: translate(24px, -50%); transition: transform var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
-  .swipe:is(:hover, :focus-within) .actions { opacity: 1; transform: translate(0, -50%); }
-  .swipe .chip { transition: opacity var(--t-fast) var(--ease); }
-  .swipe:is(:hover, :focus-within) .chip { opacity: 0; }
+  .swipe .actions { gap: 0; }
+  .swipe:is(:hover, :has(:focus-visible)) .actions { opacity: 1; transform: translate(0, -50%); }
+  .swipe:is(:hover, :has(:focus-visible)) .rowx { padding-right: calc(var(--touch) + var(--s3)); } /* the actions take their own space */
+  .swipe:has(.tick):is(:hover, :has(:focus-visible)) .rowx { padding-right: calc(2 * var(--touch) + var(--s3)); }
 }
 .row.asking { align-items: center; }
 .asking .row-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -322,19 +323,13 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .asking .quiet { padding: 0 var(--s2); }
 .asking .yes { gap: var(--s1); padding: 0 var(--s3); color: var(--danger); background: var(--danger-bg); }
 
-/* --- home: pinned title row, date groups with a fairy trail and sticky labels --- */
+/* --- home: pinned title row, date groups with sticky labels --- */
 .list-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s2) var(--s4); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
 .list-head h1 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-head button { flex: none; white-space: nowrap; }
 .groups .row { scroll-margin-top: calc(var(--touch) + 2 * var(--s2) + 38px); /* title row + day label (38 px) */ }
 .group { position: relative; }
-.group::before { content: ''; position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: var(--hairline); }
-.group:last-of-type::before { bottom: 28px; }
-.groups .rows li + li { border-top: 0; }
-.groups .orb { position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
-.day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + 44px); font: var(--meta-strong); color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
-.day-head::before { content: ''; position: absolute; left: calc(var(--s4) + 13px); top: calc(var(--s3) + 3px); width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--border); }
-.group.today .day-head::before { background: var(--glow); border-color: var(--glow); box-shadow: var(--shadow-glow); }
+.day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + var(--s1)); font: var(--meta-strong); color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
 .day-head .span { margin-left: var(--s2); font-weight: 400; color: var(--muted); }
 .day-head > span:first-child { flex: 1; }
 .day-head .count { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }

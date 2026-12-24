@@ -28,6 +28,7 @@ export const SHELL_FILES = [
   '/css/users.css',
   '/lib/access.js',
   '/lib/users-page.js',
+  '/lib/marker-svg.js',
   '/lib/walk.js',
   '/lib/wave.js',
   '/css/questions.css',
