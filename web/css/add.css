@@ -22,7 +22,7 @@
 .row-state { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
 .row-state .state { font-size: var(--fs-small); font-weight: 600; color: var(--m-ink); }
 .row-ends { display: flex; }
-.row-ends .icon-btn[hidden] { display: none; }
+.sheet .icon-btn[hidden] { display: none; } /* in a row and in a joined part */
 .more .glyph { transform: rotate(90deg); }
 .more[aria-expanded="true"] .glyph { transform: rotate(-90deg); }
 .row-more { grid-column: 1 / -1; }

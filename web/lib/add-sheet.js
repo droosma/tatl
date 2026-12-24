@@ -43,6 +43,7 @@ export function listenForDrops(onFiles) {
 export const refusedText = (names) => (names.length ? `Not added: ${names.join(', ')}. Only m4a, mp3, wav and aac.` : '');
 
 let uid = 0;
+const KEEP_OPEN = 'Keep Tatl open until the upload is done.'; // without SyncManager only the open page uploads, also after Start
 
 /**
  * Mounts the sheet in host. ids are the outbox ids of the files.
@@ -356,11 +357,13 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     } else { oneTitle.replaceChildren(); oneExtra.replaceChildren(); }
     startButton.textContent = count === 2 ? 'Start both' : count > 2 ? `Start all ${count}` : 'Start';
     startButton.disabled = count === 0 || state.started;
-    startNote.textContent = state.started || !count ? ''
-      : !('SyncManager' in window) ? 'Keep Tatl open until the upload is done.'
-        : `${one ? 'It keeps' : 'They keep'} uploading while you do something else.`;
+    startNote.textContent = !count ? ''
+      : !('SyncManager' in window) ? KEEP_OPEN
+        : state.started ? '' : `${one ? 'It keeps' : 'They keep'} uploading while you do something else.`;
     joinRow.hidden = count < 2;
-    if (state.started) for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn, .remove-btn)')) e.disabled = true; // Retry and Remove stay
+    for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn, .remove-btn)')) { // Retry and Remove stay
+      if (state.started || !e.closest('.parts')) e.disabled = state.started; // Move up and Move down know their own ends
+    }
     pickInput.disabled = state.started;
     pickButton.hidden = state.started;
     doneLink.hidden = !state.started || one;
@@ -443,7 +446,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       state.started = true;
       persistAll();
       await relayout();
-      startNote.textContent = single() ? '' : 'Started. You can leave this page. The progress stays in the top bar.';
+      if (!single()) startNote.textContent = 'SyncManager' in window ? 'Started. You can leave this page. The progress stays in the top bar.' : `Started. ${KEEP_OPEN}`;
       if (single()) status.textContent = 'Saved on this device. Tatl sends it when the upload is done.';
       celebrate('saved', startButton);
     } catch {

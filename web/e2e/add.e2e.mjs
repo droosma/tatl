@@ -104,6 +104,25 @@ test('Start all while two files still upload: both start when they are in', asyn
   await context.close();
 });
 
+test('without SyncManager the hint to keep Tatl open stays after Start', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => { delete window.SyncManager; }); // as in Safari and Firefox
+  await context.route('**/api/uploads**', () => {}); // the files stay on their way
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', [audio('One.m4a'), audio('Two.m4a')]);
+  await page.locator('.sheet-row').nth(1).waitFor();
+  assert.equal(await page.locator('.sheet-note').innerText(), 'Keep Tatl open until the upload is done.');
+  await page.getByRole('button', { name: 'Start both' }).click();
+  await page.getByText('Started. Keep Tatl open until the upload is done.').waitFor();
+  // A removed file lays the sheet out again, with one file left.
+  await page.getByRole('button', { name: 'Remove One.m4a' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.locator('.sheet-row').nth(1).waitFor({ state: 'detached' });
+  await page.getByText('Keep Tatl open until the upload is done.', { exact: true }).waitFor();
+  await context.close();
+});
+
 test('a reload in the middle keeps the titles and the people', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
   await context.route('**/api/uploads**', () => {}); // the files stay on their way
