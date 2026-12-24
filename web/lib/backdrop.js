@@ -94,6 +94,34 @@ function grain(dark) {
   return (tiles[dark] = c);
 }
 
+/** The height of the two hills of the night horizon at x: 0 the far one, 1 the near one. */
+function hill(x, near, w, h) {
+  const u = x / Math.max(w, 700), tall = Math.min(h, 900);
+  return near ? h - 20 - tall * 0.085 * (0.5 + 0.5 * Math.cos((u - 0.16) * 4.4)) - 3 * Math.sin(u * 23)
+    : h - 34 - tall * 0.12 * (0.5 + 0.5 * Math.cos((u - 0.74) * 5.2)) - 4 * Math.sin(u * 17 + 1);
+}
+
+/** Two hills against the last light, each with a fine line on its ridge. */
+function hills(g, w, h) {
+  for (const [near, top, low, line] of [[0, '#221D54', '#19163F', 0.2], [1, '#17143A', '#0E0C26', 0.1]]) {
+    const ridge = () => { for (let x = 0; x <= w + 6; x += 6) g.lineTo(x, hill(x, near, w, h)); };
+    const fill = g.createLinearGradient(0, h - 130, 0, h);
+    fill.addColorStop(0, top);
+    fill.addColorStop(1, low);
+    g.fillStyle = fill;
+    g.beginPath();
+    g.moveTo(0, h);
+    ridge();
+    g.lineTo(w, h);
+    g.fill();
+    g.strokeStyle = `rgba(170,158,255,${line})`;
+    g.lineWidth = 1;
+    g.beginPath();
+    ridge();
+    g.stroke();
+  }
+}
+
 /** A soft round light, flattened by sy. */
 function glow(g, x, y, r, sy, stops) {
   g.save();
@@ -106,7 +134,7 @@ function glow(g, x, y, r, sy, stops) {
   g.restore();
 }
 
-function paint(canvas, w, h, ratio, dark, excluded) {
+function paint(canvas, w, h, ratio, dark, excluded, horizon) {
   canvas.width = Math.round(w * ratio);
   canvas.height = Math.round(h * ratio);
   const g = canvas.getContext('2d'), big = Math.max(w, h);
@@ -119,6 +147,7 @@ function paint(canvas, w, h, ratio, dark, excluded) {
     glow(g, w * 0.8, h * 0.02, big * 0.5, 0.7, ['rgba(92,70,178,.30)', 'rgba(76,60,160,.11)', 'rgba(70,56,150,0)']); // a far cloud of light
     glow(g, w * 0.12, h * 0.78, big * 0.46, 0.62, ['rgba(54,74,170,.24)', 'rgba(50,66,150,.08)', 'rgba(50,66,150,0)']);
     for (const { x, y, a, size, color } of starList(w, h, excluded)) {
+      if (horizon && y > hill(x, 0, w, h) - 20) continue;
       if (size > 1) { // the few large stars have a halo
         const f = g.createRadialGradient(x, y, 0, x, y, 8);
         f.addColorStop(0, `rgba(${color},${a * 0.32})`);
@@ -131,6 +160,7 @@ function paint(canvas, w, h, ratio, dark, excluded) {
       g.arc(x, y, size, 0, 7);
       g.fill();
     }
+    if (horizon) hills(g, w, h);
   } else {
     glow(g, w * 0.1, -h * 0.05, big * 0.55, 0.62, ['rgba(255,226,158,.62)', 'rgba(255,232,180,.22)', 'rgba(255,236,190,0)']); // warm light from the top left
     glow(g, w * 1.02, h * 1.02, big * 0.5, 0.7, [`rgba(${SHADE})`, 'rgba(176,124,62,.045)', 'rgba(176,124,62,0)']); // the shade is warm too
@@ -140,7 +170,8 @@ function paint(canvas, w, h, ratio, dark, excluded) {
   g.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-export function backdrop(host = document.body) {
+/** night: the night sky with a horizon in both themes, for the sign-in and no access views. */
+export function backdrop(host = document.body, { night = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'backdrop';
   canvas.setAttribute('aria-hidden', 'true');
@@ -159,11 +190,11 @@ export function backdrop(host = document.body) {
     measureScrollbar();
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return; // the page is still hidden: the observer calls again when it shows
-    const ratio = Math.min(devicePixelRatio || 1, 2), boxes = theme.matches ? excluded(w, h) : [];
-    const key = JSON.stringify([w, h, ratio, theme.matches, boxes]);
+    const ratio = Math.min(devicePixelRatio || 1, 2), dark = night || theme.matches, boxes = dark ? excluded(w, h) : [];
+    const key = JSON.stringify([w, h, ratio, dark, boxes]);
     if (!force && key === drawn) return;
     drawn = key;
-    paint(canvas, w, h, ratio, theme.matches, boxes);
+    paint(canvas, w, h, ratio, dark, boxes, night);
     canvas.dataset.draws = ++draws;
   }
 
