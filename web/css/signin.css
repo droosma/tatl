@@ -7,7 +7,7 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
 .gate { position: relative; isolation: isolate; display: flex; min-height: 100vh; color-scheme: dark; color: #F2F0FB; background: linear-gradient(180deg, #0D0C1E 0%, #1B1946 62%, #2E2A72 100%); font-family: var(--font-ui); }
 .gate :focus-visible { outline-color: #FFD66B; }
 .gate-sky { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
-.gate h1 { margin: 0; font-family: var(--sans); font-weight: 800; line-height: 1.04; letter-spacing: -.035em; }
+.gate h1 { margin: 0; font-family: var(--font-ui); font-weight: 800; line-height: 1.04; letter-spacing: -.035em; }
 .gate p, .gate figure { margin: 0; }
 .gate .gate-button { gap: 10px; height: 56px; padding: 0 var(--s4); color: #1B1838; background: #FFD66B; border: 0; border-radius: var(--r-pill); font: 600 18px var(--font-ui); text-decoration: none; }
 .gate-button svg { width: 22px; height: 22px; }

@@ -1,5 +1,5 @@
 // The ground under every page: a night sky with a few quiet stars, or warm paper with a fine grain.
-// One fixed canvas behind the page. It draws once, and again after a resize or a change of theme. It never moves.
+// One fixed canvas behind the page. It draws again after a resize, a change of theme or content that changes size. It never moves.
 // No star comes within 24 px of text, a control or a column that scrolls: draw() looks where they are at that time.
 
 /** The gradient of the ground from top to bottom: [place, color]. tokens.test.js checks the contrast of the ink on it. */
@@ -171,8 +171,12 @@ export function backdrop(host = document.body) {
   const sizes = new ResizeObserver(changed);
   sizes.observe(canvas);
   theme.addEventListener('change', changed);
-  const loaded = () => setTimeout(changed); // after the page has put its content in place
+  // The page has its content, or content grows or shrinks later (another tab, new rows): look once it has settled.
+  let later;
+  const loaded = () => { clearTimeout(later); later = setTimeout(changed, 100); };
   addEventListener('tatl-loaded', loaded);
+  const content = new ResizeObserver(loaded);
+  for (const e of host.querySelectorAll(':scope > :not(.top, .backdrop, script, template), .set-sheet > *, #recordings')) content.observe(e);
 
   // The sticky bars are clear at rest, so that they draw no box on the ground. They fill when something scrolls under them.
   const mark = (e, top) => e.toggleAttribute('data-scrolled', top > 0);
@@ -184,6 +188,8 @@ export function backdrop(host = document.body) {
     draw: () => draw(),
     destroy() {
       sizes.disconnect();
+      content.disconnect();
+      clearTimeout(later);
       theme.removeEventListener('change', changed);
       removeEventListener('tatl-loaded', loaded);
       removeEventListener('scroll', scrolled, { capture: true });

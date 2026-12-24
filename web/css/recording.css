@@ -1,9 +1,9 @@
 /* The recording view: its wrappers add no box, so the cards lay out as direct children of the host. */
 .rec-view, .rec-details { display: contents; }
-#heading.long { font-size: 1.375rem; }
+#heading.long { font: var(--h2); }
 /* A phone has about 30 characters per line: a title of two lines still leaves the text at y 210 or less. */
 @media (max-width: 700px) {
   #heading { margin-top: var(--s1); }
-  #heading.long { margin-bottom: 0; font: var(--h2); }
+  #heading.long { margin-bottom: 0; }
   body.own .read-main { padding-top: var(--s3); }
 }
