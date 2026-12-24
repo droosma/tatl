@@ -50,6 +50,12 @@ for (const scheme of ['light', 'dark']) {
     const primary = await fill(home.page.locator('#add'));
     assert.notEqual(primary, 'rgba(0, 0, 0, 0)', 'the primary button is filled');
     assert.notEqual(await fill(home.page.locator('#pills [aria-pressed="true"]')), primary);
+    await home.page.locator('#recordings .pick').first().click(); // a selected row: a tint on the row, its own color in the checkbox
+    for (const part of ['.swipe.picked .rowx', '.pick[aria-pressed="true"] .box']) {
+      const color = await fill(home.page.locator(part));
+      assert.notEqual(color, 'rgba(0, 0, 0, 0)', `${part}: selected has a color`);
+      assert.notEqual(color, primary, part);
+    }
     await home.context.close();
 
     const settings = await open('/settings.html#people', '#people .set-chip', { scheme, width: 1440 });
@@ -71,7 +77,7 @@ for (const scheme of ['light', 'dark']) {
   test(`the other selected controls never have the fill of the primary button, ${scheme}`, async () => {
     // Some of these need a long path to show. A fresh copy on the page that has the style sheet takes the same rules.
     for (const [path, ready, parents] of [
-      ['/', '#recordings li', [['seg', ''], ['rowx', 'pick']]],
+      ['/', '#recordings li', [['seg', '']]],
       ['/recording.html?id=d1', '#outputText h3', [['who-names', 'who-name'], ['wl-filters', '']]],
     ]) {
       const { context, page } = await open(path, ready, { scheme, width: 1440 });
