@@ -152,7 +152,8 @@ test('removing a file stops the service worker upload, and the next sync does no
   await until(() => page.evaluate(() => window.results.length > 1), 'no second run');
   assert.equal(requests.length, count);
   assert.deepEqual(await records(page), []);
-  assert.deepEqual(await page.evaluate(() => window.results.map((r) => [r.uploaded, r.failed])), [[0, 0], [0, 0]]);
+  // The page also asks for a sync (a second after load, on focus), so there can be more than two runs: none may upload or fail.
+  assert.deepEqual(await page.evaluate(() => window.results.filter((r) => r.uploaded || r.failed)), []);
   assert.equal(await page.evaluate(() => window.messages.some((m) => m.failed)), false);
   await context.close();
 });
