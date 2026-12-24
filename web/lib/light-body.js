@@ -243,6 +243,7 @@ function drawCore(ctx, d) {
  *   light   from lightAt or mixLight
  *   wings   how they move; empty or absent on a seat. { air 0..1, beat, amp, mean, speed } as in wingNow
  *   dark    night or paper
+ *   roll?   the lean on the screen when the caller moves her (light-flight.js): the bank in a turn. Without it, the roll of the pose
  *   tail?   the points of her wisp when the caller moves it, in pixels
  *   ink?    what she writes, as in drawInk
  * }
@@ -250,7 +251,7 @@ function drawCore(ctx, d) {
 export function drawBody(ctx, glowCtx, state) {
   const { x, y, size, pose, light: colors, dark, face = 1, wings = {}, ink } = state;
   const air = clamp(wings.air ?? 0), sit = pose.sit ?? 0;
-  const roll = face * lerp(pose.roll ?? 0, 0, air);
+  const roll = state.roll ?? face * lerp(pose.roll ?? 0, 0, air);
   const d = {
     x, y, size, face, pose, dark, air, roll, light: colors, motion: wings,
     glow: clamp(pose.glow ?? 0.8, 0.1, 1.4),

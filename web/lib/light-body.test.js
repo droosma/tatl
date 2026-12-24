@@ -180,3 +180,10 @@ test('the modules have no page access and no clock', () => {
     for (const line of code.split('\n')) assert.ok(line.length <= 160, `${file}: ${line}`);
   }
 });
+
+test('drawBody banks her with the roll the caller gives, in the air too', () => {
+  const wings = { air: 1, beat: 0.2, amp: 50 };
+  const level = drawn('rest', 132, false, { wings }).ctx.log.points;
+  assert.notDeepEqual(drawn('rest', 132, false, { wings, roll: 30 }).ctx.log.points, level);
+  assert.deepEqual(drawn('rest', 132, false, { wings, roll: 0 }).ctx.log.points, level);
+});
