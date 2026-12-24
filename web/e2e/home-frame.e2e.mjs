@@ -24,6 +24,8 @@ const open = async (viewport, search = '', records = RECORDS, options = {}, empt
   else await page.locator('#allTold').waitFor({ state: 'visible' });
   return { context, page };
 };
+// The filter part of the address: `open=` names the recording in the work area, which opens by itself on a wide screen.
+const filtersOf = (page) => { const url = new URL(page.url()); url.searchParams.delete('open'); return url.search; };
 const titles = (page) => page.locator('.row-title').allInnerTexts();
 const pill = (page, name) => page.locator('#pills').getByRole('button', { name, exact: true });
 
@@ -38,14 +40,14 @@ test('each pill gives its rows and writes the URL; More filters works together w
   const { context, page } = await open({ width: 1440, height: 900 });
   await pill(page, 'Needs you').click();
   assert.deepEqual(await titles(page), ['Needs a name']);
-  assert.equal(new URL(page.url()).search, '?status=needs');
+  assert.equal(filtersOf(page), '?status=needs');
   await pill(page, 'Processed').click();
   assert.deepEqual(await titles(page), ['Budget check-in']);
   await pill(page, 'All').click();
   assert.equal((await titles(page)).length, 4);
-  assert.equal(new URL(page.url()).search, '?status=all');
+  assert.equal(filtersOf(page), '?status=all');
   await pill(page, 'Open').click();
-  assert.equal(new URL(page.url()).search, '');
+  assert.equal(filtersOf(page), '');
   await page.locator('#filterButton').click();
   await page.getByLabel('planning (2)').check();
   assert.deepEqual(await titles(page), ['Roadmap review']);
@@ -61,7 +63,7 @@ test('the search filters while typing, without case or accents, on title, person
   const q = page.getByPlaceholder('Find a title, a person or a tag');
   await q.pressSequentially('mara');
   assert.deepEqual(await titles(page), ['Roadmap review']);
-  assert.equal(new URL(page.url()).search, '?q=mara');
+  assert.equal(filtersOf(page), '?q=mara');
   await q.fill('PACKAGING');
   assert.deepEqual(await titles(page), ['Supplier call']);
   await q.fill('olaf');

@@ -21,7 +21,7 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
  * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view; on a phone they are in the bar), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed(processed) (the Processed, next one button, and Back to open with false; it may resolve to a text to show; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
- * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows and focuses what the owner has to fill in; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
+ * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows what the owner has to fill in and focuses its first question or field; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
 export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, actionsHost = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
@@ -233,9 +233,17 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
       if (!shownState || shownState === 'Done') return false; // a finished recording asks for nothing
       if (shownState === 'AwaitingDetails') sections.read.showDetails();
       const form = $({ AwaitingDetails: 'form', AwaitingSpeakers: 'speakers', AwaitingAnswers: 'questions' }[shownState] ?? 'pipeline');
-      form.tabIndex = -1;
-      form.focus({ preventScroll: true });
-      form.scrollIntoView({ block: 'nearest' });
+      // The first question or field. While its part still loads there is none: the card takes the focus.
+      const fields = {
+        AwaitingDetails: ['input, select, textarea'],
+        AwaitingSpeakers: ['.who-card.active .who-name.guess', '.who-card.active .who-name'],
+        AwaitingAnswers: ['.q-item.open .q-chip, .q-item.open input'],
+      }[shownState] ?? ['button, a[href]'];
+      let field = null;
+      for (const selector of fields) field ??= [...form.querySelectorAll(selector)].find((e) => !e.disabled && e.checkVisibility()) ?? null;
+      if (!field) { form.tabIndex = -1; field = form; }
+      field.focus({ preventScroll: true, focusVisible: true });
+      field.scrollIntoView({ block: 'nearest' });
       return true;
     },
     unmount() {

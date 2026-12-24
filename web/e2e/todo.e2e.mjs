@@ -159,7 +159,7 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   const { context, page } = await signedIn();
   const data = [...rows(), { id: 'q', title: 'Out of breath', state: 'BlockedQuota', uploadedAt: at('07') }];
   await wire(page, data, []);
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/?open=none`); // nothing open: the fairy waits at Start
   await page.getByText('2 need you', { exact: true }).waitFor();
   assert.equal((await page.locator('#startCard').boundingBox()).height, 56);
   assert.equal(await page.locator('#startCard img').count(), 0);
@@ -212,7 +212,7 @@ test('with nothing to ask the line says so, and its link opens the failed record
   await two.page.goto(`${base}/`);
   await two.page.getByRole('link', { name: '2 recordings are stuck.' }).click();
   assert.deepEqual((await two.page.locator('.row-title').allInnerTexts()).sort(), ['Broken one', 'Broken two']);
-  assert.equal(new URL(two.page.url()).search, '?status=failed');
+  assert.equal(new URL(two.page.url()).searchParams.get('status'), 'failed');
   await two.context.close();
 });
 

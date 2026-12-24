@@ -17,7 +17,7 @@ import { createWorkPane, isPlainClick, LONG_TITLE, WIDE } from '/lib/work-pane.j
 import { marker, rowLine, startCard } from '/lib/row-text.js';
 import { markerSvg } from '/lib/marker-svg.js';
 import { light } from '/lib/light-boot.js';
-import { startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
+import { firstToOpen, startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, calmLine, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
@@ -246,6 +246,8 @@ function openInPane(record, focus, { force = false } = {}) {
   if (!force && pane.id === record.id) return;
   if (pane.id !== record.id && !mayLeave()) return;
   told = false;
+  closed = false;
+  untouched = false;
   unmountView();
   pane.show(record, when(record));
   $('paneTitle').classList.toggle('long', (record.title?.length ?? 0) > LONG_TITLE);
@@ -332,22 +334,37 @@ $('recordings').addEventListener('keydown', (e) => {
   ((same && next.querySelector('.' + same)) || next.querySelector('a.row, .asking button')).focus();
 });
 $('skip').addEventListener('click', (e) => { e.preventDefault(); $('paneTitle').focus(); });
-// The choice sits in the URL next to the filter values.
+// The choice sits in the URL next to the filter values. open=none: emptied with Escape, so a reload keeps it empty.
+const openParam = new URLSearchParams(location.search).get('open');
+let closed = openParam === 'none';
+let untouched = false; // the recording that opened by itself, until the owner does something in it
+for (const type of ['pointerdown', 'keydown', 'focusin']) $('pane').addEventListener(type, () => { untouched = false; });
 function syncUrl() {
   const filters = toSearch(query);
-  const open = pane.id ? `${filters ? '&' : '?'}open=${encodeURIComponent(pane.id)}` : '';
+  const id = pane.id ?? (closed ? 'none' : null);
+  const open = id ? `${filters ? '&' : '?'}open=${encodeURIComponent(id)}` : '';
   history.replaceState(null, '', location.pathname + filters + open);
 }
-let restoreOpen = new URLSearchParams(location.search).get('open');
+// Only once, after the first load: a live update never replaces what the owner reads. It takes no focus.
+function openFirst() {
+  if (sheet || pane.id || !matchMedia(WIDE).matches) return;
+  const id = firstToOpen(records, { asked: openParam, closed });
+  const record = records.find((r) => r.id === id);
+  if (!record) return;
+  openInPane(record, false);
+  untouched = true;
+}
 // Escape empties the pane and gives the focus back to its row.
 $('paneOpen').addEventListener('click', (e) => {
   if (!isPlainClick(e) || !view?.dirty()) return;
   if (!mayLeave()) e.preventDefault(); else closeWork(); // unmounted: the page does not ask a second time
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !pane.id || selected.size || e.target.closest?.('input, textarea, select')) return;
+  if (e.key !== 'Escape' || !pane.id || selected.size || e.target.closest?.('input, textarea, select, .asking')) return;
+  if (document.querySelector('#filters.open, details.profile[open]')) return; // that Escape closes the drawer or the menu
   if (!mayLeave()) return;
   const id = pane.id;
+  closed = true;
   closeWork();
   $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] a.row`)?.focus();
 });
@@ -546,11 +563,13 @@ $('stuckLink').addEventListener('click', (e) => {
 });
 $('startWalk').addEventListener('click', () => {
   const wide = matchMedia(WIDE).matches; // a narrow screen shows no work area, so nothing counts as open there
-  const record = records.find((r) => r.id === startTarget(records, wide ? pane.id : null));
+  // A recording that opened by itself and is untouched is not skipped: Start goes into it.
+  const record = records.find((r) => r.id === startTarget(records, wide && !untouched ? pane.id : null));
   if (!record) return;
   if (wide) {
     if (record.id !== pane.id) openInPane(record, true);
-    else if (!view.focusForm()) $('paneTitle').focus(); // still loading
+    else if (view.focusForm()) untouched = false;
+    else $('paneTitle').focus(); // still loading
     return;
   }
   keepForNext(record);
@@ -652,12 +671,7 @@ async function loadList() {
   held(); // a waiting change stays on the screen
   if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
-  if (firstList) { firstList = false; groundLoaded(); } // once: a later change does not draw the ground again
-  if (restoreOpen) {
-    const record = records.find((r) => r.id === restoreOpen);
-    restoreOpen = null;
-    if (record && matchMedia(WIDE).matches) openInPane(record, false);
-  }
+  if (firstList) { firstList = false; groundLoaded(); openFirst(); } // once: a later change does not draw the ground again
   return true;
 }
 

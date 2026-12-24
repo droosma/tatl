@@ -14,13 +14,14 @@ const HTML = {
   d2: '<h3>Budget</h3>',
 };
 
-const open = async (viewport, options = {}, search = '') => {
+// open=none: the tests below start with an empty work area. The tests of the one that opens by itself pass their own address.
+const open = async (viewport, options = {}, search = '?open=none', records = RECORDS) => {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/recordings', (route) => route.fulfill({ json: RECORDS }));
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: records }));
   // The work area mounts the recording view: it reads the one recording too.
-  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { ...RECORDS.find((r) => route.request().url().endsWith('/' + r.id)), attendees: [], tags: [], locales: 'en-US', artifacts: { raw: true, corrected: true, output: true } } }));
+  await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { ...records.find((r) => route.request().url().endsWith('/' + r.id)), attendees: [], tags: [], locales: 'en-US', artifacts: { raw: true, corrected: true, output: true } } }));
   await page.route('**/api/recordings/*/output-view', async (route) => {
     const id = route.request().url().split('/').at(-2);
     if (id === 'd1' && globalThis.slowD1) await sleep(600);
@@ -77,7 +78,7 @@ test('Escape empties the pane and focuses the row', async () => {
   await page.locator('#paneBody h3').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#paneBody').innerText(), '');
-  assert.equal(new URL(page.url()).searchParams.has('open'), false);
+  assert.equal(new URL(page.url()).searchParams.get('open'), 'none');
   assert.match(await page.evaluate(() => document.activeElement.textContent), /Weekly sync/);
   await context.close();
 });
@@ -213,3 +214,89 @@ for (const [how, fail, message] of [
     await context.close();
   });
 }
+
+// #630: the work area opens by itself after the first load of the list.
+const waiting = () => [
+  { id: 'd1', title: 'Weekly sync', state: 'Done', uploadedAt: '2026-12-02T10:05:00Z' },
+  { id: 'd2', title: 'Budget call', state: 'Done', uploadedAt: at },
+  { id: 'q1', title: 'Waiting one', state: 'Queued', uploadedAt: '2026-12-03T10:05:00Z' },
+];
+const openId = (page) => new URL(page.url()).searchParams.get('open');
+const paneTitle = (page) => page.locator('#paneTitle').innerText();
+// Sends a live message for an id the list does not know: the page reads the whole list again.
+const liveList = async (page) => {
+  let live;
+  await page.routeWebSocket('**/api/live', (ws) => { live = ws; });
+  await page.reload();
+  await page.locator('#recordings li').first().waitFor();
+  return async (records, id) => {
+    records.push({ id, title: `New ${id}`, state: 'AwaitingSpeakers', uploadedAt: '2026-12-20T10:05:00Z' });
+    live.send(JSON.stringify({ type: 'state', id }));
+    await page.locator('#recordings li', { hasText: `New ${id}` }).waitFor();
+    await sleep(200);
+  };
+};
+
+test('the newest finished recording opens by itself without focus, and a live update does not replace it', async () => {
+  const records = waiting();
+  const { context, page } = await open({ width: 1440, height: 900 }, {}, '', records);
+  await page.locator('#paneBody h3').waitFor();
+  assert.equal(await paneTitle(page), 'Weekly sync');
+  assert.equal(openId(page), 'd1');
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  const update = await liveList(page);
+  await page.locator('#paneBody h3').waitFor();
+  await update(records, 'n1');
+  assert.equal(await paneTitle(page), 'Weekly sync');
+  assert.equal(openId(page), 'd1');
+  await context.close();
+});
+
+test('Escape keeps the work area empty over a new list and a page reload, until the owner chooses', async () => {
+  const records = waiting();
+  const { context, page } = await open({ width: 1440, height: 900 }, {}, '', records);
+  const update = await liveList(page);
+  await page.locator('#paneBody h3').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  await update(records, 'n1');
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  await page.reload();
+  await page.locator('#recordings li').first().waitFor();
+  await sleep(300);
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  await page.getByRole('link', { name: /Budget call/ }).click();
+  await page.locator('#paneBody h3').waitFor();
+  assert.equal(openId(page), 'd2');
+  await context.close();
+});
+
+test('?open= wins, and a recording that is gone gives way to the next thing', async () => {
+  for (const [search, title] of [['?open=d2', 'Budget call'], ['?open=gone', 'Weekly sync']]) {
+    const { context, page } = await open({ width: 1440, height: 900 }, {}, search, waiting());
+    await page.waitForFunction((t) => document.getElementById('paneTitle').textContent === t, title);
+    await context.close();
+  }
+});
+
+test('at 390 px nothing opens by itself', async () => {
+  const { context, page } = await open({ width: 390, height: 844 }, {}, '', waiting());
+  await sleep(500);
+  assert.equal(await page.locator('#pane[data-open]').count(), 0);
+  assert.equal(openId(page), null);
+  assert.equal(new URL(page.url()).pathname, '/');
+  await context.close();
+});
+
+test('proof pictures of the home page right after the load', { skip: !process.env.E2E_SHOTS }, async () => {
+  HTML.d1 = '<h3>Summary</h3><p>The team agreed to move the release to January.</p><h3>Decisions</h3><p>Mara writes the plan.</p>';
+  for (const [name, width, height] of [['home-1440', 1440, 900], ['home-390', 390, 844]]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const { context, page } = await open({ width, height }, { colorScheme }, '', waiting());
+      if (width === 1440) await page.locator('#paneBody h3').first().waitFor();
+      await sleep(1500);
+      await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${colorScheme}.png` });
+      await context.close();
+    }
+  }
+});
