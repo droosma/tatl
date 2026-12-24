@@ -230,7 +230,7 @@ for (const method of ['PATCH', 'DELETE']) {
       await page.locator('.user-question').getByRole('button', { name: `Delete it all: ${name}` }).click();
     }
     await page.locator('#users-status').getByText(`${name} is not in the list any more.`).waitFor();
-    assert.equal(await row(page, name).count(), 0);
+    await row(page, name).waitFor({ state: 'detached' }); // the page says it first, then reads the list again
     state.people.push(gone);
     await page.fill('#login', 'nia-new');
     await page.locator('#add').click();
