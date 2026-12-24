@@ -4,7 +4,7 @@
  * and the noise comes from the seed. Ported from docs/design/one-light/js/fairy.js. Pixels and seconds; angles are in degrees.
  */
 import { GESTURE, POSE } from './light-moods.js';
-import { clamp, lerp, smooth } from './light-wing.js';
+import { DOWN, clamp, lerp, smooth } from './light-wing.js';
 
 const { sin, cos, abs, max, min, exp, sqrt, sign, floor, ceil, round, hypot, atan2, imul, PI } = Math;
 const TAU = PI * 2, DEG = PI / 180;
@@ -23,7 +23,6 @@ const ANYWHERE = { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
 const POINTS = 28;
 
 const tempoOf = (pose) => (pose === POSE.trouble ? 1.25 : pose === POSE.sleep ? 1.3 : 1);
-const DOWN = 0.41; // the part of a beat that is downstroke
 /** Force of a wing beat at this phase, mean 1: she is pushed on the downstroke. */
 const push = (phase) => {
   const p = phase - floor(phase);

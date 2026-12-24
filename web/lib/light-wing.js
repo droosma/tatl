@@ -38,7 +38,7 @@ export const WING = {
 /** The hinge while she flies. */
 export const AIR = { fe: 33, ft: 46, fc: 0, he: -25, ht: 44, hc: 0 };
 
-const DOWN = 0.41; // the part of a beat that is downstroke: faster than the way back
+export const DOWN = 0.41; // the part of a beat that is downstroke: faster than the way back
 /** +1 up and back, -1 down and forward. */
 export const stroke = (phase) => {
   const p = phase - floor(phase);
