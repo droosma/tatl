@@ -209,24 +209,29 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   const seen = new Set(); // the items shown as open since the filter was chosen: they stay after an answer
   const keys = el.querySelector('.wl-keys');
   const phone = matchMedia(PHONE);
-  let items = null, filter = 'unsure', active = null, answered = null, barRow = null, seated = false;
-  let lastBox = null; // the box under a line that opened last
+  let items = null, filter = 'unsure', answered = null, barRow = null, seated = false;
+  // Where the owner is: the key of a row, also after its answer closed it, or in the whole transcript the box under a line.
+  let present = null;
+  const go = (next) => { present = next; };
 
   const keyOf = (i) => `${filter}|${i.line}|${i.doubt ?? ''}`;
   const all = () => (filter === 'all' ? [] : items?.[filter] ?? []);
   const shown = () => all().filter((i) => filter !== 'unsure' || i.state === 'open' || seen.has(keyOf(i)));
   const answersOn = (line) => [...items.unsure, ...items.corrected].filter((i) => i.line === line && i.state !== 'open').length;
   const needsEdit = (b) => { b.dataset.needsEdit = '1'; return b; };
+  const isOpen = (i) => i.state === 'open' && i.line != null;
+  // The row that has the answers. An answered row has none.
+  const activeRow = () => { const li = rows.get(present); return li?.classList.contains('on') ? li : null; };
   // The next open item after this one, or the first open one: it opens after an answer.
   const nextOpen = (key) => {
     const list = shown();
     const at = list.findIndex((i) => keyOf(i) === key);
-    return [...list.slice(at + 1), ...list.slice(0, at + 1)].find((i) => i.state === 'open' && i.line != null && keyOf(i) !== key);
+    return [...list.slice(at + 1), ...list.slice(0, at + 1)].find((i) => isOpen(i) && keyOf(i) !== key);
   };
 
   // `li` is a row of a list, or the box under a line of the whole transcript.
   const send = (li, item, method, body, btn) => {
-    const key = keyOf(item), was = active;
+    const key = keyOf(item), was = present;
     return save(item.line, method, body, {
       box: li.querySelector('.wl-msg'), btn,
       done: () => {
@@ -235,7 +240,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
         answered = key;
         li.answered?.();
         const next = method === 'DELETE' || filter !== 'unsure' ? null : nextOpen(key);
-        if (active === was) active = next ? keyOf(next) : key; // the owner can open another row while the save runs
+        if (filter !== 'all' && present === was) go(next ? keyOf(next) : key); // the owner can open another row while the save runs
       },
     });
   };
@@ -246,7 +251,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     if (btn.getAttribute('aria-disabled') === 'true') return;
     const opener = document.activeElement;
     const listed = row.classList.contains('witem');
-    if (listed) { active = keyOf(item); render(); }
+    if (listed) { go(keyOf(item)); render(); }
     const li = listed ? rows.get(keyOf(item)) : row;
     li.dataset.editing = '1';
     const input = Object.assign(document.createElement('input'), { defaultValue: item.text, ariaLabel: `Line ${item.line} text` });
@@ -278,7 +283,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
       if (!listed) { if (opener?.isConnected) opener.focus(); return; }
       delete li.dataset.sig;
       render();
-      (phone.matches && active === key ? bar : rows.get(key))?.querySelector('[data-how="type"], .wl-open')?.focus();
+      (phone.matches && present === key ? bar : rows.get(key))?.querySelector('[data-how="type"], .wl-open')?.focus();
     };
     const box = node('div', '', 'edit-form');
     box.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (!saveBtn.disabled) submit(); } };
@@ -291,7 +296,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     input.select();
   };
 
-  const words = (li, item) => {
+  const words = (li, item, on) => {
     const p = node('p', '', 'wl-text');
     if (item.line == null) {
       p.textContent = `Heard “${item.doubt}”, likely ${item.likely ? `“${item.likely}”` : 'Unclear'}`;
@@ -303,7 +308,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     const asks = filter === 'unsure' && item.state === 'open';
     p.append(...marks(item));
     // The active row of a wide page says the suggestion on its button.
-    const offers = asks && (phone.matches || keyOf(item) !== active);
+    const offers = asks && (phone.matches || !on);
     p.append(offers && item.heard ? ' ' : '');
     if (offers) {
       const usable = item.likely && item.heard;
@@ -370,36 +375,36 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   };
 
   // A closed row is one line: what happened and Undo, or the button that opens it.
-  const build = (item, key) => {
-    const on = key === active;
+  const build = (item, key, on) => {
     const li = node('li', '', 'witem');
     li.classList.toggle('answered', item.state !== 'open');
     li.dataset.line = item.line ?? '';
-    if (item.line == null) { li.append(words(li, item)); return li; }
+    if (item.line == null) { li.append(words(li, item, on)); return li; }
     const num = node('span', `${item.n}`, 'wl-num');
     if (!plays.has(key)) plays.set(key, ctx.player.playButton(item.line, el.parentElement, el.parentElement.querySelector('#clipError'), '', 'transcript'));
-    li.append(num, plays.get(key), node('strong', item.who, 'spk'), words(li, item), node('div', '', 'wl-msg'));
+    li.append(num, plays.get(key), node('strong', item.who, 'spk'), words(li, item, on), node('div', '', 'wl-msg'));
     if (item.state !== 'open' || (on && !phone.matches)) li.append(actions(li, item));
     else if (!on) {
       const fix = item.doubt == null;
-      const open = button(fix ? 'Change' : 'Check', () => { active = key; render(); focusAnswer(); }, 'wl-open');
+      const open = button(fix ? 'Change' : 'Check', () => { go(key); render(); focusAnswer(); }, 'wl-open');
       li.append(open);
     }
     return li;
   };
 
-  const answerHolder = () => (phone.matches ? bar : rows.get(active));
+  const answerHolder = () => (phone.matches ? bar : activeRow());
   const focusAnswer = () => {
     const b = answerHolder()?.querySelector('.wl-ans:enabled');
     b?.focus({ preventScroll: true });
-    rows.get(active)?.scrollIntoView({ block: 'nearest' });
+    activeRow()?.scrollIntoView({ block: 'nearest' });
     return b;
   };
 
   // The answers of the active row in the bar of a phone. They change with the row that holds its messages.
   function drawBar() {
-    const item = phone.matches ? shown().find((i) => keyOf(i) === active) : null;
-    const row = item && !rows.get(active)?.dataset.editing ? rows.get(active) : null;
+    const li = phone.matches ? activeRow() : null;
+    const item = li && shown().find((i) => keyOf(i) === present);
+    const row = item && !li.dataset.editing ? li : null;
     if (row === barRow) return false;
     const had = bar.contains(document.activeElement);
     barRow = row;
@@ -411,7 +416,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
 
   // She sits at the number of the active row while it shows. A hidden perch sends her home by itself.
   const seat = () => {
-    const perch = el.getClientRects().length ? rows.get(active)?.querySelector('.wl-perch') : null;
+    const perch = el.getClientRects().length ? activeRow()?.querySelector('.wl-perch') : null;
     if (perch) sit(perch);
     else if (seated) sit(null);
     seated = Boolean(perch);
@@ -427,8 +432,9 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     keys.hidden = filter !== 'unsure' || !counts[0];
     const visible = shown();
     // One row is active. A possible error opens by itself; a correction opens when the owner asks.
-    const open = visible.filter((i) => i.state === 'open' && i.line != null).map(keyOf);
-    if (!open.includes(active)) active = filter === 'unsure' ? open[0] ?? null : null;
+    const open = visible.filter(isOpen).map(keyOf);
+    if (filter === 'unsure' && !open.includes(present) && open.length) go(open[0]);
+    const on = open.includes(present) ? present : null;
     const found = visible.filter((i) => i.line != null).length;
     lost.hidden = found === visible.length;
     const shownKeys = new Set(visible.map(keyOf));
@@ -438,11 +444,11 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
       const key = keyOf(item);
       if (item.state === 'open') seen.add(key);
       // The text of Undo depends on the other answers of the line.
-      const sig = JSON.stringify([item, answersOn(item.line), key === active, phone.matches]);
+      const sig = JSON.stringify([item, answersOn(item.line), key === on, phone.matches]);
       let li = rows.get(key);
       // A poll leaves a row alone while its field is open, and every row that did not change.
       if (!li || (li.dataset.sig !== sig && !li.dataset.editing)) {
-        const fresh = build(item, key);
+        const fresh = build(item, key, key === on);
         fresh.dataset.sig = sig;
         if (li?.contains(document.activeElement)) refocus = fresh;
         if (answered === key) after = fresh;
@@ -450,7 +456,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
         rows.set(key, li = fresh);
         built = true;
       }
-      activate(li, key === active);
+      activate(li, key === on);
       // Items without a line come last, in their own list.
       const [into, pos] = item.line == null ? [lostList, at - found] : [list, at];
       if (into.children[pos] !== li) into.insertBefore(li, into.children[pos] ?? null);
@@ -464,7 +470,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
       answered = null;
       if (!at.matches(TYPING)) {
         // The focus can be elsewhere, on the tab: then the keys still answer the active row, so it must be in view.
-        rows.get(active)?.scrollIntoView({ block: 'nearest' });
+        activeRow()?.scrollIntoView({ block: 'nearest' });
         if ((at === document.body || el.contains(at) || bar.contains(at)) && !focusAnswer()) after.querySelector('.wl-undo')?.focus({ preventScroll: true });
       }
     } else if (refocus) refocus.querySelector('.wl-ans:enabled, .wl-open, .wl-undo:enabled')?.focus({ preventScroll: true });
@@ -473,7 +479,8 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   const choose = (next) => {
     if (next === filter) return;
     filter = next;
-    active = answered = null;
+    go(null);
+    answered = null;
     seen.clear();
     rows.clear();
     list.replaceChildren();
@@ -491,18 +498,20 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !items || !view?.getClientRects().length) return;
     if ((at !== document.body && !recording?.contains(at) && !bar.contains(at)) || at.matches(TYPING)) return;
     if (/^[123]$/.test(e.key)) {
-      // In the whole transcript no row is active. The focus can be on a mark or on nothing: then the box of that line, or the last one.
-      const box = at.closest('.wbox') ?? (filter === 'all' ? at.closest('.wline')?.querySelector('.wbox') ?? lastBox : null);
-      const b = (box ?? (rows.get(active)?.dataset.editing ? null : answerHolder()))?.querySelector(`[aria-keyshortcuts="${e.key}"]`);
+      // In the whole transcript no row is active. The focus can be on a mark or on nothing: then the box of that line, or the present one.
+      // A new draw of the lines takes a box from the page, and its buttons must not answer then.
+      const box = at.closest('.wbox') ?? (filter === 'all' ? at.closest('.wline')?.querySelector('.wbox') ?? (present?.getClientRects?.().length ? present : null) : null);
+      const b = (box ?? (activeRow()?.dataset.editing ? null : answerHolder()))?.querySelector(`[aria-keyshortcuts="${e.key}"]`);
       if (!b || box?.dataset.editing) return;
       e.preventDefault();
       if (!e.repeat) b.click();
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && filter !== 'all') {
-      const open = shown().filter((i) => i.state === 'open' && i.line != null).map(keyOf);
-      const k = open.indexOf(active), next = open[k < 0 ? 0 : k + (e.key === 'ArrowDown' ? 1 : -1)];
+      // From the present row, also when it is answered: the next open one above or below it.
+      const visible = shown(), k = visible.findIndex((i) => keyOf(i) === present);
+      const next = (k < 0 ? visible : e.key === 'ArrowDown' ? visible.slice(k + 1) : visible.slice(0, k).reverse()).find(isOpen);
       if (!next) return;
       e.preventDefault();
-      active = next;
+      go(keyOf(next));
       render();
       focusAnswer();
     }
@@ -524,9 +533,11 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
       const item = [...items.unsure, ...items.corrected].find((i) => i.line === line && (i.doubt ?? '') === doubt);
       if (!item) return;
       box.answered = answered;
-      lastBox = box;
+      go(box);
       box.append(node('div', '', 'wl-msg'), actions(box, item));
     },
+    // The box under a line was closed or drawn again.
+    shut(box) { if (present === box) go(null); },
     destroy() {},
   };
 };

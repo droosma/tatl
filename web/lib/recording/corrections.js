@@ -134,6 +134,7 @@ export const corrections = (ctx) => {
     r.open = doubt;
     delete r.box.dataset.editing;
     r.box.replaceChildren();
+    list.shut(r.box);
     for (const b of r.text.querySelectorAll('.fix')) b.setAttribute('aria-expanded', String(b.dataset.doubt === doubt));
   };
   function toggle(l, r, doubt) {

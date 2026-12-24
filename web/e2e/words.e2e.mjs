@@ -20,13 +20,13 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null, own = false, lines = LINES } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null, own = false, lines = LINES, raw = RAW } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   const edits = {}, calls = [], starts = [];
   let queued = false;
-  const text = (line) => (edits[line]?.revert ? RAW[line] : edits[line]?.after ?? lines[line - 1]);
+  const text = (line) => (edits[line]?.revert ? raw[line] : edits[line]?.after ?? lines[line - 1]);
   const state = (heard, line) => {
     const e = edits[line];
     if (!e?.checked) return e?.after ? 'changed' : 'open';
@@ -35,7 +35,7 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
   };
   const corrections = () => ({
     canEdit: true, skipped: [],
-    changes: [2, 3].map((line) => ({ line, before: RAW[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null, changed: edits[line]?.correctionChanged === true })),
+    changes: Object.keys(raw).map(Number).map((line) => ({ line, before: raw[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null, changed: edits[line]?.correctionChanged === true })),
     doubts: doubts.map(([heard, likely, line]) => ({ heard, likely, lines: line == null ? [] : [{ line, before: lines[line - 1], after: edits[line]?.after ?? lines[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
   });
   // As the host: the output is outdated while a line differs, and a start queues the recording.
@@ -535,6 +535,20 @@ test('the whole transcript: the keys 1, 2, 3 answer the box under a line, also f
   }
 });
 
+test('the whole transcript: a box that Escape closed takes no key', async () => {
+  const { context, page, calls } = await open(DESKTOP);
+  await chip(page, 'all').click();
+  await page.locator('[data-line="4"] .fix').click();
+  await page.locator('[data-line="4"] .wbox .wl-ans').first().waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.wbox .wl-ans').count(), 0);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('1');
+  await page.keyboard.press('2');
+  assert.equal(calls.length, 0);
+  await context.close();
+});
+
 test('a poll keeps an open field and the focus', async () => {
   const { context, page } = await open(DESKTOP);
   await choose(page, 2);
@@ -547,6 +561,38 @@ test('a poll keeps an open field and the focus', async () => {
   assert.equal(await focused(page), '2 Line 5 text');
   await context.close();
 });
+
+test('the arrows in Corrected go on from the row that was answered', async () => {
+  const raw = { ...RAW, 4: LINES[3].replace('check', 'chek'), 5: LINES[4].replace('talk', 'tolk') };
+  const { context, page } = await open(DESKTOP, {}, { doubts: [['Tatl', '', null]], raw }); // the helper waits for a row
+  await chip(page, 'corrected').click();
+  await choose(page, 3);
+  await page.keyboard.press('1'); // Put “chek” back
+  await item(page, 3).locator('.wl-done').waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('.witem.on .wl-num').textContent(), '4');
+  await page.keyboard.press('ArrowUp'); // past the answered row
+  assert.equal(await page.locator('.witem.on .wl-num').textContent(), '2');
+  await context.close();
+});
+
+for (const [name, viewport] of [['desktop', { width: 1440, height: 420 }], ['phone', { width: 390, height: 600 }]]) {
+  test(`${name}: the next row ends above the bar at the bottom`, async () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `Mara: invented line ${i + 1} about Tattle`);
+    const { context, page } = await open(viewport, {}, { lines, doubts: lines.map((_, i) => ['Tattle', 'Tatl', i + 1]), raw: {} });
+    await page.getByRole('tab', { name: 'Word for word' }).focus();
+    const bar = page.locator(name === 'phone' ? '.rec-bar' : '#updateBar');
+    for (let n = 1; n <= 8; n++) {
+      await page.keyboard.press('1');
+      await item(page, n).locator('.wl-done').waitFor();
+      await page.locator('.witem.on .wl-num', { hasText: `${n + 1}` }).waitFor();
+      await bar.getByRole('button', { name: 'Update the text now' }).waitFor();
+      const [bottom, top] = [await page.locator('.witem.on').evaluate((e) => e.getBoundingClientRect().bottom), await bar.evaluate((e) => e.getBoundingClientRect().top)];
+      if (n > 1) assert.ok(bottom <= top + 1, `row ${n + 1} ends at ${bottom}, the bar starts at ${top}`);
+    }
+    await context.close();
+  });
+}
 
 test('3000 lines: the list opens, and the next row follows, within the limit', async () => {
   const lines = Array.from({ length: 3000 }, (_, i) => `Mara: invented line ${i + 1}${i % 100 === 0 ? ' about Tattle' : ''}`);
