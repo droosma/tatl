@@ -4,6 +4,7 @@ import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
 import { nextNeeding, thanks } from '/lib/walk.js';
 import { backdrop } from '/lib/backdrop.js';
+import '/lib/light-boot.js';
 backdrop();
 // The recording request starts with the sign-in check; load() takes this promise. A 401 is still decided by guard().
 const id = new URLSearchParams(location.search).get('id');
