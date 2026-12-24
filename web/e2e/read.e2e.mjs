@@ -210,6 +210,101 @@ for (const width of [1440, 1024, 820, 390, 360]) {
   });
 }
 
+// The y of the first line of the text, in the window.
+const firstLine = (page) => page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#outputText p')); return Math.round(r.getClientRects()[0].top); });
+
+for (const [where, size, path, limit] of [['the work area', SIZES[0], '/?open=r1', 250], ['its own page', SIZES[0], '/recording.html?id=r1', 250], ['its own page', SIZES[1], '/recording.html?id=r1', 210]]) {
+  test(`at ${size.width} px on ${where} the text starts at y ${limit} or less, with no status card and one title`, async () => {
+    const { context, page } = await open(size, {}, { path });
+    await page.locator('#outputText h2').waitFor();
+    const y = await firstLine(page);
+    console.log(`first text line, ${where}, ${size.width}: ${y}`);
+    assert.ok(y <= limit, `y ${y}`);
+    assert.equal(await page.locator('#pipeline').isVisible(), false);
+    assert.equal(await page.getByRole('heading', { name: 'Weekly sync' }).count(), 1);
+    await context.close();
+  });
+}
+
+test('on a wide screen the title row holds the actions, the text is 640 px wide and the side drops under it in a narrow pane', async () => {
+  const { context, page } = await open(SIZES[0], {}, { path: '/?open=r1' });
+  await page.locator('#outputText h2').waitFor();
+  const look = () => page.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    return { text: box('#outputText').width, textBottom: box('#outputText').bottom, textRight: box('#outputText').right, sideLeft: box('.read-side').left, sideTop: box('.read-side').top };
+  });
+  const row = page.locator('#paneHead .title-row');
+  for (const name of ['Copy', 'Edit', 'Processed, next one']) assert.equal(await row.getByRole('button', { name, exact: true }).isVisible(), true, name);
+  assert.equal(await row.getByRole('link', { name: 'Open on its own page' }).isVisible(), true);
+  const wide = await look();
+  assert.ok(Math.round(wide.text) === 640 && wide.sideLeft >= wide.textRight, JSON.stringify(wide));
+  await page.setViewportSize({ width: 1200, height: 900 }); // the pane is under 820 px
+  const narrow = await look();
+  assert.ok(narrow.sideTop >= narrow.textBottom, JSON.stringify(narrow));
+  await context.close();
+});
+
+for (const [size, path] of [[SIZES[0], '/?open=r1'], [SIZES[0], '/recording.html?id=r1'], [SIZES[1], '/recording.html?id=r1']]) {
+  test(`at ${size.width} px on ${path} a title of 120 characters stays whole and nothing scrolls sideways`, async () => {
+    const title = 'A very long meeting about the plan '.repeat(4).slice(0, 120);
+    const { context, page } = await open(size, { title }, { path });
+    await page.locator('#outputText h2').waitFor();
+    const heading = page.getByRole('heading', { name: title.trim() });
+    assert.equal(await heading.evaluate((h) => h.scrollWidth <= h.clientWidth), true);
+    assert.equal(await noScroll(page), true);
+    await context.close();
+  });
+}
+
+test('a finished recording without output says so and Write output starts the run', async () => {
+  const { context, page, seen } = await open(SIZES[0], { artifacts: { raw: true, corrected: true, output: false } });
+  await page.getByText('This recording has no output.').waitFor();
+  assert.equal(await page.locator('#pipeline').isVisible(), false);
+  await page.getByRole('button', { name: 'Write output' }).click();
+  await sleep(300);
+  assert.deepEqual(seen.posts, ['retry']);
+  await context.close();
+});
+
+test('each notice has a reason and a button that acts', async () => {
+  const { context, page, seen } = await open(SIZES[0], { transcriptOutdated: true, typeDeleted: true, outputEdited: true, outputHtml: 'failed', outputHtmlReason: 'claude-auth' });
+  await page.locator('#languageChanged').waitFor();
+  const notices = await page.locator('.notices .notice:visible').evaluateAll((list) => list.map((n) => [n.querySelector('span').textContent, n.querySelector('button').textContent]));
+  assert.equal(notices.length, 4);
+  assert.ok(notices.every(([reason, button]) => reason && button), JSON.stringify(notices));
+  dialogs(page);
+  await page.getByRole('button', { name: 'Transcribe again' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await sleep(300);
+  await page.getByRole('button', { name: 'Choose a type' }).click();
+  assert.equal(await page.locator('#title').isVisible(), true);
+  assert.ok(seen.posts.some((p) => p.startsWith('retry')) && seen.posts.includes('output-html'), seen.posts.join());
+  await context.close();
+});
+
+test('a table with long cells scrolls inside itself and has lines between rows only', async () => {
+  const { context, page } = await open(SIZES[1]);
+  await page.locator('#outputText table').waitFor();
+  const look = await page.evaluate(() => {
+    const t = document.querySelector('#outputText table'), cells = [...t.querySelectorAll('th, td')].map((c) => getComputedStyle(c));
+    return { scrolls: t.scrollWidth > t.clientWidth, sides: cells.map((s) => [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth].join()), tops: [...t.querySelectorAll('tr')].map((r) => getComputedStyle(r.cells[0]).borderTopWidth) };
+  });
+  assert.equal(look.scrolls, true);
+  assert.deepEqual([...new Set(look.sides)], ['0px,0px,0px']);
+  assert.deepEqual(look.tops, ['0px', '1px']);
+  assert.equal(await noScroll(page), true);
+  await context.close();
+});
+
+test('the Word for word tab carries the number of open doubts', async () => {
+  const { context, page } = await open(SIZES[0]);
+  await page.route('**/api/recordings/r1/corrections', (route) => route.fulfill({ json: { changes: [], doubts: [{ heard: 'Thursday', likely: 'Tuesday', lines: [{ line: 3, after: 'Bram: I can have the export ready by Thursday, if the test data arrives tomorrow.', state: 'open' }] }], canEdit: true } }));
+  await page.route('**/api/recordings/r1/artifacts/transcript.*', (route) => route.fulfill({ body: NAMED, contentType: 'text/plain' }));
+  await page.reload();
+  await page.locator('#tab-words .count', { hasText: '1' }).waitFor();
+  await context.close();
+});
+
 test('on a phone Copy and Processed sit in a fixed bar and Processed marks and goes to the list', async () => {
   const { context, page, seen } = await open({ width: 390, height: 800 });
   await page.locator('#outputText').waitFor();
@@ -335,7 +430,7 @@ test('Back to Tatl’s version asks first', async () => {
 });
 
 test('every action that writes the text again asks first with an own version', async () => {
-  const actions = [['Write it again', 'retry'], ['Write output again', 'retry'], ['Change who is who', 'speakers/reopen']];
+  const actions = [['Write it again', 'retry'], ['Change who is who', 'speakers/reopen']];
   for (const [name, path] of actions) {
     const { context, page, seen } = await open(SIZES[0], { outputEdited: true, outputOutdated: true });
     const d = dialogs(page, { yes: false });
@@ -368,7 +463,7 @@ test('Accept anyway asks first with an own version: it has no refusal of its own
 });
 
 test('a run asks first while the open field has unsaved text, and drops that text after a yes', async () => {
-  const actions = [['Write it again', 'retry'], ['Write output again', 'retry'], ['Change who is who', 'speakers/reopen']];
+  const actions = [['Write it again', 'retry'], ['Change who is who', 'speakers/reopen']];
   for (const [name, path] of actions) {
     const { context, page, seen } = await open(SIZES[0], { outputOutdated: true }); // no own version yet
     await page.locator('#outputText h2').waitFor();
@@ -417,8 +512,8 @@ test('on a phone Copy, Edit and Processed stay on one line', async () => {
 // E2E_SHOTS=<dir> saves the proof images with invented data.
 test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   const dir = process.env.E2E_SHOTS;
-  const shot = async (viewport, name, tab) => {
-    const { context, page } = await open(viewport, { title: 'Weekly sync', attendees: ['Mara', 'Bram', 'Tess'], tags: ['planning', 'release'] }, { path: '/?open=r1' });
+  const shot = async (viewport, name, tab, over = {}) => {
+    const { context, page } = await open(viewport, { title: 'Weekly sync', attendees: ['Mara', 'Bram', 'Tess'], tags: ['planning', 'release'], ...over }, { path: '/?open=r1' });
     if (viewport.width < 1024) await page.goto(`${base}/recording.html?id=r1`);
     await page.locator('#outputText h2').waitFor();
     if (tab) await page.getByRole('tab', { name: tab }).click();
@@ -430,6 +525,10 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   await shot({ width: 1440, height: 900, colorScheme: 'dark' }, 'read-1440-dark');
   await shot({ width: 1440, height: 900 }, 'read-details-1440', 'Details');
   await shot({ width: 390, height: 844 }, 'read-390');
+  await shot({ width: 390, height: 844, colorScheme: 'dark' }, 'read-390-dark');
+  for (const [size, colorScheme] of [[SIZES[0], 'light'], [SIZES[0], 'dark'], [SIZES[1], 'light'], [SIZES[1], 'dark']]) {
+    await shot({ ...size, colorScheme }, `older-${size.width}-${colorScheme}`, null, { outputOutdated: true });
+  }
   for (const size of SIZES) {
     const { context, page } = await open(size);
     await page.locator('#outputText h2').waitFor();

@@ -123,6 +123,8 @@ export const SHELL_FILES = [
   '/icons/fairy.svg',
   '/icons/glyph-back.svg',
   '/icons/glyph-check.svg',
+  '/icons/glyph-copy.svg',
+  '/icons/glyph-expand.svg',
   '/icons/glyph-delete.svg',
   '/icons/glyph-chevron.svg',
   '/icons/glyph-chevron-dark.svg',

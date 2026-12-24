@@ -63,7 +63,7 @@ test('a click opens every state in the work area and a reload shows it again', a
   await page.reload();
   await page.locator('#paneBody .rec-view #pipeline').waitFor();
   assert.equal(await title(page), 'Failed one');
-  assert.equal(await page.locator('#paneOpen').innerText(), 'Open on its own page');
+  assert.equal(await page.locator('#paneOpen').getAttribute('aria-label'), 'Open on its own page');
   await context.close();
 });
 

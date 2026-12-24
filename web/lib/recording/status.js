@@ -1,7 +1,7 @@
 // The status card: state label, fairy, steps, reason, retry, accept, and the type picker of AwaitingType.
 import { viewModel, pose, reaction, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
 import { typeChoices } from '/lib/recording-form.js';
-import { mountFairy, burst } from '/lib/fairy.js';
+import { mountFairy } from '/lib/fairy.js';
 import { startFlight } from '/lib/flight.js';
 import { html } from '/lib/recording/dom.js';
 import { postRun, REPLACE } from '/lib/recording/edit-output.js';
@@ -22,40 +22,14 @@ export const status = (ctx) => {
   const fairy = mountFairy($('fairyHost'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const { signal } = ctx;
-  let wasBig = false, chosen = '', flight, retryConfirm, ownVersion = false, prevState, hopping = false, tugTimer, watchView;
+  let wasBig = false, chosen = '', flight, retryConfirm, ownVersion = false, prevState, tugTimer, watchView;
   const inView = new Set();
   const flash = (node, cls, ms) => { node.classList.add(cls); return ctx.wait(ms).then(() => node.classList.remove(cls)); };
-
-  // Output ready: she hops down the five steps, each ticks as she lands, then a loop, eight stars and a double glow.
-  const hop = async () => {
-    hopping = true;
-    const host = fairy.el.parentElement, lis = [...$('steps').children];
-    lis.forEach((li) => { li.className = ''; });
-    flight ??= startFlight(fairy.el, el);
-    const f = flight;
-    for (const li of lis) {
-      const h = host.getBoundingClientRect(), b = li.getBoundingClientRect();
-      f.dartTo(b.left + b.width / 2 - (h.left + h.width / 2), b.top - h.bottom, true);
-      await ctx.wait(500);
-      li.className = 'on tick';
-      host.classList.remove('land');
-      void host.offsetWidth; // restart the squash
-      host.classList.add('land');
-    }
-    await ctx.wait(300);
-    host.classList.remove('land');
-    hopping = false;
-    f.stop();
-    if (flight === f) flight = null;
-    burst(host);
-    await flash($('state'), 'glow', 1800);
-    host.querySelectorAll('.spark').forEach((x) => x.remove());
-  };
 
   // Needs you: every 6 s she winds up, darts at the main button, tugs it and darts back. Not while the section is in view.
   const tug = async () => {
     const btn = ['start', 'nextSlide', 'saveAnswers', 'nextLabel', 'saveNames'].map(ctx.$).find((b) => b?.offsetParent);
-    if (!btn || !flight || inView.size || document.hidden || hopping || reduced.matches) return;
+    if (!btn || !flight || inView.size || document.hidden || reduced.matches) return;
     const host = fairy.el.parentElement, h = host.getBoundingClientRect(), b = btn.getBoundingClientRect();
     const dx = b.left + b.width / 2 - (h.left + h.width / 2), dy = b.top - h.bottom;
     const f = flight;
@@ -83,12 +57,12 @@ export const status = (ctx) => {
     const droop = r.state === 'Failed' || r.state.startsWith('Blocked');
     const needs = needsYou(r.state);
     const big = vm.tone === 'work' || r.state === 'AwaitingType' || droop;
+    el.hidden = r.state === 'Done'; // the text is the result: no card above it
     el.className = `card status tone-${vm.tone} pose-${p}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs-you' : '');
     const host = fairy.el.parentElement;
     if (react === 'failed' && !reduced.matches) flash(host, 'shake', 600);
     if (react === 'retry' && !reduced.matches) flash(host, 'perk', 800);
     $('retry').classList.toggle('pulse', droop);
-    if (react === 'done' && !reduced.matches) hop();
     if (!needs) { clearInterval(tugTimer); tugTimer = 0; }
     else if (!tugTimer) tugTimer = setInterval(tug, 6000);
     if (react === 'needs') ctx.later(tug, 400);
@@ -97,16 +71,16 @@ export const status = (ctx) => {
     $('leave').textContent = LEAVE;
     $('leave').hidden = !vm.busy || !big || needs;
     fairy.setPose(p);
-    // She flies while a step runs and at the Output ready moment, and rests otherwise.
+    // She flies while a step runs, and rests otherwise.
     const flies = vm.busy || p === 'wave' || needs;
-    if (flight && big !== wasBig && !hopping) { flight.stop(); flight = null; } // the flight area changes with the layout
+    if (flight && big !== wasBig) { flight.stop(); flight = null; } // the flight area changes with the layout
     wasBig = big;
     if (flies && !flight) flight = startFlight(fairy.el, big ? $('stage') : el);
-    else if (!flies && !hopping && flight) { flight.stop(); flight = null; }
+    else if (!flies && flight) { flight.stop(); flight = null; }
     $('steps').hidden = vm.stage === null;
     if (vm.stage) $('steps').setAttribute('aria-label', `Step ${vm.stage} of 5, ${vm.name}`);
     // Done steps are blue, the present one is gold. A finished recording has no present step.
-    if (!hopping) [...$('steps').children].forEach((li, i) => { li.className = i < vm.stage ? (i === vm.stage - 1 && r.state !== 'Done' ? 'on now' : 'on') : ''; });
+    [...$('steps').children].forEach((li, i) => { li.className = i < vm.stage ? (i === vm.stage - 1 && r.state !== 'Done' ? 'on now' : 'on') : ''; });
     $('retry').hidden = !vm.showRetry;
     $('retry').textContent = vm.retryLabel;
     retryConfirm = vm.retryConfirm;

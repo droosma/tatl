@@ -12,7 +12,7 @@ import { loadSuggestions } from '/lib/chips.js';
 import { mountSheet, listenForDrops, refusedText } from '/lib/add-sheet.js';
 import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
-import { createWorkPane, isPlainClick, WIDE } from '/lib/work-pane.js';
+import { createWorkPane, isPlainClick, LONG_TITLE, WIDE } from '/lib/work-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
 import { startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
 import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
@@ -231,9 +231,11 @@ function openInPane(record, focus, { force = false } = {}) {
   told = false;
   unmountView();
   pane.show(record, when(record));
+  $('paneTitle').classList.toggle('long', (record.title?.length ?? 0) > LONG_TITLE);
   view = mountRecording($('paneBody'), {
     id: record.id,
     live: liveHost,
+    actionsHost: $('paneActions'),
     onRecord: (r) => {
       const known = records.find((x) => x.id === r.id);
       const next = { title: r.title, recordedAt: r.recordedAt, attendees: r.attendees, tags: r.tags };
@@ -241,7 +243,7 @@ function openInPane(record, focus, { force = false } = {}) {
       Object.assign(known, next);
       render();
     },
-    onTitle: (title, at) => { $('paneTitle').textContent = title; $('paneDate').textContent = at; },
+    onTitle: (title, at) => { $('paneTitle').textContent = title; $('paneTitle').classList.toggle('long', title.length > LONG_TITLE); $('paneDate').textContent = at; },
     onDeleted: () => { closeWork(); reload(); },
     onSaved: () => walkOn(record),
     onLater: () => { if (mayLeave()) closeWork(); },

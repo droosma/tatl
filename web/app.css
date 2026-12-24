@@ -285,6 +285,8 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-users { mask-image: url(/icons/glyph-users.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
 .g-check { mask-image: url(/icons/glyph-check.svg); }
+.g-copy { mask-image: url(/icons/glyph-copy.svg); }
+.g-expand { mask-image: url(/icons/glyph-expand.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
 .g-plus { mask-image: url(/icons/glyph-plus.svg); }
@@ -400,16 +402,12 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .file .head > .fairy-host { float: left; margin-right: var(--s2); }
 /* --- celebrations: a class starts them, lib/fairy.js removes it on animationend --- */
 .file { position: relative; }
-.spark { pointer-events: none; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--glow); opacity: 0; animation: spark .7s ease-out .5s 1 both; }
 .file .fairy-host { position: relative; }
 button.celebrate-saved { position: relative; overflow: hidden; animation: celebrate-saved .8s linear 1; }
 button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--glow); box-shadow: -10px 0 8px -2px rgb(255 214 107 / .8), -22px 0 10px -4px rgb(255 214 107 / .4); animation: zip .8s ease-in-out 1 both; }
 @keyframes zip { from { left: -14px; } to { left: 100%; } }
 @keyframes celebrate-saved { 0%, 100% { filter: none; } }
-/* --- reactions: hop (done), tug (needs you), droop (failed) --- */
-.status .fairy-host.land { animation: land .5s ease-out 1; }
-.steps li.tick { animation: tick .4s ease-out 1; }
-#state.glow { animation: glow-twice .9s ease-in-out 2; }
+/* --- reactions: tug (needs you), droop (failed) --- */
 .status.needs-you.tug .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
 button.tugged { animation: tug-x .35s ease-in-out 2; }
 .status.droop .fairy-host { transform: translateY(8px) rotate(-14deg); transform-origin: 50% 100%; }
@@ -417,9 +415,6 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 .status .fairy-host.perk { animation: perk .8s ease-out 1; }
 .status.droop #retry.pulse { animation: soft-pulse 2s ease-in-out infinite; }
 .orb.needs-you { animation: gold-pulse 2.4s ease-in-out infinite; }
-@keyframes land { 0% { transform: scale(1.18, .8); } 40% { transform: scale(.9, 1.18) translateY(-8px); } 70% { transform: scale(1.05, .95); } 100% { transform: none; } }
-@keyframes tick { from { transform: scaleY(2.5); } }
-@keyframes glow-twice { 50% { text-shadow: 0 0 12px var(--glow), 0 0 2px var(--glow); } }
 @keyframes tug-x { 25% { translate: -3px 0; } 75% { translate: 3px 0; } }
 @keyframes shake { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
 @keyframes perk { from { filter: grayscale(.9) opacity(.75); transform: translateY(8px) rotate(-14deg); } 50% { transform: translateY(-8px) scale(1.15); } }
@@ -430,7 +425,6 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes scribble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes shimmer { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 @keyframes lean { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(2px) scale(1.12); } }
-@keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateX(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateX(26px); } }
 @keyframes sparkle { from { background-position: 0 0; } to { background-position: 100% 0; } }
 @keyframes wave { 0%, 100% { rotate: -6deg; } 50% { rotate: 6deg; } }
 @keyframes pulse { 50% { filter: drop-shadow(0 0 18px rgb(255 214 107 / 1)); } }
@@ -440,7 +434,7 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .fairy .wing-up, .fairy .wing-down { animation: none; }
-  .orb.needs-you, .status.droop #retry.pulse, .steps li.tick, button.tugged, .spark, .status .fairy-host.land, .status .fairy-host.shake, .status .fairy-host.perk, #state.glow, button.celebrate-saved { animation: none; }
+  .orb.needs-you, .status.droop #retry.pulse, button.tugged, .status .fairy-host.shake, .status .fairy-host.perk, button.celebrate-saved { animation: none; }
   button.celebrate-saved::before { display: none; }
   .status.needs-you .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
   .is-busy .fairy, .is-busy .steps li.now .bar, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }

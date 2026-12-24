@@ -43,7 +43,7 @@ export const files = (ctx) => {
     const res = await ctx.fetch(ctx.url() + '/output-html', { method: 'POST' });
     if (res.status === 409) { htmlHidden = true; $('makeHtml').hidden = true; return; }
     if (res.ok) await ctx.poll(); // 202: the view says pending; 200: ready
-    else { $('makeHtml').disabled = false; ctx.$('htmlReason').hidden = false; ctx.$('htmlReason').textContent = 'The HTML page was not requested. Try again.'; }
+    else { $('makeHtml').disabled = false; const note = ctx.$('htmlReason'); note.hidden = false; note.dataset.mood = 'trouble'; note.firstElementChild.textContent = 'The HTML page was not requested.'; ctx.$('htmlAgain').textContent = 'Try again'; }
   }, { signal });
   return { el, update, destroy() {} };
 };

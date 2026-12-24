@@ -65,9 +65,11 @@
 </div>
 <section id="pane" class="pane" aria-labelledby="paneTitle">
   <div class="pane-head" id="paneHead">
-    <h2 id="paneTitle" tabindex="-1"></h2>
+    <div class="title-row">
+      <h2 id="paneTitle" tabindex="-1"></h2>
+      <div class="title-actions"><div id="paneActions" class="title-slot"></div><a id="paneOpen" class="btn icon-btn" href="/" aria-label="Open on its own page" title="Open on its own page"><span class="glyph g-expand" aria-hidden="true"></span></a></div>
+    </div>
     <p id="paneDate" class="meta"></p>
-    <div class="pane-actions"><a id="paneOpen" class="btn" href="/">Open on its own page</a></div>
   </div>
   <div id="paneBody" class="pane-body"></div>
   <p class="pane-empty tattle" id="paneEmpty">Pick a finished recording. I read it to you here.</p>

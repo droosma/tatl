@@ -49,7 +49,7 @@ for (const id of ['d1', 'a1', 'p1']) {
     assert.notEqual(await page.textContent('#when'), '', 'date from the list');
     await page.locator(SECTIONS[id]).waitFor({ state: 'visible' });
     const seen = await page.evaluate((sel) => ({ pipeline: getComputedStyle(document.getElementById('pipeline')).display !== 'none', section: !document.querySelector(sel).hidden, pending: !!document.querySelector('.card.pending') }), SECTIONS[id]);
-    assert.deepEqual(seen, { pipeline: true, section: true, pending: false }, 'the part and the status show together, with its data');
+    assert.deepEqual(seen, { pipeline: id !== 'd1', section: true, pending: false }, 'the part and its status show together, with its data'); // a finished recording has no status card
     await sleep(300);
     const shift = await page.evaluate(() => window.__shift);
     console.log(`layout-shift ${id}: ${shift.toFixed(4)}`);
@@ -93,7 +93,7 @@ test('one part delayed by 3 s: the rest shows within 1 s and the late part moves
   await page.locator('#read').waitFor({ state: 'visible' });
   assert.ok(Date.now() - t0 < 1800, 'the page does not wait for the late part');
   await page.getByRole('tab', { name: 'Word for word' }).click();
-  const top = () => page.evaluate(() => ['heading', 'pipeline', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
+  const top = () => page.evaluate(() => ['heading', 'read', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
   const before = await top();
   await page.waitForFunction(() => document.querySelector('#lines .wline'), null, { timeout: 5000 });
   const after = await top();

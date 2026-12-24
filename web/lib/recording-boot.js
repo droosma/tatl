@@ -3,6 +3,7 @@ import { topTitle } from '/lib/top-title.js';
 import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
 import { nextNeeding, thanks } from '/lib/walk.js';
+import { LONG_TITLE } from '/lib/work-pane.js';
 import { backdrop } from '/lib/backdrop.js';
 import '/lib/light-boot.js';
 backdrop();
@@ -26,9 +27,11 @@ if (await guard()) {
   const { mountRecording } = await import('/lib/recording-view.js');
   mountRecording(document.getElementById('recording'), {
     id,
+    actionsHost: document.getElementById('titleActions'),
     localId: new URLSearchParams(location.search).get('local'),
     onTitle(title, when) {
       document.getElementById('heading').textContent = title;
+      document.getElementById('heading').classList.toggle('long', title.length > LONG_TITLE);
       document.title = `${title} · Tatl`;
       document.getElementById('when').textContent = when;
     },
