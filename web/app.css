@@ -210,8 +210,8 @@ body:not(.home):has(> .top) { padding-top: var(--top-h); }
 body:not(.home) > .top { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--bg); }
 body:not(.home):not([data-scrolled]) > .top { background: transparent; } /* at rest the ground shows */
 html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
-.brand { flex: none; justify-content: flex-start; gap: 0; font: 700 29px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
-.brand [data-home] { width: 28px; height: 28px; position: relative; left: 8px; } /* empty: the rest seat of the fairy; moved into the gap, so her wing stays off the word and the bar is no wider */
+.brand { flex: none; position: relative; justify-content: flex-start; gap: 0; padding: 9px 4px 0 0; font: 700 29px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.brand [data-home] { position: absolute; right: -1px; top: 1px; width: 16px; height: 16px; } /* empty: she rests on top of the last letter; its bottom edge is her seat */
 .top-title { display: none; }
 .avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: background-color var(--t-fast) var(--ease); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -221,6 +221,10 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
   :root { --top-h: 56px; }
   .top { gap: var(--s1); padding-inline: 16px 10px; }
   body:not(.home) > .top .brand { display: none; }
+  /* No wordmark there: she rests at the end of the page title (lib/light.js). The title keeps this room free on each of its lines. */
+  body:not(.home) h1:not(.vh) { padding-right: 48px; }
+  .title-perch { position: relative; display: inline-block; width: 0; height: 1px; }
+  .title-perch [data-home] { position: absolute; left: 10px; bottom: -4px; width: 30px; height: 30px; }
   .backlink { justify-content: center; margin-left: -10px; }
   .back-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the link keeps its name */
   .top-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ui-strong); opacity: 0; transform: translateY(6px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }

@@ -260,3 +260,74 @@ test('she moves nothing when she comes to a page', async () => {
   }
   await context.close();
 });
+
+/** The box of what is drawn of her, and every text, field, link and button that it lies on. */
+const covered = (page) => page.evaluate(() => {
+  const c = document.querySelector('.light-body'), k = c.width / c.clientWidth;
+  const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] <= 40) continue; // the faint edge of her light
+    const x = (i >> 2) % c.width / k, y = Math.floor((i >> 2) / c.width) / k;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  const hits = (r) => r.width > 1 && r.height > 1 && r.left < right && r.right > left && r.top < bottom && r.bottom > top;
+  const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !e.closest('.vh, .back-text');
+  const on = [...document.querySelectorAll('input, select, textarea, button, summary, a, label')]
+    .filter((e) => !e.matches('.brand') && seen(e) && hits(e.getBoundingClientRect())).map((e) => e.outerHTML.slice(0, 80));
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node; (node = texts.nextNode());) {
+    // The wordmark is her seat: its line box reaches above the letters that she sits on.
+    if (!node.data.trim() || node.parentElement.matches('.brand') || !seen(node.parentElement)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if ([...range.getClientRects()].some(hits)) on.push(node.data.trim());
+  }
+  return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on };
+});
+
+const PAGES = ['/', '/recording.html?id=r1', '/settings.html', '/settings.html#tags', '/users.html', '/add.html'];
+const TITLE = 'Weekly planning with the platform team and friends'; // two lines and more on a phone
+
+async function openApp(options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
+  const go = async (path) => {
+    await page.goto(base + path, { waitUntil: 'networkidle' });
+    await page.locator('canvas.light-body').waitFor({ state: 'visible' });
+    await page.evaluate(async () => { window.light = await import('/lib/light.js'); });
+  };
+  return { context, page, go };
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`at ${width} she rests on no text, field or button`, async () => {
+    const { context, page, go } = await openApp({ viewport: { width, height }, reducedMotion: 'reduce' });
+    for (const path of PAGES) {
+      await go(path);
+      await sleep(500);
+      assert.deepEqual(await covered(page), { drawn: true, inWindow: true, on: [] }, path);
+      assert.equal(await page.evaluate(() => window.light.state().frames), 0, `${path}: reduced motion`);
+    }
+    await context.close();
+  });
+}
+
+test('on a phone she rests at the end of the page title, and leaves and comes back with it', async () => {
+  const { context, page, go } = await openApp({ viewport: { width: 390, height: 500 } });
+  const atTitle = () => window.light.state().shown && window.light.state().seat.closest('h1') !== null;
+  await go('/recording.html?id=r1');
+  await page.waitForFunction(atTitle);
+  await page.evaluate(() => { document.querySelector('h1').textContent = 'Another title'; }); // the page writes it anew
+  await page.waitForFunction(atTitle);
+  assert.equal(await page.locator('h1 [data-home]').count(), 1);
+  await page.evaluate(() => { document.body.style.minHeight = '2000px'; scrollTo(0, 600); });
+  await page.waitForFunction(() => !window.light.state().shown);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForFunction(atTitle);
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.waitForFunction(() => window.light.state().seat?.closest('.brand'));
+  await context.close();
+});
