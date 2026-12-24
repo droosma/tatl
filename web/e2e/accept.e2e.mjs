@@ -43,6 +43,7 @@ test('speech-truncated shows the coverage; Accept it as it is ends in Done with 
   await page.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await again.waitFor();
   assert.equal(retried, 1);
+  assert.equal(await page.locator('#pipeline').evaluate((s) => s === document.activeElement), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/1-truncated.png` });
 
   await page.getByRole('button', { name: 'Accept it as it is' }).click();
