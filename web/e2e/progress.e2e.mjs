@@ -74,11 +74,11 @@ test('the Settings link shows for a missing token, and Accept it as it is works'
   assert.equal(await a.page.getByRole('link', { name: SETTINGS.label }).getAttribute('href'), SETTINGS.href);
   await a.context.close();
   const { context, page } = await open({ state: 'Failed', failureReason: 'speech-truncated', failureDetail: 0.4 });
-  const posts = [];
-  await page.route('**/api/recordings/p1/accept-transcript', (route) => { posts.push('accept'); route.fulfill({ status: 200, body: '' }); });
+  const posts = [], accepted = Promise.withResolvers(); // Playwright reports a request before this handler has run
+  await page.route('**/api/recordings/p1/accept-transcript', (route) => { posts.push('accept'); accepted.resolve(); route.fulfill({ status: 200, body: '' }); });
   await page.getByText('Speech covers 40% of the recording.').waitFor();
   await page.getByRole('button', { name: 'Accept it as it is' }).click();
-  await page.waitForRequest('**/accept-transcript').catch(() => {});
+  await accepted.promise;
   assert.deepEqual(posts, ['accept']);
   await context.close();
 });
