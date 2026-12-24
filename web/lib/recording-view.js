@@ -19,11 +19,11 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
 
 /**
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
- * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
  * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows and focuses what the owner has to fill in; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
-export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
+export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, actionsHost = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
   const { signal } = ac;
   const timers = new Set();
@@ -62,6 +62,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     toast: (text) => { $('recStatus').textContent = text; },
     saved: () => { if (!unmounted) onSaved(); },
     onLater,
+    doubts: (n) => sections.read.doubts(n),
     detailsSaved: onDetailsSaved,
     changePeople: () => { sections.read.showDetails(); sections.details.focusAttendees(); },
     poll: () => poll(),
@@ -71,7 +72,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   // The field of the final text, for the parts that start a run.
   ctx.text = { open: () => sections.read.text.open(), dirty: () => sections.read.text.dirty(), discard: () => sections.read.text.discard() };
   ctx.player = playback(ctx);
-  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed }) };
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost }) };
   const order = ['status', 'questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read'];
   // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
   const { slot } = sections.read;
@@ -205,7 +206,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     refresh: () => poll(),
     dirty: () => order.some((k) => sections[k].dirty?.()),
     focusForm() {
-      if (!shownState) return false;
+      if (!shownState || shownState === 'Done') return false; // a finished recording asks for nothing
       if (shownState === 'AwaitingDetails') sections.read.showDetails();
       const form = $({ AwaitingDetails: 'form', AwaitingSpeakers: 'speakers', AwaitingAnswers: 'questions' }[shownState] ?? 'pipeline');
       form.tabIndex = -1;

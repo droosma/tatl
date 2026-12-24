@@ -591,14 +591,14 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   await context.close();
 });
 
-test('Done with outputOutdated shows Write it again and typeDeleted shows its text', async () => {
+test('Done with outputOutdated shows Write it again and typeDeleted shows its notice', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', outputOutdated: true, typeDeleted: true, typeId: 'GONE', artifacts: { raw: true, corrected: true, output: true } } }));
   await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('button', { name: 'Write it again' }).waitFor();
-  await page.getByText('Type deleted, the output keeps its text.').waitFor();
+  await page.getByText('The type of this text is deleted. The text stays as it is.').waitFor();
   await page.getByRole('link', { name: 'Markdown' }).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-write-output-again.png`, fullPage: true });
   await context.close();
@@ -616,7 +616,7 @@ test('Done with names: two transcript links, Change who is who reopens, the outd
   assert.match(await page.getByRole('link', { name: 'Transcript with names' }).getAttribute('href'), /\/artifacts\/transcript\.named\.txt$/);
   assert.match(await page.getByRole('link', { name: 'Transcript, corrected', exact: true }).getAttribute('href'), /\/artifacts\/transcript\.corrected\.txt$/);
   assert.equal(await page.locator('.files a:visible').count(), 3); // no output yet
-  await page.getByText('The output is outdated').waitFor();
+  await page.getByText('The text is older than your last change.').waitFor();
   await page.getByRole('button', { name: 'Write it again' }).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-named-transcript.png`, fullPage: true });
   await page.getByRole('button', { name: 'Change who is who' }).click();

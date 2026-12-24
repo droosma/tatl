@@ -1,5 +1,5 @@
-// The owner's own version of the final text: one large Markdown field in place of the formatted text, the "Edited by you" line
-// with the way back, and the one question before a run replaces that version. The text goes in with `value` only.
+// The owner's own version of the final text: one large Markdown field in place of the formatted text, the way back from that
+// version (the read view holds its notice), and the one question before a run replaces it. The text goes in with `value` only.
 import { html } from '/lib/recording/dom.js';
 import { LOSE_TEXT } from '/lib/walk.js';
 import { isPlainClick } from '/lib/work-pane.js';
@@ -34,7 +34,6 @@ export async function postRun(post, own, ask = confirm) {
 
 const ACTIONS = '<div class="actions"><button type="button" class="primary" data-act="save">Save</button><button type="button" data-act="cancel">Cancel</button></div>';
 const MARKUP = `<div class="edit-output">
-  <p id="editedMark" class="edited-mark" hidden><span class="meta"></span> <button id="backToTatl" type="button">Back to Tatl’s version</button></p>
   <div id="editForm" hidden>
     ${ACTIONS}
     <div class="grow"><textarea id="editText" aria-label="Text in Markdown" spellcheck="true"></textarea></div>
@@ -43,8 +42,11 @@ const MARKUP = `<div class="edit-output">
   <p id="editStatus" role="alert"></p>
 </div>`;
 
-/** editButton opens the field. reload() draws the formatted text again. shown(open) tells the read view that the field opened or closed. */
-export const editOutput = (ctx, { editButton, reload, shown }) => {
+/**
+ * editButton opens the field. reload() draws the formatted text again. shown(open) tells the read view that the field opened or closed,
+ * marked(on) that the "Edited by you" notice shows or not.
+ */
+export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
   const el = html(MARKUP);
   const $ = (id) => el.querySelector('#' + id);
   const { signal } = ctx;
@@ -58,9 +60,7 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
     const view = textView({ done: last?.state === 'Done', output: last?.artifacts?.output === true, edited: last?.outputEdited === true, phase });
     editButton.hidden = !view.editButton;
     $('editForm').hidden = !view.field;
-    $('editedMark').hidden = !view.mark;
-    // Only while it shows: the lines of the transcript use the same words.
-    $('editedMark').firstElementChild.textContent = view.mark ? 'Edited by you' : '';
+    marked(view.mark);
     field.readOnly = view.busy;
     for (const b of $('editForm').querySelectorAll('button')) b.disabled = view.busy;
     // A poll must not say the alert again.
@@ -123,9 +123,9 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
     await close();
   };
 
-  const back = async () => {
+  const back = async (button) => {
     if (!confirm(REPLACE)) return;
-    $('backToTatl').disabled = true;
+    button.disabled = true;
     $('editStatus').textContent = '';
     try {
       const res = await ctx.fetch(ctx.url() + '/output/edit', { method: 'DELETE' }).catch(() => null);
@@ -133,12 +133,11 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
       await reload();
       await ctx.poll().catch(() => {});
     } finally {
-      $('backToTatl').disabled = false;
+      button.disabled = false;
     }
   };
 
   editButton.addEventListener('click', open, { signal });
-  $('backToTatl').addEventListener('click', back, { signal });
   field.addEventListener('input', grow, { signal });
   el.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -154,5 +153,5 @@ export const editOutput = (ctx, { editButton, reload, shown }) => {
     if (confirm(LOSE_TEXT)) discard(); else e.preventDefault(); // discarded: the page does not ask a second time
   }, { signal });
 
-  return { el, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard };
+  return { el, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard, back };
 };

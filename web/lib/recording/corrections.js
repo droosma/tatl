@@ -366,6 +366,7 @@ export const corrections = (ctx) => {
         canEditNow = file?.canEdit !== false;
         const items = file && wordItems(text, file);
         list.update(items); // the list keeps an open field by itself
+        ctx.doubts((items?.unsure ?? []).filter((i) => i.state === 'open' && i.line != null).length);
         if (items) {
           const was = openDoubts;
           openDoubts = items.unsure.filter((i) => i.state === 'open' && i.line != null).length;

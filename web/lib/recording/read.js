@@ -1,5 +1,5 @@
-// The read view of a finished recording: Copy and Processed, the tabs, the formatted output with its notices, and the side with
-// who spoke, the tags and the downloads. Before Done it is flat: the transcript and details parts, no tabs, no output.
+// The read view of a finished recording: the actions of the title row, the tabs, the notices and the formatted output, and the
+// side with who spoke, the tags and the downloads. Before Done it is flat: the transcript and details parts, no tabs, no output.
 // The output view (HTML from the server) goes in through setOutputHtml. Everything else uses textContent.
 import { viewModel, htmlOutputView } from '/lib/status.js';
 import { voiceLines } from '/lib/speakers.js';
@@ -8,20 +8,44 @@ import { html, el as node } from '/lib/recording/dom.js';
 import { editOutput, postRun } from '/lib/recording/edit-output.js';
 
 const TABS = [['said', 'What was said'], ['words', 'Word for word'], ['details', 'Details']];
+const NOTICES = { // by action name: [id of the notice, id of its button]
+  transcribe: ['languageChanged', 'transcribeAgain'],
+  write: ['outdated', 'writeAgain'],
+  details: ['typeDeleted', 'chooseType'],
+  revert: ['editedMark', 'backToTatl'],
+  web: ['htmlReason', 'htmlAgain'],
+};
+
+/** Why the text of a finished recording is not the last word: [{ mood, text, action: { name, label } }]. Pure. */
+export const readNotices = (record) => {
+  if (record.state !== 'Done') return [];
+  const out = [];
+  const add = (mood, text, name, label) => out.push({ mood, text, action: { name, label } });
+  const output = record.artifacts?.output === true;
+  if (record.transcriptOutdated) add('ask', 'The language changed.', 'transcribe', 'Transcribe again');
+  else if (record.outputOutdated) add('ask', 'The text is older than your last change.', 'write', 'Write it again');
+  else if (record.artifacts?.output === false) add('ask', 'This recording has no output.', 'write', 'Write output');
+  if (record.typeDeleted) add('rest', 'The type of this text is deleted. The text stays as it is.', 'details', 'Choose a type');
+  if (output && record.outputEdited) add('rest', 'Edited by you.', 'revert', 'Back to Tatl’s version');
+  const page = htmlOutputView(record);
+  if (page.reason) add('trouble', page.reason, 'web', 'Try again');
+  return out;
+};
+
+const NOTICE = ([id, button]) => `<p id="${id}" class="notice" hidden><span></span> <button id="${button}" class="btn text" type="button"></button></p>`;
+const glyphed = (glyph, text) => `<span class="glyph g-${glyph}" aria-hidden="true"></span>${text}`;
 const MARKUP = `<div id="read" class="read flat" data-tab="said">
   <div class="read-actions">
-    <button id="copyOutput" type="button" hidden>Copy</button>
-    <button id="editOutput" type="button" hidden>Edit</button>
-    <button id="processed" class="primary" type="button" hidden><span>Processed<span class="more">, next one</span></span></button>
+    <button id="copyOutput" type="button" hidden>${glyphed('copy', 'Copy')}</button>
+    <button id="editOutput" type="button" hidden>${glyphed('edit', 'Edit')}</button>
+    <button id="processed" class="primary" type="button" hidden>${glyphed('check', '<span>Processed<span class="more">, next one</span></span>')}</button>
     <span id="copyStatus" class="meta" role="status"></span>
   </div>
   <div class="tabs" role="tablist" aria-label="Recording"></div>
   <div class="read-frame"><div class="read-body">
     <div class="read-main">
       <div id="panel-said" class="panel" role="tabpanel" aria-labelledby="tab-said">
-        <p id="outdated" class="notice" role="status" hidden>The output is outdated. <button id="writeAgain" type="button">Write it again</button></p>
-        <p id="typeDeleted" class="notice" hidden>Type deleted, the output keeps its text.</p>
-        <p id="htmlReason" class="notice" role="status" hidden></p>
+        <div class="notices">${Object.values(NOTICES).map(NOTICE).join('')}</div>
         <div id="outputText" class="output-text"></div>
       </div>
       <div id="panel-words" class="panel" role="tabpanel" aria-labelledby="tab-words"></div>
@@ -39,9 +63,15 @@ const MARKUP = `<div id="read" class="read flat" data-tab="said">
   </div></div>
 </div>`;
 
-export const read = (ctx, { onProcessed } = {}) => {
+export const read = (ctx, { onProcessed, actionsHost } = {}) => {
   const el = html(MARKUP);
-  const $ = (id) => el.querySelector('#' + id);
+  const actions = el.querySelector('.read-actions');
+  const moved = new Map(); // the host's title row takes the actions: they are no longer under el
+  const $ = (id) => moved.get(id) ?? el.querySelector('#' + id);
+  if (actionsHost) {
+    for (const e of actions.querySelectorAll('[id]')) moved.set(e.id, e);
+    actionsHost.replaceChildren(actions);
+  }
   const { signal } = ctx;
   let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
   const tabs = TABS.map(([id, label]) => {
@@ -69,11 +99,26 @@ export const read = (ctx, { onProcessed } = {}) => {
     }, { signal });
   });
   pick('said');
+  const syncActions = () => { actions.hidden = el.classList.contains('flat') || el.classList.contains('editing'); };
+  syncActions();
+  let notices = [];
   const editor = editOutput(ctx, {
     editButton: $('editOutput'),
     reload: () => loadOutput(),
-    shown: (open) => { el.classList.toggle('editing', open); if (open) pick('said'); },
+    shown: (open) => { el.classList.toggle('editing', open); syncActions(); if (open) pick('said'); },
+    marked: (on) => { $('editedMark').hidden = !on || !notices.some((n) => n.action.name === 'revert'); },
   });
+  // Only a shown notice holds words, so a hidden one is never read or found.
+  const drawNotices = () => {
+    for (const [name, [id, button]] of Object.entries(NOTICES)) {
+      const found = notices.find((n) => n.action.name === name), box = $(id);
+      const text = box.firstElementChild, label = found?.action.label ?? '';
+      box.hidden = !found;
+      if (found) box.dataset.mood = found.mood;
+      if (text.textContent !== (found?.text ?? '')) text.textContent = found?.text ?? '';
+      if ($(button).textContent !== label) $(button).textContent = label;
+    }
+  };
   $('outputText').before(editor.el);
 
   // A slow answer for an earlier load never replaces a later one.
@@ -120,11 +165,9 @@ export const read = (ctx, { onProcessed } = {}) => {
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);
     $('copyStatus').textContent = '';
-    $('outdated').hidden = !(done && r.outputOutdated);
-    $('typeDeleted').hidden = !(done && r.typeDeleted);
-    const page = htmlOutputView(r);
-    $('htmlReason').hidden = !page.reason;
-    $('htmlReason').textContent = page.reason ?? '';
+    notices = readNotices(r);
+    drawNotices();
+    syncActions();
     $('reopenSpeakers').hidden = !(done && (r.speakersDone || r.speakersCanStart));
     // Never asked before: the first press starts the step. After an earlier run the text stays "Change who is who".
     reopenPath = r.speakersDone ? '/speakers/reopen' : '/speakers/start';
@@ -140,7 +183,7 @@ export const read = (ctx, { onProcessed } = {}) => {
     prevState = r.state;
     editor.update(r);
     let output; // the first show waits for it a moment, so the view appears in one step
-    if (entered) { if (vm.showOutput) output = loadOutput(); else $('outputText').textContent = 'This recording has no output.'; }
+    if (entered) { if (vm.showOutput) output = loadOutput(); else $('outputText').replaceChildren(); } // the notice says it
     else if (changed && vm.showOutput) loadOutput();
     const voices = done ? `${r.namedTranscript}|${(r.attendees ?? []).join('\n')}` : null;
     if (entered || voices !== voiceKey) {
@@ -163,7 +206,11 @@ export const read = (ctx, { onProcessed } = {}) => {
     }
   }, { signal });
   $('processed').addEventListener('click', () => onProcessed(), { signal });
-  $('writeAgain').addEventListener('click', () => ctx.$('retry').click(), { signal }); // same handler and confirm as Retry
+  // Same handler and confirm as Retry, which the hidden status card holds.
+  for (const id of ['writeAgain', 'transcribeAgain']) $(id).addEventListener('click', () => ctx.$('retry').click(), { signal });
+  $('chooseType').addEventListener('click', () => pick('details', true), { signal });
+  $('backToTatl').addEventListener('click', () => editor.back($('backToTatl')), { signal });
+  $('htmlAgain').addEventListener('click', () => ctx.$('makeHtml').click(), { signal });
   $('reopenSpeakers').addEventListener('click', async () => {
     $('reopenSpeakers').disabled = true;
     try {
@@ -177,7 +224,14 @@ export const read = (ctx, { onProcessed } = {}) => {
   }, { signal });
 
   return {
-    el, update, destroy() {},
+    el, update,
+    destroy() { actions.remove(); },
+    // The number of open doubts, on the Word for word tab.
+    doubts(n) {
+      const tab = tabs[1];
+      tab.querySelector('.count')?.remove();
+      if (n) tab.append(' ', node('span', String(n), 'count'));
+    },
     text: editor,
     dirty: editor.dirty,
     showDetails: () => pick('details'),

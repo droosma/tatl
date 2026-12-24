@@ -1,3 +1,6 @@
+/** A title with more characters than this takes the smaller size, so that the text stays high on the page. */
+export const LONG_TITLE = 48;
+
 /** Wide screens only: CSS hides the pane below this width, and the list works as before. */
 export const WIDE = '(min-width: 1024px)';
 

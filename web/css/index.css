@@ -70,7 +70,6 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   .pane-empty { margin: var(--s7) 0; text-align: center; }
   .pane-head h2 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; }
   .pane-head p { margin: var(--s1) 0 var(--s3); }
-  .pane-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
 }
 

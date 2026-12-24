@@ -1,4 +1,4 @@
-// Run: npm run e2e --prefix web. The fairy reacts to done, needs-you and failed.
+// Run: npm run e2e --prefix web. The fairy reacts to needs-you and failed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser, sleep } from './harness.mjs';
@@ -22,25 +22,11 @@ const open = async (state, options) => {
   return { context, page, change };
 };
 
-test('a live change to Done hops down the steps, ticks in order and glows the Done chip', async () => {
+test('a live change to Done hides the status card and runs no reaction', async () => {
   const { context, page, change } = await open('Finalizing');
   await change('Done', { artifacts: { output: true } });
-  await page.waitForSelector('#fairyHost.land');
-  const ticks = [];
-  for (let i = 0; i < 5; i++) {
-    await page.waitForFunction((n) => document.querySelectorAll('#steps li.tick').length > n, i);
-    ticks.push(await page.evaluate(() => [...document.querySelectorAll('#steps li')].map((li) => li.classList.contains('tick'))));
-  }
-  assert.deepEqual(ticks[2], [true, true, true, false, false]);
-  await page.waitForSelector('#state.glow');
-  await context.close();
-});
-
-test('a page load of a Done recording does not replay the hop', async () => {
-  const { context, page } = await open('Done');
-  await sleep(800);
-  assert.equal(await page.locator('#steps li.tick').count(), 0);
-  assert.equal(await page.locator('#state.glow').count(), 0);
+  await page.locator('#pipeline').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#pipeline canvas.dust, #fairyHost.shake, #fairyHost.perk').count(), 0);
   await context.close();
 });
 
@@ -72,9 +58,6 @@ test('Failed droops, shakes once and pulses only Retry; Retry perks her up', asy
 
 test('reduced motion shows the end states only', async () => {
   const { context, page, change } = await open('Finalizing', { reducedMotion: 'reduce' });
-  await change('Done', { artifacts: { output: true } });
-  await page.waitForFunction(() => document.querySelectorAll('#steps li.on').length === 5);
-  assert.equal(await page.locator('#steps li.tick, #fairyHost.land, #state.glow').count(), 0);
   await change('Failed', { failureReason: 'internal' });
   await page.waitForSelector('#pipeline.droop');
   assert.equal(await page.locator('#fairyHost.shake').count(), 0);
@@ -84,16 +67,16 @@ test('reduced motion shows the end states only', async () => {
 test('under reduced motion no reaction class runs an animation', async () => {
   const { context, page } = await open('AwaitingType', { reducedMotion: 'reduce' });
   const names = await page.evaluate(() => {
-    const host = document.getElementById('fairyHost'), btn = document.getElementById('start'), state = document.getElementById('state');
+    const host = document.getElementById('fairyHost'), btn = document.getElementById('start');
     const out = {};
-    for (const [key, el, cls] of [['land', host, 'land'], ['shake', host, 'shake'], ['perk', host, 'perk'], ['tugged', btn, 'tugged'], ['glow', state, 'glow']]) {
+    for (const [key, el, cls] of [['shake', host, 'shake'], ['perk', host, 'perk'], ['tugged', btn, 'tugged']]) {
       el.classList.add(cls);
       out[key] = getComputedStyle(el).animationName;
       el.classList.remove(cls);
     }
     return out;
   });
-  assert.deepEqual(Object.values(names), ['none', 'none', 'none', 'none', 'none']);
+  assert.deepEqual(Object.values(names), ['none', 'none', 'none']);
   await context.close();
 });
 

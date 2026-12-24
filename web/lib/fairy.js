@@ -16,19 +16,6 @@ export function mountFairy(host, { size = 64, pose = 'idle' } = {}) {
 }
 
 const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const SPARKS = 8;
-
-/** Appends a ring of sparks to host. Each one flies out along its --a angle; the caller removes them. */
-export function burst(host) {
-  const sparks = Array.from({ length: SPARKS }, (_, i) => {
-    const s = Object.assign(document.createElement('span'), { className: 'spark' });
-    s.style.setProperty('--a', `${(360 / SPARKS) * i}deg`);
-    return s;
-  });
-  host.append(...sparks);
-  return sparks;
-}
-
 /**
  * One-shot celebration. 'saved': el is the button; a tiny fairy crosses it, then it reads "Saved". The class goes on animationend of the el's own
  * keyframes (celebrate-<kind>). Reduced motion: no class, the end state shows at once.

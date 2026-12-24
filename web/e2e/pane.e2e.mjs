@@ -191,7 +191,7 @@ for (const [how, fail, message] of [
   ['an HTTP 500', (route) => route.fulfill({ status: 500, json: {} }), 'did not load (HTTP 500)'],
   ['a rejected request', (route) => route.abort(), 'The recording did not load. Try again later.'],
 ]) {
-  test(`a later answer after ${how} shows the form and status card and clears the message`, async () => {
+  test(`a later answer after ${how} shows the form and the text and clears the message`, async () => {
     const { context, page } = await open({ width: 1440, height: 900 });
     let live, failing = true;
     await page.routeWebSocket('**/api/live', (ws) => { live = ws; });
@@ -206,7 +206,7 @@ for (const [how, fail, message] of [
     await page.locator('#paneBody h3', { hasText: 'Budget' }).waitFor();
     await page.locator('#paneBody').getByRole('tab', { name: 'Details' }).click();
     assert.equal(await page.locator('#paneBody #form').isVisible(), true);
-    assert.equal(await page.locator('#paneBody #pipeline').isVisible(), true);
+    assert.equal(await page.locator('#paneBody #pipeline').isVisible(), false); // finished: no status card
     assert.equal(await page.locator('#paneBody #title').isEnabled(), true);
     assert.equal(await page.locator('#paneBody #form button[type=submit]').isEnabled(), true);
     assert.equal(await status.textContent(), '');
