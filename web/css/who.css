@@ -12,6 +12,7 @@
 .who-dots .now { width: 24px; background: var(--ask-light); opacity: 1; }
 .who-list { margin-top: var(--s2); }
 .who-card { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 var(--s4); align-items: center; min-height: 72px; }
+.who-card { scroll-margin-bottom: var(--who-bar, 80px); }
 .who-card + .who-card { border-top: 1px solid var(--hairline); }
 .who-card.active { align-items: start; padding: 18px 0 16px; }
 .who-sound { display: grid; grid-template-columns: 56px minmax(0, 1fr) 40px; align-items: center; gap: var(--s3); }
@@ -83,13 +84,15 @@
   .who-reason { flex-basis: 100%; }
   .who-foot .btn { padding: 0 6px; }
   .who-foot .btn:first-of-type { margin-left: calc(-1 * var(--s2)); }
-  .who-bar { position: fixed; inset: auto 0 0; z-index: 4; flex-wrap: nowrap; gap: var(--s1); margin: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border: 0; background: var(--float); box-shadow: 0 -1px 0 var(--hairline); }
+  .who-bar { position: fixed; inset: auto 0 0; z-index: 4; gap: var(--s1); margin: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border: 0; background: var(--float); box-shadow: 0 -1px 0 var(--hairline); }
   .who-bar .who-change { display: none; }
   .who-bar button { min-height: 48px; padding: 0 10px; white-space: nowrap; }
   .who-bar .who-perch:not(.taken) { display: none; }
   #backLabel, #nextLabel { display: inline-flex; }
-  #nextLabel, .who-bar #saveNames { flex: 1 0 auto; }
-  #speakers:not(.end) #saveNames, #speakers.end #nextLabel { display: none; }
-  body:has(#speakers:not([hidden])) { padding-bottom: 96px; }
-  html:has(#speakers:not([hidden])) { scroll-padding-bottom: 96px; }
+  /* Two rows: Back and No names, then Next voice and Save. */
+  .who-bar::after { content: ''; flex-basis: 100%; }
+  #nextLabel, .who-bar #saveNames { order: 1; flex: 1 0 40%; }
+  #speakers.end #nextLabel { display: none; }
+  body:has(#speakers:not([hidden])) { padding-bottom: 148px; }
+  html:has(#speakers:not([hidden])) { scroll-padding-bottom: 148px; }
 }

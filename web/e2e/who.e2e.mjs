@@ -130,6 +130,16 @@ test('no guess at all: every voice says so and there is nothing to save yet', as
   await context.close();
 });
 
+test('a failed Go on without names leaves Save off while there is nothing to save', async () => {
+  const { context, page } = await open({ labelsOverride: none() });
+  await page.route('**/api/recordings/w1/speakers/skip', (route) => route.fulfill({ status: 500, body: '' }));
+  await page.getByRole('button', { name: 'Go on without names' }).click();
+  await page.getByText('The names were not saved.').waitFor();
+  await sent(page);
+  assert.equal(await saveButton(page).isDisabled(), true);
+  await context.close();
+});
+
 test('a name opens the next voice; its sound starts only when the last voice was played by a press', async () => {
   const { context, page } = await open();
   await chip(page, 0, 'Mara').click();
@@ -153,6 +163,28 @@ test('a name opens the next voice; its sound starts only when the last voice was
   await chip(page, 2, 'Someone else').click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'saveNames');
   assert.equal((await played(page)).length, count, 'nothing plays after the last voice');
+  await context.close();
+});
+
+test('a sample that started by itself does not start the next one', async () => {
+  const { context, page } = await open({ labelsOverride: labels().map((l) => ({ ...l, sample: l.excerpts[0] })) });
+  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  await chip(page, 0, 'Mara').click();
+  await page.getByRole('button', { name: 'Stop line 8' }).waitFor(); // by itself
+  const count = (await played(page)).length;
+  await chip(page, 1, 'Bram').click();
+  assert.equal(await card(page, 2).getAttribute('aria-current'), 'true');
+  assert.equal((await played(page)).length, count);
+  await context.close();
+});
+
+test('speakers that do not load: Save stays off', async () => {
+  const { context, page } = await open();
+  await page.route('**/api/recordings/w1/speakers', (route) => route.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  await page.getByText('The speakers did not load.').waitFor();
+  assert.equal(await saveButton(page).isDisabled(), true);
   await context.close();
 });
 
@@ -192,6 +224,9 @@ test('eight attendees: Save stays in view', async () => {
     const { context, page } = await open({ width, height, attendees });
     assert.equal(await card(page, 0).locator('.who-name').count(), 9);
     for (const b of await card(page, 0).locator('.who-name').all()) await inView(page, b);
+    const low = await card(page, 0).locator('.who-names').boundingBox(), bar = await page.locator('.who-bar').boundingBox();
+    assert.ok(low.y + low.height <= bar.y, `the bar covers no name: ${JSON.stringify(low)} ${bar.y}`);
+    await shot(page, `who-eight-${width}`);
     if (width < 700) await card(page, 0).locator('.who-name').first().click().then(() => card(page, 1).locator('.who-name').first().waitFor());
     if (width < 700) { await page.getByRole('button', { name: 'Next voice' }).click(); }
     await inView(page, saveButton(page));
@@ -293,6 +328,8 @@ test('390 x 844: everything of one voice without a scroll, the names low, Back a
     assert.equal(await here.locator('.who-names').evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length), 2);
     await inView(page, bar('Back'));
     await inView(page, bar('Next voice'));
+    await inView(page, saveButton(page));
+    assert.ok(names.y + names.height <= (await page.locator('.who-bar').boundingBox()).y, 'the bar covers no name');
     assert.equal(await bar('Back').isDisabled(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     for (const b of await page.locator('#speakers button:visible, #speakers a:visible').all()) assert.ok((await b.boundingBox()).height >= 44, await b.innerText());
@@ -312,9 +349,34 @@ test('390 x 844: everything of one voice without a scroll, the names low, Back a
     await inView(page, page.getByRole('button', { name: 'Save 3 names' }));
     assert.ok(await saveButton(page).evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth), 'the text of Save fits');
     await shot(page, `who-last-390-${scheme}`);
+    await bar('Back').click();
+    await bar('Back').click();
+    assert.equal(await here.getAttribute('aria-label'), 'Guest-1, Mara');
+    await inView(page, bar('Next voice')); // all named: the other voices stay within reach
+    await inView(page, page.getByRole('button', { name: 'Save 3 names' }));
     assert.deepEqual(posts.filter((p) => p[0] === 'names'), []);
     await context.close();
   }
+});
+
+test('390 x 844: a voice that was skipped keeps Save in view', async () => {
+  const { context, page } = await open({ width: 390, height: 844 });
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Next voice' }).click();
+  await chip(page, 2, 'Tess').click();
+  await page.waitForFunction(() => document.querySelector('.who-card.active').getAttribute('aria-label') === 'Guest-1');
+  await inView(page, page.getByRole('button', { name: 'Save 1 name' }));
+  await context.close();
+});
+
+test('eight voices: the open voice is above the bar', async () => {
+  const many = Array.from({ length: 8 }, (_, n) => ({ ...labels()[0], label: `Guest-${n + 1}`, excerpts: [ex(`Guest-${n + 1}`, 2, 'Hello')] }));
+  const { context, page } = await open({ height: 720, labelsOverride: many });
+  for (let n = 0; n < 7; n++) {
+    await chip(page, n, 'Someone else').click();
+    const open = await card(page, n + 1).boundingBox(), bar = await page.locator('.who-bar').boundingBox();
+    assert.ok(open.y + open.height <= bar.y + 1, `voice ${n + 2} is above the bar: ${JSON.stringify(open)} ${bar.y}`);
+  }
+  await context.close();
 });
 
 test('the last voice before Save at 1440, and both screens in the dark', async () => {
