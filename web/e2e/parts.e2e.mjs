@@ -66,6 +66,45 @@ for (const scheme of ['light', 'dark']) {
     await done.context.close();
   });
 
+  test(`the other selected controls never have the fill of the primary button, ${scheme}`, async () => {
+    // Some of these need a long path to show. A fresh copy on the page that has the style sheet takes the same rules.
+    for (const [path, ready, parents] of [
+      ['/', '#recordings li', [['seg', ''], ['rowx', 'pick']]],
+      ['/recording.html?id=d1', '#outputText h3', [['who-names', 'who-name'], ['wl-filters', '']]],
+    ]) {
+      const { context, page } = await open(path, ready, { scheme, width: 1440 });
+      const fills = await page.evaluate((list) => {
+        const add = (parent, cls, attrs = {}) => { const e = Object.assign(document.createElement(cls[0]), { className: cls[1] }); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); parent.append(e); return e; };
+        const color = (e) => getComputedStyle(e).backgroundColor;
+        const primary = color(add(document.body, ['button', 'primary']));
+        return { primary, selected: list.map(([box, cls]) => [box, color(add(add(document.body, ['div', box]), ['button', cls], { 'aria-pressed': 'true' }))]) };
+      }, parents);
+      assert.notEqual(fills.primary, 'rgba(0, 0, 0, 0)', 'the primary button is filled');
+      for (const [box, color] of fills.selected) {
+        assert.notEqual(color, 'rgba(0, 0, 0, 0)', `${box}: selected has a tint`);
+        assert.notEqual(color, fills.primary, box);
+      }
+      await context.close();
+    }
+  });
+
+  test(`a suggested chip shows the focus ring, and a field answers hover and focus, ${scheme}`, async () => {
+    const { context, page } = await open('/settings.html', '#people .set-chip', { scheme, width: 1440 });
+    await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<button type="button" class="chip-btn suggested">Mo</button><input id="probe" aria-label="probe">'));
+    const chip = page.locator('.chip-btn.suggested');
+    await page.keyboard.press('Tab');
+    await chip.focus();
+    assert.deepEqual(await chip.evaluate((e) => [e.matches(':focus-visible'), getComputedStyle(e).outlineStyle, getComputedStyle(e).outlineWidth, getComputedStyle(e).borderTopStyle]), [true, 'solid', '3px', 'dashed']);
+    const field = page.locator('#probe');
+    const border = () => field.evaluate((e) => getComputedStyle(e).borderTopColor);
+    const rest = await border();
+    await field.hover();
+    const hover = await border();
+    await field.focus();
+    assert.equal(new Set([rest, hover, await border()]).size, 3);
+    await context.close();
+  });
+
   for (const [name, path, ready] of PAGES) {
     test(`${name} passes axe, ${scheme}`, async () => {
       const { context, page } = await open(path, ready, { scheme });
@@ -116,10 +155,10 @@ for (const [name, path, ready] of PAGES) {
         if (!el.checkVisibility({ visibilityProperty: true }) || el.closest('.vh, p') || el.matches('.vh')) continue;
         el.scrollIntoView({ block: 'center', inline: 'center' });
         const r = el.getBoundingClientRect();
-        if (r.height >= 43.5) continue;
-        // A smaller look counts when a press 22 px above and below the middle still reaches it or its label.
-        const hits = [-21.5, 21.5].every((dy) => {
-          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy);
+        // A smaller look counts when a press 22 px to each side of the middle still reaches it or its label.
+        const probes = [...(r.width < 43.5 ? [[-21.5, 0], [21.5, 0]] : []), ...(r.height < 43.5 ? [[0, -21.5], [0, 21.5]] : [])];
+        const hits = probes.every(([dx, dy]) => {
+          const hit = document.elementFromPoint(r.left + r.width / 2 + dx, r.top + r.height / 2 + dy);
           return hit && (el.contains(hit) || [...(el.labels ?? [])].some((l) => l.contains(hit)) || el.closest('label')?.contains(hit));
         });
         if (!hits) out.push(`${el.tagName} ${el.id || el.className || el.textContent.trim().slice(0, 30)} ${Math.round(r.width)}x${Math.round(r.height)}`);
