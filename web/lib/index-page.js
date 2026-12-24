@@ -133,7 +133,10 @@ async function setProcessed(record, processed) {
   (row?.querySelector('.tick') ?? row?.querySelector('.pick'))?.focus();
   toast(processed ? `${record.title} is processed.` : 'Back in your list.', () => setProcessed(record, !processed));
   const res = await patchInOrder(record.id, { processed });
-  if (res?.ok) return;
+  if (res?.ok) {
+    if (pane.id === record.id) view?.refresh(); // its button says Processed or Back to open
+    return;
+  }
   record.processedAt = before;
   render();
   toast('Update failed.');
@@ -172,7 +175,15 @@ function askDelete(li, record) {
 let toastTimer;
 let toastOwner = null; // the waiting change that this toast belongs to
 // Focus or the pointer on the toast stops its clock, so a keyboard user can reach Undo.
-for (const [type, act] of [['pointerenter', 'pause'], ['focusin', 'pause'], ['pointerleave', 'resume'], ['focusout', 'resume']]) $('status').addEventListener(type, () => toastOwner?.[act]());
+for (const type of ['pointerenter', 'focusin']) $('status').addEventListener(type, () => toastOwner?.pause());
+$('status').addEventListener('pointerleave', () => { if (!$('status').contains(document.activeElement)) toastOwner?.resume(); });
+$('status').addEventListener('focusout', (e) => { if (!$('status').contains(e.relatedTarget) && !$('status').matches(':hover')) toastOwner?.resume(); });
+// The clock of a toast without a waiting change.
+function toastClock(ms) {
+  const run = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('status').textContent = ''; }, ms); };
+  run();
+  return { pause: () => clearTimeout(toastTimer), resume: run };
+}
 function endToast(owner) {
   if (toastOwner !== owner) return;
   toastOwner = null;
@@ -181,7 +192,6 @@ function endToast(owner) {
 // owner: a waiting change. link: an element after the text.
 function toast(text, undo, owner = null, link = null) {
   const box = $('status');
-  toastOwner = owner;
   box.textContent = text;
   if (link) box.append(' ', link);
   if (undo) {
@@ -191,7 +201,7 @@ function toast(text, undo, owner = null, link = null) {
     box.append(b);
   }
   clearTimeout(toastTimer);
-  if (!owner) toastTimer = setTimeout(() => { box.textContent = ''; }, undo || link ? 8000 : 4000); // a waiting change ends the toast itself
+  toastOwner = owner ?? toastClock(undo || link ? 8000 : 4000); // a waiting change ends the toast itself
 }
 
 // true when the recording is gone and the list is drawn again.
@@ -248,7 +258,7 @@ function openInPane(record, focus, { force = false } = {}) {
     onDeleted: () => { closeWork(); reload(); },
     onSaved: () => walkOn(record),
     onLater: () => { if (mayLeave()) closeWork(); },
-    onProcessed: () => processedNext(record),
+    onProcessed: (processed) => (processed ? processedNext(record) : reopen(record.id)),
   });
   if (focus) $('paneTitle').focus();
 }
@@ -261,6 +271,14 @@ function walkOn(saved) {
   const next = nextNeeding(records, saved.id);
   toast(thanks(next));
   if (next) openInPane(next, true, { force: true });
+}
+// Takes the processed mark away, also when the list is not read yet.
+async function reopen(id) {
+  const record = records.find((r) => r.id === id);
+  if (record) return setProcessed(record, false);
+  const res = await patchInOrder(id, { processed: false });
+  toast(res?.ok ? 'Back in your list.' : 'Update failed.');
+  reload();
 }
 async function processedNext(opened) {
   const record = records.find((r) => r.id === opened.id);
@@ -334,6 +352,13 @@ const saved = sessionStorage.getItem('tatl.saved'); // Save on the recording pag
 if (saved) {
   sessionStorage.removeItem('tatl.saved');
   toast(saved);
+}
+
+const processedBefore = sessionStorage.getItem('tatl.processed'); // Processed on the recording page before this one
+if (processedBefore) {
+  sessionStorage.removeItem('tatl.processed');
+  const { id, title } = JSON.parse(processedBefore);
+  toast(`${title} is processed.`, () => reopen(id));
 }
 
 // The sheet for the files of an upload: in the work area on a wide screen, on add.html below it.

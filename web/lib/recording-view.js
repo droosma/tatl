@@ -19,7 +19,7 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
 
 /**
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
- * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed() (the Processed, next one button; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view; on a phone they are in the bar), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed(processed) (the Processed, next one button, and Back to open with false; it may resolve to a text to show; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
  * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows and focuses what the owner has to fill in; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
@@ -72,14 +72,30 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   // The field of the final text, for the parts that start a run.
   ctx.text = { open: () => sections.read.text.open(), dirty: () => sections.read.text.dirty(), discard: () => sections.read.text.discard() };
   ctx.player = playback(ctx);
-  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost }) };
+  // The bar at the bottom of a phone: the actions of the tab that shows. A node goes back to its own place when another takes the bar.
+  const bar = Object.assign(document.createElement('div'), { className: 'rec-bar' });
+  let held = []; // [{ node, home }]
+  ctx.bar = (nodes) => {
+    const next = nodes ?? [];
+    if (next.length === held.length && next.every((n, i) => n === held[i].node)) return; // a move would drop the focus
+    for (const { node, home } of held) home.replaceWith(node);
+    held = next.map((node) => { const home = document.createComment('bar'); node.replaceWith(home); bar.append(node); return { node, home }; });
+  };
+  // The page leaves room for the bar, so the last line and a focused field stay free of it.
+  const room = new ResizeObserver(() => {
+    const height = bar.offsetHeight;
+    wrapper.style.setProperty('--bar-h', height + 'px');
+    document.documentElement.style.scrollPaddingBottom = height ? height + 'px' : '';
+  });
+  room.observe(bar);
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost, barNodes: { words: () => sections.corrections.barNode, details: () => sections.details.barNode() } }) };
   const order = ['status', 'questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read'];
   // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
   const { slot } = sections.read;
   slot.words.append(sections.corrections.el);
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
-  wrapper.append(...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el));
+  wrapper.append(...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
@@ -220,6 +236,9 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
       ac.abort();
       for (const t of timers) clearTimeout(t);
       timers.clear();
+      ctx.bar(null); // the title row of the host gets its actions back before they go
+      room.disconnect();
+      document.documentElement.style.scrollPaddingBottom = '';
       for (const k of order) sections[k].destroy();
       unsubscribe?.();
       if (!hostLive) liveConn.close();

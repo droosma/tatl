@@ -18,7 +18,7 @@ const MARKUP = `<div class="rec-details">
   <div class="label-row"><label for="locales">Language</label><button type="button" class="info" aria-label="About Language" popovertarget="tip-locales"><span aria-hidden="true">i</span></button></div>
   <p><select id="locales"></select> <span id="e-locales" role="alert"></span></p>
   <p class="tip" id="tip-locales" popover>Auto-detect lets Azure pick the language from the list. Pick one language when you know it.</p>
-  <div class="actions"><button class="primary" type="submit">Save</button></div>
+  <div class="actions"><button class="primary" type="submit" form="form">Save</button></div>
 </form>
 <p id="recStatus" role="status"></p>
 <section id="remove" class="card" hidden>
@@ -133,6 +133,8 @@ export const details = (ctx) => {
   };
 
   const button = $('form').querySelector('[type=submit]');
+  const saveRow = button.parentElement; // on a phone it stands in the bar, outside the form
+  button.addEventListener('click', (e) => { e.preventDefault(); $('form').requestSubmit(); }, { signal });
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!ctx.id()) {
@@ -181,6 +183,7 @@ export const details = (ctx) => {
 
   return {
     el, update, destroy() {},
+    barNode: () => ($('form').hidden ? null : saveRow),
     dirty: () => (typed || writing) && !$('form').hidden,
     focusAttendees: () => $('attendees').focus(),
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },
