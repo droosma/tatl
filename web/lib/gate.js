@@ -237,7 +237,7 @@ export async function startAccessRequest(doc = document, fetchFn = fetch) {
     retry.hidden = state !== 'asked';
     $('noAccessText').hidden = state === 'asked';
     $('noAccessAsked').hidden = state !== 'asked';
-    if (state === 'asked') $('noAccessTitle').textContent = 'I asked';
+    $('noAccessTitle').textContent = state === 'asked' ? 'I asked' : 'You are not on the list yet';
     if (doc.defaultView) groundLoaded(); // the words moved: the stars look again
   };
   let busy = false;
@@ -250,19 +250,35 @@ export async function startAccessRequest(doc = document, fetchFn = fetch) {
     // 409: added meanwhile, so Try again lets the person in. 403: blocked.
     if (response?.ok || response?.status === 409) { show('asked'); $('noAccessTitle').focus(); carry(doc); }
     else if (response?.status === 403) { show('blocked'); sit('rest'); }
-    else { $('askError').hidden = false; her?.then((f) => f?.act('shake')); }
+    else { $('askError').hidden = false; sit(moodOf(doc)); her?.then((f) => f?.act('shake')); } // the block grew: her seat moved
   });
+  const read = async (response) => (response?.ok ? (await response.json().catch(() => null))?.state : undefined);
   retry.addEventListener('click', async () => {
     $('notYet').textContent = '';
-    const response = await fetchFn('/api/recordings').catch(() => null);
+    let response = await fetchFn('/api/recordings').catch(() => null);
     if (response?.ok) return doc.defaultView?.location.reload();
-    $('notYet').textContent = response?.status === 403 ? 'Not yet. Nobody has answered.' : 'I could not check. Try again.';
+    let state;
+    // A 403 does not say why: the request may be blocked meanwhile.
+    if (response?.status === 403) {
+      response = await fetchFn(ACCESS).catch(() => null);
+      state = await read(response);
+    }
+    // The session ended: the start of the page shows the sign-in view.
+    if (response?.status === 401) return doc.defaultView?.location.reload();
+    if (state && state !== 'asked') {
+      show(state);
+      sit(MOOD[state]);
+      $('noAccessTitle').focus(); // Try again is gone
+      return;
+    }
+    $('notYet').textContent = state ? 'Not yet. Nobody has answered.' : 'I could not check. Try again.';
     if (doc.defaultView) groundLoaded();
+    sit(moodOf(doc));
     her?.then((f) => f?.act('nod'));
   });
   // Without an answer the button shows: a press then tells whether asking works.
   const response = await fetchFn(ACCESS).catch(() => null);
-  const answer = response?.ok ? await response.json().catch(() => null) : null;
-  show(answer?.state ?? 'none');
-  sit(MOOD[answer?.state ?? 'none']);
+  const state = (await read(response)) ?? 'none';
+  show(state);
+  sit(MOOD[state]);
 }

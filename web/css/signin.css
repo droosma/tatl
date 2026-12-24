@@ -56,7 +56,8 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
 .no-access .gate-text p { color: #B9B3DB; font: var(--read); }
 .no-access .gate-text strong { color: #F1EEFD; }
 .no-access .gate-text #notYet { color: #CBD3E8; font-weight: 600; }
-.no-access .gate-text #notYet:empty { display: none; }
+/* Empty, it stays rendered, so that a screen reader announces its text. The margin cancels the grid gap. */
+.no-access .gate-text #notYet:empty { height: 0; margin-top: -10px; }
 .no-access .gate-text #askError { color: #FFA58B; font-weight: 600; }
 .no-access .gate-go { align-items: center; }
 .no-access .gate-seat { margin-left: 140px; }
