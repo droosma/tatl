@@ -23,8 +23,8 @@ export const readNotices = (record) => {
   const add = (mood, text, name, label) => out.push({ mood, text, action: { name, label } });
   const output = record.artifacts?.output === true;
   if (record.transcriptOutdated) add('ask', 'The language changed.', 'transcribe', 'Transcribe again');
-  else if (record.outputOutdated) add('ask', 'The text is older than your last change.', 'write', 'Write it again');
   else if (record.artifacts?.output === false) add('ask', 'This recording has no output.', 'write', 'Write output');
+  else if (record.outputOutdated) add('ask', 'The text is older than your last change.', 'write', 'Write it again');
   if (record.typeDeleted) add('rest', 'The type of this text is deleted. The text stays as it is.', 'details', 'Choose a type');
   if (output && record.outputEdited) add('rest', 'Edited by you.', 'revert', 'Back to Tatl’s version');
   const page = htmlOutputView(record);
@@ -45,7 +45,7 @@ const MARKUP = `<div id="read" class="read flat" data-tab="said">
   <div class="read-frame"><div class="read-body">
     <div class="read-main">
       <div id="panel-said" class="panel" role="tabpanel" aria-labelledby="tab-said">
-        <div class="notices">${Object.values(NOTICES).map(NOTICE).join('')}</div>
+        <div class="notices" role="status">${Object.values(NOTICES).map(NOTICE).join('')}</div>
         <div id="outputText" class="output-text"></div>
       </div>
       <div id="panel-words" class="panel" role="tabpanel" aria-labelledby="tab-words"></div>
@@ -111,7 +111,7 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
   // Only a shown notice holds words, so a hidden one is never read or found.
   const drawNotices = () => {
     for (const [name, [id, button]] of Object.entries(NOTICES)) {
-      const found = notices.find((n) => n.action.name === name), box = $(id);
+      const found = name === 'web' && ctx.pageRefused ? undefined : notices.find((n) => n.action.name === name), box = $(id);
       const text = box.firstElementChild, label = found?.action.label ?? '';
       box.hidden = !found;
       if (found) box.dataset.mood = found.mood;

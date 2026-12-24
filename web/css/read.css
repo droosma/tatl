@@ -3,7 +3,7 @@
 .title-row > h1, .title-row > h2 { flex: 1 1 16rem; min-width: 0; }
 .title-row > h1.long, .title-row > h2.long { font-size: 1.375rem; line-height: 1.25; }
 .title-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; }
-.read-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.read-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .read-actions .glyph { width: 18px; height: 18px; }
 .read-actions:not(:has(> button:not([hidden]))) { display: none; }
 .read.flat .tabs, .read.flat #panel-said, .read.flat #tagBlock { display: none; }
@@ -39,6 +39,8 @@
 .speaker-row .play.voice .glyph { width: 16px; height: 16px; }
 .read-side .link, .read-side .quiet { justify-content: flex-start; text-align: left; padding: 0; border: 0; background: none; color: var(--link); font-weight: 400; }
 #tagList .chip { --state: var(--info); --state-bg: var(--info-bg); }
+/* Outside the flow: the text after Copy moves no button and wraps no title. */
+#copyStatus { position: absolute; z-index: 1; top: 100%; right: 0; white-space: nowrap; background: var(--bg); }
 #copyStatus:empty { display: none; }
 .read.editing #outputText { display: none; }
 /* A notice is one line: the reason and its button. What is only good to know has no band of color. */
@@ -61,7 +63,7 @@
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }
   .tab { font-size: var(--fs-small); }
-  #copyStatus { position: absolute; bottom: 100%; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
+  #copyStatus { position: absolute; top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
 }
 body.booting .read, body.booting .title-actions { display: none; }
 .output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }

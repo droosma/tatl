@@ -226,6 +226,39 @@ for (const [where, size, path, limit] of [['the work area', SIZES[0], '/?open=r1
   });
 }
 
+test('at 390 px a title of 45 characters keeps the text at y 210 or less', async () => {
+  const title = 'Quarterly planning with the whole export team';
+  assert.equal(title.length, 45);
+  const { context, page } = await open(SIZES[1], { title });
+  await page.locator('#outputText h2').waitFor();
+  const y = await firstLine(page);
+  console.log(`first text line, 45 characters, 390: ${y}`);
+  assert.ok(y <= 210, `y ${y}`);
+  await context.close();
+});
+
+test('the text after Copy moves no button', async () => {
+  const { context, page } = await open(SIZES[0]);
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await edit.waitFor();
+  await page.locator('#outputText h2').waitFor();
+  const before = await edit.boundingBox();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.getByText('Copied.').waitFor();
+  assert.deepEqual(await edit.boundingBox(), before);
+  await context.close();
+});
+
+test('a refused web page hides its notice', async () => {
+  const { context, page } = await open(SIZES[0], { outputHtml: 'failed', outputHtmlReason: 'claude-auth' });
+  await page.route('**/api/recordings/r1/output-html', (route) => route.fulfill({ status: 409 }));
+  await page.locator('#htmlReason').getByRole('button', { name: 'Try again' }).click();
+  await page.locator('#htmlReason').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#makeHtml').isVisible(), false);
+  await context.close();
+});
+
 test('on a wide screen the title row holds the actions, the text is 640 px wide and the side drops under it in a narrow pane', async () => {
   const { context, page } = await open(SIZES[0], {}, { path: '/?open=r1' });
   await page.locator('#outputText h2').waitFor();
