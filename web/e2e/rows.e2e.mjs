@@ -186,6 +186,21 @@ test('keyboard: the list is one Tab stop with arrows; select, mark processed and
   await context.close();
 });
 
+test('keyboard: the arrows go into and past a row that asks to delete, in both directions', async () => {
+  const { context, page } = await open({ viewport: { width: 1440, height: 900 } });
+  await row(page, 'who').locator('.del').focus();
+  await page.keyboard.press('Enter');
+  await page.getByText('Delete for good?').waitFor();
+  const at = () => page.evaluate(() => [document.activeElement.closest('li')?.dataset.id, document.activeElement.textContent]);
+  const press = async (key) => { await page.keyboard.press(key); return at(); };
+  assert.equal((await press('ArrowDown'))[0], 'type');
+  assert.deepEqual(await press('ArrowUp'), ['who', 'Keep'], 'from below');
+  assert.equal((await press('ArrowUp'))[0], 'ask');
+  assert.deepEqual(await press('ArrowDown'), ['who', 'Keep'], 'from above');
+  assert.equal((await press('ArrowDown'))[0], 'type');
+  await context.close();
+});
+
 test('a live failure names the problem', async () => {
   const data = rows();
   const context = await browser.newContext();
