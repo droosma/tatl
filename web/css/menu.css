@@ -1,0 +1,44 @@
+/* The profile menu ("One light": docs/design/one-light/css/list.css and js/profile.js). <details>, so it opens without JavaScript.
+   The pages link this file after app.css: its rules beat the shared .menu of css/parts.css. */
+.profile { position: relative; flex: none; margin-left: auto; }
+.profile > summary { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; list-style: none; cursor: pointer; }
+.profile > summary::-webkit-details-marker { display: none; }
+.profile > summary .avatar { width: var(--touch); height: var(--touch); }
+.profile > summary:hover .avatar { background: var(--surface); }
+.profile[open] > summary .avatar { color: var(--pick-line); background: var(--pick); border-color: var(--pick-line); }
+.profile .badge { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--r-pill); color: #2B1600; background: var(--ask-light); box-shadow: 0 0 0 2px var(--ground); font-size: var(--fs-xs); font-weight: 700; line-height: 22px; text-align: center; }
+
+.profile .menu { box-sizing: border-box; width: 320px; max-width: none; padding: 6px; }
+.profile[open] .menu { transform-origin: 90% 0; animation: menu-pop var(--t-fast) var(--ease); }
+@keyframes menu-pop { from { opacity: 0; transform: scale(.96) translateY(-4px); } }
+.profile .menu > a .glyph, .profile .menu > form .glyph { color: var(--muted); }
+/* On a phone the page minus 16 px at each side. The bar ends 10 px from the edge (app.css), so 6 px more. */
+@media (max-width: 699px) { .profile .menu { right: 6px; width: calc(100vw - 32px); } }
+
+/* --- name and role on one line --- */
+.who { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 0 12px 0 8px; }
+.who .avatar { width: 36px; height: 36px; }
+.who p { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin: 0; }
+.who strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .role { flex: none; font: var(--meta); color: var(--muted); }
+
+/* --- the access requests of an admin --- */
+.requests { margin: 2px 0 6px; padding: 0 2px; }
+.requests h2 { margin: 0; padding: 6px 8px; font: var(--meta-strong); color: var(--muted); }
+.requests ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: 60px; box-sizing: border-box; padding: 6px 6px 6px 10px; border-radius: var(--r-control); color: var(--m-ink); background: var(--m-tint); }
+.request .avatar { width: 36px; height: 36px; }
+.request-who { flex: 1 1 0; min-width: 0; display: grid; overflow-wrap: anywhere; font: var(--meta); }
+.request-who strong { font: var(--ui-strong); }
+.request-acts { display: flex; gap: var(--s1); }
+.request .btn.mood { background: color-mix(in srgb, var(--m-light) 26%, transparent); }
+.request .btn.mood:hover { background: color-mix(in srgb, var(--m-light) 34%, transparent); }
+@media (prefers-color-scheme: dark) {
+  .request .btn.mood { color: color-mix(in srgb, var(--m-ink) 72%, #FFFFFF); background: color-mix(in srgb, var(--m-light) 11%, transparent); }
+  .request .btn.mood:hover { background: color-mix(in srgb, var(--m-light) 15%, transparent); }
+}
+.request .btn.mood[aria-disabled="true"] { color: var(--muted); background: none; }
+.request .icon-btn { color: inherit; }
+.request p { flex: 1 1 100%; margin: 0; font-size: var(--fs-small); }
+.request .sign { display: grid; place-items: center; width: 36px; min-height: 36px; }
+.request .sign ~ p { flex: 1 1 0; font: var(--ui-strong); line-height: 20px; }
