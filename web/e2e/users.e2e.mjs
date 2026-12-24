@@ -14,7 +14,8 @@ const PEOPLE = () => [
 const ASK = (id, login, name) => ({ provider: 'github', id, login, name, date: '2026-12-01T10:00:00Z' });
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#3A33A8"/><circle cx="20" cy="16" r="8" fill="#FFD66B"/></svg>';
 
-// Opens the page with invented people. `calls` collects every write. `o.answer` overrides the answer of a write.
+// Opens the page with invented people. `calls` collects every write. `o.answer` overrides the answer of a write,
+// `o.reply` the one to an access request.
 async function open(o = {}) {
   const context = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.width === 390 ? 844 : 900 }, colorScheme: o.scheme ?? 'light', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -22,10 +23,13 @@ async function open(o = {}) {
   const calls = [];
   const state = { people: o.people ?? PEOPLE(), requests: o.requests ?? [], answers: [] };
   await page.route('**/api/access-requests', (route) => route.fulfill({ json: state.requests }));
-  await page.route('**/api/access-requests/*/*', (route) => {
+  await page.route('**/api/access-requests/*/*', async (route) => {
     const [provider, id] = new URL(route.request().url()).pathname.split('/').slice(-2);
     const { add } = route.request().postDataJSON();
     state.answers.push([`${provider}/${id}`, { add }]);
+    const reply = await o.reply?.(state, id);
+    if (reply === 'none') return route.abort();
+    if (reply) return route.fulfill(reply);
     const asked = state.requests.find((r) => r.id === id);
     state.requests = state.requests.filter((r) => r !== asked);
     if (add) state.people.push(person(id, asked.login, asked.name));
@@ -330,6 +334,77 @@ for (const width of [1440, 390]) {
     });
   }
 }
+
+test('a request that another admin answered first: the page says it and drops the request', async () => {
+  const { context, page } = await open({
+    requests: TWO(),
+    reply: (state, id) => {
+      state.requests = state.requests.filter((r) => r.id !== id);
+      return { status: 404 };
+    },
+  });
+  await page.locator('#ask-list').getByRole('button', { name: 'Add Nia New', exact: true }).click();
+  await page.locator('#users-status').getByText('Nia New is not in the list any more.').waitFor();
+  await badge(page).getByText('1').waitFor();
+  assert.equal(await asks(page).count(), 1);
+  assert.equal(await page.locator('#ask-list').getByRole('alert').count(), 0);
+  await context.close();
+});
+
+for (const [what, reply, text] of [
+  ['a refusal with a reason', { status: 409, json: { reason: 'busy' } }, 'Another change for this person is running. Try again in a moment.'],
+  ['no answer', 'none', 'That did not work. Try again.'],
+]) {
+  test(`a request with ${what}: the row says why and can be used again`, async () => {
+    let fails = true;
+    const { context, page, state } = await open({ requests: TWO(), reply: () => (fails ? reply : null) });
+    const nia = asks(page).filter({ hasText: 'Nia New' });
+    const add = nia.getByRole('button', { name: 'Add Nia New', exact: true });
+    await add.click();
+    await nia.getByRole('alert').getByText(text).waitFor();
+    await nia.and(page.locator('[aria-busy="false"]')).waitFor();
+    assert.equal(await add.getAttribute('aria-disabled'), null);
+    fails = false;
+    await add.click();
+    await page.locator('#users-status').getByText('Nia New can use Tatl now.').waitFor();
+    assert.equal(state.answers.length, 2);
+    await context.close();
+  });
+}
+
+for (const [button, said, next] of [
+  ['Add Nia New', 'Nia New can use Tatl now.', 'Change Nia New'],
+  ['Do not add Nia New', 'Nia New was not added.', 'login'],
+]) {
+  test(`keyboard, ${button}: the focus does not go to the next request`, async () => {
+    const { context, page, state } = await open({ requests: TWO() });
+    const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.id);
+    await page.locator('#ask-list').getByRole('button', { name: button, exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#users-status').getByText(said).waitFor();
+    await asks(page).filter({ hasText: 'Nia New' }).waitFor({ state: 'detached' });
+    assert.equal(await focused(), next);
+    await page.keyboard.press('Enter');
+    assert.equal(state.answers.length, 1, 'a second Enter answers nobody');
+    await context.close();
+  });
+}
+
+test('the progress text of Add stays while the server takes long', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { context, page } = await open({ answer: () => gate });
+  await page.clock.install();
+  await page.fill('#login', 'nia-new');
+  await page.locator('#add').click();
+  await page.clock.runFor(10_000);
+  assert.equal(await page.textContent('#users-status'), 'Adding…');
+  release();
+  await page.locator('#users-status').getByText('Nia New can use Tatl now.').waitFor();
+  await page.clock.runFor(10_000);
+  assert.equal(await page.textContent('#users-status'), '', 'a final message goes');
+  await context.close();
+});
 
 test('a request that is answered in the profile menu leaves the page too', async () => {
   const { context, page } = await open({ requests: TWO() });

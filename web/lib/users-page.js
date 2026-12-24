@@ -95,10 +95,11 @@ export function startUsersPage(doc = document, loc = location) {
   const spot = h('span', { className: 'ask-seat' }); // her seat, at the first request
   spot.dataset.perch = '';
 
-  function say(text) {
+  // A final message goes after a while. A progress text (`running`) stays until the next one.
+  function say(text, running = false) {
     status.textContent = text;
     clearTimeout(sayTimer);
-    sayTimer = setTimeout(() => { status.textContent = ''; }, SAY_FOR);
+    if (!running) sayTimer = setTimeout(() => { status.textContent = ''; }, SAY_FOR);
   }
   // She sits at an open request while the section is on screen.
   const seatHer = () => import('/lib/light-boot.js').then((m) => m.light).then(({ seat }) => (spot.isConnected && main.getClientRects().length ? seat(spot, 'ask') : seat(null)));
@@ -312,7 +313,7 @@ export function startUsersPage(doc = document, loc = location) {
     adding = true;
     add.setAttribute('aria-disabled', 'true');
     addError.textContent = '';
-    say('Adding…');
+    say('Adding…', true);
     const response = await call(json('POST', '/api/users', { login }));
     if (response?.ok) {
       const added = await response.json().catch(() => null);
