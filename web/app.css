@@ -204,7 +204,7 @@ body:not(.home) > .top { position: fixed; inset: 0 0 auto; z-index: 20; backgrou
 body:not(.home):not([data-scrolled]) > .top { background: transparent; } /* at rest the ground shows */
 html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .brand { flex: none; justify-content: flex-start; gap: 0; font: 700 29px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
-.brand [data-home] { width: 28px; height: 28px; } /* empty: the rest seat of the fairy */
+.brand [data-home] { width: 28px; height: 28px; position: relative; left: 8px; } /* empty: the rest seat of the fairy; moved into the gap, so her wing stays off the word and the bar is no wider */
 .top-title { display: none; }
 /* Profile menu: <details>, so it opens without JavaScript. */
 .profile { position: relative; flex: none; margin-left: auto; }

@@ -1,0 +1,261 @@
+// Run: node web/e2e/light.e2e.mjs. The one fairy of a page: one pair of canvases, her seats, and when she draws.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, browser, sleep } from './harness.mjs';
+
+const SAMPLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><style>
+  body { margin: 0; min-height: 2000px } .seat { position: absolute; width: 40px; height: 40px } header { height: 40px }
+  #a { left: 100px; top: 200px } #b { left: 500px; top: 300px } #flow { padding-top: 400px } #c { display: block; width: 40px; height: 40px; margin-left: 300px }
+</style></head><body><header class="top" style="position:static"><span data-home data-perch style="display:block;width:28px;height:28px"></span></header>
+<span class="seat" id="a" data-perch></span><span class="seat" id="b" data-perch></span><div id="flow"><span id="c" data-perch></span></div></body></html>`;
+
+/** A sample page with her on it. Every requestAnimationFrame of the page is counted. */
+async function open({ reducedMotion = 'no-preference' } = {}) {
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__frames = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { window.__frames++; return raf(cb); };
+  });
+  await page.route('**/sample.html', (route) => route.fulfill({ body: SAMPLE, contentType: 'text/html' }));
+  await page.goto(`${base}/sample.html`);
+  await page.evaluate(async () => { window.light = await import('/lib/light.js'); });
+  return { context, page };
+}
+const rest = (page) => page.waitForFunction(() => window.light.state().resting, null, { timeout: 15_000 });
+/** Is her core over the seat: near its middle, between one of her sizes above its bottom edge and the edge? */
+const onSeat = (page, id) => page.evaluate((id) => {
+  const r = document.getElementById(id).getBoundingClientRect(), s = window.light.state();
+  return s.shown && s.seat?.id === id && Math.abs(s.x - (r.left + r.width / 2)) < 0.4 * s.size && s.y < r.bottom && s.y > r.bottom - s.size;
+}, id);
+const frames = (page, n) => page.evaluate((n) => new Promise((done) => {
+  const next = (left) => (left ? requestAnimationFrame(() => next(left - 1)) : done());
+  next(n);
+}), n);
+
+test('20 quick calls give one fairy and the last seat wins; a removed seat sends her home', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => { for (let i = 0; i < 20; i++) window.light.seat(document.getElementById(i % 2 ? 'b' : 'a'), 'ask'); });
+  await rest(page);
+  assert.equal(await page.locator('canvas.light-body').count(), 1);
+  assert.equal(await page.locator('canvas.light-glow').count(), 1);
+  assert.equal(await page.locator('canvas[aria-hidden="true"]').count(), 2);
+  assert.equal(await onSeat(page, 'b'), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.light-body')).pointerEvents), 'none');
+  await page.evaluate(() => document.getElementById('b').remove());
+  await rest(page);
+  assert.deepEqual(await page.evaluate(() => [window.light.state().seat.hasAttribute('data-home'), window.light.state().mood]), [true, 'rest']);
+  await context.close();
+});
+
+test('she keeps to her seat on a scroll and on an inserted row, within 3 frames, and hides when it is out of sight', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('c'), 'ask'));
+  await rest(page);
+  await page.evaluate(() => scrollTo(0, 150));
+  await frames(page, 3);
+  assert.equal(await onSeat(page, 'c'), true, 'after a scroll');
+  await page.evaluate(() => {
+    const row = document.createElement('p');
+    row.style.height = '80px';
+    document.getElementById('flow').prepend(row);
+  });
+  await frames(page, 3);
+  assert.equal(await onSeat(page, 'c'), true, 'after an inserted row');
+  await page.evaluate(() => scrollTo(0, 1200));
+  await frames(page, 3);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.light-body')).visibility), 'hidden');
+  await page.evaluate(() => scrollTo(0, 0));
+  await frames(page, 3);
+  assert.equal(await onSeat(page, 'c'), true, 'back in sight');
+  await context.close();
+});
+
+test('she dims behind an open dialog', async () => {
+  const { context, page } = await open();
+  const opacity = () => page.evaluate(() => getComputedStyle(document.querySelector('.light-body')).opacity);
+  await page.evaluate(() => { const d = document.body.appendChild(document.createElement('dialog')); d.show(); });
+  await frames(page, 2);
+  assert.equal(await opacity(), '0.3');
+  await page.evaluate(() => document.querySelector('dialog').remove());
+  await frames(page, 2);
+  assert.equal(await opacity(), '1');
+  await context.close();
+});
+
+test('a moment keeps her; done goes back to rest by itself', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => {
+    window.light.moment(document.getElementById('a'), 'done', 1500);
+    window.light.seat(document.getElementById('b'), 'ask');
+  });
+  await sleep(500);
+  assert.deepEqual(await page.evaluate(() => [window.light.state().seat.id, window.light.state().mood]), ['a', 'done']);
+  await page.waitForFunction(() => window.light.state().seat.id === 'b', null, { timeout: 5000 });
+  await page.evaluate(() => window.light.seat(document.getElementById('a'), 'done'));
+  await page.waitForFunction(() => window.light.state().mood === 'rest', null, { timeout: 7000 });
+  await context.close();
+});
+
+test('a moment still ends when her seat is removed earlier in the same turn, and a later call waits for it', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('a'), 'ask'));
+  await rest(page);
+  await page.evaluate(() => {
+    document.getElementById('a').remove();
+    window.light.moment(document.getElementById('b'), 'done', 1500);
+    window.light.seat(document.getElementById('c'), 'ask');
+  });
+  await sleep(500);
+  assert.deepEqual(await page.evaluate(() => [window.light.state().seat.id, window.light.state().mood]), ['b', 'done']);
+  await page.waitForFunction(() => window.light.state().seat.id === 'c' && window.light.state().mood === 'ask', null, { timeout: 5000 });
+  await context.close();
+});
+
+const drawing = (page) => page.evaluate(() => document.querySelector('.light-body').toDataURL());
+
+test('a voice moves her in mood listen only, and the loop stops after it ends', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('b'), 'listen'));
+  await rest(page);
+  const before = await drawing(page);
+  assert.equal(await page.evaluate(() => {
+    window.light.hear(1);
+    window.__voice = setInterval(() => window.light.hear(1), 50);
+    return window.light.state().resting;
+  }), false, 'the voice wakes her');
+  await sleep(500);
+  assert.notEqual(await drawing(page), before, 'she moves to the voice');
+  await page.evaluate(() => clearInterval(window.__voice));
+  await rest(page);
+  await page.evaluate(() => {
+    window.__voice = setInterval(() => window.light.hear(1), 50);
+    window.light.seat(document.getElementById('b'), 'rest');
+  });
+  await rest(page); // the voice goes on, but she does not move to it in another mood
+  await context.close();
+});
+
+test('act() plays a gesture and she comes back to rest', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('b')));
+  await rest(page);
+  const before = await drawing(page);
+  assert.equal(await page.evaluate(() => { window.light.act('nod'); return window.light.state().resting; }), false);
+  await sleep(250);
+  assert.notEqual(await drawing(page), before, 'she moves');
+  await rest(page);
+  assert.equal(await onSeat(page, 'b'), true);
+  await context.close();
+});
+
+test('a removed seat that was out of view still gives her the light of rest', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => {
+    document.getElementById('b').style.display = 'none';
+    window.light.seat(document.getElementById('b'), 'trouble');
+  });
+  await rest(page);
+  const before = await page.evaluate(() => {
+    const n = window.light.state().frames;
+    document.getElementById('b').remove();
+    return n;
+  });
+  await frames(page, 3);
+  assert.ok(await page.evaluate(() => window.light.state().frames) > before, 'she draws the change of mood');
+  assert.equal(await page.evaluate(() => window.light.state().mood), 'rest');
+  await context.close();
+});
+
+test('a hidden tab stops the frames', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('b'), 'ask'));
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const before = await page.evaluate(() => window.light.state().frames);
+  await sleep(700);
+  assert.equal(await page.evaluate(() => window.light.state().frames), before);
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForFunction((n) => window.light.state().frames > n, before);
+  await context.close();
+});
+
+test('at rest for 20 s the frame loop is stopped at least 70% of the time', async () => {
+  const { context, page } = await open();
+  await rest(page);
+  const share = await page.evaluate(() => new Promise((done) => {
+    let stopped = 0, all = 0;
+    const timer = setInterval(() => {
+      all++;
+      if (window.light.state().resting) stopped++;
+      if (all === 400) { clearInterval(timer); done(stopped / all); }
+    }, 50);
+  }));
+  console.log(`stopped ${(share * 100).toFixed(0)}% of 20 s`);
+  assert.ok(share >= 0.7, `stopped ${share}`);
+  await context.close();
+});
+
+test('reduced motion: no frame after the first drawing, and the mood is right', async () => {
+  const { context, page } = await open({ reducedMotion: 'reduce' });
+  const counted = () => page.evaluate(() => [window.light.state().frames, window.__frames]);
+  assert.deepEqual(await counted(), [0, 0]);
+  await page.evaluate(() => { window.light.seat(document.getElementById('b'), 'trouble'); window.light.act('nod'); window.light.hear(1); });
+  await sleep(800);
+  assert.equal(await onSeat(page, 'b'), true, 'she stands at the new seat at once');
+  assert.equal(await page.evaluate(() => window.light.state().mood), 'trouble');
+  assert.deepEqual(await counted(), [0, 0]);
+  const ink = await page.evaluate(() => document.querySelector('.light-body').toDataURL() !== Object.assign(document.createElement('canvas'), { width: document.querySelector('.light-body').width, height: document.querySelector('.light-body').height }).toDataURL());
+  assert.equal(ink, true, 'she is drawn');
+  await page.evaluate(() => window.light.seat(document.getElementById('b'), 'trouble', { size: 60 }));
+  assert.equal(await page.evaluate(() => window.light.state().size), 60, 'a new size is drawn');
+  assert.deepEqual(await counted(), [0, 0]);
+  await context.close();
+});
+
+test('every page with one seat: she loads after the first paint and sits at the wordmark', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  for (const path of ['/', '/add.html', '/settings.html', '/users.html', '/recording.html?id=r1']) {
+    await page.goto(base + path);
+    await page.locator('canvas.light-body').waitFor({ state: 'visible' });
+    const found = await page.evaluate(async () => {
+      const light = await import('/lib/light.js'), painted = performance.getEntriesByName('first-paint')[0].startTime;
+      const early = performance.getEntriesByType('resource').filter((e) => /\/lib\/light(-body|-flight|-moods|-wing)?\.js/.test(e.name) && e.startTime < painted);
+      const r = document.querySelector('.brand [data-home]').getBoundingClientRect(), s = light.state();
+      return { early: early.length, home: s.seat?.closest('.brand') !== null, mood: s.mood, off: Math.abs(s.x - (r.left + r.width / 2)) };
+    });
+    assert.deepEqual({ ...found, off: found.off < 12 }, { early: 0, home: true, mood: 'rest', off: true }, path);
+    assert.equal(await page.locator('canvas.light-body').count(), 1, path);
+  }
+  await context.close();
+});
+
+// A page load moves some parts itself, by its own timing. So each page first settles without her, and then she comes.
+// The old fairy of the status card flies by herself: her drawing is left out.
+test('she moves nothing when she comes to a page', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }));
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas, .fairy-host *)')].map((e) => {
+    const r = e.getBoundingClientRect();
+    return `${e.tagName}#${e.id}.${e.getAttribute('class')} ${r.x},${r.y},${r.width},${r.height}`;
+  }));
+  for (const path of ['/', '/add.html', '/settings.html', '/users.html', '/recording.html?id=r1']) {
+    await page.goto(base + path, { waitUntil: 'networkidle' });
+    await sleep(1000);
+    const before = await rects();
+    await page.evaluate(async () => { await import('/lib/light.js'); });
+    await page.locator('canvas.light-body').waitFor({ state: 'visible' });
+    await sleep(300);
+    assert.deepEqual(await rects(), before, path);
+  }
+  await context.close();
+});
