@@ -50,6 +50,20 @@
 /* Edit at its own place: the field has the width, the size and the letters of the text. Tabs and side step back. */
 .read.editing .tabs, .read.editing .read-side { opacity: .5; }
 .read.editing #editedMark { visibility: hidden; } /* it keeps its room: the text does not move */
+/* The text changed on another device: what is different, and the ways on. */
+.edit-says:empty { display: none; }
+.read .notice.clash { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; margin: 0 -13px var(--s5); padding: var(--s4); scroll-margin-top: calc(var(--top-h) + var(--s3)); }
+.clash-seat { flex: none; width: 40px; height: 40px; }
+.clash-ways { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.clash-ways .meta:empty { display: none; }
+.clash-text { color: var(--ink); overflow-wrap: anywhere; }
+.clash-text h2 { margin: 0; font: var(--h3); }
+.clash-text p { margin: var(--s1) 0; }
+.clash-lines { display: grid; justify-items: start; gap: 2px; margin: var(--s1) 0; padding: 0; list-style: none; }
+.clash-lines del { color: var(--muted); }
+.clash-lines ins { display: inline-block; margin-left: -4px; padding: 1px 4px; border-radius: 5px; background: var(--done-tint); color: var(--done-ink); font-weight: 600; text-decoration: none; }
+.edit-toast:not(:empty) { display: flex; align-items: center; justify-content: center; gap: var(--s2); width: fit-content; }
+.edit-toast button { flex: none; min-width: var(--touch); min-height: var(--touch); white-space: nowrap; }
 .edit-box { position: relative; margin: -13px -13px 0; padding: 13px; border-radius: var(--r-control); box-shadow: inset 0 0 0 1px var(--edge); }
 .edit-box:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus); }
 /* One rule for both, so that every line breaks at the same place. */
@@ -81,6 +95,10 @@
 }
 .rec-bar { display: none; }
 @media (max-width: 700px) {
+  .read .notice.clash { margin-inline: 0; }
+  .clash-ways { grid-column: 1 / -1; }
+  .clash-ways button { flex: 1 1 auto; }
+  .edit-toast:not(:empty) { bottom: calc(var(--bar-h, 0px) + var(--s3) + env(safe-area-inset-bottom)); }
   .read:not(.flat), .read.editing { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
   /* The bar at the bottom holds the actions of the tab that shows. */
   .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--surface); }

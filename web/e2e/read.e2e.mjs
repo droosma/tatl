@@ -74,7 +74,7 @@ async function open(viewport, over = {}, { path = '/recording.html?id=r1', seen 
   await page.route('**/api/recordings/r1/clips', (route) => route.fulfill({ status: 200, body: '' }));
   await page.route('**/api/recordings/r1/clips/**', (route) => route.fulfill({ status: 200, body: 'x', contentType: 'audio/wav' }));
   await page.route(/\/api\/recordings\/r1\/(retry|output-html|speakers\/reopen|speakers\/start)(\?.*)?$/, (route) => { const url = new URL(route.request().url()); seen.posts.push(url.pathname.split('/').slice(4).join('/') + url.search); return route.fulfill({ status: 202, body: '' }); });
-  await page.routeWebSocket('**/api/live', (ws) => ws.close()); // no socket: the view polls every 5 s
+  await page.routeWebSocket('**/api/live', (ws) => (seen.live ? seen.live(ws) : ws.close())); // no socket: the view polls every 5 s
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }] }));
   await page.goto(`${base}${path}`);
   return { context, page, errors, rec, seen };
@@ -441,16 +441,146 @@ test('in the work area closing a recording with unsaved text asks first', async 
   await context.close();
 });
 
-test('a text that changed meanwhile keeps the field and says so', async () => {
-  const { context, page, rec } = await open(SIZES[0]);
+/** The field holds `typed`, another device saved `other`, and Save was refused. */
+async function clash(viewport, { typed = 'The team is late.', other = SOURCE.replace('on track', 'on schedule'), seen } = {}) {
+  const view = await open(viewport, {}, { seen });
+  const { context, page, rec } = view;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const theirs = { text: other };
+  await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: theirs.text, contentType: 'text/markdown' }));
+  theirs.text = SOURCE;
   await page.locator('#outputText h2').waitFor();
   await startEdit(page);
-  await field(page).fill('My change');
+  await field(page).fill(typed);
+  theirs.text = other;
   rec.outputVersion = 'v9';
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
-  await page.getByText('The text changed meanwhile. Copy your text, then reload.').waitFor();
-  assert.equal(await field(page).inputValue(), 'My change');
+  await save(page).click();
+  return { ...view, theirs, typed, notice: page.locator('.clash') };
+}
+const way = (page, name) => page.getByRole('button', { name, exact: true });
+const CHANGED = 'The text changed meanwhile. Copy your text, then reload.';
+
+test('a text that changed meanwhile shows what is different, and Save mine replaces that version', async () => {
+  const { context, page, seen, notice, errors, typed } = await clash(SIZES[0]);
+  await notice.getByRole('heading', { name: 'The text changed meanwhile' }).waitFor();
+  assert.deepEqual([await notice.locator('del').allInnerTexts(), await notice.locator('ins').allInnerTexts()], [['The team is on track.'], ['The team is on schedule.']]);
+  assert.equal(await save(page).isVisible(), false);
+  assert.equal(await field(page).inputValue(), typed);
+  await way(page, 'Save mine').click();
+  await field(page).waitFor({ state: 'hidden' });
+  await page.locator('#outputText', { hasText: typed }).waitFor();
+  assert.deepEqual(seen.puts.map((p) => p.baseVersion), ['v1', 'v9']);
+  assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('a second change while the notice shows gives the newest text, and Save mine sends the version it shows', async () => {
+  const { context, page, seen, rec, theirs, notice } = await clash(SIZES[0]);
+  await notice.waitFor();
+  theirs.text = SOURCE.replace('on track', 'done');
+  rec.outputVersion = 'v10';
+  await way(page, 'Save mine').click();
+  await notice.locator('ins', { hasText: 'The team is done.' }).waitFor();
+  assert.deepEqual(seen.puts.map((p) => p.baseVersion), ['v1', 'v9']);
+  await way(page, 'Save mine').click();
+  await field(page).waitFor({ state: 'hidden' });
+  assert.deepEqual(seen.puts.map((p) => p.baseVersion), ['v1', 'v9', 'v10']);
+  await context.close();
+});
+
+test('Take the other one can be undone, also after more typing', async () => {
+  const { context, page, seen, rec, notice, theirs, typed } = await clash(SIZES[1]);
+  const d = dialogs(page, { yes: false });
+  await way(page, 'Take the other one').click();
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(await field(page).inputValue(), theirs.text);
+  const undo = page.locator('.edit-toast').getByRole('button', { name: 'Undo' });
+  await undo.click();
+  assert.equal(await field(page).inputValue(), typed);
+  await undo.waitFor({ state: 'detached' });
+  // Again, with typing in the other text: Undo gives the typed text, and a second Undo the newer typing.
+  rec.outputVersion = 'v10';
+  await save(page).click();
+  await way(page, 'Take the other one').click();
+  await field(page).fill('Typed after the take.');
+  await undo.click();
+  assert.equal(await field(page).inputValue(), typed);
+  await undo.click();
+  assert.equal(await field(page).inputValue(), 'Typed after the take.');
+  // With the other text in the field the typed text is still held: Cancel asks.
+  await undo.click();
+  await way(page, 'Cancel').click();
+  await page.getByText('Throw away what you typed?').waitFor();
+  assert.deepEqual([d.asked, seen.puts.length], [[], 2]);
+  await context.close();
+});
+
+test('Copy mine copies the typed text and keeps the choice', async () => {
+  const { context, page, seen, notice, typed } = await clash(SIZES[0]);
+  await way(page, 'Copy mine').click();
+  await notice.getByText('Copied.').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), typed);
+  assert.deepEqual([await field(page).inputValue(), seen.puts.length], [typed, 1]);
+  await context.close();
+});
+
+for (const [name, spoil] of [
+  ['a recording that runs again', ({ rec }) => { rec.state = 'Writing'; }],
+  ['a failed read of the other text', ({ page }) => page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ status: 500 }))],
+]) {
+  test(`${name} offers only Copy mine`, async () => {
+    const view = await clash(SIZES[0]);
+    const { context, page, notice, seen, typed } = view;
+    await notice.waitFor();
+    await spoil(view);
+    view.rec.outputVersion = 'v10';
+    await way(page, 'Save mine').click();
+    await page.getByText(CHANGED).waitFor();
+    assert.deepEqual(await notice.getByRole('button').allInnerTexts(), ['Copy mine']);
+    assert.equal(await save(page).isVisible(), false);
+    assert.equal(await field(page).inputValue(), typed);
+    assert.equal(seen.puts.length, 2);
+    await context.close();
+  });
+}
+
+test('a run that starts while the notice shows takes Save mine away', async () => {
+  let socket;
+  const { context, page, rec, notice } = await clash(SIZES[0], { seen: { live: (ws) => { socket = ws; } } });
+  await notice.waitFor();
+  rec.state = 'Writing';
+  socket.send(JSON.stringify({ type: 'state', id: 'r1' }));
+  await page.getByText(CHANGED).waitFor();
+  assert.equal(await way(page, 'Save mine').count(), 0);
+  await context.close();
+});
+
+test('the same text on both sides closes the field as after a save', async () => {
+  const { context, page, seen, notice } = await clash(SIZES[0], { typed: OWN, other: OWN });
+  await field(page).waitFor({ state: 'hidden' });
+  assert.deepEqual([await notice.count(), seen.puts.length], [0, 1]);
+  await context.close();
+});
+
+test('the choice works with the keyboard, fits 390 px and passes axe in light and dark mode', async () => {
+  for (const size of SIZES) {
+    for (const colorScheme of ['light', 'dark']) {
+      const other = `${SOURCE.replace('on track', 'on schedule')}\n\n- one\n- two\n- three\n- ${'long'.repeat(40)}`;
+      const { context, page, notice, theirs } = await clash({ ...size, colorScheme }, { other });
+      await notice.getByText('and 2 more').waitFor();
+      assert.equal(await noScroll(page), true);
+      assert.deepEqual((await new AxeBuilder({ page }).include('#panel-said').analyze()).violations.map((v) => v.id), [], `${size.width} ${colorScheme}`);
+      const focused = () => page.evaluate(() => document.activeElement.textContent);
+      assert.equal(await focused(), 'Save mine');
+      await page.keyboard.press('Tab');
+      assert.equal(await focused(), 'Take the other one');
+      await page.keyboard.press('Enter');
+      assert.equal(await field(page).inputValue(), theirs.text);
+      await page.locator('.edit-toast').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished))); // the toast fades in
+      assert.deepEqual((await new AxeBuilder({ page }).include('#panel-said').analyze()).violations.map((v) => v.id), [], `${size.width} ${colorScheme} taken`);
+      await context.close();
+    }
+  }
 });
 
 test('Back to Tatl’s version asks first', async () => {
