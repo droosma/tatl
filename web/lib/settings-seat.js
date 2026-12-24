@@ -1,5 +1,5 @@
-// Where the fairy sits in the Connections section: at the one that is tested, then at the one that just works, else at one that needs you.
-const BUSY = { speech: 'listen', claude: 'think' }; // she listens with her ears and thinks with her voice
+// Where the fairy sits on Settings: at a trial that is written, or in Connections at the one that is tested, then at the one that just works, else at one that needs you.
+const BUSY = { speech: 'listen', claude: 'think', trial: 'think' }; // she listens with her ears and thinks with her voice
 const DONE_MS = 4600;
 
 /** `rows`: [{ id, state }]. `done`: the id of the row whose test just passed. Returns { row, mood }, or null: she goes home. */

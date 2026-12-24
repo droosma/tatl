@@ -50,7 +50,7 @@ async function open(o = {}) {
       route.fulfill({ json: { changed: 3 } });
     });
   }
-  await page.route('**/api/recordings', (route) => route.fulfill({ json: DONE }));
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: o.recordings ?? DONE }));
   await page.route('**/api/types', (route) => {
     const r = route.request();
     if (r.method() === 'POST') { calls.push(['POST', 'types', body(r)]); const t = { id: 't9', ...body(r) }; state.types.push(t); return route.fulfill({ status: 201, json: t }); }
@@ -78,13 +78,13 @@ async function open(o = {}) {
   await page.locator(o.ready ?? READY[o.hash ?? (phone ? 'list' : '')]).first().waitFor();
   return { context, page, calls, state };
 }
-const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#users': '#user-list .user' };
+const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .type-row', '#types/t1': '#types .set-type', '#types/t2': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#users': '#user-list .user' };
 const USERS = [{ provider: 'github', id: '1', login: 'mara', name: 'Mara', role: 'Admin', status: 'active', isMe: true }, { provider: 'github', id: '2', login: 'bram', name: 'Bram', role: 'User', status: 'active', isMe: false }];
 const ADMIN = { userId: '1', provider: 'github', role: 'Admin', displayName: 'Mara' };
 const PHONE = { width: 390, height: 844 };
 const link = (page, name) => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: new RegExp(`^${name}`) }); // on a phone the value follows
 const hash = (page) => new URL(page.url()).hash;
-const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+const shot = (page, name, fullPage = true) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage }); // a bar that sticks needs the window only
 
 test('replace a key: the same PUT as today, and the field is empty after it', async () => {
   const { context, page, calls } = await open();
@@ -211,29 +211,118 @@ test('rename and remove one tag; the filter keeps long lists short', async () =>
   await context.close();
 });
 
-test('output types: add, copy, change and delete; a type in use gives the message of today', async () => {
-  const { context, page, calls } = await open({ inUse: true, hash: '#types' });
-  await page.getByRole('button', { name: 'Add a type' }).click();
-  await page.fill('#types .set-type:first-child input[id$="-name"]', 'Interview notes');
-  await page.fill('#types .set-type:first-child textarea', 'Questions asked');
-  await page.locator('#types .set-type:first-child').getByRole('button', { name: 'Save' }).click();
+const row = (page, name) => page.locator('#types').getByRole('link', { name, exact: true });
+const atHash = (page, want) => page.waitForFunction((h) => location.hash === h, want);
+const button = (page, name) => page.locator('#types').getByRole('button', { name, exact: true });
+const leaveDialog = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+
+test('output types: the list, add, change, save, copy and delete; each editor has its address', async () => {
+  const { context, page, calls } = await open({ hash: '#types' });
+  assert.deepEqual(await page.locator('#types .type-row').allInnerTexts().then((t) => t.map((x) => x.replace(/\n+/g, ' | '))), ['Meeting | A short summary first.', 'Interview | Questions asked.', 'Add a type']);
+  await shot(page, 'types-list-1440-light');
+  await row(page, 'Add a type').click();
+  await atHash(page, '#types/new');
+  assert.equal(await button(page, 'Save').count(), 0, 'no Save before a change');
+  assert.equal(await button(page, 'Delete').count(), 0);
+  await page.fill('#type-new-name', 'Interview notes');
+  await page.fill('#type-new-instr', 'Questions asked');
+  await page.getByText('Not saved yet', { exact: true }).waitFor();
+  assert.equal(await page.getAttribute('#type-new-status', 'placeholder'), 'Writing Interview notes');
+  await button(page, 'Save').click();
   await page.locator('#types-status').getByText('Saved Interview notes.').waitFor();
   assert.deepEqual(calls[0], ['POST', 'types', { name: 'Interview notes', instructions: 'Questions asked', statusLine: '' }]);
-  const meeting = page.locator('#type-t1-form');
-  await meeting.getByRole('button', { name: 'Copy' }).click();
-  await page.locator('#type-t3-form').waitFor();
-  await meeting.locator('textarea').fill('Decisions first.');
-  await meeting.getByRole('button', { name: 'Save' }).click();
+  await atHash(page, '#types/t9');
+  assert.equal(await page.textContent('#title'), 'Interview notes');
+  await button(page, 'Save').waitFor({ state: 'hidden' });
+  await page.goBack();
+  await row(page, 'Interview notes').waitFor();
+  await row(page, 'Meeting').click();
+  await atHash(page, '#types/t1');
+  assert.equal(await page.getAttribute('#type-t1-instr', 'rows'), '12');
+  await button(page, 'Make a copy').click();
+  await atHash(page, '#types/t3');
+  assert.equal(await page.textContent('#title'), 'Meeting (copy)');
+  await page.goBack(); // Back closes the editor of the copy
+  await row(page, 'Meeting (copy)').waitFor();
+  await row(page, 'Meeting').click();
+  await page.fill('#type-t1-instr', 'Decisions first.');
+  await button(page, 'Save').click();
   await page.locator('#types-status').getByText('Saved Meeting.').waitFor();
   assert.deepEqual(calls.at(-1), ['PUT', 'types/t1', { name: 'Meeting', instructions: 'Decisions first.', statusLine: '' }]);
-  page.once('dialog', (d) => { assert.equal(d.message(), 'Delete Meeting?'); d.accept(); });
-  await meeting.getByRole('button', { name: 'Delete' }).click();
-  await meeting.getByText('Used by 2 waiting recordings').waitFor();
+  await button(page, 'Delete').click();
+  await page.getByText('Delete Meeting?').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Keep');
+  const before = calls.length;
+  await button(page, 'Keep').click();
+  assert.equal(calls.length, before, 'Keep sends nothing');
+  await button(page, 'Delete').click();
+  await button(page, 'Delete').click(); // the one of the question
+  await page.locator('#types-status').getByText('Meeting is deleted.').waitFor();
+  await atHash(page, '#types');
+  assert.deepEqual(calls.at(-1), ['DELETE', 'types/t1', null]);
+  assert.equal(await row(page, 'Meeting').count(), 0);
   await context.close();
 });
 
+test('a type that is in use stays, with the reason', async () => {
+  const { context, page } = await open({ inUse: true, hash: '#types/t1' });
+  await button(page, 'Delete').click();
+  await button(page, 'Delete').click();
+  await page.getByText('2 recordings still wait for this type. It cannot go yet.').waitFor();
+  assert.equal(hash(page), '#types/t1');
+  await context.close();
+});
+
+test('an address of a type that is gone shows the list', async () => {
+  const { context, page } = await open({ hash: '#types/gone', ready: '#types .type-row' });
+  await atHash(page, '#types');
+  await context.close();
+});
+
+test('390 px: an editor opens from the list and Back closes it; a changed type asks first', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ viewport: PHONE, scheme, hash: '#types' });
+    await shot(page, `types-list-390-${scheme}`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await shot(page, `types-list-1440-${scheme}`);
+    await page.setViewportSize(PHONE);
+    await row(page, 'Meeting').click();
+    await atHash(page, '#types/t1');
+    await shot(page, `types-editor-390-${scheme}`, false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
+    assert.deepEqual((await new AxeBuilder({ page }).include('#settings').analyze()).violations.map((v) => v.id), []);
+    await page.locator('a.backlink').click();
+    await row(page, 'Meeting').waitFor();
+    assert.equal(hash(page), '#types');
+    await row(page, 'Meeting').click();
+    await page.fill('#type-t1-instr', 'Changed.');
+    await page.locator('a.backlink').click();
+    await leaveDialog(page).getByRole('button', { name: 'Stay' }).click();
+    assert.deepEqual([hash(page), await page.inputValue('#type-t1-instr')], ['#types/t1', 'Changed.']);
+    await page.goBack();
+    await leaveDialog(page).getByRole('button', { name: 'Leave' }).click();
+    await atHash(page, '#types');
+    await row(page, 'Meeting').click();
+    assert.equal(await page.inputValue('#type-t1-instr'), 'A short summary first.');
+    await context.close();
+  }
+});
+
+test('1440 px: one editor, in light and dark', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ viewport: { width: 1440, height: 900 }, scheme, hash: '#types/t1' });
+    await page.fill('#type-t1-instr', 'A short summary first. Then the decisions.'); // the bar with Save
+    await shot(page, `types-editor-1440-${scheme}`, false);
+    await page.fill('#type-t1-instr', 'A short summary first.');
+    assert.deepEqual((await new AxeBuilder({ page }).include('#settings').analyze()).violations.map((v) => v.id), []);
+    await page.locator('#types').getByRole('link', { name: 'All types' }).click();
+    await atHash(page, '#types');
+    await context.close();
+  }
+});
+
 test('the name field stops at 60 characters, as the API does', async () => {
-  const { context, page } = await open({ hash: '#types' });
+  const { context, page } = await open({ hash: '#types/t1' });
   await page.locator('#type-t1-name').fill('');
   await page.locator('#type-t1-name').pressSequentially('n'.repeat(70));
   assert.equal((await page.inputValue('#type-t1-name')).length, 60);
@@ -243,15 +332,17 @@ test('the name field stops at 60 characters, as the API does', async () => {
 test('try a text that is not saved: wait, then the result under the field; the saved type has not changed', async () => {
   let polls = 0;
   const { context, page, calls } = await open({
-    hash: '#types',
+    hash: '#types/t1',
     tryAnswer: (s, route) => !s.started ? route.fulfill({ status: 404 }) : route.fulfill({ json: ++polls < 2 ? { state: 'working', title: 'Roadmap review', trial: true } : { state: 'ready', title: 'Roadmap review', html: '<h2>Summary</h2><p>Three decisions.</p>', trial: true } }),
   });
-  const meeting = page.locator('#type-t1-form');
-  await meeting.locator('textarea').fill('Only the decisions, as a list.');
-  await meeting.getByRole('button', { name: 'Try it' }).click();
-  await meeting.getByText('Writing a trial with Roadmap review…').waitFor();
-  await meeting.getByText('A trial with Roadmap review. The recording did not change.').waitFor({ timeout: 15000 });
-  await meeting.locator('.set-trial-body h2').waitFor();
+  const types = page.locator('#types');
+  await page.locator('#type-t1-instr').fill('Only the decisions, as a list.');
+  await button(page, 'Try it').click();
+  await types.getByText('Writing a trial with Roadmap review…').waitFor();
+  await page.waitForFunction(async () => { const s = (await import('/lib/light.js')).state(); return s.mood === 'think' && !!s.seat?.closest('.set-trial'); });
+  await types.getByText('A trial with Roadmap review. The recording did not change.').waitFor({ timeout: 15000 });
+  await types.locator('.set-trial-body h2').waitFor();
+  await page.waitForFunction(async () => !(await import('/lib/light.js')).state().seat?.closest('.set-trial'));
   assert.deepEqual(calls, [['POST', 'try', { recordingId: null, instructions: 'Only the decisions, as a list.' }]], 'no PUT of the type');
   assert.equal(await page.locator('#types .set-trial').count(), 1);
   await shot(page, 'trial-1440-light');
@@ -259,17 +350,31 @@ test('try a text that is not saved: wait, then the result under the field; the s
   page.once('dialog', (d) => d.accept());
   await page.reload();
   await page.locator('#types .set-trial-body h2').waitFor();
+  // Leaving the editor does not lose the result.
+  await page.locator('#types').getByRole('link', { name: 'All types' }).click();
+  await row(page, 'Interview').click();
+  assert.equal(await page.locator('#types .set-trial').count(), 0, 'the trial is of the other type');
+  await page.goBack();
+  await row(page, 'Meeting').click();
+  await page.locator('#types .set-trial-body h2').waitFor();
   await context.close();
 });
 
 test('try on another finished recording; a failure shows the reason', async () => {
-  const { context, page, calls } = await open({ hash: '#types', tryAnswer: (s, route) => route.fulfill({ json: { state: 'failed', title: 'Budget call', reason: 'blocked-auth', trial: true } }) });
-  const meeting = page.locator('#type-t2-form');
-  assert.deepEqual((await meeting.locator('select option').allInnerTexts()).map((t) => t.replace(/ \(.*/, '')), ['The last finished recording', 'Roadmap review', 'Budget call']);
-  await meeting.locator('select').selectOption('r2');
-  await meeting.getByRole('button', { name: 'Try it' }).click();
-  await meeting.getByText(/^The trial failed: /).waitFor({ timeout: 15000 });
+  const { context, page, calls } = await open({ hash: '#types/t2', tryAnswer: (s, route) => route.fulfill({ json: { state: 'failed', title: 'Budget call', reason: 'blocked-auth', trial: true } }) });
+  const pick = page.getByRole('combobox', { name: 'Recording' });
+  assert.deepEqual((await pick.locator('option').allInnerTexts()).map((t) => t.replace(/ \(.*/, '')), ['The last finished recording', 'Roadmap review', 'Budget call']);
+  await pick.selectOption('r2');
+  await button(page, 'Try it').click();
+  await page.locator('#types').getByText(/^The trial failed: /).waitFor({ timeout: 15000 });
   assert.equal(calls[0][2].recordingId, 'r2');
+  await context.close();
+});
+
+test('without a finished recording there is nothing to try', async () => {
+  const { context, page } = await open({ hash: '#types/t1', recordings: [] });
+  await page.getByText('You need one finished recording for this.').waitFor();
+  assert.equal(await button(page, 'Try it').count(), 0);
   await context.close();
 });
 
@@ -277,12 +382,12 @@ test('types.html goes to the output types on Settings', async () => {
   const { context, page } = await open();
   await page.goto(`${base}/types.html`);
   await page.waitForURL(/\/settings\.html#types$/);
-  await page.locator('#types .set-type').first().waitFor();
+  await page.locator('#types .type-row').first().waitFor();
   assert.equal(await page.textContent('#title'), 'What I write');
   await context.close();
 });
 
-const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .set-type'],
+const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .type-row'],
   ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['users', 'Users', '#user-list .user']];
 const visible = (page) => page.$$eval('#cards > div:not([hidden])', (els) => els.map((e) => e.dataset.section));
 
@@ -326,35 +431,56 @@ test('a person who is no admin has no Users; an unknown address gives the first 
   await context.close();
 });
 
-test('unsaved text: leaving asks, No stays with the text, Yes leaves and puts the stored text back', async () => {
+test('a changed type: each way out asks first; Stay keeps the text, Leave puts the stored text back', async () => {
   const { context, page, calls } = await open({ hash: '#types' });
+  await row(page, 'Meeting').click();
   const text = page.locator('#type-t1-instr');
+  const stays = async () => {
+    await leaveDialog(page).getByRole('button', { name: 'Stay' }).click();
+    await atHash(page, '#types/t1');
+    assert.deepEqual([await visible(page), await text.inputValue()], [['types'], 'Not saved yet.']);
+  };
   await text.fill('Not saved yet.');
-  const answer = (yes) => new Promise((resolve) => page.once('dialog', async (d) => { const m = d.message(); await (yes ? d.accept() : d.dismiss()); resolve(m); }));
-  let asked = answer(false);
   await link(page, 'Tags').click();
-  assert.equal(await asked, 'You have text that is not saved. Leave this section?');
-  assert.deepEqual([hash(page), await visible(page), await text.inputValue()], ['#types', ['types'], 'Not saved yet.']);
-  asked = answer(true);
+  await stays();
+  await page.locator('#types').getByRole('link', { name: 'All types' }).click();
+  await stays();
+  await page.locator('a.backlink').click();
+  await stays();
+  await button(page, 'Make a copy').click();
+  await stays();
+  await page.evaluate(() => history.back());
+  await stays();
   await link(page, 'Tags').click();
-  await asked;
+  await page.keyboard.press('Escape');
+  await leaveDialog(page).waitFor({ state: 'hidden' });
+  assert.equal(await text.inputValue(), 'Not saved yet.');
+  await link(page, 'Tags').click();
+  await leaveDialog(page).getByRole('button', { name: 'Leave' }).click();
   await page.locator('#tags .set-chip').first().waitFor();
   await link(page, 'What I write').click();
+  await row(page, 'Meeting').click();
   assert.equal(await text.inputValue(), 'A short summary first.');
-  // The browser Back asks too, and No keeps the section and its address.
-  await text.fill('Not saved yet.');
-  asked = answer(false);
-  await page.evaluate(() => history.back());
-  await asked;
-  await page.waitForURL(/#types$/);
-  assert.deepEqual([await visible(page), await text.inputValue()], [['types'], 'Not saved yet.']);
   // A saved text asks nothing.
-  await page.locator('#type-t1-form').getByRole('button', { name: 'Save' }).click();
+  await text.fill('Saved now.');
+  await button(page, 'Save').click();
   await page.locator('#types-status').getByText('Saved Meeting.').waitFor();
-  page.once('dialog', () => assert.fail('nothing to ask'));
   await link(page, 'Connections').click();
   await page.locator('#speech').waitFor();
+  assert.equal(await leaveDialog(page).count(), 0);
   assert.equal(calls.length, 1);
+  await context.close();
+});
+
+test('unsaved text outside the types: the browser asks, and No stays', async () => {
+  const { context, page } = await open();
+  await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+  await page.fill('#key', 'abc');
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await link(page, 'Tags').click();
+  assert.equal(asked, 'You have text that is not saved. Leave this section?');
+  assert.deepEqual([await visible(page), await page.inputValue('#key')], [['connections'], 'abc']);
   await context.close();
 });
 

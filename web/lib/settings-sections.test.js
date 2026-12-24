@@ -9,6 +9,7 @@ test('an unknown hash gives the first section', () => {
   assert.equal(sectionOf('#nothing', { admin: true }), 'connections');
   assert.equal(sectionOf('#nothing', { phone: true }), 'connections');
   assert.equal(sectionOf('#types'), 'types');
+  assert.equal(sectionOf('#types/t1', { phone: true }), 'types');
 });
 
 test('no hash is the list on a phone and the first section on a wide screen', () => {

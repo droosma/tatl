@@ -16,7 +16,7 @@ const OUTDATED = { ...FAILED, id: 'f2', state: 'Done', failureReason: null, loca
 const WORKING = { ...FAILED, id: 'w1', state: 'Transcribing', failureReason: null };
 const ASKING = { ...FAILED, id: 'a1', state: 'AwaitingAnswers', failureReason: null, artifacts: { output: false } };
 const WAITING = { ...FAILED, id: 't1', state: 'AwaitingType', failureReason: null, artifacts: { output: false } };
-const TYPES = [{ id: 'T1', name: 'Meeting' }, { id: 'T2', name: 'Interview' }];
+const TYPES = [{ id: 'T1', name: 'Meeting', instructions: 'A short summary first.' }, { id: 'T2', name: 'Interview', instructions: 'Questions asked.' }];
 const DONE = { ...FAILED, id: 'd1', state: 'Done', failureReason: null, artifacts: { raw: true, corrected: true, output: true } };
 const QUESTIONS = { questions: [{ text: 'Who owns the task?', kind: 'material', changes: 'owner', why: 'Nobody said who.', lines: [2], context: [{ line: 1, text: 'Ann: hello' }, { line: 2, text: 'Bob: world' }] }, { text: 'What is the budget?', context: [] }] };
 const SPEAKING = { ...ASKING, id: 'p1', state: 'AwaitingSpeakers', attendees: ['Ann', 'Bob'] };
@@ -71,7 +71,7 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       await page.goto(base + path);
-      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.conn-state.tone-muted', 'settings-care': '#steps .set-step', 'settings-types': '#types .set-type' }[name];
+      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.conn-state.tone-muted', 'settings-care': '#steps .set-step', 'settings-types': '#types .type-row' }[name];
       if (ready) await page.locator(ready).first().waitFor();
       if (name === 'recording-confirm-delete') { await page.getByRole('tab', { name: 'Details' }).click(); await page.getByRole('button', { name: 'Delete recording' }).click(); }
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));

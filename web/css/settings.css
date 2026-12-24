@@ -40,7 +40,7 @@ body { max-width: 70rem; }
 .set-card h2, .set-card p, .set-card form { margin: 0; }
 .set-wide { grid-column: 1 / -1; }
 .set-card .actions { margin-top: var(--s3); }
-.set-card form > p + p, .set-type > p { margin-top: var(--s2); }
+.set-card form > p + p { margin-top: var(--s2); }
 .set-card [role=alert]:empty, .set-card [role=status]:empty { display: none; }
 /* A connection: her word, what is saved, the state with a shape and words. Test and Replace stand right of the name, on a narrow sheet under the state. */
 .set-card.conn { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; column-gap: var(--s3); }
@@ -103,9 +103,40 @@ body { max-width: 70rem; }
 .set-panel .confirm .value { flex: 1 1 100%; }
 .set-panel .confirm:has(> button:only-child) { align-self: flex-start; }
 
-.set-types { display: flex; flex-direction: column; gap: var(--s5); }
-.set-type { padding-top: var(--s4); border-top: 1px solid var(--hairline); }
-.set-type textarea { font-family: var(--font-mono); }
-.set-trial { margin-top: var(--s3); padding: var(--s4); border-radius: var(--r-control); background: var(--surface-2); }
-.set-trial-line { font-weight: 600; }
+/* What I write: the rows of the types, or one editor with its trial and its bar. */
+.set-types { display: flex; flex-direction: column; gap: var(--s3); }
+.type-list { display: flex; flex-direction: column; }
+.type-row { justify-content: flex-start; min-height: 72px; color: var(--text); text-decoration: none; }
+.type-row:hover { background: var(--tone); }
+.type-row > .glyph { width: 20px; height: 20px; color: var(--muted); }
+.type-text { flex: 1; min-width: 0; display: grid; }
+.type-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.type-text span { color: var(--muted); font: var(--meta); }
+.type-add, .type-add > .glyph { color: var(--link); }
+.set-type { display: flex; flex-direction: column; gap: var(--s4); }
+.type-back { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--touch); color: var(--link); font: var(--ui-strong); text-decoration: none; }
+.type-back .glyph { width: 20px; height: 20px; }
+.type-try { padding-top: var(--s5); border-top: 1px solid var(--hairline); }
+.type-try h3 { margin: 0; }
+.set-trial-row { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.set-trial-row select { flex: 1; text-overflow: ellipsis; }
+.set-trial-row button { flex: none; }
+.set-trial { margin-top: var(--s3); }
+.set-trial-now { display: flex; align-items: center; gap: var(--s3); min-height: 48px; }
+.set-trial-perch { flex: none; width: 40px; height: 40px; }
+.set-trial-perch[hidden] { display: none; }
+.set-card .set-trial-line { font-weight: 600; }
 .set-trial-body { margin-top: var(--s3); }
+.type-bar { position: sticky; z-index: 3; bottom: 0; margin: var(--s4) -36px -52px; padding: var(--s3) 36px; border-radius: 0 0 var(--r-pane) var(--r-pane); }
+html:has(.type-bar) { scroll-padding-bottom: 96px; } /* a focused field does not go under the bar */
+.type-note { flex: 1 1 100%; }
+.type-note:empty { display: none; }
+.type-acts, .type-confirm { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.type-acts[hidden], .type-confirm[hidden] { display: none; }
+.type-delete { margin-right: auto; }
+.type-unsaved { color: var(--muted); font: var(--meta-strong); }
+.type-confirm strong { margin-right: auto; overflow-wrap: anywhere; }
+@media (max-width: 699px) {
+  .type-back { display: none; } /* the header has it */
+  .type-bar { margin: var(--s4) calc(-1 * var(--s4)) 0; padding: var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom)); border-radius: 0; }
+}
