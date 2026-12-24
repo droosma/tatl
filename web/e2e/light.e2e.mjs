@@ -242,7 +242,7 @@ test('she moves nothing when she comes to a page', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }));
+  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {});', contentType: 'text/javascript' }));
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas, .fairy-host *)')].map((e) => {
     const r = e.getBoundingClientRect();

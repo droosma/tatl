@@ -24,8 +24,8 @@ export function tagBadges(tags = []) {
   return tags.length > 2 ? [...tags.slice(0, 2), `+${tags.length - 2}`] : [...tags];
 }
 
-/** Text of the Start card: { text, sub } or null when nobody needs the owner. */
+/** Words of the Start strip, or null when nobody needs the owner. */
 export function startCard(count) {
   if (count === 0) return null;
-  return { text: count === 1 ? '1 recording needs you' : `${count} recordings need you`, sub: count === 1 ? 'One more and you are done.' : 'One after the other, in one go.' };
+  return count === 1 ? '1 needs you' : `${count} need you`;
 }

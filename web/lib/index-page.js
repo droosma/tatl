@@ -14,8 +14,9 @@ import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createWorkPane, isPlainClick, LONG_TITLE, WIDE } from '/lib/work-pane.js';
 import { stateLine, tagBadges, startCard } from '/lib/row-text.js';
+import { light } from '/lib/light-boot.js';
 import { startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
-import { applyQuery, facets, needsOrder, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
+import { applyQuery, facets, needsOrder, calmLine, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
 const el = (tag, className, text) => {
@@ -207,7 +208,7 @@ async function deleteRecording(record) {
 
 const pane = createWorkPane(
   { root: $('pane'), title: $('paneTitle'), date: $('paneDate'), open: $('paneOpen'), body: $('paneBody') },
-  { onChange: (id) => { syncUrl(); markCurrent(id); } },
+  { onChange: (id) => { syncUrl(); markCurrent(id); seatStrip(); } },
 );
 // The work area shows the recording view for every state: the read view when it is finished.
 let view = null;
@@ -349,6 +350,7 @@ function openSheet(ids, files = [], refused = []) {
   $('pane').dataset.open = 'true';
   $('pane').classList.add('sheet-open');
   sheet = mountSheet($('paneBody'), { ids });
+  seatStrip();
   if (files.length) sheet.addFiles(files, refused);
 }
 const addFiles = (files, refused) => {
@@ -448,14 +450,35 @@ function renderPeriod() {
   if (p) $('periodText').textContent = periodLabel(p);
 }
 let pickedKind = false;
-// The card above the list: how many need the owner. Start opens the newest one that is not open yet.
+// The strip above the list: how many need the owner, and Start. With none, her line, which names a failed recording.
 function renderNeeds() {
   const total = needsOrder(records).length;
-  const card = startCard(total);
-  $('startCard').hidden = records.length === 0 || !card;
-  $('calmLine').hidden = records.length === 0 || !!card;
-  if (card) { $('startText').textContent = card.text; $('startSub').textContent = card.sub; }
+  const text = startCard(total);
+  $('startCard').hidden = records.length === 0 || !text;
+  $('calmLine').hidden = records.length === 0 || !!text;
+  if (text) $('startText').textContent = text;
+  const calm = calmLine(records);
+  const link = $('stuckLink');
+  link.hidden = !calm.text;
+  link.textContent = calm.text;
+  link.href = calm.stuck ? '/recording.html?id=' + encodeURIComponent(calm.stuck) : '/?status=failed';
+  seatStrip();
 }
+// She sits at the left of Start while somebody needs the owner and the work area is empty. Else she is at home.
+function seatStrip() {
+  const busy = matchMedia(WIDE).matches && (pane.id || sheet);
+  const ask = !$('startCard').hidden && !busy;
+  light.then(({ seat }) => (ask ? seat($('startSeat'), 'ask') : seat(null)));
+}
+matchMedia(WIDE).addEventListener('change', seatStrip);
+// The one stuck recording opens as its row does. Several show in the list.
+$('stuckLink').addEventListener('click', (e) => {
+  if (!isPlainClick(e)) return;
+  const record = records.find((r) => r.id === calmLine(records).stuck);
+  if (!record) { e.preventDefault(); setQuery({ ...parseQuery(''), status: ['failed'] }); return; }
+  if (matchMedia(WIDE).matches) { e.preventDefault(); openInPane(record, true); return; }
+  keepForNext(record);
+});
 $('startWalk').addEventListener('click', () => {
   const wide = matchMedia(WIDE).matches; // a narrow screen shows no work area, so nothing counts as open there
   const record = records.find((r) => r.id === startTarget(records, wide ? pane.id : null));

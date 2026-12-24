@@ -21,6 +21,6 @@ test('tags: two, then a count', () => {
 });
 test('start card', () => {
   assert.equal(startCard(0), null);
-  assert.equal(startCard(2).text, '2 recordings need you');
-  assert.equal(startCard(1).text, '1 recording needs you');
+  assert.equal(startCard(2), '2 need you');
+  assert.equal(startCard(1), '1 needs you');
 });

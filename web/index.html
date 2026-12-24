@@ -17,8 +17,8 @@
 <div class="home-grid">
 <div class="home-list">
 <div class="list-head"><h1 class="vh">Recordings</h1><button id="filterButton" type="button" aria-controls="filters">More filters</button></div>
-<section id="startCard" class="start-card" aria-label="Recordings that need you" hidden><img src="/icons/fairy.svg" alt="" width="44" height="44"><div class="start-text"><strong id="startText"></strong><span id="startSub"></span></div><button id="startWalk" type="button">Start</button></section>
-<p id="calmLine" class="calm" hidden>You're all caught up. I'll take care of the rest.</p>
+<section id="startCard" class="strip" data-mood="ask" aria-label="Recordings that need you" hidden><strong id="startText"></strong><span id="startSeat" class="strip-seat" data-perch></span><button id="startWalk" class="btn mood" type="button">Start</button></section>
+<p id="calmLine" class="strip-calm" hidden><span>Nothing to ask.</span> <a id="stuckLink" hidden></a></p>
 <div class="pills" id="pills" role="group" aria-label="Show"><button type="button" data-pill="open">Open</button><button type="button" data-pill="needs">Needs you</button><button type="button" data-pill="processed">Processed</button><button type="button" data-pill="all">All</button></div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <aside id="filters" aria-label="Filters">
@@ -27,6 +27,7 @@
     <label>Sort <select id="sort"><option value="recorded">Newest recorded</option><option value="recorded-asc">Oldest recorded</option><option value="uploaded">Newest uploaded</option><option value="title">Title A to Z</option></select></label>
     <fieldset><legend>Status</legend>
       <input type="checkbox" id="st-needs" name="status" value="needs"><label for="st-needs">Needs you</label>
+      <input type="checkbox" id="st-paused" name="status" value="paused"><label for="st-paused">Paused</label>
       <input type="checkbox" id="st-working" name="status" value="working"><label for="st-working">Working</label>
       <input type="checkbox" id="st-done" name="status" value="done"><label for="st-done">Done</label>
       <input type="checkbox" id="st-processed" name="status" value="processed"><label for="st-processed">Processed</label>

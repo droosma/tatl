@@ -1,13 +1,14 @@
 import { isoWeek, listDate } from './date-groups.js';
 
-const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth', 'BlockedQuota'];
+const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth'];
 // 'open' (everything not processed) and 'all' are pills, not record groups. No status means open.
-const GROUPS = ['needs', 'working', 'done', 'processed', 'failed', 'open', 'all'];
+const GROUPS = ['needs', 'paused', 'working', 'done', 'processed', 'failed', 'open', 'all'];
 const SORTS = ['recorded', 'recorded-asc', 'uploaded', 'title'];
 
-/** 'Done' -> 'done', Done with processedAt -> 'processed'; unknown -> 'working'. */
+/** 'Done' -> 'done', Done with processedAt -> 'processed'; unknown -> 'working'. A usage limit is 'paused': Tatl goes on by itself. */
 export function statusGroup({ state, processedAt }) {
   if (NEEDS.includes(state)) return 'needs';
+  if (state === 'BlockedQuota') return 'paused';
   if (state === 'Done') return processedAt ? 'processed' : 'done';
   if (state === 'Failed') return 'failed';
   return 'working';
@@ -173,4 +174,13 @@ export function needsOrder(records) {
   return records.filter((r) => statusGroup(r) === 'needs')
     .sort(SORTERS.recorded)
     .map((r) => r.id);
+}
+
+/** The second part of the line when nobody needs the owner: { text, stuck }. text is '' with no failed recording; stuck is the id of the only one. */
+export function calmLine(records) {
+  const failed = records.filter((r) => statusGroup(r) === 'failed');
+  if (!failed.length) return { text: '', stuck: null };
+  return failed.length === 1
+    ? { text: 'One recording is stuck.', stuck: failed[0].id }
+    : { text: `${failed.length} recordings are stuck.`, stuck: null };
 }
