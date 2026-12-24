@@ -42,7 +42,7 @@ dotnet run --project src/Tatl.Worker       # in a second terminal, same environm
 Sign in with the fake login: open `http://localhost:5023/.auth/login/github?userId=1&userDetails=me&post_login_redirect_uri=/`.
 The user id must be an active user. At the first start, `Auth:AllowedUsers` fills the user table: the first entry becomes admin. Add more people on the Users page, not in the setting.
 
-A person who signs in without access presses "Ask for access". An admin answers in the profile menu.
+A person who signs in without access presses "Ask for access". An admin answers in the profile menu or on the Users page.
 
 An admin manages the users with `GET /api/users`, `POST /api/users` with `{"login": "<GitHub user name>"}` and `PATCH /api/users/{provider}/{userId}` with `{"role": "user"|"admin"}` or `{"status": "active"|"blocked"}`. The page `/users.html` does this, and the clear below, for an admin. The profile menu of an admin links to it, and it shows the open access requests with the buttons Add and Do not add. The host looks up the numeric id at `api.github.com` without a token, so GitHub limits the number of lookups per hour (`503 github-unavailable`). The last active admin stays (`409 last-admin`).
 

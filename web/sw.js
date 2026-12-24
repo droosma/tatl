@@ -26,7 +26,7 @@ export const SHELL_FILES = [
   '/css/progress.css',
   '/css/settings.css',
   '/css/users.css',
-  '/lib/users-boot.js',
+  '/lib/access.js',
   '/lib/users-page.js',
   '/lib/walk.js',
   '/lib/wave.js',
