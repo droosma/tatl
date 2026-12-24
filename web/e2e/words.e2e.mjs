@@ -287,6 +287,7 @@ test('phone: the bar has the answers and the waiting update, and goes when nothi
   await page.locator('.rec-bar').getByRole('button', { name: 'Use “Tatl”' }).click();
   await page.locator('.rec-bar').getByText('1 change. I update the text when you are done.').waitFor();
   await page.locator('.rec-bar').getByRole('button', { name: 'Update the text now' }).waitFor();
+  await page.locator('.rec-bar').getByRole('button', { name: 'Keep “Kees”' }).waitFor(); // the next row's answers can come after the notice
   assert.equal(await page.locator('.rec-bar .wl-ans').count(), 2);
   await noSideways(page);
   await chip(page, 'all').click();
