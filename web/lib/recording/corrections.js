@@ -43,7 +43,8 @@ const buildLines = (transcript, items) => {
 
 export const corrections = (ctx) => {
   const el = html(MARKUP);
-  const $ = (id) => el.querySelector('#' + id);
+  const parts = new Map([...el.querySelectorAll('[id]')].map((e) => [e.id, e])); // the update bar can stand in the bar of the phone
+  const $ = (id) => parts.get(id);
   let nextAt = -1, canEditNow = true, saving = false, key = null, seq = 0, query = '', model = [], hits = [], at = -1;
   const rows = new Map(); // line number -> { div, body, textBox }
   // The text of the output follows the owner's words: `before` keeps the text of each line that the owner saved since the
@@ -402,5 +403,5 @@ export const corrections = (ctx) => {
   };
 
   $('rewrite').addEventListener('click', () => ctx.$('retry').click(), { signal: ctx.signal }); // same handler and confirm as Retry
-  return { el, update, destroy() { closed.disconnect(); leave(false); list.destroy(); } };
+  return { el, barNode: $('updateBar'), update, destroy() { closed.disconnect(); leave(false); list.destroy(); } };
 };

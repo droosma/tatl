@@ -49,7 +49,7 @@ async function open(viewport, over = {}, { path = '/recording.html?id=r1', seen 
   let mine = rec.outputEdited ? OWN : null;
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [rec] }));
   await page.route('**/api/recordings/r1', (route) => {
-    if (route.request().method() === 'PATCH') { const body = route.request().postDataJSON(); seen.patches.push(body); Object.assign(rec, body); return route.fulfill({ json: rec }); }
+    if (route.request().method() === 'PATCH') { const body = route.request().postDataJSON(); seen.patches.push(body); Object.assign(rec, body); if ('processed' in body) rec.processedAt = body.processed ? '2026-12-18T09:00:00Z' : null; return route.fulfill({ json: rec }); }
     return route.fulfill({ json: rec });
   });
   await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: mine === null ? OUTPUT : `<p>${mine}</p>`, contentType: 'text/html' }));
@@ -341,7 +341,7 @@ test('the Word for word tab carries the number of open doubts', async () => {
 test('on a phone Copy and Processed sit in a fixed bar and Processed marks and goes to the list', async () => {
   const { context, page, seen } = await open({ width: 390, height: 800 });
   await page.locator('#outputText').waitFor();
-  const bar = await page.locator('.read-actions').evaluate((e) => { const b = e.getBoundingClientRect(); return { position: getComputedStyle(e).position, bottom: b.bottom, h: innerHeight }; });
+  const bar = await page.locator('.rec-bar').evaluate((e) => { const b = e.getBoundingClientRect(); return { position: getComputedStyle(e).position, bottom: b.bottom, h: innerHeight }; });
   assert.equal(bar.position, 'fixed');
   assert.equal(Math.round(bar.bottom), bar.h);
   for (const b of await page.locator('.read-actions button').all()) assert.ok((await b.boundingBox()).height >= 44);
@@ -574,4 +574,152 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
     await page.screenshot({ path: `${dir}/edited-${size.width}.png` });
     await context.close();
   }
+});
+
+const PHONE = SIZES[1];
+const barButtons = (page) => page.locator('.rec-bar button:visible').allInnerTexts().then((list) => list.map((t) => t.trim()));
+const toast = (page) => page.locator('#status');
+
+/** Two possible errors. An answer changes its line, as the host does, so the change still waits after the next poll. */
+async function twoDoubts(page, rec) {
+  const lines = NAMED.split('\n');
+  const doubts = [['January', 2], ['Thursday', 3]].map(([heard, line]) => ({ heard, likely: 'Tuesday', lines: [{ line, after: lines[line - 1], state: 'open' }] }));
+  await page.route('**/api/recordings/r1/corrections', (route) => route.fulfill({ json: { changes: [], doubts, canEdit: true } }));
+  await page.route('**/api/recordings/r1/corrections/*', (route) => {
+    const line = Number(route.request().url().split('/').pop());
+    const found = doubts.find((d) => d.lines[0].line === line);
+    lines[line - 1] = lines[line - 1].replace(found.heard, found.likely);
+    Object.assign(found.lines[0], { after: lines[line - 1], state: 'fixed' });
+    rec.outputOutdated = true;
+    return route.fulfill({ status: 204, body: '' });
+  });
+  await page.route('**/api/recordings/r1/artifacts/transcript.*', (route) => route.fulfill({ body: lines.join('\n'), contentType: 'text/plain' }));
+}
+
+test('at 390 px each tab has its own bar', async () => {
+  const { context, page, rec, seen, errors } = await open(PHONE);
+  await twoDoubts(page, rec);
+  await page.reload();
+  await page.locator('#outputText h2').waitFor();
+  assert.deepEqual(await barButtons(page), ['Copy', 'Edit', 'Processed']);
+
+  await page.getByRole('tab', { name: /Word for word/ }).click();
+  await page.locator('.witem').first().waitFor();
+  assert.deepEqual(await barButtons(page), []);
+  assert.equal(await page.locator('.rec-bar').isVisible(), false, 'nothing waits: no bar');
+  const refreshed = page.waitForResponse('**/api/recordings/r1/artifacts/transcript.*');
+  await page.getByRole('button', { name: 'Use it' }).click();
+  await refreshed;
+  await page.locator('.rec-bar').getByRole('button', { name: 'Update the text now' }).waitFor();
+  assert.deepEqual(await barButtons(page), ['Update the text now']);
+  assert.equal(await noScroll(page), true);
+
+  await page.getByRole('tab', { name: 'Details' }).click();
+  assert.deepEqual(await barButtons(page), ['Save']);
+  await page.getByRole('tab', { name: 'What was said' }).click();
+  assert.deepEqual(await barButtons(page), ['Copy', 'Edit', 'Processed']);
+
+  // A wide window gives every action its own place back.
+  await page.setViewportSize(SIZES[0]);
+  await page.locator('#titleActions').getByRole('button', { name: 'Copy' }).waitFor();
+  assert.equal(await page.locator('.rec-bar').isVisible(), false);
+  await page.setViewportSize(PHONE);
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await page.locator('#title').fill('New name');
+  await page.locator('.rec-bar').getByRole('button', { name: 'Save' }).click();
+  await page.waitForURL(`${base}/`);
+  assert.equal(seen.patches.at(-1).title, 'New name');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('at 390 px Enter in a field of Details still saves', async () => {
+  const { context, page, seen } = await open(PHONE);
+  await page.locator('#outputText h2').waitFor();
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await page.locator('#title').fill('By keyboard');
+  await page.locator('#title').press('Enter');
+  await page.waitForURL(`${base}/`);
+  assert.equal(seen.patches.at(-1).title, 'By keyboard');
+  await context.close();
+});
+
+for (const size of SIZES) {
+  test(`at ${size.width} px Processed goes to the list, which offers Undo`, async () => {
+    const { context, page, seen, errors } = await open(size);
+    await page.locator('#outputText h2').waitFor();
+    await page.getByRole('button', { name: /^Processed/ }).press('Enter');
+    await page.waitForURL(`${base}/`);
+    await toast(page).getByText('Weekly sync is processed.').waitFor();
+    await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
+    await page.getByRole('link', { name: /Weekly sync/ }).waitFor();
+    assert.deepEqual(seen.patches, [{ processed: true }, { processed: false }]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
+  test(`at ${size.width} px a processed recording shows Back to open`, async () => {
+    const { context, page, seen } = await open(size, { processedAt: '2026-12-18T09:00:00Z' });
+    await page.locator('#outputText h2').waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Processed/ }).count(), 0);
+    await page.getByRole('button', { name: 'Back to open' }).click();
+    await page.getByRole('button', { name: /^Processed/ }).waitFor();
+    await page.getByText('Weekly sync is open again.').waitFor();
+    assert.deepEqual(seen.patches, [{ processed: false }]);
+    assert.match(page.url(), /recording\.html/);
+    await context.close();
+  });
+}
+
+test('in the work area Back to open and the Undo of the list keep the button right', async () => {
+  const { context, page, seen } = await open(SIZES[0], { processedAt: '2026-12-18T09:00:00Z' }, { path: '/?open=r1' });
+  await page.locator('#outputText h2').waitFor();
+  await page.getByRole('button', { name: 'Back to open' }).click();
+  await page.getByRole('button', { name: 'Processed, next one' }).waitFor();
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Back to open' }).waitFor();
+  assert.deepEqual(seen.patches, [{ processed: false }, { processed: true }]);
+  await context.close();
+});
+
+test('the toast stays while the pointer or the focus is on it, and goes after 8 s', async () => {
+  const { context, page } = await open(PHONE);
+  await page.clock.install();
+  await page.reload();
+  await page.locator('#outputText h2').waitFor();
+  await page.getByRole('button', { name: 'Processed', exact: true }).click();
+  await page.waitForURL(`${base}/`);
+  const undo = toast(page).getByRole('button', { name: 'Undo' });
+  await undo.hover();
+  await page.clock.fastForward(9000);
+  assert.equal(await undo.isVisible(), true, 'the pointer is on it');
+  await undo.focus();
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(9000);
+  assert.equal(await undo.isVisible(), true, 'the focus is on it');
+  await undo.blur();
+  await page.clock.fastForward(7000);
+  assert.equal(await undo.isVisible(), true);
+  await page.clock.fastForward(2000);
+  assert.equal(await undo.count(), 0);
+  await context.close();
+});
+
+test('at 390 px the last line of the text is free of the bar, and the keyboard reaches the bar', async () => {
+  const { context, page } = await open(PHONE);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: '<p>A line of the text.</p>'.repeat(60) + '<p id="end">The last line.</p>', contentType: 'text/html' }));
+  await page.reload();
+  await page.locator('#end').waitFor();
+  await page.locator('.side-block').last().waitFor();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const room = await page.evaluate(() => ({ bar: document.querySelector('.rec-bar').getBoundingClientRect().top, last: Math.max(...[...document.querySelectorAll('#end, .side-block, .read-side a')].map((e) => e.getBoundingClientRect().bottom)) }));
+  assert.ok(room.last <= room.bar, JSON.stringify(room));
+  await page.getByRole('tab', { name: 'What was said' }).focus();
+  let reached = false;
+  for (let i = 0; i < 30 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate(() => !!document.activeElement.closest('.rec-bar'));
+  }
+  assert.equal(reached, true);
+  await context.close();
 });

@@ -1,4 +1,4 @@
-/* The read view of a finished recording: the title row, tabs, notices, the text, and the side. Phone: the actions are a fixed bar. */
+/* The read view of a finished recording: the title row, tabs, notices, the text, and the side. Phone: a fixed bar per tab. */
 .title-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s4); }
 .title-row > h1, .title-row > h2 { flex: 1 1 16rem; min-width: 0; }
 .title-row > h1.long, .title-row > h2.long { font-size: 1.375rem; line-height: 1.25; }
@@ -53,17 +53,25 @@
 .edit-output .grow::after { content: attr(data-value) ' '; visibility: hidden; white-space: pre-wrap; }
 .edit-output .grow > textarea, .edit-output .grow::after { grid-area: 1 / 1; min-width: 0; min-height: 240px; padding: var(--s3); border: 1px solid var(--border); font: inherit; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
 .edit-output .grow > textarea { overflow: hidden; resize: none; }
+.rec-bar { display: none; }
 @media (max-width: 700px) {
-  .read:not(.flat) { padding-bottom: 104px; }
-  .read-actions { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; flex-wrap: nowrap; margin: 0; padding: 12px 20px 28px; border-top: 1px solid var(--hairline); background: var(--surface); }
+  .read:not(.flat) { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
+  /* The bar at the bottom holds the actions of the tab that shows. */
+  .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--surface); }
+  .read-actions { display: none; }
+  .rec-bar .read-actions { display: flex; flex-wrap: nowrap; }
+  .rec-bar .actions { margin: 0; }
+  .rec-bar button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--fs-lead); }
+  .rec-bar .actions button { flex: 1; }
+  .rec-bar .retext { position: static; margin: 0; padding: 0; background: none; color: inherit; box-shadow: none; }
+  .rec-bar .retext button { flex: 1 0 100%; }
   .read-actions .glyph { display: none; }
-  .read-actions button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--fs-lead); }
   #copyOutput, #editOutput { flex: 1; }
   #processed { flex: 2; }
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }
   .tab { font-size: var(--fs-small); }
-  #copyStatus { position: absolute; top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
+  #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
 }
 body.booting .read, body.booting .title-actions { display: none; }
 .output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }

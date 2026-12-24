@@ -123,7 +123,7 @@ for (const [name, breakStorage] of [
     await page.waitForFunction(() => document.querySelector('#host #title')?.value === 'Old');
     await page.locator('#host').getByRole('tab', { name: 'Details' }).click();
     await page.locator('#host #title').fill('New');
-    await page.locator('#host #form button[type=submit]').click();
+    await page.locator('#host .rec-bar').getByRole('button', { name: 'Save' }).click(); // on a phone Save is in the bar
     await page.locator('#host #recStatus', { hasText: 'Saved.' }).waitFor();
     assert.deepEqual(sent.map((p) => p.title), ['New']);
     assert.deepEqual(errors, []);

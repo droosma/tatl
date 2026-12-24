@@ -25,11 +25,13 @@ if (await guard()) {
   import('/lib/upload-bar.js').then((m) => m.startUploadBar());
   await import('/lib/sync-boot.js');
   const { mountRecording } = await import('/lib/recording-view.js');
-  mountRecording(document.getElementById('recording'), {
+  let recordingTitle = 'Recording';
+  const view = mountRecording(document.getElementById('recording'), {
     id,
     actionsHost: document.getElementById('titleActions'),
     localId: new URLSearchParams(location.search).get('local'),
     onTitle(title, when) {
+      recordingTitle = title;
       document.getElementById('heading').textContent = title;
       document.getElementById('heading').classList.toggle('long', title.length > LONG_TITLE);
       document.title = `${title} · Tatl`;
@@ -54,11 +56,16 @@ if (await guard()) {
       sessionStorage.setItem('tatl.saved', text);
       location.href = '/';
     },
-    // Mark it processed, then back to the list.
-    async onProcessed() {
-      const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed: true }) }).catch(() => null);
-      if (res?.ok) location.href = '/';
-      else document.getElementById('recStatus').textContent = 'Update failed.';
+    // Processed goes back to the list, which offers Undo. Back to open stays here.
+    async onProcessed(processed) {
+      const res = await fetch('/api/recordings/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ processed }) }).catch(() => null);
+      if (!res?.ok) return 'Update failed.';
+      if (!processed) {
+        await view.refresh();
+        return `${recordingTitle} is open again.`;
+      }
+      sessionStorage.setItem('tatl.processed', JSON.stringify({ id, title: recordingTitle }));
+      location.href = '/';
     },
     onDeleted({ title }) {
       sessionStorage.setItem('tatl.deleted', title);

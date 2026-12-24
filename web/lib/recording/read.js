@@ -34,11 +34,16 @@ export const readNotices = (record) => {
 
 const NOTICE = ([id, button]) => `<p id="${id}" class="notice" hidden><span></span> <button id="${button}" class="btn text" type="button"></button></p>`;
 const glyphed = (glyph, text) => `<span class="glyph g-${glyph}" aria-hidden="true"></span>${text}`;
+const DONE_BUTTON = {
+  false: glyphed('check', '<span>Processed<span class="more">, next one</span></span>'),
+  true: glyphed('undo', '<span>Back to open</span>'),
+};
+const PHONE = '(max-width: 700px)'; // the same as in css/read.css
 const MARKUP = `<div id="read" class="read flat" data-tab="said">
   <div class="read-actions">
     <button id="copyOutput" type="button" hidden>${glyphed('copy', 'Copy')}</button>
     <button id="editOutput" type="button" hidden>${glyphed('edit', 'Edit')}</button>
-    <button id="processed" class="primary" type="button" hidden>${glyphed('check', '<span>Processed<span class="more">, next one</span></span>')}</button>
+    <button id="processed" class="primary" type="button" hidden></button>
     <span id="copyStatus" class="meta" role="status"></span>
   </div>
   <div class="tabs" role="tablist" aria-label="Recording"></div>
@@ -63,7 +68,7 @@ const MARKUP = `<div id="read" class="read flat" data-tab="said">
   </div></div>
 </div>`;
 
-export const read = (ctx, { onProcessed, actionsHost } = {}) => {
+export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   const el = html(MARKUP);
   const actions = el.querySelector('.read-actions');
   const moved = new Map(); // the host's title row takes the actions: they are no longer under el
@@ -73,6 +78,15 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
     actionsHost.replaceChildren(actions);
   }
   const { signal } = ctx;
+  const phone = matchMedia(PHONE);
+  // Copy, Edit and Processed belong to What was said; the other tabs bring their own actions.
+  const place = () => {
+    const tab = el.dataset.tab;
+    const open = phone.matches && !el.classList.contains('flat') && !el.classList.contains('editing');
+    const node = !open ? null : tab === 'said' ? actions : barNodes?.[tab]?.();
+    ctx.bar(node ? [node] : null);
+  };
+  phone.addEventListener('change', () => place(), { signal });
   let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
   const tabs = TABS.map(([id, label]) => {
     const b = Object.assign(node('button', label, 'tab'), { type: 'button', id: 'tab-' + id });
@@ -87,6 +101,7 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
     const stop = tabs.find((b) => b.dataset.tab === id) ?? tabs.find((b) => !b.hidden); // no tab chosen: the keyboard still reaches the bar
     for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b === stop ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
     el.querySelector('#panel-' + id)?.dispatchEvent(new Event('shown'));
+    place();
   };
   tabs.forEach((b) => {
     b.addEventListener('click', () => pick(b.dataset.tab), { signal });
@@ -98,14 +113,14 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
       pick(shown[(to + shown.length) % shown.length].dataset.tab, true);
     }, { signal });
   });
-  pick('said');
+  el.dataset.tab = 'said';
   const syncActions = () => { actions.hidden = el.classList.contains('flat') || el.classList.contains('editing'); };
   syncActions();
   let notices = [];
   const editor = editOutput(ctx, {
     editButton: $('editOutput'),
     reload: () => loadOutput(),
-    shown: (open) => { el.classList.toggle('editing', open); syncActions(); if (open) pick('said'); },
+    shown: (open) => { el.classList.toggle('editing', open); syncActions(); if (open) pick('said'); else place(); },
     marked: (on) => { $('editedMark').hidden = !on || !notices.some((n) => n.action.name === 'revert'); },
   });
   // Only a shown notice holds words, so a hidden one is never read or found.
@@ -120,6 +135,7 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
     }
   };
   $('outputText').before(editor.el);
+  pick('said');
 
   // A slow answer for an earlier load never replaces a later one.
   const loadOutput = async () => {
@@ -164,6 +180,12 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
     if (done && el.dataset.tab === 'none') pick('said');
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);
+    const processed = String(Boolean(r.processedAt));
+    if ($('processed').dataset.processed !== processed) {
+      $('processed').dataset.processed = processed;
+      $('processed').innerHTML = DONE_BUTTON[processed];
+      $('processed').classList.toggle('primary', processed === 'false');
+    }
     $('copyStatus').textContent = '';
     notices = readNotices(r);
     drawNotices();
@@ -192,6 +214,7 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
       if (done) loadVoices(r, mine); else $('speakerRows').replaceChildren();
     }
     $('whoSpoke').hidden = !done || ($('speakerRows').childElementCount === 0 && $('reopenSpeakers').hidden);
+    place();
     return output;
   };
 
@@ -205,7 +228,15 @@ export const read = (ctx, { onProcessed, actionsHost } = {}) => {
       $('copyStatus').textContent = 'Copy failed. Use the download.';
     }
   }, { signal });
-  $('processed').addEventListener('click', () => onProcessed(), { signal });
+  $('processed').addEventListener('click', async () => {
+    $('processed').disabled = true;
+    try {
+      const message = await onProcessed(!last?.processedAt);
+      if (message && !signal.aborted) $('copyStatus').textContent = message;
+    } finally {
+      $('processed').disabled = false;
+    }
+  }, { signal });
   // Same handler and confirm as Retry, which the hidden status card holds.
   for (const id of ['writeAgain', 'transcribeAgain']) $(id).addEventListener('click', () => ctx.$('retry').click(), { signal });
   $('chooseType').addEventListener('click', () => pick('details', true), { signal });
