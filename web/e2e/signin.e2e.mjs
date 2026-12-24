@@ -29,14 +29,17 @@ async function open({ signedIn, list, ...options } = {}) {
 }
 
 async function shots(page, name) {
+  const before = page.viewportSize();
   if (!process.env.E2E_SHOTS) return;
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const colorScheme of ['light', 'dark']) {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await sleep(300); // the stars and her seat follow the new size
       await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${width}-${colorScheme}.png` });
     }
   }
+  await page.setViewportSize(before);
 }
 
 test('without a session only the sign-in view shows, and no request for recordings goes out', async () => {
@@ -57,17 +60,105 @@ test('a light system theme keeps the paper ground away from the sign-in view', a
   const { context, page } = await open({ colorScheme: 'light' });
   await page.goto(`${base}/`);
   await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
-  assert.deepEqual(await visible(page, '.backdrop'), []);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 12, 30)');
+  assert.deepEqual(await visible(page, 'body > .backdrop'), []);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(10, 9, 24)');
+  // The night with its horizon: the foot of the sky is the dark of the hills, not paper.
+  await page.waitForFunction(() => document.querySelector('#gate > .backdrop')?.dataset.draws);
+  const foot = await page.$eval('#gate > .backdrop', (c) => [...c.getContext('2d').getImageData(2, c.height - 2, 1, 1).data]);
+  assert.ok(foot[0] < 60 && foot[1] < 60 && foot[2] < 90, `foot of the sky is ${foot}`);
   await context.close();
 });
 
-test('the phone sign-in view fits without a scroll', async () => {
-  const { context, page } = await open({ viewport: { width: 390, height: 844 } });
+for (const height of [844, 600]) {
+  test(`the sign-in view at 390 x ${height} fits without a scroll, with the button at the bottom`, async () => {
+    const { context, page } = await open({ viewport: { width: 390, height } });
+    await page.goto(`${base}/`);
+    const link = page.getByRole('link', { name: 'Sign in with GitHub' });
+    await link.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+    assert.ok(size[0] <= 390 && size[1] <= height, `page is ${size}`);
+    const box = await link.boundingBox();
+    assert.ok(height - (box.y + box.height) <= 32, `the button ends at ${box.y + box.height}`);
+    await axe(page);
+    await context.close();
+  });
+}
+
+const show = (page) => page.locator('#gate').getAttribute('data-show');
+const lit = (page) => page.locator('#signin .w').evaluateAll((words) => [words.filter((w) => w.classList.contains('lit')).length, words.length]);
+
+test('the button works in the first 100 ms of the show', async () => {
+  const { context, page } = await open();
+  await page.route('**/.auth/login/github**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>GitHub</h1>' }));
   await page.goto(`${base}/`);
-  await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
-  const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
-  assert.ok(size[0] <= 390 && size[1] <= 844, `page is ${size}`);
+  await page.locator('#gate[data-show]').waitFor();
+  const [state, onTop] = await page.evaluate(() => {
+    const button = document.querySelector('#signin .gate-button'), r = button.getBoundingClientRect();
+    return [document.getElementById('gate').dataset.show, button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))];
+  });
+  assert.deepEqual([state, onTop], ['run', true]);
+  // A press at the place of the button, without a wait for anything to stand still.
+  const box = await page.locator('#signin .gate-button').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByRole('heading', { name: 'GitHub' }).waitFor({ timeout: 2000 });
+  await context.close();
+});
+
+test('the show runs once, lights all words, and does not run again after a return from GitHub', async () => {
+  const { context, page } = await open();
+  await page.goto(`${base}/`);
+  await page.locator('#gate[data-show="run"]').waitFor();
+  const [first, all] = await lit(page);
+  assert.ok(first < all, 'the words get their light during the show');
+  const started = Date.now();
+  await page.locator('#gate[data-show="done"]').waitFor({ timeout: 10000 });
+  assert.ok(Date.now() - started < 6500, `the show took ${Date.now() - started} ms`);
+  assert.deepEqual(await lit(page), [all, all]);
+  assert.equal(await page.locator('#signin .ticked').count(), 2);
+  await axe(page);
+  await sleep(1500); // she lands
+  await shots(page, 'signin-end');
+  await page.goto(`${base}/`); // back from GitHub without a session
+  await page.locator('#gate[data-show]').waitFor();
+  assert.equal(await show(page), 'done');
+  assert.deepEqual(await lit(page), [all, all]);
+  await context.close();
+});
+
+test('a touch of the button ends the show', async () => {
+  const { context, page } = await open();
+  await page.goto(`${base}/`);
+  await page.locator('#gate[data-show="run"]').waitFor();
+  await page.getByRole('link', { name: 'Sign in with GitHub' }).focus();
+  assert.equal(await show(page), 'done');
+  await context.close();
+});
+
+// Has she stopped, and where? The lowest and the outer drawn pixels of her body, in window pixels.
+const herBox = (page) => page.$eval('canvas.gate-fairy', (c) => {
+  const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), k = c.width / c.clientWidth, at = c.getBoundingClientRect();
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 128) continue;
+    const x = ((i - 3) / 4) % c.width, y = Math.floor((i - 3) / 4 / c.width);
+    l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
+  }
+  return { x: at.x + (l + r) / 2 / k, y: at.y + (t + b) / 2 / k };
+});
+
+test('reduced motion: everything is lit at once and she sits at the button', async () => {
+  const { context, page } = await open({ reducedMotion: 'reduce' });
+  await page.goto(`${base}/`);
+  await page.locator('#gate[data-show]').waitFor();
+  assert.equal(await show(page), 'done');
+  const [some, all] = await lit(page);
+  assert.equal(some, all);
+  await page.locator('canvas.gate-fairy').waitFor({ state: 'attached' });
+  const her = await herBox(page), button = await page.locator('#signin .gate-button').boundingBox();
+  assert.ok(her.x > button.x && her.x < button.x + button.width && her.y < button.y && button.y - her.y < 100, `she is at ${JSON.stringify(her)}`);
+  await sleep(500);
+  assert.deepEqual(await herBox(page), her);
   await context.close();
 });
 
@@ -195,15 +286,18 @@ for (const [width, height, userId] of [[1440, 900, '21'], [390, 844, '22']]) {
     await shots(page, `ask-before-${userId}`);
     await page.setViewportSize({ width, height });
     await askButton(page).evaluate((b) => { b.click(); b.click(); });
-    await heading(page, 'I asked the admin');
-    await page.getByText('You can come in as soon as you are added. Reload this page to try again.').waitFor();
-    assert.deepEqual(await buttons(page), ['Sign out']);
+    await heading(page, 'I asked');
+    await page.getByText('You can come in as soon as you are added.').waitFor();
+    assert.deepEqual(await buttons(page), ['Try again', 'Sign out']);
     assert.equal(posts.length, 1);
     await axe(page);
     await shots(page, `ask-after-${userId}`);
-    await page.reload();
-    await heading(page, 'I asked the admin');
-    assert.deepEqual(await buttons(page), ['Sign out']);
+    await page.reload(); // asked before
+    await heading(page, 'I asked');
+    assert.deepEqual(await buttons(page), ['Try again', 'Sign out']);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByText('Not yet. Nobody has answered.').waitFor();
+    await axe(page);
     assert.equal(posts.length, 1);
     await context.close();
   });
@@ -218,7 +312,7 @@ for (const [width, height, userId] of [[1440, 900, '21'], [390, 844, '22']]) {
     await axe(page);
     await page.unroute('**/api/access-request');
     await askButton(page).click();
-    await heading(page, 'I asked the admin');
+    await heading(page, 'I asked');
     assert.equal(await page.getByRole('alert').count(), 0);
     await context.close();
   });
@@ -228,11 +322,11 @@ for (const [width, height, userId] of [[1440, 900, '21'], [390, 844, '22']]) {
     const { context, page } = await stranger(id, { viewport: { width, height } });
     await page.goto(`${base}/`);
     await askButton(page).click();
-    await heading(page, 'I asked the admin');
+    await heading(page, 'I asked');
     const admin = await browser.newContext();
     await admin.request.get(`${base}/.auth/login/github?userId=1&post_login_redirect_uri=/`);
     assert.equal((await admin.request.post(`${base}/api/access-requests/github/${id}`, { data: { add: true } })).status(), 204);
-    await page.reload();
+    await page.getByRole('button', { name: 'Try again' }).click(); // added: Try again lets the person in
     await page.locator('#add').waitFor();
     assert.equal((await admin.request.patch(`${base}/api/users/github/${id}`, { data: { status: 'blocked' } })).ok(), true);
     await page.reload();
