@@ -505,6 +505,7 @@ test('Take the other one can be undone, also after more typing', async () => {
   await field(page).fill('Typed after the take.');
   await undo.click();
   assert.equal(await field(page).inputValue(), typed);
+  await page.locator('.edit-toast', { hasText: 'Your text is back.' }).waitFor();
   await undo.click();
   assert.equal(await field(page).inputValue(), 'Typed after the take.');
   // With the other text in the field the typed text is still held: Cancel asks.
@@ -512,6 +513,65 @@ test('Take the other one can be undone, also after more typing', async () => {
   await way(page, 'Cancel').click();
   await page.getByText('Throw away what you typed?').waitFor();
   assert.deepEqual([d.asked, seen.puts.length], [[], 2]);
+  await context.close();
+});
+
+test('two takes without an Undo between them keep both typed texts', async () => {
+  const { context, page, rec, notice, theirs, typed } = await clash(SIZES[0]);
+  await way(page, 'Take the other one').click();
+  await field(page).fill('Typed on top.');
+  theirs.text = SOURCE.replace('on track', 'done');
+  rec.outputVersion = 'v10';
+  await save(page).click();
+  await way(page, 'Take the other one').click();
+  await notice.waitFor({ state: 'detached' });
+  await field(page).fill('Typed last.');
+  const undo = page.locator('.edit-toast').getByRole('button', { name: 'Undo' });
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    await undo.click();
+    seen.push(await field(page).inputValue());
+  }
+  assert.deepEqual(seen, ['Typed on top.', typed, 'Typed last.']);
+  await context.close();
+});
+
+/** Holds the next PUT until answer(status) is called. */
+async function holdPut(page) {
+  let got;
+  const request = new Promise((resolve) => { got = resolve; });
+  await page.route('**/api/recordings/r1/output', (route) => got(route));
+  return async (status) => (await request).fulfill({ status });
+}
+
+test('Undo waits while a save runs', async () => {
+  const { context, page, notice } = await clash(SIZES[0]);
+  await way(page, 'Take the other one').click();
+  await notice.waitFor({ state: 'detached' });
+  await field(page).fill('Typed on top.');
+  const answer = await holdPut(page);
+  await save(page).click();
+  const undo = page.locator('.edit-toast').getByRole('button', { name: 'Undo' });
+  assert.equal(await undo.isDisabled(), true);
+  await answer(500);
+  await page.getByText('Not saved. Try again.').waitFor();
+  assert.equal(await undo.isDisabled(), false);
+  await context.close();
+});
+
+test('a run that starts while Save mine fails leaves no Save mine', async () => {
+  let socket;
+  const { context, page, rec, notice } = await clash(SIZES[0], { seen: { live: (ws) => { socket = ws; } } });
+  await notice.waitFor();
+  const answer = await holdPut(page);
+  await way(page, 'Save mine').click();
+  rec.state = 'Writing';
+  const read = page.waitForResponse('**/api/recordings/r1');
+  socket.send(JSON.stringify({ type: 'state', id: 'r1' }));
+  await (await read).finished();
+  await answer(500);
+  await page.getByText(CHANGED).waitFor();
+  assert.equal(await way(page, 'Save mine').count(), 0);
   await context.close();
 });
 
@@ -548,10 +608,12 @@ test('a run that starts while the notice shows takes Save mine away', async () =
   let socket;
   const { context, page, rec, notice } = await clash(SIZES[0], { seen: { live: (ws) => { socket = ws; } } });
   await notice.waitFor();
+  await field(page).focus();
   rec.state = 'Writing';
   socket.send(JSON.stringify({ type: 'state', id: 'r1' }));
   await page.getByText(CHANGED).waitFor();
   assert.equal(await way(page, 'Save mine').count(), 0);
+  assert.equal(await field(page).evaluate((f) => document.activeElement === f), true);
   await context.close();
 });
 
