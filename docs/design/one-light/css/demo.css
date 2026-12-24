@@ -1,0 +1,42 @@
+/* The demo bar and the table under the product. Nothing here belongs to Tatl. */
+html, body { height: 100%; margin: 0; overflow: hidden; background: #D9D5CC; }
+html[data-theme="dark"], html[data-theme="dark"] body { background: #06050F; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.demo { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; background: #25242B; color: #D8D6DF; font: 13px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; overflow-x: auto; scrollbar-width: none; }
+.demo b { font-weight: 600; color: #fff; white-space: nowrap; }
+.demo select, .demo button { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: #3A3942; color: #F2F1F5; font: inherit; cursor: pointer; white-space: nowrap; }
+.demo select { padding-right: 4px; max-width: 220px; }
+.demo button:hover { background: #4A4954; }
+.demo button[aria-pressed="true"] { background: #E9E7F0; color: #201F26; }
+.demo :focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.demo .set { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: #1B1A20; }
+.demo .set button { height: 26px; background: none; border-radius: 8px; }
+.demo .set button[aria-pressed="true"] { background: #55535F; color: #fff; }
+.demo .space { flex: 1; }
+.demo .play { background: #6C5BD0; color: #fff; }
+.demo .play:hover { background: #7D6CE2; }
+.table { min-height: 0; display: grid; place-items: stretch; }
+.device { min-width: 0; min-height: 0; }
+.device > .app { height: 100%; }
+body[data-frame="phone"] .table { place-items: center; padding: 16px; }
+body[data-frame="phone"] .device { box-sizing: border-box; width: 410px; height: min(864px, 100%); padding: 10px; border-radius: 54px; background: #17161C; box-shadow: 0 0 0 1px #3B3A42, 0 30px 70px -20px rgb(0 0 0 / .5); }
+body[data-frame="phone"] .app { border-radius: 44px; }
+body[data-frame="phone"]:not([data-bare]) .shell { top: 22px; } /* where a real phone has its clock */
+body[data-bare] .demo { display: none; }
+body[data-bare] { grid-template-rows: minmax(0, 1fr); }
+body[data-bare][data-frame="phone"] .table { padding: 0; }
+body[data-bare][data-frame="phone"] .device { width: 390px; max-width: 100%; height: min(844px, 100%); padding: 0; border-radius: 0; box-shadow: none; }
+body[data-bare][data-frame="phone"] .app { border-radius: 0; }
+/* On a real phone the product takes the whole width and there is no frame to choose. */
+@media (max-width: 760px) {
+  .demo .frame, .demo b { display: none; }
+  body[data-frame="phone"] .table { place-items: stretch; padding: 0; }
+  body[data-frame="phone"] .device { width: auto; height: 100%; padding: 0; border-radius: 0; box-shadow: none; }
+  body[data-frame="phone"] .app { border-radius: 0; }
+  body[data-frame="phone"]:not([data-bare]) .shell { top: 0; }
+}
+.demo .lab { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 8px; color: #fff; font-size: 13px; text-decoration: none; background: #ffffff1f; white-space: nowrap; }
+.demo .lab:hover { background: #ffffff33; }
+
+.demo .set-label { align-self: center; padding: 0 4px 0 8px; color: #A9A6B4; font-size: 12px; white-space: nowrap; }
+@media (max-width: 1280px) { .demo .lab, .demo b { display: none; } }

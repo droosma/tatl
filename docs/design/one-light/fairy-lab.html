@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tatl fairy lab</title>
+<meta name="claude:search" content="A lab page for the Tatl fairy, a small animated light with wings. See all her moods and colors on paper and at night, start her gestures, change her size and watch her fly.">
+<link rel="icon" href="data:,">
+<style>
+  :root { --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --voice: ui-serif, "Iowan Old Style", Georgia, "Times New Roman", serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 var(--ui); background: #17152F; color: #F2F0FB; }
+  .paper { --page: #F6F2E9; --face: #FFFDF8; --soft: #EFEAF4; --text: #1B1838; --muted: #55517A; --main: #2F2A72; --on: #FFFFFF; --ring: #5A51D6;
+    --rest: #6B4A00; --listen: #0B5A8A; --think: #5B3A9E; --ask: #7A4300; --done: #17603D; --trouble: #A8321A; --sleep: #4C5468; }
+  .night { --page: #131128; --face: #1E1C40; --soft: #2B2857; --text: #F2F0FB; --muted: #B8B4D8; --main: #ECE9FF; --on: #1B1838; --ring: #A9A2FF;
+    --rest: #FFE3A0; --listen: #8FD3FF; --think: #CDB8FF; --ask: #FFC65C; --done: #7EE0B1; --trouble: #FF9C7F; --sleep: #C9D2E6; }
+  header { display: flex; align-items: center; gap: 24px; min-height: 64px; padding: 8px 24px; }
+  header h1 { margin: 0; font-size: 18px; } header p { margin: 0; color: #B8B4D8; font-size: 14px; flex: 1; }
+  header a { color: #ECE9FF; min-height: 44px; display: inline-flex; align-items: center; }
+  .stages { display: grid; grid-template-columns: 1fr 1fr; }
+  .stages[data-show=paper] .night, .stages[data-show=night] .paper { display: none; } .stages:not([data-show=both]) { grid-template-columns: 1fr; }
+  .stage { position: relative; min-width: 0; min-height: 660px; padding: 120px 32px 56px; background: var(--page); color: var(--text); overflow: hidden; cursor: pointer; }
+  .night.stage { background: radial-gradient(80% 60% at 60% 0, #2A2664, transparent), linear-gradient(#17153A, #0F0D22); }
+  .col { width: min(480px, 100%); margin: 0 auto; }
+  .card { background: var(--face); border-radius: 18px; padding: 18px 22px; }
+  .card b { display: block; font-size: 18px; line-height: 1.35; } .card i { font: italic 19px/1.4 var(--voice); }
+  .gap { height: 92px; } .muted { color: var(--muted); font-size: 14px; }
+  .list { padding: 4px 22px; } .row { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; } .row b { font-size: 16px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .stage button { font: 600 16px/1 var(--ui); min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--soft); color: var(--text); cursor: pointer; }
+  .stage .main { background: var(--main); color: var(--on); padding: 0 24px; float: right; }
+  .bars { display: inline-flex; gap: 3px; height: 26px; align-items: center; visibility: hidden; } .bars i { width: 3px; height: 100%; border-radius: 2px; background: var(--listen); transform: scaleY(.1); }
+  .bar { position: sticky; bottom: 0; z-index: 20; background: #211E45; border-top: 1px solid #3B3770; padding: 12px 24px; display: grid; gap: 10px; }
+  .line { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; } .group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .group > span { color: #B8B4D8; font-size: 14px; min-width: 44px; }
+  .bar button { font: 500 14px/1 var(--ui); min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: #322E63; color: #F2F0FB; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  .bar button:hover { background: #403B7B; } .bar button[aria-pressed=true] { background: #ECE9FF; color: #1B1838; } .dot { width: 10px; height: 10px; border-radius: 9px; }
+  .bar label { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; } input[type=range] { width: 150px; accent-color: #ECE9FF; } input[type=checkbox] { width: 20px; height: 20px; accent-color: #ECE9FF; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #A9A2FF; outline-offset: 2px; } .paper button:focus-visible { outline-color: var(--ring); }
+  #said { font: italic 17px/1.4 var(--voice); color: #DCD8F6; min-height: 24px; flex: 1; min-width: 220px; }
+  h2 { font-size: 18px; margin: 0; padding: 32px 24px 12px; }
+  .seven { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); } .five { display: grid; grid-template-columns: 1fr 1.2fr 1.5fr 2.2fr 3fr; }
+  .cell { position: relative; background: var(--page); color: var(--text); height: 220px; padding: 132px 30px 0; overflow: hidden; text-align: center; } .five .cell { height: 280px; padding-top: 190px; }
+  .cell .ledge { display: grid; place-items: center; height: 52px; background: var(--face); border-radius: 14px; font-size: 14px; }
+  @media (max-width: 860px) {
+    header p { display: none; } header a { margin-left: auto; } header { padding: 8px 16px; } .stages { grid-template-columns: 1fr; } .stage { padding: 110px 16px 40px; min-height: 0; } h2 { padding-inline: 16px; }
+    .seven { grid-template-columns: repeat(4, minmax(0, 1fr)); } .seven .cell { padding-inline: 6px; } .five { grid-template-columns: repeat(3, 1fr); } .five .big { grid-column: 1 / -1; }
+    .bar { padding: 8px 12px; } .line { flex-wrap: nowrap; overflow-x: auto; } .group { flex-wrap: nowrap; } .bar button, .bar label { flex: none; }
+  }
+</style>
+</head>
+<body>
+<header><h1>The fairy lab</h1><p>Click a card, a row or a button to send her there. Click the open page and she flies to that spot.</p><a href="index.html">To the prototype</a></header>
+<main>
+  <div class="stages" id="stages" data-show="both"></div>
+  <div class="bar">
+    <div class="line"><div class="group" id="moods" role="group" aria-label="Mood"><span>Mood</span></div><span id="said" role="status">All quiet.</span></div>
+    <div class="line">
+      <div class="group" id="acts" role="group" aria-label="Act"><span>Act</span></div>
+      <div class="group"><button id="story">Play the story</button></div>
+      <div class="group" id="show" role="group" aria-label="Which page"></div>
+      <label>Size <input id="size" type="range" min="24" max="220"> <output id="sizeout"></output></label>
+      <label><input id="still" type="checkbox"> Still version</label>
+    </div>
+  </div>
+  <h2>Her seven moods, still</h2><div class="seven paper" id="s-paper"></div><div class="seven night" id="s-night"></div>
+  <h2>Small and large, in the mood you chose</h2><div class="five paper" id="z-paper"></div><div class="five night" id="z-night"></div>
+</main>
+<template id="ui"><div class="col">
+  <div class="card" data-perch data-k="state"><b data-k="label">Nothing to do</b><i data-k="voice">All quiet. Give me something to listen to.</i></div>
+  <div class="gap"></div>
+  <div class="card list" data-perch data-k="list"><div class="row"><span><b>Release planning Q1</b><span class="muted" data-k="meta">Not here yet</span></span><span class="bars" data-k="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div></div>
+  <div class="gap"></div>
+  <div class="card" data-perch data-k="q"><b>Do Noor and the testers run the regression test?</b><span class="muted">Noor said yes, but only with the test data.</span><div class="btns"><button data-k="yes">Yes</button><button data-k="no">No</button><button>I don't know</button></div></div>
+  <div class="gap"></div>
+  <button class="main" data-perch data-k="add">Add recordings</button>
+</div></template>
+<script type="module">
+import { createFairy, MOODS } from './js/fairy.js';
+const P = new URLSearchParams(location.search), manual = P.get('manual') === '1', $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LINE = { rest: ['Nothing to do', 'All quiet. Give me something to listen to.', 'Not here yet'], listen: ['Listening', 'Shh. I am listening to every word.', '14:10, listening'], think: ['Writing', 'I am writing it all down.', '14:10, writing'], ask: ['One question for you', 'Psst. I could not work this out alone.', '14:10, I have a question'],
+  done: ['Done', 'All told.', '14:10, done'], trouble: ['The Speech key was rejected', 'That did not go well.', '14:10, Speech key rejected'], sleep: ['Paused', 'Out of breath. I try again in about an hour.', '14:10, paused'] };
+const COLOR = { rest: '#FFD071', listen: '#6CCBFF', think: '#B795FF', ask: '#FFB01F', done: '#6FEBB0', trouble: '#FF6A4D', sleep: '#C4CEE8' };
+let size = +(P.get('size') || 96), still = P.get('still') === '1', now = 'rest', run = 0; const sides = {}, extras = [];
+for (const th of ['paper', 'night']) { const el = document.createElement('section'); el.className = `stage ${th}`; el.setAttribute('aria-label', th === 'paper' ? 'On paper' : 'At night'); el.append($('ui').content.cloneNode(true)); $('stages').append(el); sides[th] = { el, theme: th === 'paper' ? 'light' : 'dark', k: Object.fromEntries([...el.querySelectorAll('[data-k]')].map((n) => [n.dataset.k, n])) }; }
+const each = (fn) => { for (const s of Object.values(sides)) fn(s.f, s.k, s); };
+for (const s of Object.values(sides)) { s.f = createFairy(s.el, { size, theme: s.theme, still, manual, ...(manual ? { seed: 7 } : {}) }); s.f.moveTo(s.k.state); }
+window.__lab = { light: sides.paper.f, dark: sides.night.f, sides };
+function mood(m) { now = m; each((f, k) => { f.setMood(m); k.label.textContent = LINE[m][0]; k.label.style.color = `var(--${m})`; k.voice.textContent = LINE[m][1]; k.meta.textContent = LINE[m][2]; k.bars.style.visibility = m === 'listen' ? 'visible' : ''; }); extras.forEach((f) => f.setMood(m)); $('said').textContent = LINE[m][1]; for (const b of $('moods').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.m === m); }
+const button = (host, text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; host.append(b); return b; };
+for (const m of MOODS) { const b = button($('moods'), m[0].toUpperCase() + m.slice(1), () => { run++; mood(m); }), d = document.createElement('span'); d.className = 'dot'; d.style.background = COLOR[m]; b.prepend(d); b.dataset.m = m; }
+for (const a of ['greet', 'nod', 'shake', 'celebrate', 'startle']) button($('acts'), a[0].toUpperCase() + a.slice(1), () => each((f) => f.act(a)));
+for (const [v, t] of [['both', 'Both'], ['paper', 'Paper'], ['night', 'Night']]) button($('show'), t, (e) => { $('stages').dataset.show = v; for (const b of $('show').children) b.setAttribute('aria-pressed', b === e.currentTarget); }).setAttribute('aria-pressed', v === 'both');
+$('size').value = size; $('sizeout').value = size; $('size').oninput = (e) => { size = +e.target.value; $('sizeout').value = size; each((f) => f.setSize(size)); };
+$('still').checked = still; $('still').onchange = (e) => { still = e.target.checked; each((f) => f.setStill(still)); extras.forEach((f) => f.setStill(still)); };
+each((f, k, s) => s.el.addEventListener('click', (e) => { run++; const b = e.target.closest('button,[data-perch]'), r = s.el.getBoundingClientRect(); each((g, h, o) => { if (!b) g.moveTo({ x: (e.clientX - r.left) / r.width * o.el.clientWidth, y: e.clientY - r.top }, { perch: false }); else { const i = [...s.el.querySelectorAll('button,[data-perch]')].indexOf(b); g.moveTo(o.el.querySelectorAll('button,[data-perch]')[i]); } }); }));
+// A voice, for the listening mood: syllables in phrases, with pauses.
+if (!manual) setInterval(() => { if (now !== 'listen' || document.hidden) return; const t = performance.now() / 1000, phrase = Math.sin(t * 0.9) + Math.sin(t * 0.37) > -0.5, v = phrase ? Math.max(0, 0.5 + 0.35 * Math.sin(t * 13) + 0.3 * Math.sin(t * 21.7)) * 0.9 : 0; each((f, k) => { f.hear(v); [...k.bars.children].forEach((b, i) => { b.style.transform = `scaleY(${Math.max(0.1, v * (0.5 + 0.5 * Math.sin(t * 17 + i * 1.9)))})`; }); }); extras.forEach((f) => f.hear(v)); }, 50);
+$('story').onclick = async () => { const me = ++run, go = async (ms, fn) => { if (me !== run) return; fn(); await sleep(ms); }, to = (n) => each((f, k) => f.moveTo(k[n]));
+  await go(1800, () => { mood('rest'); to('add'); }); await go(4600, () => { mood('listen'); to('list'); }); await go(5600, () => mood('think')); await go(5200, () => { mood('ask'); to('q'); }); await go(1500, () => { each((f) => f.act('nod')); }); await go(3600, () => { mood('think'); to('state'); }); await go(6200, () => mood('done')); await go(4200, () => { mood('trouble'); to('list'); }); await go(6500, () => mood('sleep')); await go(100, () => { mood('rest'); to('add'); }); };
+for (const th of ['paper', 'night']) { const theme = th === 'paper' ? 'light' : 'dark';
+  for (const m of MOODS) { const c = document.createElement('div'); c.className = 'cell'; c.innerHTML = '<div class="ledge"></div>'; c.firstChild.textContent = m[0].toUpperCase() + m.slice(1); $('s-' + th).append(c); createFairy(c, { size: 72, theme, mood: m, still: true, seed: 3 }).moveTo(c.firstChild); }
+  for (const z of [24, 32, 48, 88, 150]) { const c = document.createElement('div'); c.className = 'cell' + (z === 150 ? ' big' : ''); c.innerHTML = '<div class="ledge"></div>'; c.firstChild.textContent = `${z} px`; $('z-' + th).append(c); const f = createFairy(c, { size: z, theme, still, manual }); f.moveTo(c.firstChild); extras.push(f); } }
+mood(P.get('mood') || 'rest');
+</script>
+</body>
+</html>

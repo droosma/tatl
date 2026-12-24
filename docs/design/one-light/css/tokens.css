@@ -1,0 +1,128 @@
+/* Tatl tokens. Every color, size, space, shadow and time of the product is here. Screens use names, never values.
+   Ratios are WCAG 2.1, computed by _tools/contrast.mjs. "worst" is the lowest one of all grounds the ink can stand on.
+   A wash (--tone) is ink with alpha, so one token works on the ground, on a sheet and on a tint. */
+
+.app {
+  /* ---------- type: system fonts only ----------
+     Two voices. SERIF is what is written: titles, headings of a document and, in italic, the fairy herself.
+     SANS is what you use: controls, rows, reading text.
+     Palatino is on Windows, macOS and iOS; it has a pen in it, and its italic is her handwriting. Android gives Noto Serif. */
+  --serif: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", "Iowan Old Style", ui-serif, Georgia, "Noto Serif", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  /* size/line pairs for `font:`. All lines are on the 2 px grid. */
+  --hero: 600 66px/68px var(--serif);
+  --h1: 600 33px/40px var(--serif);
+  --h2: 600 22px/28px var(--serif);
+  --h3: 600 16px/24px var(--sans);
+  --read: 400 17px/28px var(--sans);
+  --ui: 400 16px/24px var(--sans);
+  --ui-strong: 600 16px/24px var(--sans);
+  --meta: 400 14px/20px var(--sans);
+  --meta-strong: 600 14px/20px var(--sans);
+  --caption: 400 13px/18px var(--sans);
+  --caption-strong: 600 13px/18px var(--sans);
+  --voice: italic 400 19px/26px var(--serif);
+  --voice-l: italic 400 26px/34px var(--serif);
+
+  /* ---------- space, 4 px base ---------- */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px;
+  --gutter: 24px;       /* page edge; 16 on a phone */
+  --touch: 44px;
+
+  /* ---------- shape ---------- */
+  --r-s: 8px; --r-control: 12px; --r-block: 16px; --r-pane: 22px; --r-round: 999px;
+
+  /* ---------- time ---------- */
+  --t-press: 90ms; --t-fast: 140ms; --t-move: 240ms;
+  --ease: cubic-bezier(.2, .75, .25, 1);        /* arrives softly */
+  --spring: cubic-bezier(.3, 1.5, .5, 1);       /* a small overshoot, for things you press */
+
+  /* ---------- layers ---------- */
+  --z-top: 3; --z-fairy: 5; --z-layer: 20; --z-toast: 30;
+}
+
+/* ================= PAPER: warm ground, quiet indigo ink ================= */
+.app[data-theme="light"] {
+  color-scheme: light;
+  --ground: #F2EADA;          /* the desk: warm, a little grain (js/backdrop.js) */
+  --ground-deep: #E8DDC8;
+  --sheet: #FFFDF8;           /* a sheet that lies on it */
+  --sheet-top: #FFFFFF;       /* the upper edge catches the light */
+  --float: #FFFEFB;           /* menus, toasts, sheets that slide in */
+  /* On the ground a tonal thing is a lighter piece of paper. On a sheet it is a wash of ink (see "on a sheet" below). Ink on cream would look dirty. */
+  --tone: rgb(255 253 246 / .62);       /* tonal button, segment ground */
+  --tone-2: rgb(255 254 250 / .92);     /* the same under the pointer */
+  --tone-3: #FFFFFF;                    /* and pressed */
+  --ink: #221D45;
+  --muted: #5A5377;           /* worst 5.3 */
+  --link: #41389F;            /* worst 6.8 */
+  --edge: #857D9F;            /* borders of fields: worst 3.2 */
+  --hairline: rgb(58 48 138 / .13);
+  --primary: #352D7D; --primary-2: #423995; --on-primary: #FFFDF8;     /* at least 9.2 */
+  --pick: #EAE3F5; --pick-line: #5145BE;                               /* selected: tint and line, never a fill */
+  --focus: #5145BE; --focus-gap: #FFFDF8;
+  --scrim: rgb(52 42 30 / .28);
+  --sh-1: 0 1px 2px rgb(82 62 24 / .07);
+  --sh-sheet: 0 0 0 1px rgb(94 72 30 / .05), 0 1px 1px rgb(82 62 24 / .05), 0 10px 22px -10px rgb(82 62 24 / .14), 0 36px 60px -34px rgb(82 62 24 / .28);
+  --sh-float: 0 0 0 1px rgb(94 72 30 / .07), 0 4px 10px -2px rgb(60 44 20 / .12), 0 22px 48px -12px rgb(60 44 20 / .28);
+
+  /* The moods, all inks at least 4.9:1 on their tint and on every ground: ink (text, icons), tint (ground of a marker or a notice), light (her color; lines and decoration, never text). */
+  --rest-ink: #6B4A00;    --rest-tint: #FBE6B0;    --rest-light: #F2B21E;
+  --listen-ink: #0B5784;  --listen-tint: #C6E3F6;  --listen-light: #2E9FEA;
+  --think-ink: #5B3A9E;   --think-tint: #DED2F7;   --think-light: #8F62EE;
+  --ask-ink: #7A4300;     --ask-tint: #FFD78E;     --ask-light: #F59300;
+  --done-ink: #17603D;    --done-tint: #C3EBD6;    --done-light: #1FB97F;
+  --trouble-ink: #A32E17; --trouble-tint: #F8CDBE; --trouble-light: #E9502F;
+  --sleep-ink: #4A5268;   --sleep-tint: #D5DBEB;   --sleep-light: #8E9CC4;
+}
+
+/* On a sheet: the pane next to the list, menus, dialogs, the bar on a phone. Components do not know the difference. */
+.app[data-theme="light"][data-layout="split"]:not([data-size="phone"]) .pane, .app[data-theme="light"] :is(.layer-box, .field > .box), .app[data-theme="light"][data-size="phone"] .action-bar {
+  --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105);
+}
+
+/* ================= NIGHT: deep indigo with a horizon; surfaces come forward by light, not by lines ================= */
+.app[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #110F28;          /* the middle of the sky; js/backdrop.js goes from #0A0918 to #262160 */
+  --ground-deep: #0A0918;
+  --sheet: #1D1A40;
+  --sheet-top: #242150;       /* moonlight on the upper edge */
+  --float: #2A2659;
+  --tone: rgb(190 182 255 / .10);
+  --tone-2: rgb(190 182 255 / .17);
+  --tone-3: rgb(190 182 255 / .24);
+  --ink: #F1EEFD;
+  --muted: #B9B3DB;           /* worst 5.3 */
+  --link: #C3BDFF;            /* worst 6.0 */
+  --edge: #7F79B4;            /* worst 3.5 */
+  --hairline: rgb(190 182 255 / .14);
+  --primary: #ECE9FF; --primary-2: #FFFFFF; --on-primary: #1B1838;     /* moonlight, 14.3: gold is hers */
+  --pick: rgb(150 138 255 / .17); --pick-line: #A9A0FF;
+  --focus: #C3BDFF; --focus-gap: #110F28;
+  --scrim: rgb(5 4 16 / .56);
+  --sh-1: none;
+  --sh-sheet: inset 0 1px 0 rgb(214 208 255 / .10), 0 24px 60px -20px rgb(3 2 14 / .7);
+  --sh-float: inset 0 1px 0 rgb(214 208 255 / .16), 0 0 0 1px rgb(190 182 255 / .08), 0 24px 56px -8px rgb(3 2 14 / .8);
+
+  --rest-ink: #FFE3A0;    --rest-tint: #3A3130;    --rest-light: #FFD27A;
+  --listen-ink: #93D5FF;  --listen-tint: #17355A;  --listen-light: #6CC6FF;
+  --think-ink: #D0BCFF;   --think-tint: #3A2C6E;   --think-light: #B094FF;
+  --ask-ink: #FFCB69;     --ask-tint: #48351A;     --ask-light: #FFB52E;
+  --done-ink: #83E3B6;    --done-tint: #173F39;    --done-light: #5FE3A8;
+  --trouble-ink: #FFA58B; --trouble-tint: #51262E; --trouble-light: #FF6B4F;
+  --sleep-ink: #CBD3E8;   --sleep-tint: #30335A;   --sleep-light: #B9C3E6;
+}
+
+/* One attribute gives an element its mood: use --m-ink, --m-tint and --m-light under it. */
+.app [data-mood="rest"]    { --m-ink: var(--rest-ink);    --m-tint: var(--rest-tint);    --m-light: var(--rest-light); }
+.app [data-mood="listen"]  { --m-ink: var(--listen-ink);  --m-tint: var(--listen-tint);  --m-light: var(--listen-light); }
+.app [data-mood="think"]   { --m-ink: var(--think-ink);   --m-tint: var(--think-tint);   --m-light: var(--think-light); }
+.app [data-mood="ask"]     { --m-ink: var(--ask-ink);     --m-tint: var(--ask-tint);     --m-light: var(--ask-light); }
+.app [data-mood="done"]    { --m-ink: var(--done-ink);    --m-tint: var(--done-tint);    --m-light: var(--done-light); }
+.app [data-mood="trouble"] { --m-ink: var(--trouble-ink); --m-tint: var(--trouble-tint); --m-light: var(--trouble-light); }
+.app [data-mood="sleep"]   { --m-ink: var(--sleep-ink);   --m-tint: var(--sleep-tint);   --m-light: var(--sleep-light); }
+
+/* Still version: from the demo bar, or from the system. */
+.app[data-still] { --t-press: 0ms; --t-fast: 0ms; --t-move: 0ms; }
+@media (prefers-reduced-motion: reduce) { .app { --t-press: 0ms; --t-fast: 0ms; --t-move: 0ms; } }
