@@ -94,6 +94,7 @@ function startRequests(details, doc, win) {
       status.textContent = text;
     }
     count();
+    if (response?.ok || response?.status === 404) doc.dispatchEvent?.(new Event('tatl:settings')); // Settings reads the requests again
   }
 
   function row(key, person) {

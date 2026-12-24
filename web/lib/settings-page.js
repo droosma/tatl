@@ -104,7 +104,11 @@ function arrive(from) {
 }
 
 function go(id) {
-  if (id === shown || !mayLeave()) return;
+  if (id === shown) { // on screen as the fallback: the address still gets its name
+    if (location.hash !== `#${id}`) history.replaceState(history.state, '', `#${id}`);
+    return;
+  }
+  if (!mayLeave()) return;
   const from = shown;
   history.pushState({ i: ++at, list: from === null }, '', `#${id}`);
   arrive(from);
@@ -138,12 +142,13 @@ addEventListener('popstate', (event) => {
 
 addEventListener('beforeunload', (event) => { if (unsaved().length) event.preventDefault(); });
 phone.addEventListener('change', () => {
-  const kept = shown;
-  // The window grew or shrank: the section on screen stays.
-  if (kept && !location.hash) history.replaceState(history.state, '', `#${kept}`);
+  // No hash: the list, or on a wide screen the first section as its fallback. A narrow window goes back to the list,
+  // but not from text that is not saved.
+  if (shown && !location.hash && unsaved().length) history.replaceState(history.state, '', `#${shown}`);
   render();
 });
-cards.addEventListener('tatl:settings', () => { if (!phone.matches) readValues(); }); // a connection changed: the mark follows
+// A connection, a user or an access request changed: the marks and the list follow.
+document.addEventListener('tatl:settings', () => { if (!phone.matches || !shown) readValues(); });
 
 history.replaceState({ ...history.state, i: at }, '');
 frame.hidden = false;

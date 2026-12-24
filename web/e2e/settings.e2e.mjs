@@ -361,7 +361,7 @@ test('390 px: the list shows each value; a section opens alone and Back goes to 
     const { context, page } = await open({ viewport: PHONE, scheme, me: ADMIN, requests: [{ provider: 'github', id: '9', login: 'nia', name: 'Nia' }] });
     const rows = () => page.$$eval('#sections a', (els) => els.map((a) => [a.querySelector('.set-label > span').textContent, a.querySelector('.set-value').textContent]));
     await link(page, 'Users').getByText(/asks for access/).waitFor();
-    assert.deepEqual(await rows(), [['Connections', 'Both work'], ['How carefully I work', 'Write it up: my-own-model'], ['What I write', 'Meeting, Interview'],
+    assert.deepEqual(await rows(), [['Connections', 'Both set, not tested'], ['How carefully I work', 'Write it up: my-own-model'], ['What I write', 'Meeting, Interview'],
       ['People', '4 names'], ['Tags', '2 tags'], ['Users', '2 people, 1 asks for access']]);
     assert.equal(await page.locator('#cards > div:not([hidden])').count(), 0);
     await shot(page, `settings-list-390-${scheme}`);
@@ -390,6 +390,43 @@ test('390 px: Back of a section that was opened by its address goes to the list'
   await link(page, 'People').waitFor();
   assert.equal(new URL(page.url()).pathname + hash(page), '/settings.html');
   assert.equal(await page.getAttribute('a.backlink', 'href'), '/');
+  await context.close();
+});
+
+test('across 700 px: the list comes back as the list, an open section stays', async () => {
+  const { context, page } = await open({ viewport: PHONE });
+  const wide = async () => { await page.setViewportSize({ width: 844, height: 390 }); await page.locator('#speech').waitFor(); };
+  const narrow = () => page.setViewportSize(PHONE);
+  await wide();
+  await narrow();
+  await link(page, 'People').waitFor();
+  assert.deepEqual([hash(page), await visible(page)], ['', []]);
+  await link(page, 'Tags').click();
+  await page.locator('#tags .set-chip').first().waitFor();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await link(page, 'People').waitFor();
+  await narrow();
+  await page.locator('#sections').waitFor({ state: 'hidden' });
+  assert.deepEqual([hash(page), await visible(page)], ['#tags', ['tags']]);
+  await context.close();
+});
+
+test('a press on the section that is on screen as the fallback puts it in the address', async () => {
+  const { context, page } = await open();
+  assert.equal(hash(page), '');
+  await link(page, 'Connections').click();
+  assert.equal(hash(page), '#connections');
+  await context.close();
+});
+
+test('an access request that is answered in the profile menu takes the number off Users', async () => {
+  const requests = [{ provider: 'github', id: '9', login: 'nia', name: 'Nia' }];
+  const { context, page } = await open({ me: ADMIN, requests });
+  await link(page, 'Users').getByText('1', { exact: true }).waitFor();
+  await page.route('**/api/access-requests/*/*', (route) => { requests.length = 0; route.fulfill({ status: 204 }); });
+  await page.locator('details:has(.who) > summary').click();
+  await page.getByRole('button', { name: 'Add Nia', exact: true }).click();
+  await link(page, 'Users').getByText('1', { exact: true }).waitFor({ state: 'hidden' });
   await context.close();
 });
 
