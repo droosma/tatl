@@ -55,6 +55,8 @@
 /* One rule for both, so that every line breaks at the same place. */
 .edit-ink, .edit-box textarea { display: block; margin: 0; padding: 0; border: 0; font: inherit; font-size: 1.0625rem; line-height: 1.6; letter-spacing: 0; font-kerning: none; font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .edit-box textarea { position: absolute; top: 13px; left: 13px; width: calc(100% - 26px); height: calc(100% - 26px); min-height: 0; overflow: hidden; resize: none; border-radius: 0; background: none; color: var(--ink); -webkit-text-fill-color: transparent; caret-color: var(--ink); }
+/* iOS Safari gives a textarea about 3 px of room at each side that padding does not remove: it would wrap before the ink. */
+@supports (-webkit-touch-callout: none) { .edit-box textarea { left: 10px; width: calc(100% - 20px); } }
 .edit-box textarea:focus-visible { outline: none; } /* the box shows the focus */
 .edit-box textarea::selection { background: rgb(140 120 255 / .3); -webkit-text-fill-color: transparent; }
 .edit-ink { pointer-events: none; }
@@ -79,7 +81,7 @@
 }
 .rec-bar { display: none; }
 @media (max-width: 700px) {
-  .read:not(.flat) { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
+  .read:not(.flat), .read.editing { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
   /* The bar at the bottom holds the actions of the tab that shows. */
   .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--surface); }
   .read-actions { display: none; }

@@ -4,7 +4,7 @@ import { register } from 'node:module';
 
 // The page imports with root paths ("/lib/..."); map them to the web folder for the test.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (spec, context, next) => next(spec.startsWith('/lib/') ? new URL('.' + spec, ${JSON.stringify(new URL('../../', import.meta.url).href)}).href : spec, context);`));
-const { textView, postRun, REPLACE, CHANGED } = await import('./edit-output.js');
+const { textView, postRun, sourceOffsets, REPLACE, CHANGED } = await import('./edit-output.js');
 
 const at = (phase, edited = false) => textView({ done: true, output: true, edited, phase });
 
@@ -62,4 +62,11 @@ test('another refusal comes back as it is', async () => {
   const other = refused('busy'), q = answer(true);
   assert.equal(await postRun(server(other).post, false, q.ask), other);
   assert.deepEqual(q.asked, []);
+});
+
+test('each drawn block is found at its line of the Markdown, also after marks, links and repeats', () => {
+  const md = '## Plan\n\n- **Bram** owns [the export](https://example.org/a).\n1. Same line\n\nSame line';
+  const at = (line) => md.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
+  assert.deepEqual(sourceOffsets(md, ['Plan', 'Bram owns the export.', 'Same line', 'Same line']), [at(0), at(2), at(3), at(5)]);
+  assert.deepEqual(sourceOffsets(md, ['Plan', 'not in the text', '']), [0, 0, 0]);
 });
