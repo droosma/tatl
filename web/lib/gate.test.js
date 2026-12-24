@@ -27,7 +27,7 @@ test('showView shows one view, and none for the app', () => {
 // The no access view with fake nodes. `answers` are the replies in order: a status, a [status, state] pair or an Error.
 async function accessView(...answers) {
   const nodes = {};
-  const doc = { getElementById: (id) => nodes[id] ??= { hidden: ['askAccess', 'tryAgain', 'noAccessAsked', 'askError'].includes(id), dataset: {}, addEventListener(_, fn) { this.press = fn; }, focus() { this.focused = true; } } };
+  const doc = { defaultView: null, getElementById: (id) => nodes[id] ??= { hidden: ['askAccess', 'tryAgain', 'noAccessAsked', 'askError'].includes(id), dataset: {}, addEventListener(_, fn) { this.press = fn; }, focus() { this.focused = true; } } };
   const calls = [];
   const fetchFn = async (url, init) => {
     calls.push(`${init?.method ?? 'GET'} ${url}`);
@@ -38,7 +38,7 @@ async function accessView(...answers) {
   };
   await startAccessRequest(doc, fetchFn);
   const shown = () => ['askAccess', 'noAccessText', 'noAccessAsked', 'askError'].filter((id) => !doc.getElementById(id).hidden);
-  return { calls, shown, press: () => doc.getElementById('askAccess').press(), retry: () => doc.getElementById('tryAgain').press(), title: doc.getElementById('noAccessTitle'), notYet: doc.getElementById('notYet') };
+  return { calls, shown, doc, press: () => doc.getElementById('askAccess').press(), retry: () => doc.getElementById('tryAgain').press(), title: doc.getElementById('noAccessTitle'), notYet: doc.getElementById('notYet') };
 }
 
 test('the button shows only after the answer, and one press asks once', async () => {
@@ -78,11 +78,33 @@ test('a refused or a late request shows the matching view', async () => {
 });
 
 test('Try again says that nobody answered yet, or that it could not check', async () => {
-  const view = await accessView([200, 'asked'], 403, new Error('offline'));
+  const view = await accessView([200, 'asked'], 403, [200, 'asked'], new Error('offline'), 403, 500);
   assert.deepEqual(view.shown(), ['noAccessAsked']);
   await view.retry();
   assert.equal(view.notYet.textContent, 'Not yet. Nobody has answered.');
   await view.retry();
   assert.equal(view.notYet.textContent, 'I could not check. Try again.');
-  assert.deepEqual(view.calls, ['GET /api/access-request', 'GET /api/recordings', 'GET /api/recordings']);
+  await view.retry(); // refused, and no answer about the request
+  assert.equal(view.notYet.textContent, 'I could not check. Try again.');
+  assert.deepEqual(view.calls, ['GET /api/access-request', 'GET /api/recordings', 'GET /api/access-request', 'GET /api/recordings', 'GET /api/recordings', 'GET /api/access-request']);
+});
+
+test('Try again reloads when the session ended, so the person gets the sign-in view', async () => {
+  for (const answers of [[401], [403, 401]]) {
+    const view = await accessView([200, 'asked'], ...answers);
+    let reloads = 0;
+    view.doc.defaultView = { location: { reload: () => reloads++ } };
+    await view.retry();
+    assert.equal(reloads, 1, String(answers));
+    assert.equal(view.notYet.textContent, '');
+  }
+});
+
+test('Try again shows the blocked view when the admin blocked the person after the request', async () => {
+  const view = await accessView([200, 'asked'], 403, [200, 'blocked']);
+  await view.retry();
+  assert.deepEqual(view.shown(), ['noAccessText']);
+  assert.equal(view.doc.getElementById('tryAgain').hidden, true);
+  assert.equal(view.title.textContent, 'You are not on the list yet');
+  assert.equal(view.notYet.textContent, '');
 });

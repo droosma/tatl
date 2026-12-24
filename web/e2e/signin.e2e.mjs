@@ -295,8 +295,18 @@ for (const [width, height, userId] of [[1440, 900, '21'], [390, 844, '22']]) {
     await page.reload(); // asked before
     await heading(page, 'I asked');
     assert.deepEqual(await buttons(page), ['Try again', 'Sign out']);
-    await page.getByRole('button', { name: 'Try again' }).click();
+    const answer = page.locator('#notYet');
+    assert.notEqual(await answer.evaluate((p) => getComputedStyle(p).display), 'none'); // a live region before its text
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await page.locator('canvas.gate-fairy').waitFor({ state: 'attached' });
+    await sleep(500);
+    const above = async () => (await retry.boundingBox()).y - (await herBox(page)).y;
+    const [before, top] = [await above(), (await retry.boundingBox()).y];
+    await retry.click();
     await page.getByText('Not yet. Nobody has answered.').waitFor();
+    await sleep(300);
+    if (width > 699) assert.ok((await retry.boundingBox()).y - top > 5, 'the answer moves the button down');
+    assert.ok(Math.abs((await above()) - before) < 4, `she was ${before} px above the button, now ${await above()}`);
     await axe(page);
     assert.equal(posts.length, 1);
     await context.close();
