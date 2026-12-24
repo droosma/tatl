@@ -4,16 +4,16 @@ import { register } from 'node:module';
 
 // The page imports with root paths ("/lib/..."); map them to the web folder for the test.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (spec, context, next) => next(spec.startsWith('/lib/') ? new URL('.' + spec, ${JSON.stringify(new URL('../../', import.meta.url).href)}).href : spec, context);`));
-const { textView, postRun, sourceOffsets, REPLACE, CHANGED } = await import('./edit-output.js');
+const { textView, postRun, sourceOffsets, REPLACE } = await import('./edit-output.js');
 
 const at = (phase, edited = false) => textView({ done: true, output: true, edited, phase });
 
-test('the states of the text: reading, editing, saving, refused and edited', () => {
-  assert.deepEqual(at('closed'), { editButton: true, field: false, mark: false, busy: false, message: '' });
-  assert.deepEqual(at('editing'), { editButton: false, field: true, mark: false, busy: false, message: '' });
-  assert.deepEqual(at('saving'), { editButton: false, field: true, mark: false, busy: true, message: '' });
-  assert.deepEqual(at('refused'), { editButton: false, field: true, mark: false, busy: false, message: CHANGED });
-  assert.deepEqual(at('closed', true), { editButton: true, field: false, mark: true, busy: false, message: '' });
+test('the states of the text: reading, editing, saving, choosing, refused and edited', () => {
+  assert.deepEqual(at('closed'), { editButton: true, field: false, mark: false, busy: false });
+  assert.deepEqual(at('editing'), { editButton: false, field: true, mark: false, busy: false });
+  assert.deepEqual(at('saving'), { editButton: false, field: true, mark: false, busy: true });
+  assert.deepEqual(at('refused'), { editButton: false, field: true, mark: false, busy: false });
+  assert.deepEqual(at('closed', true), { editButton: true, field: false, mark: true, busy: false });
 });
 
 test('no Edit button without a finished output, and an open field stays when the recording leaves Done', () => {

@@ -1,14 +1,17 @@
 // The owner's own version of the final text: one Markdown field at the place of the formatted text, Save and Cancel where the
-// actions of the text were (the read view places them), the way back from that version (the read view holds its notice), and
-// the one question before a run replaces it. The text goes in with `value` and text nodes only.
-import { html } from '/lib/recording/dom.js';
+// actions of the text were (the read view places them), the way back from that version (the read view holds its notice), the
+// choice when the text changed on another device, and the one question before a run replaces it. The text goes in with `value`
+// and text nodes only.
+import { html, el as node, button } from '/lib/recording/dom.js';
+import { changes } from '/lib/text-changes.js';
 import { LOSE_TEXT } from '/lib/walk.js';
 import { isPlainClick } from '/lib/work-pane.js';
 
 export const REPLACE = 'Your own changes in the text will be replaced. Continue?';
 export const CHANGED = 'The text changed meanwhile. Copy your text, then reload.';
+const TAKEN = 'This is the text from the other device.';
 
-/** What shows. phase: 'closed' | 'editing' | 'saving' | 'refused'. */
+/** What shows. phase: 'closed' | 'editing' | 'saving' | 'clash' (the owner chooses a text) | 'refused' (only Copy is left). */
 export function textView({ done, output, edited, phase }) {
   const open = phase !== 'closed';
   return {
@@ -16,7 +19,6 @@ export function textView({ done, output, edited, phase }) {
     field: open,
     mark: done && edited, // an open field leaves its room, so the text does not move (css/read.css)
     busy: phase === 'saving',
-    message: phase === 'refused' ? CHANGED : '',
   };
 }
 
@@ -47,10 +49,26 @@ const ACTS = `<div class="edit-acts" hidden>
 // The letters that show are drawn under the field, so that the marks of Markdown can be quieter than the words (css/read.css).
 const MARKUP = `<div class="edit-output">
   <div id="editForm" hidden>
+    <div class="edit-says"></div>
     <div class="edit-box"><div class="edit-ink" aria-hidden="true"></div><textarea id="editText" aria-label="Text in Markdown" spellcheck="true"></textarea></div>
     <p class="meta edit-hint"><code>##</code> a heading <code>-</code> a list <code>**bold**</code></p>
   </div>
+  <p class="toast edit-toast" role="status"></p>
 </div>`;
+
+/** A line of Markdown as it reads, without its marks. */
+const plainLine = (line) => (line.startsWith('|') ? line.replace(/^\|\s*|\s*\|$/g, '').split(/\s*\|\s*/).join(', ') : line.replace(/^(#+|[-*]) /, '').replaceAll('**', ''));
+
+/** What the other text changed: the lines that went, the lines that came, and how many more there are. */
+const difference = (before, after) => {
+  const found = changes(before, after);
+  if (!found.out.length && !found.in.length) return [node('p', 'No line of words is different.')];
+  const list = node('ul', '', 'clash-lines');
+  for (const [tag, texts] of [['del', found.out], ['ins', found.in]]) {
+    for (const text of texts) list.appendChild(node('li')).append(node(tag, plainLine(text)));
+  }
+  return found.more ? [list, node('p', `and ${found.more} more`)] : [list];
+};
 
 /** The line of Markdown as text nodes: the same characters, with the marks in their own element. */
 const inkLine = (line) => {
@@ -123,27 +141,32 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
   const { signal } = ctx;
   const field = $('editText'), ink = el.querySelector('.edit-ink');
   const buttons = acts.querySelector('.edit-buttons'), cancel = acts.querySelector('[data-act="cancel"]'), confirmRow = acts.querySelector('.edit-confirm');
-  let phase = 'closed', last = null, original = '', version = null, row = null;
+  const says = el.querySelector('.edit-says'), toast = el.querySelector('.edit-toast'), saveButton = acts.querySelector('[data-act="save"]');
+  // theirs: the other text that the notice shows. held: what the owner typed, while Undo can bring it back.
+  let phase = 'closed', last = null, original = '', version = null, row = null, theirs = null, held = null;
 
   // The drawn text is in the flow, so it gives the field its height. The last space keeps the room of a last empty line.
   const paint = () => ink.replaceChildren(...field.value.split('\n').flatMap((line, i) => (i ? ['\n', ...inkLine(line)] : inkLine(line))), '\u200b');
-  const dirty = () => phase !== 'closed' && field.value !== original;
+  const dirty = () => phase !== 'closed' && (field.value !== original || (held !== null && held !== field.value));
   // With no button and no words there is nothing to show: the bar of a phone then stays away (css/read.css).
   const tidy = () => { acts.hidden = buttons.hidden && !$('editStatus').textContent; };
   const say = (text) => { acts.hidden = false; $('editStatus').textContent = text; tidy(); };
   const ask = (on) => { confirmRow.hidden = !on; cancel.hidden = on; };
-  // She waits at the left of Save.
-  const seat = (on) => import('/lib/light-boot.js').then((m) => m.light).then((light) => light.seat(on ? acts.querySelector('.edit-seat') : null));
+  // She waits at the left of Save, or at the notice when there is one.
+  const seat = () => import('/lib/light-boot.js').then((m) => m.light).then((light) => {
+    const spot = says.querySelector('.clash-seat');
+    if (spot) light.seat(spot, 'ask', { act: 'startle' });
+    else light.seat(phase === 'closed' ? null : acts.querySelector('.edit-seat'));
+  });
   const draw = () => {
     const view = textView({ done: last?.state === 'Done', output: last?.artifacts?.output === true, edited: last?.outputEdited === true, phase });
     editButton.hidden = !view.editButton;
     $('editForm').hidden = !view.field;
-    buttons.hidden = !view.field;
+    buttons.hidden = !view.field || theirs !== null; // the notice holds the ways on
+    saveButton.hidden = phase === 'refused';
     marked(view.mark);
     field.readOnly = view.busy;
-    for (const b of acts.querySelectorAll('button')) b.disabled = view.busy;
-    // A poll must not say the alert again.
-    if (view.message && $('editStatus').textContent !== view.message) say(view.message);
+    for (const b of [...acts.querySelectorAll('button'), ...says.querySelectorAll('button')]) b.disabled = view.busy;
     tidy();
   };
   const set = (next) => {
@@ -154,24 +177,91 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     if (was === is) return;
     if (!is && row) { row.style.minHeight = ''; row = null; }
     shown(is);
-    seat(is);
+    seat();
   };
   const discard = () => {
     if (phase === 'closed') return;
     say('');
+    theirs = held = null;
+    says.replaceChildren();
+    toast.textContent = '';
     set('closed');
+  };
+
+  const copyMine = async (status) => {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = 'Copied.';
+    } catch {
+      status.textContent = 'Copy failed. Select your text and copy it.';
+    }
+  };
+  // The field gets the text. Undo gives back what was there, and offers the way back once more when that would drop typing.
+  const offer = (text) => {
+    held = text;
+    toast.replaceChildren(TAKEN, ' ', button('Undo', () => {
+      const now = field.value;
+      field.value = text;
+      paint();
+      held = null;
+      toast.textContent = '';
+      if (now !== original) offer(now);
+      field.focus({ preventScroll: true });
+    }, 'btn quiet'));
+  };
+  const take = () => {
+    const mine = field.value;
+    field.value = original = theirs;
+    paint();
+    theirs = null;
+    says.replaceChildren();
+    say('');
+    offer(mine);
+    set('editing');
+    seat();
+    field.focus({ preventScroll: true });
+  };
+  // Draws the notice anew, so that it is said again. theirs === null: there is no text to choose, only yours to keep.
+  const notice = (next, other) => {
+    theirs = other;
+    const box = node('section', '', 'notice clash'), words = node('div', '', 'clash-text'), ways = node('div', '', 'clash-ways');
+    box.dataset.mood = 'ask';
+    box.setAttribute('role', 'alert');
+    const status = node('span', '', 'meta');
+    status.setAttribute('role', 'status');
+    const copy = button('Copy mine', () => copyMine(status));
+    if (theirs === null) {
+      words.append(node('p', CHANGED));
+      ways.append(copy, status);
+    } else {
+      words.append(node('h2', 'The text changed meanwhile'), node('p', 'Saved on another device. It says:'), ...difference(original, theirs));
+      ways.append(button('Save mine', () => save(), 'primary'), button('Take the other one', take), copy, status);
+    }
+    const spot = node('span', '', 'clash-seat');
+    spot.setAttribute('data-perch', '');
+    box.append(spot, words, ways);
+    says.replaceChildren(box);
+    set(next);
+    seat();
+    box.scrollIntoView({ block: 'nearest' });
+    ways.firstElementChild.focus({ preventScroll: true });
+  };
+
+  // The version first: a change between the two requests then refuses the save.
+  const read = async () => {
+    const record = await ctx.fetch(ctx.url(), { cache: 'no-store' });
+    const text = record.ok ? await ctx.fetch(ctx.url() + '/artifacts/output.md', { cache: 'no-store' }) : null;
+    if (!text?.ok) throw new Error();
+    return { record: await record.json(), text: await text.text() };
   };
 
   const open = async () => {
     editButton.disabled = true;
     say('');
     try {
-      // The version first: a change between the two requests then refuses the save.
-      const record = await ctx.fetch(ctx.url(), { cache: 'no-store' });
-      const text = record.ok ? await ctx.fetch(ctx.url() + '/artifacts/output.md', { cache: 'no-store' }) : null;
-      if (!text?.ok) throw new Error();
-      version = (await record.json()).outputVersion;
-      field.value = await text.text();
+      const found = await read();
+      version = found.record.outputVersion;
+      field.value = found.text;
       original = field.value;
       paint();
       // The blocks of the formatted text and where they are now: the field has another height, so the place is kept by block.
@@ -217,16 +307,30 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     await ctx.poll().catch(() => {}); // a correction update that waited for the field can start now
   };
 
+  // The save was refused: the other text is read, and the owner chooses.
+  const meet = async () => {
+    const found = await read().catch(() => null);
+    if (phase !== 'saving') return; // closed meanwhile
+    if (found?.record.state !== 'Done') return notice('refused', null);
+    if (found.text === field.value) { // both sides hold the same words
+      await reload();
+      return close();
+    }
+    version = found.record.outputVersion;
+    notice('clash', found.text);
+  };
+
   const save = async () => {
-    if (field.value === original) return close(); // no change: the text stays the one of Tatl
+    const clash = theirs !== null; // Save mine sends the text also when it is the one that was opened
+    if (!clash && field.value === original) return close(); // no change: the text stays the one of Tatl
     say('');
     set('saving');
     const res = await ctx.fetch(ctx.url() + '/output', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: field.value, baseVersion: version }),
     }).catch(() => null);
-    if (res?.status === 409) return set('refused');
+    if (res?.status === 409) return meet();
     if (!res?.ok) {
-      set('editing');
+      set(clash ? 'clash' : 'editing');
       say(res?.status === 400 ? 'Not saved. The text is empty or too long.' : 'Not saved. Try again.');
       return;
     }
@@ -234,9 +338,9 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     await close();
   };
 
-  const back = async (button) => {
+  const back = async (pressed) => {
     if (!confirm(REPLACE)) return;
-    button.disabled = true;
+    pressed.disabled = true;
     say('');
     try {
       const res = await ctx.fetch(ctx.url() + '/output/edit', { method: 'DELETE' }).catch(() => null);
@@ -244,7 +348,7 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
       await reload();
       await ctx.poll().catch(() => {});
     } finally {
-      button.disabled = false;
+      pressed.disabled = false;
     }
   };
 
@@ -273,5 +377,12 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     if (confirm(LOSE_TEXT)) discard(); else e.preventDefault(); // discarded: the page does not ask a second time
   }, { signal });
 
-  return { el, acts, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard, back };
+  const update = (r) => {
+    last = r;
+    // A recording that runs again takes no text: Save mine goes.
+    if (phase === 'clash' && r.state !== 'Done') notice('refused', null);
+    else draw();
+  };
+
+  return { el, acts, update, open: () => phase !== 'closed', dirty, discard, back };
 };
