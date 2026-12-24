@@ -16,13 +16,16 @@ export function splitSpeaker(text) {
   return i < 0 ? { speaker: null, text } : { speaker: text.slice(0, i), text: text.slice(i + 2) };
 }
 
-const CHANGES = { decision: 'a decision', action: 'an action', owner: 'the owner', deadline: 'a deadline', dependency: 'a dependency', risk: 'a risk' };
+const CHANGES = {
+  decision: 'This changes a decision.', action: 'This changes a to-do.', owner: 'This changes who does it.', deadline: 'This changes a date.',
+  dependency: 'This changes a dependency.', risk: 'This changes a risk.',
+};
 
-/** Chip text for a question kind; material questions name what they change. */
-export function kindLabel(kind, changes) {
-  if (kind === 'term') return 'Name spelling';
-  if (kind === 'identity') return 'Who is who';
-  return 'Changes ' + (CHANGES[changes] ?? 'the outcome');
+/** The sentence after the reason: why the answer matters. */
+export function changesText(kind, changes) {
+  if (kind === 'term') return 'I want to spell it right.';
+  if (kind === 'identity') return 'I want to know who this is.';
+  return CHANGES[changes] ?? 'This changes the outcome.';
 }
 
 /** One snippet per cited line (radius lines each side), merged when they overlap, clamped to [1, total]. */

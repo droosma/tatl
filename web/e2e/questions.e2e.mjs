@@ -33,13 +33,14 @@ const open = async ({ viewport = { width: 1440, height: 900 }, colorScheme, ques
   const live = () => ws.send(JSON.stringify({ type: 'state', id: 'q1', state: 'AwaitingAnswers' }));
   return { context, page, posts, fetched, live };
 };
-const write = (page) => page.getByRole('button', { name: 'Write the final version' });
+const write = (page) => page.locator('#saveAnswers'); // its words change with the first answer
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('#questions button')].filter((b) => b.offsetParent && b.matches('.primary')).map((b) => b.textContent));
 
 test('a chip answers and opens the next question; typing and Enter answers; one stays open', async () => {
   const { context, page, posts } = await open();
   assert.equal(await page.textContent('#questionsTitle'), '3 questions for you');
   assert.equal(await page.locator('.q-item.open').count(), 1);
-  assert.equal(await page.locator('.q-kind-text').textContent(), 'Changes the owner');
+  assert.equal(await page.locator('.q-why-text').textContent(), 'Nobody said who. This changes who does it.');
   assert.equal(await page.locator('.q-item img').count(), 0);
   await page.getByRole('button', { name: 'Sanne', exact: true }).click();
   assert.equal(await page.textContent('#questionsTitle'), '2 questions for you');
@@ -127,7 +128,7 @@ test('an old draft without why and options still works; the kept line stays', as
 test('transcript lines, More around, play hidden on 409', async () => {
   const { context, page } = await open();
   assert.deepEqual(await page.locator('.q-item.open .ctx-line > span').allTextContents(), ['L0004', 'L0005', 'L0006']);
-  await page.getByRole('button', { name: 'More around L0005' }).click();
+  await page.getByRole('button', { name: 'Show more around it' }).click();
   assert.equal(await page.locator('.q-item.open .ctx-line').count(), 9);
   await page.getByRole('button', { name: 'Play line 5' }).click();
   await page.waitForFunction(() => !document.querySelector('.q-item.open .play') || getComputedStyle(document.querySelector('.q-item.open .play')).display === 'none');
@@ -180,7 +181,7 @@ test('the text typed last wins on Write, after a chip and after I don’t know; 
   assert.equal(await page.textContent('#questionsTitle'), 'One question left');
   await page.locator('.q-item:nth-child(2) .q-head').click();
   await page.getByLabel('Your answer to: When is it due').fill('Tuesday');
-  assert.equal(await page.textContent('#openText'), 'One question stays open.');
+  assert.equal(await page.textContent('#openText'), '1 question stays open.');
   await write(page).click();
   await sent(page);
   assert.deepEqual(posts, [{ answers: ['Mara', 'Tuesday', null] }]);
@@ -193,7 +194,8 @@ test('clearing the field of an answered question leaves it open', async () => {
   await page.locator('.q-item:nth-child(1) .q-head').click();
   await page.getByLabel('Your answer to: Who owns').fill('x');
   await page.getByLabel('Your answer to: Who owns').fill('');
-  assert.equal(await page.textContent('#openText'), '3 questions stay open.');
+  assert.equal(await page.textContent('#openText'), '', 'no answer: the bar says nothing');
+  assert.equal(await write(page).textContent(), 'Write it without answers');
   await write(page).click();
   await sent(page);
   assert.deepEqual(posts, [{ answers: [null, null, null] }]);
@@ -252,7 +254,7 @@ test('context: one snippet per cited line, kind and why as text, More around wid
   assert.equal(await page.locator('.q-item.open .ctx-line.ref').count(), 2);
   assert.equal(await page.locator('.q-item.open .snip').count(), 1);
   assert.equal(await page.locator('.q-item.open .speaker').first().textContent(), 'Sanne');
-  assert.equal(await page.locator('.q-item.open .q-why-text').textContent(), 'Two dates came up.');
+  assert.equal(await page.locator('.q-item.open .q-why-text').textContent(), 'Two dates came up. This changes a date.');
   assert.equal(await page.locator('.q-item.open .ctx-box').getAttribute('aria-label'), 'Transcript lines');
   await context.close();
   const two = await open({ questions: { questions: [{ text: 'Both?', lines: [2, 9] }] } });
@@ -273,7 +275,7 @@ test('context shows the named transcript when speakers are named, else the corre
 test('a failed transcript fetch still shows the context, without More around', async () => {
   const { context, page } = await open({ transcript: 500, questions: { questions: [{ text: 'Who?', lines: [1], context: [{ line: 1, text: 'fallback: from questions' }] }] } });
   await page.locator('.q-item.open .ctx-line').getByText('from questions').waitFor();
-  assert.equal(await page.getByRole('button', { name: /More around/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /more around/i }).count(), 0);
   await context.close();
 });
 
@@ -283,6 +285,9 @@ test('phone 390 px: the Write bar spans the card, and a focused control is not b
   assert.ok(geo.bar.left <= geo.card.left + 2 && geo.bar.right >= geo.card.right - 2, 'bar as wide as the card');
   assert.equal(await page.locator('#questions .keys').isVisible(), false, 'Ctrl+Enter hint hidden on a phone');
   assert.ok(geo.bar.height <= 64, 'bar is low: ' + geo.bar.height);
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  const said = await page.locator('#openText').boundingBox();
+  assert.ok(said.width > 150 && said.height < 30, `"stays open" reads on one line: ${said.width}x${said.height}`);
   await page.evaluate(() => window.scrollTo(0, 0));
   for (const sel of ['.q-item.open .q-own input', '.q-item.open .q-chip:last-of-type']) {
     await page.locator(sel).focus();
@@ -290,5 +295,72 @@ test('phone 390 px: the Write bar spans the card, and a focused control is not b
     assert.ok(box.bottom <= box.bar + 1, `${sel} bottom ${box.bottom} under the bar top ${box.bar}`);
   }
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q452-phone-bar.png` });
+  await context.close();
+});
+
+test('no filled button before the first answer; then Write the final version, and the one left open is said', async () => {
+  const { context, page } = await open();
+  assert.equal(await write(page).textContent(), 'Write it without answers');
+  assert.deepEqual(await filled(page), []);
+  assert.equal(await page.textContent('#openText'), '');
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  assert.equal(await write(page).textContent(), 'Write the final version');
+  assert.deepEqual(await filled(page), ['Write the final version']);
+  await page.getByRole('button', { name: 'Friday' }).click();
+  assert.equal(await page.textContent('#openText'), '1 question stays open.');
+  assert.equal(await page.locator('.q-item.open').count(), 1);
+  assert.equal(await page.locator('.q-item.given:not(.open) .q-mark').count(), 2, 'an answered one has a check');
+  await context.close();
+});
+
+test('she sits in front of the open question, goes to the next one, and after the last one to the button', async () => {
+  const { context, page } = await open();
+  const seat = () => page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.id || s.seat?.closest('.q-item')?.querySelector('.q-head').firstChild.textContent]; });
+  const at = async (where) => {
+    await page.waitForFunction(async (w) => { const s = (await import('/lib/light.js')).state(); return s.mood === 'ask' && (s.seat?.id || s.seat?.closest('.q-item')?.querySelector('.q-head').firstChild.textContent) === w; }, where, { timeout: 8000 }).catch(() => {});
+    assert.deepEqual(await seat(), ['ask', where]);
+  };
+  await at('Who owns the budget?');
+  await page.getByRole('button', { name: 'Sanne', exact: true }).click();
+  await at('When is it due?');
+  await page.getByRole('button', { name: 'Friday' }).click();
+  await page.getByRole('button', { name: 'I don’t know' }).click();
+  await at('writeSeat');
+  await context.close();
+});
+
+test('a question without options and without a quote shows the reason, I don’t know and the field', async () => {
+  const { context, page, posts } = await open({ questions: { questions: [{ text: 'Who was the guest?', kind: 'identity', lines: [], context: [] }] } });
+  assert.equal(await page.locator('.q-why-text').textContent(), 'I want to know who this is.');
+  assert.equal(await page.locator('.q-lines').count(), 0);
+  assert.equal(await page.locator('.q-chip').count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Answer', exact: true }).isVisible(), false);
+  await page.getByLabel('Your answer to: Who was the guest?').fill('Mara');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  assert.equal(await page.textContent('.q-given'), 'Mara');
+  await write(page).click();
+  await sent(page);
+  assert.deepEqual(posts, [{ answers: ['Mara'] }]);
+  await context.close();
+});
+
+test('a reload keeps the answers that were written', async () => {
+  const saved = { keptAnswers: 1, questions: THREE.questions.slice(1) };
+  const { context, page } = await open({ questions: saved });
+  await page.reload();
+  await page.getByText('I kept your 1 earlier answer.').waitFor();
+  assert.equal(await page.textContent('#questionsTitle'), '2 questions for you');
+  await context.close();
+});
+
+test('390 px with the keyboard open: the field and Answer stay above the bar', async () => {
+  const { context, page } = await open({ viewport: { width: 390, height: 420 } });
+  const input = page.locator('.q-item.open .q-own input');
+  await input.focus();
+  await input.fill('Mara');
+  await page.evaluate(() => document.activeElement.scrollIntoView({ block: 'nearest' }));
+  const geo = await page.evaluate(() => ({ field: document.querySelector('.q-item.open .q-own').getBoundingClientRect().bottom, bar: document.querySelector('.q-write').getBoundingClientRect().top }));
+  assert.ok(geo.field <= geo.bar + 1, `field ${geo.field} under the bar ${geo.bar}`);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal scroll');
   await context.close();
 });

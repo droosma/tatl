@@ -79,9 +79,11 @@ for (const scheme of ['light', 'dark']) {
 
       if (name === 'recording-questions') {
         await page.locator('.ctx-line.ref').first().waitFor();
-        const bar = await page.$eval('.ctx-line.ref', (e) => { const c = getComputedStyle(e); return { w: parseFloat(c.borderLeftWidth), color: c.borderLeftColor }; });
+        const bar = await page.$eval('.q-lines', (e) => { const c = getComputedStyle(e); return { w: parseFloat(c.borderLeftWidth), color: c.borderLeftColor }; });
         assert.ok(bar.w > 0, 'gold bar width');
-        assert.equal(bar.color, scheme === 'dark' ? 'rgb(255, 227, 160)' : 'rgb(107, 74, 0)');
+        assert.equal(bar.color, scheme === 'dark' ? 'rgb(255, 181, 46)' : 'rgb(245, 147, 0)');
+        const sizes = await page.evaluate(() => ['.ctx-line.ref', '.ctx-line:not(.ref)'].map((s) => parseFloat(getComputedStyle(document.querySelector(s) ?? document.body).fontSize)));
+        assert.ok(sizes[0] > 16, `the cited line is larger: ${sizes}`);
       }
       if (name === 'recording-awaiting-type') assert.equal(await page.textContent('#tattle'), 'Hey, listen!');
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
