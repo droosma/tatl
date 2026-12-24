@@ -210,18 +210,21 @@ const ACCESS = '/api/access-request';
 const MOOD = { none: 'ask', asked: 'sleep', blocked: 'rest' }; // silver while she waits
 const moodOf = (doc) => MOOD[doc.getElementById('noAccess').dataset.state] ?? 'ask';
 
+let putDown = () => {}; // ends the flight with the note
+
 /** She takes the note over the top edge of the page and comes back without it, to wait. */
 async function carry(doc) {
   const f = await her;
   if (!f) return;
   const seat = doc.querySelector('#noAccess .gate-seat');
-  if (still()) return f.sit(seat, 'sleep');
+  if (still()) return f.sit(seat, moodOf(doc));
   const gate = doc.getElementById('gate');
   const note = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" class="gate-note" viewBox="0 0 34 24" width="34" height="24" aria-hidden="true"><rect class="paper" x="1" y="1" width="32" height="22" rx="3.5"/><path class="fold" d="M2.5 3.5 17 14 31.5 3.5"/><circle class="seal" cx="17" cy="14.5" r="3.4"/></svg>', 'image/svg+xml').documentElement;
   gate.append(note);
   f.watch((state) => { note.style.transform = `translate(${state.x - 17}px, ${state.y + f.size * 0.22}px)`; });
   f.to({ x: gate.clientWidth * 0.68, y: -2 * f.size }, 'ask');
-  setTimeout(() => { note.remove(); f.watch(null); f.sit(seat, 'sleep'); }, 1500);
+  const timer = setTimeout(() => { putDown(); f.sit(seat, moodOf(doc)); }, 1500);
+  putDown = () => { clearTimeout(timer); note.remove(); f.watch(null); putDown = () => {}; };
 }
 
 // The no access view: asks for access for the person of the login. The button shows only after the first answer,
@@ -229,7 +232,16 @@ async function carry(doc) {
 export async function startAccessRequest(doc = document, fetchFn = fetch) {
   const $ = (id) => doc.getElementById(id);
   const button = $('askAccess'), retry = $('tryAgain');
-  const sit = (name) => her?.then((f) => f?.sit(doc.querySelector('#noAccess .gate-seat'), name)); // her: null outside a page
+  // her: null outside a page. A new seat ends the flight with the note.
+  const sit = (name) => her?.then((f) => { putDown(); f?.sit(doc.querySelector('#noAccess .gate-seat'), name); });
+  // The requests of a press. After a 401 the session has ended: the page loads again, its start shows the
+  // sign-in view, and no caller goes on.
+  const send = async (url, init) => {
+    const response = await fetchFn(url, init).catch(() => null);
+    if (response?.status !== 401) return response;
+    doc.defaultView?.location.reload();
+    return new Promise(() => {});
+  };
   // 'none', 'asked' or 'blocked'
   const show = (state) => {
     $('noAccess').dataset.state = state;
@@ -245,7 +257,7 @@ export async function startAccessRequest(doc = document, fetchFn = fetch) {
     if (busy) return;
     busy = true;
     $('askError').hidden = true;
-    const response = await fetchFn(ACCESS, { method: 'POST' }).catch(() => null);
+    const response = await send(ACCESS, { method: 'POST' });
     busy = false;
     // 409: added meanwhile, so Try again lets the person in. 403: blocked.
     if (response?.ok || response?.status === 409) { show('asked'); $('noAccessTitle').focus(); carry(doc); }
@@ -255,16 +267,14 @@ export async function startAccessRequest(doc = document, fetchFn = fetch) {
   const read = async (response) => (response?.ok ? (await response.json().catch(() => null))?.state : undefined);
   retry.addEventListener('click', async () => {
     $('notYet').textContent = '';
-    let response = await fetchFn('/api/recordings').catch(() => null);
+    let response = await send('/api/recordings');
     if (response?.ok) return doc.defaultView?.location.reload();
     let state;
     // A 403 does not say why: the request may be blocked meanwhile.
     if (response?.status === 403) {
-      response = await fetchFn(ACCESS).catch(() => null);
+      response = await send(ACCESS);
       state = await read(response);
     }
-    // The session ended: the start of the page shows the sign-in view.
-    if (response?.status === 401) return doc.defaultView?.location.reload();
     if (state && state !== 'asked') {
       show(state);
       sit(MOOD[state]);
@@ -277,6 +287,7 @@ export async function startAccessRequest(doc = document, fetchFn = fetch) {
     her?.then((f) => f?.act('nod'));
   });
   // Without an answer the button shows: a press then tells whether asking works.
+  // Not send(): a reload at the start of the page can repeat without end.
   const response = await fetchFn(ACCESS).catch(() => null);
   const state = (await read(response)) ?? 'none';
   show(state);

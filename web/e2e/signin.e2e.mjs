@@ -361,3 +361,16 @@ test('the button does not show before the answer about an earlier request', asyn
   await askButton(page).waitFor();
   await context.close();
 });
+
+test('Try again during the flight with the note removes the note, and the title keeps its size', async () => {
+  const { context, page } = await stranger('51', { viewport: { width: 900, height: 800 } });
+  await page.goto(`${base}/`);
+  await page.locator('canvas.gate-fairy').waitFor({ state: 'attached' });
+  await askButton(page).click();
+  await page.locator('.gate-note').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('#noAccessTitle').evaluate((e) => getComputedStyle(e).fontSize), '42px');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByText('Not yet. Nobody has answered.').waitFor();
+  assert.equal(await page.locator('.gate-note').count(), 0);
+  await context.close();
+});
