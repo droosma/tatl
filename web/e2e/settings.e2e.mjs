@@ -97,8 +97,8 @@ test('replace a key: the same PUT as today, and the field is empty after it', as
   await page.locator('#form').getByRole('button', { name: 'Save' }).click();
   await page.locator('#status').getByText('Saved.').waitFor();
   assert.deepEqual(calls[0], ['PUT', 'speech', { endpoint: SPEECH.endpoint, key: 'abcdefghijklmnop1234' }]);
+  await page.locator('#form').waitFor({ state: 'hidden' }); // "Saved." shows first, the form closes after the reload
   assert.equal(await page.inputValue('#key'), '');
-  assert.equal(await page.locator('#form').isHidden(), true);
   await context.close();
 });
 
