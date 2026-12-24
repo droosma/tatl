@@ -60,8 +60,11 @@ test('at 390 px the title comes into the header after a scroll and goes away at 
     assert.equal(await title.getAttribute('data-shown'), null, `${name}: at the top`);
     await page.evaluate(() => { document.body.style.minHeight = '2000px'; scrollTo(0, 600); }); // short pages scroll too
     await page.locator('.top .top-title[data-shown]').waitFor();
-    const heading = await page.locator('h1').textContent(); // by now the page wrote it
-    assert.equal(await title.textContent(), heading, name);
+    // One read of both, until they agree: the recording page writes its title late.
+    await page.waitForFunction((late) => {
+      const heading = document.querySelector('h1').textContent;
+      return heading !== '' && (!late || heading === late) && document.querySelector('.top .top-title').textContent === heading;
+    }, name === 'recording' ? DONE.title : null);
     assert.equal((await page.locator('header.top').boundingBox()).y, 0, `${name}: the header stays`);
     await page.evaluate(() => scrollTo(0, 0));
     await page.locator('.top .top-title:not([data-shown])').waitFor();
