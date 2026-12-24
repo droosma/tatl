@@ -7,14 +7,13 @@
 .bulk-link[hidden] { display: none; }
 .bulk-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .bulk-acts button { padding: 0 14px; border-radius: 22px; font-size: var(--fs-small); font-weight: 600; }
-.bulk-acts button[aria-expanded="true"] { background: var(--info-bg); border-color: var(--focus); }
+.bulk-acts button[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 -3px var(--pick-line); }
 .bulk-acts .bulk-icon { width: var(--touch); padding: 0; }
-.bulk-acts .bulk-del { margin-left: auto; color: var(--danger); border-color: var(--danger); }
+.bulk-acts .bulk-del { margin-left: auto; color: var(--danger); background: var(--danger-bg); }
 .bulk-acts .bulk-del[aria-expanded="true"] { background: var(--danger-bg); }
 .bulk-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
 .bulk-part .bulk-hint, .bulk-part .bulk-ask { margin: 0; color: var(--muted); font-size: var(--fs-small); }
 .bulk-part .chips { max-height: 12rem; overflow-y: auto; }
-.bulk-part .chip-btn[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
 .bulk-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .bulk-on[hidden] { display: none; }
 .bulk-new { display: flex; gap: var(--s2); align-self: stretch; }
@@ -23,7 +22,7 @@
 .bulk-apply { padding: 0 18px; border-radius: 22px; font-weight: 600; }
 .bulk-part:has(.bulk-yes) { align-self: stretch; padding: var(--s3); border: 0; border-radius: 12px; background: var(--danger-bg); color: var(--danger); }
 .bulk-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
-.bulk-yes { padding: 0 18px; border-radius: 22px; border: 0; background: var(--danger); color: var(--surface); font-weight: 600; }
+.bulk-yes { padding: 0 18px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--danger); color: var(--danger); font-weight: 600; }
 .bulk-keep { padding: 0 14px; border: 0; background: none; color: var(--text); font-weight: 600; }
 body.selecting .toast:not(:empty), body.selecting .update-bar { bottom: calc(var(--bulk-h, 0px) + 2 * var(--s3) + env(safe-area-inset-bottom)); } /* above the panel */
 .bulk-part:has(.bulk-yes) .bulk-hint { color: inherit; } /* on the danger background the muted grey is too pale */

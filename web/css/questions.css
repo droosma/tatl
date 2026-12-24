@@ -13,7 +13,6 @@
 .q-lines .ctx-box { flex: 1; min-width: 0; border: 0; background: none; }
 .q-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .q-chip { min-height: var(--touch); padding: 0 18px; border-radius: 22px; font-weight: 600; background: var(--surface); }
-.q-chip[aria-pressed="true"] { border-color: var(--bar); box-shadow: inset 0 0 0 1px var(--bar); }
 .q-own { display: flex; gap: var(--s2); }
 .q-own input { flex: 1; min-width: 0; min-height: var(--touch); box-sizing: border-box; padding: 0 var(--s4); border-radius: 22px; margin: 0; }
 .q-own button { min-height: var(--touch); padding: 0 18px; border-radius: 22px; font-weight: 600; }

@@ -1,0 +1,126 @@
+/* The shared controls ("One light": docs/design/one-light/css/kit.css and KIT.md). Each has one meaning.
+   Filled is the next step. Selected is a tint with a line or a check, never a fill. Tokens of app.css only.
+   The pages link this file before app.css, so that a rule of one place wins over the shared one.
+   :where() keeps a state rule as weak as its base rule, for the same reason. */
+
+/* --- button: tonal (default), primary, text, danger, mood --- */
+button, .btn {
+  padding: 0 var(--s4); border: 0; border-radius: var(--r-control); font: inherit; font-weight: 600; color: var(--text); background: var(--tone); cursor: pointer; text-decoration: none; user-select: none;
+  transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), transform var(--t-move) var(--spring);
+}
+button:where(:hover), .btn:where(:hover) { background-color: var(--tone-2); }
+button:active, .btn:active { transform: scale(.955); transition-duration: var(--t-press); }
+.tonal { background: var(--tone); }
+/* The one filled button: indigo on paper, moonlight at night. */
+.primary { color: var(--on-primary); background: linear-gradient(var(--primary-2), var(--primary) 62%) var(--primary); box-shadow: var(--sh-1), 0 8px 18px -8px rgb(34 26 90 / .5); }
+.primary:where(:hover) { background-color: var(--primary-2); background-image: none; }
+.quiet, .btn.text { color: var(--link); background: none; padding: 0 var(--s2); }
+.quiet { font-weight: 400; }
+.quiet:where(:hover), .btn.text:where(:hover) { background-color: var(--tone); }
+.danger { color: var(--danger); background: var(--danger-bg); }
+.danger:where(:hover) { background-color: var(--danger-bg); box-shadow: inset 0 0 0 1.5px var(--danger); }
+.btn.mood { color: var(--m-ink); background: var(--m-tint); }
+button:disabled, button[aria-disabled="true"] { color: var(--muted); background: none; box-shadow: inset 0 0 0 1.5px var(--hairline); cursor: default; transform: none; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.actions .primary { flex: 1 1 auto; }
+.actions:not(:has(> :not([hidden]))) { display: none; }  /* no visible button: no gap */
+
+/* --- icon button --- */
+.icon-btn { flex: none; width: var(--touch); height: var(--touch); padding: 0; border-radius: var(--r-control); color: var(--muted); background: none; }
+.icon-btn:where(:hover) { color: var(--text); background-color: var(--tone); }
+
+/* --- chip: a label (.chip), a toggle (.chip-btn or a pressed button), suggested (not chosen yet) --- */
+.chip { flex: none; padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--state); background: var(--state-bg); white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chips:empty { display: none; }
+.chip-btn { padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600; color: var(--text); background: var(--tone); }
+.chip-btn.suggested { background: none; outline: 1.5px dashed var(--edge); outline-offset: -1.5px; }
+:is(.chip-btn, .set-chip, .q-chip, .type-chip)[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); color: var(--text); }
+:is(.chip-btn, .set-chip, .q-chip, .type-chip)[aria-pressed="true"]::before { content: ''; flex: none; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+
+/* --- tabs: a line, or a segment. Selected has a 3 px line. --- */
+.tabs { display: flex; gap: var(--s5); box-shadow: inset 0 -1px var(--hairline); }
+.tab { flex: none; padding: 0 2px; border-radius: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); white-space: nowrap; }
+.tab:where(:hover) { color: var(--text); background: none; }
+.tab[aria-selected="true"] { border-bottom-color: var(--pick-line); color: var(--text); }
+.tabs.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-block); background: var(--tone); box-shadow: none; }
+.tabs.segment .tab { padding: 0 var(--s3); border: 0; border-radius: var(--r-control); }
+.tabs.segment .tab[aria-selected="true"] { background: var(--pick); box-shadow: inset 0 -3px var(--pick-line); }
+
+/* --- field and select --- */
+label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--fs-small); font-weight: 600; }
+input, textarea, select {
+  display: block; width: 100%; min-width: 0; min-height: 48px; padding: var(--s2) 14px;
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+:where(input, textarea, select):where(:hover) { border-color: var(--text); }
+:where(input, textarea, select):where(:focus) { border-color: var(--focus); }
+select {
+  appearance: none; -webkit-appearance: none; padding-right: calc(var(--s3) * 2 + 16px); cursor: pointer;
+  background-image: url('/icons/glyph-chevron.svg'); background-repeat: no-repeat; background-position: right var(--s3) center; background-size: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  select { background-image: url('/icons/glyph-chevron-dark.svg'); }
+  select option { color: var(--text); background: var(--float); }
+}
+textarea { min-height: 88px; resize: vertical; }
+::placeholder { color: var(--muted); opacity: 1; }
+[role=alert]:not(:empty) { color: var(--danger); font-size: var(--fs-small); }
+[role=status]:not(:empty) { color: var(--muted); font-size: var(--fs-small); }
+progress { width: 100%; height: 8px; accent-color: var(--primary); }
+
+/* --- switch and checkbox. The label around them is the 44 px target. --- */
+input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-items: center; width: 24px; min-width: 24px; height: 24px; min-height: 24px; margin: 0; padding: 0; border: 1.75px solid var(--edge); border-radius: var(--r-s); background: none; cursor: pointer; }
+input[type=checkbox]:checked { border-color: var(--pick-line); background: var(--pick-line); }
+input[type=checkbox]:checked::after { content: ''; width: 16px; height: 16px; background: var(--surface); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+.switch { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); cursor: pointer; }
+.switch input[type=checkbox] { position: relative; width: 46px; min-width: 46px; height: 28px; min-height: 28px; border: 0; border-radius: var(--r-pill); background: var(--edge); }
+.switch input[type=checkbox]:checked { background: var(--pick-line); }
+.switch input[type=checkbox]::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); mask: none; box-shadow: var(--sh-1); transition: transform var(--t-move) var(--spring); }
+.switch input[type=checkbox]:checked::after { transform: translateX(18px); }
+
+/* --- card: tone and shadow. The clear border takes the color of a state. --- */
+.card { margin: var(--s4) 0; padding: var(--s4); background: var(--surface); border: 1px solid transparent; border-radius: var(--r-card); box-shadow: var(--shadow); }
+.card > :last-child { margin-bottom: 0; }
+
+/* --- notice: one mood, one line --- */
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s3); padding: var(--s1) var(--s4); border-radius: var(--r-control); background: var(--m-tint, var(--attn-bg)); color: var(--m-ink, var(--attn)); font-size: var(--fs-small); }
+
+/* --- action bar: what you can do here, the next step last --- */
+.action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); background: var(--float); box-shadow: 0 -1px 0 var(--hairline); }
+
+/* --- list row: a hairline only between rows --- */
+.list-row { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) 0; }
+.list-row + .list-row { border-top: 1px solid var(--hairline); }
+
+/* --- menu --- */
+.menu { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 10; width: max-content; min-width: 15rem; max-width: min(22rem, calc(100vw - 2 * var(--s4))); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s2); background: var(--float); border-radius: var(--r-card); box-shadow: var(--sh-float); }
+.menu > a, .menu > form button { justify-content: flex-start; width: 100%; padding: 0 var(--s3); border-radius: var(--r-control); color: var(--text); background: none; font-weight: 400; text-decoration: none; }
+.menu > a:hover, .menu > form button:hover { background: var(--tone); }
+
+/* --- dialog --- */
+.dialog, .confirm-remove { box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); padding: var(--s4); border: 0; border-radius: var(--r-pane); background: var(--float); color: var(--text); box-shadow: var(--sh-float); }
+.dialog::backdrop, .confirm-remove::backdrop { background: var(--scrim); }
+.dialog h2, .confirm-remove h2 { margin-top: 0; }
+.confirm-remove .name { font-weight: 600; overflow-wrap: anywhere; }
+.confirm-remove .yes { color: var(--danger); background: var(--danger-bg); }
+
+/* --- toast and the update bar --- */
+.update-bar { position: fixed; inset: auto var(--s3) var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--sh-float); }
+.toast:empty { display: none; }
+.toast:not(:empty) { position: fixed; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 10; max-width: 420px; margin: 0 auto; padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-body, inherit); box-shadow: var(--sh-float); text-align: center; animation: toast-in var(--t-move) var(--ease); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(var(--s2)); } }
+
+/* --- skeleton: it keeps the space. It shows 150 ms after the page, so a fast answer gives no flash. It does not loop. --- */
+.skeleton { display: none; }
+body.booting .skeleton { display: block; min-height: 24rem; }
+body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: skel-in 0s linear 150ms forwards; }
+.skeleton .bar { display: block; height: 1rem; margin: var(--s3) 0; border-radius: var(--r-control); background: var(--hairline); }
+.skeleton .bar.short { width: 60%; }
+@keyframes skel-in { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  button:active, .btn:active { transform: none; }
+  .toast:not(:empty) { animation: none; }
+}
