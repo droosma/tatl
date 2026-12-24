@@ -161,7 +161,7 @@ test('one file keeps the single sheet with no part for all', async () => {
   await page.setInputFiles('#pick', three[0]);
   await page.waitForURL(/\/add\.html\?local=[^,]+$/);
   await page.locator('.row-title').waitFor();
-  assert.equal(await page.locator('.for-all').isVisible(), false);
+  assert.equal(await page.locator('.for-all h2').isVisible(), false);
   assert.equal(await page.locator('#join').isVisible(), false);
   assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isVisible(), true);
   await context.close();
@@ -179,15 +179,14 @@ for (const scheme of ['light', 'dark']) {
     await page.waitForURL(/\/add\.html\?local=/);
     await page.waitForSelector('.row-title');
     for (const name of ['Ann', 'Bob']) {
-      await page.fill('.solo-people input', name);
-      await page.press('.solo-people input', 'Enter');
+      await page.fill('.for-all .people-block input', name);
+      await page.press('.for-all .people-block input', 'Enter');
     }
-    await page.getByRole('button', { name: 'More for Weekly sync 2026-12-01.m4a' }).click();
-    await page.fill('.more-fields [id$="-tags"]', 'Weekly');
-    await page.press('.more-fields [id$="-tags"]', 'Enter');
+    await page.fill('.for-all [id^="sheet-tags"]', 'Weekly');
+    await page.press('.for-all [id^="sheet-tags"]', 'Enter');
     await page.getByRole('button', { name: 'Remove weekly', exact: true }).waitFor();
     assert.equal(page.url().includes('/add.html'), true, 'Enter does not leave the page');
-    await page.selectOption('.more-fields select[id$="-lang"]', 'nl-NL');
+    await page.selectOption('.sheet-extra select[id$="-lang"]', 'nl-NL');
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/add-${scheme}.png`, fullPage: true });
     await context.close();
   });

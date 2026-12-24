@@ -7,12 +7,14 @@ import { discardUpload, confirmRemove, tellUploaded } from './discard.js';
 import { createChipEditor } from './chip-editor.js';
 import { loadSuggestions, normalizeAttendee, normalizeTag } from './chips.js';
 import { localeChoices } from './recording-form.js';
-import { savePayload, saveJoin, defaultTitle, joinOrder, move, joinBlock, cardModel, fileLine, countWord, acceptFiles } from './add-page.js';
+import { savePayload, saveJoin, defaultTitle, joinOrder, move, joinBlock, cardModel, fileLine, sizeText, countWord, acceptFiles } from './add-page.js';
 import { resolve, peopleOf, togglePerson } from './add-resolve.js';
-import { mountFairy, celebrate } from './fairy.js';
+import { celebrate } from './fairy.js';
 
 const ACCEPT = '.m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm';
 const STATE_TEXT = { waiting: 'Waiting', uploaded: 'Uploaded', failed: 'Upload failed' };
+const MOOD = { uploaded: ['done', 'g-check'], failed: ['trouble', 'g-failed'] }; // else listen, with sound bars
+const light = () => import('./light.js'); // on demand: the fairy is no part of the first paint
 const json = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
   .then((r) => { if (!r.ok) throw new Error(String(r.status)); });
 
@@ -22,6 +24,8 @@ const h = (tag, props = {}, ...kids) => {
   return node;
 };
 const button = (text, onClick, props = {}) => h('button', { type: 'button', textContent: text, onclick: onClick, ...props });
+const glyph = (name) => h('span', { className: `glyph ${name}`, ariaHidden: 'true' });
+const iconButton = (name, label, onClick, className) => h('button', { type: 'button', onclick: onClick, className: `icon-btn ${className}`, ariaLabel: label, title: label }, glyph(name));
 
 /** Calls onFiles(files, refusedNames) for files dropped anywhere on the page. */
 export function listenForDrops(onFiles) {
@@ -36,7 +40,7 @@ export function listenForDrops(onFiles) {
 }
 
 /** The line that names the refused files. */
-export const refusedText = (names) => (names.length ? `Not added: ${names.join(', ')}. Only audio files (m4a, mp3, wav, aac) work.` : '');
+export const refusedText = (names) => (names.length ? `Not added: ${names.join(', ')}. Only m4a, mp3, wav and aac.` : '');
 
 let uid = 0;
 
@@ -69,85 +73,80 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   };
   const persistAll = () => ids().forEach(persist);
 
-  // --- layout
+  // --- layout: the files first, then what is true for all of them, then the bar that stays in sight
   const root = h('div', { className: 'sheet' });
-  const fairyHost = h('span', { className: 'fairy-host' });
   const heading = h('h1', { tabIndex: -1 }); // takes the focus when the owner removed the last row
-  const subline = h('p', { className: 'meta' });
-  const pickInput = h('input', { type: 'file', multiple: true, accept: ACCEPT, className: 'vh', id: `sheet-pick-${n}` });
-  const pickLabel = h('label', { className: 'btn dashed', htmlFor: pickInput.id, textContent: 'Drop more here, or choose files' });
-  const head = h('div', { className: 'sheet-head' }, fairyHost, h('div', {}, heading, subline), pickInput, pickLabel);
-  const refused = h('p', { className: 'meta', role: 'status' });
+  const pickInput = h('input', { type: 'file', multiple: true, accept: ACCEPT, className: 'vh', id: `sheet-pick-${n}`, tabIndex: -1, ariaHidden: 'true' });
+  const pickText = h('span');
+  const pickButton = h('button', { type: 'button', className: 'btn text add-more', onclick: () => pickInput.click() }, glyph('g-plus'), pickText);
+  const head = h('div', { className: 'sheet-head' }, heading, pickInput, pickButton);
+  const refused = h('p', { className: 'meta refused', role: 'status' });
 
-  const allPeople = h('div', { className: 'sheet-people' });
-  const allTitle = h('h2');
-  let tagsEditor;
-  const typeSelect = h('select', { id: `sheet-type-${n}` });
-  typeSelect.addEventListener('change', () => { state.shared.typeId = typeSelect.value; persistAll(); });
-  const forAll = h('fieldset', { className: 'for-all', hidden: true },
-    h('div', { className: 'for-all-head' }, allTitle, h('span', { className: 'meta', textContent: 'Who was there? One choice fills every recording below.' })),
-    allPeople,
-    h('div', { className: 'tags-slot' }),
-    h('p', {}, h('label', { htmlFor: typeSelect.id, textContent: 'Output type' }), typeSelect));
-
-  function mountTags() { // again after a draft is read
-    tagsEditor = createChipEditor({ id: `sheet-tags-${n}`, label: 'Tags', normalize: normalizeTag, max: 20, maxLength: 50, values: state.shared.tags, onChange: () => { state.shared.tags = tagsEditor.peek(); persistAll(); } });
-    forAll.querySelector('.tags-slot').replaceChildren(tagsEditor.element);
-  }
   const list = h('div', { className: 'sheet-list' });
   const joined = h('div', { className: 'joined', hidden: true });
   const joinBox = h('input', { type: 'checkbox', role: 'switch', id: 'join' });
   const joinWhy = h('span', { className: 'meta' });
   const joinRow = h('p', { className: 'join-row', hidden: true }, h('label', { className: 'switch', htmlFor: joinBox.id }, joinBox, ' Join into one recording'), ' ', joinWhy);
-  const startButton = button('Start', () => startAll(), { className: 'primary start' });
-  const doneLink = h('a', { className: 'btn', href: '/', textContent: 'Done', hidden: true });
-  const startNote = h('span', { className: 'meta' });
-  const status = h('p', { role: 'status', className: 'sheet-status' });
-  const actions = h('div', { className: 'actions sheet-actions' }, startButton, doneLink, startNote);
-  const openHint = h('p', { className: 'meta', hidden: 'SyncManager' in window, textContent: 'Keep Tatl open until the upload is done.' });
-  const body = h('div', { className: 'sheet-body' }, forAll, list, joined);
-  const foot = h('div', { className: 'sheet-foot' }, joinRow, actions, status); // stays in view in the work area
-  mountTags();
-  root.append(head, refused, body, foot, openHint);
-  host.replaceChildren(root);
-  mountFairy(fairyHost, { size: 48 });
+  const oneTitle = h('p', { className: 'sheet-one', hidden: true }); // one file: its title, above the people
+  const oneExtra = h('div', { className: 'sheet-extra', hidden: true }); // one file: when and in which language
 
-  // --- people chips: one block for the choice for all
-  function peopleBlock(label) {
-    const input = h('input', { type: 'text', autocomplete: 'off', enterKeyHint: 'done', maxLength: 50, placeholder: 'Another name' });
-    input.setAttribute('aria-label', `${label}: another name`);
-    const add = () => {
-      const name = normalizeAttendee(input.value);
-      if (!name) return;
-      input.value = '';
-      if (!state.shared.attendees.some((a) => a.toLowerCase() === name.toLowerCase())) state.shared.attendees = [...state.shared.attendees, name];
-      sharedChanged();
-    };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    input.addEventListener('blur', add);
-    const chips = h('div', { className: 'chips' });
-    const node = h('div', { className: 'people-block' }, chips, input);
-    node.paint = () => {
-      const have = state.shared.attendees;
-      const names = [...have, ...top.filter((t) => !have.some((a) => a.toLowerCase() === t.toLowerCase()))];
-      chips.replaceChildren(...names.map((name) => {
-        const on = have.some((a) => a.toLowerCase() === name.toLowerCase());
-        return button(name, () => {
-          state.shared.attendees = on ? have.filter((a) => a.toLowerCase() !== name.toLowerCase()) : [...have, name];
-          sharedChanged();
-          node.querySelector(`[data-name="${CSS.escape(name)}"]`)?.focus();
-        }, { className: 'chip-btn person', ariaPressed: String(on) });
-      }));
-      chips.querySelectorAll('button').forEach((b) => { b.dataset.name = b.textContent; });
-    };
-    return node;
+  // --- people: one block, its choice fills every file
+  const peopleInput = h('input', { type: 'text', autocomplete: 'off', enterKeyHint: 'done', maxLength: 50, placeholder: 'Add a name' });
+  peopleInput.setAttribute('aria-label', 'Add a name');
+  const peopleChips = h('div', { className: 'chips' });
+  function addName() {
+    const name = normalizeAttendee(peopleInput.value);
+    if (!name) return;
+    peopleInput.value = '';
+    if (!state.shared.attendees.some((a) => a.toLowerCase() === name.toLowerCase())) state.shared.attendees = [...state.shared.attendees, name];
+    sharedChanged();
   }
-  const allBlock = peopleBlock('For all');
-  allPeople.append(allBlock);
-  const blocks = [allBlock];
+  peopleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addName(); } });
+  peopleInput.addEventListener('blur', addName);
+  function paintPeople() {
+    const have = state.shared.attendees;
+    const names = [...have, ...top.filter((t) => !have.some((a) => a.toLowerCase() === t.toLowerCase()))];
+    peopleChips.replaceChildren(...names.map((name) => {
+      const on = have.some((a) => a.toLowerCase() === name.toLowerCase());
+      return button(name, () => {
+        state.shared.attendees = on ? have.filter((a) => a.toLowerCase() !== name.toLowerCase()) : [...have, name];
+        sharedChanged();
+        peopleChips.querySelector(`[data-name="${CSS.escape(name)}"]`)?.focus();
+      }, { className: 'chip-btn person', ariaPressed: String(on) });
+    }));
+    peopleChips.querySelectorAll('button').forEach((b) => { b.dataset.name = b.textContent; });
+  }
+
+  let tagsEditor;
+  const typeSelect = h('select', { id: `sheet-type-${n}` });
+  typeSelect.addEventListener('change', () => { state.shared.typeId = typeSelect.value; persistAll(); });
+  const allTitle = h('h2');
+  const later = h('p', { className: 'meta', textContent: 'You can also do this later.' });
+  const forAll = h('section', { className: 'for-all' }, allTitle,
+    h('div', { className: 'people-block', role: 'group', ariaLabel: 'Who was there?' }, h('h3', { textContent: 'Who was there?' }), peopleChips, peopleInput),
+    h('div', { className: 'tags-slot' }),
+    h('p', {}, h('label', { htmlFor: typeSelect.id, textContent: 'Type' }), typeSelect),
+    later);
+
+  function mountTags() { // again after a draft is read
+    tagsEditor = createChipEditor({ id: `sheet-tags-${n}`, label: 'Tags', normalize: normalizeTag, max: 20, maxLength: 50, values: state.shared.tags, onChange: () => { state.shared.tags = tagsEditor.peek(); persistAll(); } });
+    forAll.querySelector('.tags-slot').replaceChildren(tagsEditor.element);
+  }
+
+  const startButton = button('Start', () => startAll(), { className: 'primary start' });
+  const perch = h('span', { className: 'sheet-perch', ariaHidden: 'true' }); // the fairy waits here, at Start
+  perch.dataset.perch = '';
+  const doneLink = h('a', { className: 'btn', href: '/', textContent: 'Done', hidden: true });
+  const startNote = h('span', { className: 'meta sheet-note' });
+  const status = h('p', { role: 'status', className: 'sheet-status' });
+  const body = h('div', { className: 'sheet-body' }, list, joined, joinRow, oneTitle, forAll, oneExtra);
+  const foot = h('div', { className: 'sheet-foot' }, h('div', { className: 'sheet-actions' }, startNote, perch, startButton, doneLink), status); // stays in view
+  mountTags();
+  root.append(head, refused, body, foot);
+  host.replaceChildren(root);
 
   function sharedChanged() {
-    for (const b of blocks) b.paint();
+    paintPeople();
     for (const id of ids()) paintChips(id);
     persistAll();
   }
@@ -170,7 +169,8 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     [...row.chips.children].forEach((b, i) => { b.dataset.name = all[i]; });
   }
 
-  function moreFields(id) {
+  // What one file can have of its own: when and in which language, and with more files also people, tags and type.
+  function whenFields(id) {
     const row = rows.get(id);
     const p = `sheet-${n}-${id.slice(0, 8)}`;
     const date = h('input', { type: 'datetime-local', id: `${p}-date`, value: row.own.recordedAt ?? '' });
@@ -179,17 +179,30 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     const lang = h('select', { id: `${p}-lang` }, ...options.map((o) => new Option(o.text, o.value)));
     lang.value = row.own.locales ?? value;
     lang.addEventListener('change', () => { row.own.locales = lang.value; persist(id); });
+    return [h('p', {}, h('label', { htmlFor: date.id, textContent: 'Recorded' }), date), h('p', {}, h('label', { htmlFor: lang.id, textContent: 'Language' }), lang)];
+  }
+
+  function moreFields(id) {
+    const row = rows.get(id);
+    const p = `sheet-${n}-${id.slice(0, 8)}`;
     const type = h('select', { id: `${p}-type` }, new Option('Choose later', ''), ...types.map((t) => new Option(t.name, t.id)));
     type.value = row.own.typeId ?? state.shared.typeId ?? '';
     type.addEventListener('change', () => { row.own.typeId = type.value; persist(id); });
-    const tags = createChipEditor({ id: `${p}-tags`, label: 'Tags', normalize: normalizeTag, max: 20, maxLength: 50, values: row.own.tags ?? state.shared.tags, onChange: () => { row.own.tags = tags.peek(); persist(id); } });
+    const tags = createChipEditor({ id: `${p}-tags`, label: 'Tags of this one', noun: 'tags', normalize: normalizeTag, max: 20, maxLength: 50, values: row.own.tags ?? state.shared.tags, onChange: () => { row.own.tags = tags.peek(); persist(id); } });
     const others = createChipEditor({ id: `${p}-people`, label: 'Other people for this file', noun: 'people', normalize: normalizeAttendee, max: 30, maxLength: 50, values: row.own.attendees?.on ?? [], onChange: () => { row.own.attendees = { off: row.own.attendees?.off ?? [], on: others.peek() }; paintChips(id); persist(id); } });
     row.editors = [tags, others];
     return h('div', { className: 'more-fields' },
-      h('p', {}, h('label', { htmlFor: date.id, textContent: 'Recorded' }), date),
-      h('p', {}, h('label', { htmlFor: lang.id, textContent: 'Language' }), lang),
-      h('p', {}, h('label', { htmlFor: type.id, textContent: 'Output type' }), type),
-      tags.element, others.element);
+      h('div', { className: 'row-people' }, h('p', { className: 'field-label', textContent: 'Who was there in this one' }), row.chips),
+      others.element, tags.element,
+      h('p', {}, h('label', { htmlFor: type.id, textContent: 'Type' }), type),
+      ...whenFields(id));
+  }
+
+  function closeMore(row) {
+    row.more.hidden = true;
+    row.more.replaceChildren();
+    row.editors = [];
+    row.moreButton.setAttribute('aria-expanded', 'false');
   }
 
   async function addRow(id) {
@@ -202,34 +215,32 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     if (draft?.started) state.started = true;
     if (draft?.shared && rows.size === 0) state.shared = { attendees: [], tags: [], typeId: '', ...draft.shared };
     rows.set(id, row);
-    const title = h('input', { className: 'row-title', value: row.own.title ?? defaultTitle(name) });
-    title.setAttribute('aria-label', `Title of ${name}`);
-    title.addEventListener('input', () => { row.own.title = title.value.trim() === defaultTitle(name) ? undefined : title.value; persist(id); });
+    row.title = h('input', { className: 'row-title', id: `sheet-title-${n}-${id.slice(0, 8)}`, value: row.own.title ?? defaultTitle(name) });
+    row.title.addEventListener('input', () => { row.own.title = row.title.value.trim() === defaultTitle(name) ? undefined : row.title.value; persist(id); });
     row.chips = h('div', { className: 'chips' });
-    const solo = peopleBlock('Who was there?');
-    blocks.push(solo);
-    row.block = solo;
-    row.solo = h('div', { className: 'solo-people' }, h('p', { className: 'solo-label', textContent: 'Who was there?' }), solo);
-    row.progress = h('progress', { max: 100, value: 0 });
+    row.progress = h('progress', { max: 100, value: 0, className: 'vh' });
     row.progress.setAttribute('aria-label', `Upload progress of ${name}`);
+    row.icon = glyph('g-listening');
+    row.ring = h('span', { className: 'ring' }, row.icon, row.progress);
     row.state = h('span', { className: 'state', textContent: 'Waiting' });
-    row.retry = button('Retry', () => { live[id] = {}; paint(id); upload(); }, { hidden: true, className: 'retry-btn', ariaLabel: `Retry ${name}` });
-    row.remove = button('Remove', () => askRemove(id), { className: 'remove-btn', ariaLabel: `Remove ${name}` });
-    row.voice = h('p', { className: 'tattle', hidden: true });
-    const more = h('div', { hidden: true });
-    const moreButton = button('More', () => {
-      if (more.hidden) { more.replaceChildren(moreFields(id)); more.hidden = false; } else { more.hidden = true; row.editors = []; }
-      moreButton.setAttribute('aria-expanded', String(!more.hidden));
-    }, { className: 'more', ariaExpanded: 'false', ariaLabel: `More for ${name}` });
+    row.retry = button('Try again', () => { live[id] = {}; paint(id); upload(); }, { hidden: true, className: 'btn text retry-btn', ariaLabel: `Try again: ${name}` });
+    row.remove = iconButton('g-delete', `Remove ${name}`, () => askRemove(id), 'remove-btn');
+    row.voice = h('span', { className: 'file-name', textContent: name }); // instead of the title input, when that stands on its own
+    row.line = h('span', { className: 'meta file-line' });
+    row.main = h('div', { className: 'row-name' });
+    row.more = h('div', { className: 'row-more', hidden: true });
+    row.moreButton = iconButton('g-chevron-right', `More for ${name}`, () => {
+      if (!row.more.hidden) return closeMore(row);
+      row.more.replaceChildren(moreFields(id));
+      row.more.hidden = false;
+      row.moreButton.setAttribute('aria-expanded', 'true');
+    }, 'more');
+    row.moreButton.setAttribute('aria-expanded', 'false');
     row.el = h('section', { className: 'sheet-row', ariaLabel: name },
-      h('div', { className: 'row-main' }, h('div', { className: 'row-name' }, title, h('span', { className: 'meta file-line', textContent: fileLine(name, size) })),
-        h('div', { className: 'row-people' }, row.chips), h('div', { className: 'row-state' }, row.state, row.progress, row.retry, row.remove), moreButton),
-      row.solo, row.voice, more);
+      row.ring, row.main, h('div', { className: 'row-state' }, row.state, row.retry), h('div', { className: 'row-ends' }, row.moreButton, row.remove), row.more);
     row.el.dataset.file = name;
     list.append(row.el);
     paintChips(id);
-    solo.paint();
-    row.more = more;
     await paint(id);
   }
 
@@ -241,13 +252,12 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     const m = cardModel(record, 0, 1, live[id]);
     row.remove.hidden = !record.file;
     row.progress.value = m.percent;
-    row.progress.hidden = m.state === 'failed';
+    const [mood, icon] = MOOD[m.state] ?? ['listen', 'g-listening'];
+    row.el.dataset.mood = mood;
+    row.icon.className = `glyph ${icon}`;
+    row.ring.style.setProperty('--p', m.state === 'failed' ? 0 : m.percent);
     row.retry.hidden = m.state !== 'failed';
     row.state.textContent = { ...STATE_TEXT, uploading: `Uploading ${m.percent}%` }[m.state];
-    if (live[id]?.percent >= 100 && row.voice.hidden) {
-      row.voice.textContent = 'Psst. Got it. I will listen now.';
-      row.voice.hidden = false;
-    }
     const li = joined.querySelector(`li[data-id="${id}"] .state`);
     if (li) li.textContent = row.state.textContent;
     const partRemove = joined.querySelector(`li[data-id="${id}"] .remove-btn`);
@@ -281,7 +291,6 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     rows.delete(id);
     delete live[id];
     row.el.remove();
-    blocks.splice(blocks.indexOf(row.block), 1);
     state.order = state.order.filter((x) => x !== id);
     if (state.join) {
       state.join = (await records()).some((r) => r?.join);
@@ -306,35 +315,57 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   }
 
   // --- layout that depends on the number of files
+  // With one file left, the shared fields are its fields: what it had for itself moves there, so the page shows what is sent.
+  function foldOwn({ own }) {
+    if (own.attendees) state.shared.attendees = peopleOf(state.shared, own);
+    if (own.tags) { state.shared.tags = own.tags; mountTags(); }
+    if (own.typeId !== undefined) { state.shared.typeId = own.typeId; typeSelect.value = own.typeId; }
+    delete own.attendees;
+    delete own.tags;
+    delete own.typeId;
+  }
+
   async function relayout() {
     const count = rows.size;
-    const caught = count === 1 && await sourceIsShare();
-    forAll.hidden = count < 2;
-    allTitle.textContent = `For all ${countWord(count)}`;
-    for (const row of rows.values()) { row.chips.parentElement.hidden = count < 2; row.solo.hidden = count > 1; }
-    heading.textContent = caught ? 'Caught it' : count > 1 ? `${count} recordings coming in` : count === 1 ? 'Add a recording' : 'No recordings here';
-    subline.textContent = count === 1 ? fileLine(rows.get(ids()[0]).name, rows.get(ids()[0]).size) : count === 0 ? 'Choose audio files to start.' : '';
-    subline.hidden = !subline.textContent;
-    root.classList.toggle('caught', caught);
+    const one = count === 1;
+    const caught = one && await sourceIsShare();
+    const [onlyId] = ids();
+    const only = rows.get(onlyId);
+    if (one) foldOwn(only);
+    paintPeople();
+    heading.textContent = caught ? 'Caught it' : count > 1 ? (state.join ? `One recording, ${count} parts` : `${count} recordings`) : one ? 'Add a recording' : 'No recordings here';
+    pickText.textContent = count ? 'Add more' : 'Choose files';
+    forAll.hidden = count === 0;
+    allTitle.hidden = later.hidden = count < 2;
+    allTitle.textContent = state.join ? 'About the whole' : count === 2 ? 'For both' : `For all ${countWord(count)}`;
     for (const row of rows.values()) {
-      row.el.querySelector('.row-name .meta').hidden = count === 1;
-      row.el.querySelector('input.row-title').setAttribute('aria-label', caught ? 'What was it?' : `Title of ${row.name}`);
+      if (one) closeMore(row);
+      row.moreButton.hidden = one;
+      row.line.textContent = one ? sizeText(row.size) : fileLine(row.name, row.size);
+      row.main.replaceChildren(one ? row.voice : row.title, row.line);
+      if (!one) row.title.setAttribute('aria-label', `Title of ${row.name}`);
     }
-    list.classList.toggle('solo', count === 1);
-    if (count === 1) { // the label of the title in the single sheet
-      let label = list.querySelector('.title-label');
-      label ??= h('p', { className: 'title-label' });
-      label.textContent = caught ? 'What was it?' : 'Title';
-      list.prepend(label);
-    } else list.querySelector('.title-label')?.remove();
-    startButton.textContent = count > 1 ? `Start all ${countWord(count)}` : 'Start';
+    oneTitle.hidden = oneExtra.hidden = !one;
+    if (one) {
+      only.title.removeAttribute('aria-label'); // the label names it
+      if (only.title.parentElement !== oneTitle) {
+        oneTitle.replaceChildren(h('label', { htmlFor: only.title.id }), only.title);
+        oneExtra.replaceChildren(...whenFields(onlyId));
+      }
+      oneTitle.firstChild.textContent = caught ? 'What was it?' : 'Title';
+    } else { oneTitle.replaceChildren(); oneExtra.replaceChildren(); }
+    startButton.textContent = count === 2 ? 'Start both' : count > 2 ? `Start all ${count}` : 'Start';
     startButton.disabled = count === 0 || state.started;
-    startNote.textContent = state.started ? '' : count > 1 ? 'They keep uploading while you do something else.' : '';
+    startNote.textContent = state.started || !count ? ''
+      : !('SyncManager' in window) ? 'Keep Tatl open until the upload is done.'
+        : `${one ? 'It keeps' : 'They keep'} uploading while you do something else.`;
     joinRow.hidden = count < 2;
-    for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn, .remove-btn)')) e.disabled = state.started; // Retry and Remove stay
+    if (state.started) for (const e of root.querySelectorAll('.sheet-body :is(input, select, button):not(.retry-btn, .remove-btn)')) e.disabled = true; // Retry and Remove stay
     pickInput.disabled = state.started;
-    pickLabel.hidden = state.started;
-    doneLink.hidden = !state.started || count === 1;
+    pickButton.hidden = state.started;
+    doneLink.hidden = !state.started || one;
+    const seated = count > 0 && !state.started;
+    light().then(({ seat }) => { if (alive) seat(seated ? perch : null, seated ? 'ask' : 'rest'); });
     refreshJoin();
   }
 
@@ -354,7 +385,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       const buttons = [['Move up', -1], ['Move down', 1]].map(([label, delta]) => button(label, () => { state.order = move(state.order, i, delta); renderParts(); }, {
         ariaLabel: `${label}: ${row.name}`, disabled: i + delta < 0 || i + delta >= state.order.length,
       }));
-      const li = h('li', { }, h('span', {}, h('strong', { textContent: row.name }), h('span', { className: 'meta', textContent: ` ${fileLine(row.name, row.size).slice(row.name.length)} · ` }), h('span', { className: 'state meta', textContent: row.state.textContent })), h('span', { className: 'row' }, ...buttons, button('Remove', () => askRemove(id), { className: 'remove-btn', ariaLabel: `Remove ${row.name}` })));
+      const li = h('li', { }, h('span', {}, h('strong', { textContent: row.name }), h('span', { className: 'meta', textContent: ` ${sizeText(row.size)} · ` }), h('span', { className: 'state meta', textContent: row.state.textContent })), h('span', { className: 'row' }, ...buttons, iconButton('g-delete', `Remove ${row.name}`, () => askRemove(id), 'remove-btn')));
       li.dataset.id = id;
       return li;
     }));
@@ -372,7 +403,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     lang.value = state.joinLocales || value;
     lang.addEventListener('change', () => { state.joinLocales = lang.value; });
     state.joinLocales = lang.value;
-    joined.append(h('h2', { textContent: 'One recording' }), h('p', {}, h('label', { htmlFor: title.id, textContent: 'Title' }), title), h('p', {}, h('label', { htmlFor: lang.id, textContent: 'Language' }), lang), h('ol', { id: 'parts', className: 'parts' }));
+    joined.append(h('p', {}, h('label', { htmlFor: title.id, textContent: 'Title' }), title), h('p', {}, h('label', { htmlFor: lang.id, textContent: 'Language' }), lang), h('ol', { id: 'parts', className: 'parts' }));
     renderParts();
     state.order.forEach(paint);
   }
@@ -391,7 +422,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     joinBox.checked = on;
     for (const id of ids()) { live[id] = {}; paint(id); }
     upload();
-    refreshJoin();
+    await relayout();
   }
   joinBox.addEventListener('change', () => applyJoin(joinBox.checked));
 

@@ -74,9 +74,9 @@ Built (#237 audit): speaker naming.
 `AwaitingAnswers` is a pause between Output and Finalize. This replaces, for now, the 2026-12-03 decision that the output moves to groups.
 The later group and profile flow can replace Output and Finalize.
 
-Decided (#158 audit; changed by owner, 2026-12-17, #455): the add page (`web/add.html`) takes one or many files from the file picker, a drop (also on the home page) or the share sheet, and stores them in the outbox. The service worker or the page uploads them in the background. One sheet (`web/lib/add-sheet.js`) holds all files: a part "For all" (title, type, people, tags, languages) and one row per file with its own people and a More part. `resolve()` (`add-resolve.js`) merges the shared and the own values. "Start all" saves every file, also while files still upload. After a share the page says it caught the files. The old one-card-per-file form is gone.
+Decided (#158 audit; changed by owner, 2026-12-17, #455): the add page (`web/add.html`) takes one or many files from the file picker, a drop (also on the home page) or the share sheet, and stores them in the outbox. The service worker or the page uploads them in the background. One sheet (`web/lib/add-sheet.js`) holds all files, the files first (#653): a row per file (title, file name, size, state in words with a ring, More, Remove), the switch "Join into one recording", then "For both" or "For all four" (the people, with the six used most, tags and type). More on a row holds what differs for that file: people, tags, type, recorded time and language. One file has its title and the people first and no More; what it had of its own moves to the shared fields. The bar with Start ("Start both", "Start all 4") stays in sight on every width, and the fairy waits there. With two or more types none is chosen ("Choose later"); the only type of a tenant is chosen, as the host uses it without asking (#418). `resolve()` (`add-resolve.js`) merges the shared and the own values. Start saves every file, also while files still upload. After a share the page says it caught the files. The old one-card-per-file form is gone.
 Decided (#412): every page shows an upload bar after the header while the outbox holds a file that is not uploaded. It shows the number of files left, one percentage weighted by bytes and a row per file. Both uploaders (the page and the service worker) publish progress on the `tatl-upload` BroadcastChannel. When uploads stop it says why: offline, sign in needed, or not uploaded with a Try again button. The home list reloads each time a file lands. Each file that is not uploaded has a Remove button, in the bar and in its add sheet row (#534): it asks in the page, then stops the upload and deletes the outbox record (`web/lib/discard.js`).
-`AwaitingDetails` is a state after Convert and before Transcribe. The job waits there until `POST /api/recordings/{id}/confirm` sets `DetailsConfirmed`. Start in the add sheet (Start all for many files) sends PATCH, then confirm. Save on the recording page does the same while the recording is not transcribed yet (`Uploaded`, `Queued`, `Converting`, `AwaitingDetails`); while the file still uploads, it keeps the values and the confirmation in the outbox (#537).
+`AwaitingDetails` is a state after Convert and before Transcribe. The job waits there until `POST /api/recordings/{id}/confirm` sets `DetailsConfirmed`. Start in the add sheet (Start both or Start all for more files) sends PATCH, then confirm. Save on the recording page does the same while the recording is not transcribed yet (`Uploaded`, `Queued`, `Converting`, `AwaitingDetails`); while the file still uploads, it keeps the values and the confirmation in the outbox (#537).
 The 10-minute rule: when the owner does not confirm within 10 minutes of the upload (`UploadSweeper.StaleAfter`), the sweeper confirms the recording and the pipeline goes on with the details it has.
 Each state writes its artifact before it moves on. A retry starts at the first state without a valid artifact.
 The fingerprint idea from the CLI decides when an artifact is still valid.
@@ -518,7 +518,7 @@ The pages have the colors, the controls, the header, the ground and the fairy of
 | `hear(level)` | The level, 0 to 1, of a voice that plays. She moves to it in mood `listen`. |
 | `moment(el, mood, ms)` | A seat that `seat` cannot take from her for `ms`. The last `seat` call of that time applies after it. |
 
-No page calls them yet: she sits at home, in mood `rest`.
+Only the add sheet calls them (#653): `seat` at Start in mood `ask`, and home after Start. On the other pages she sits at home, in mood `rest`.
 
 The rule for a seat: a seat is an empty element with `data-perch` that the page keeps free. She never sits over text or a control. Home is the element with `data-home` in the wordmark, so on a phone only the home page shows her.
 
@@ -529,7 +529,7 @@ The rule for a seat: a seat is an empty element with `data-perch` that the page 
 - At rest she does a short gesture now and then. The frame loop stops while she does not move and while the tab is hidden.
 - Reduced motion: no flight and no gesture. She stands at the new seat in the pose and color of the mood.
 
-Not yet one light: the status card of a recording and the add sheet still use the old fairy (`web/lib/fairy.js`, and `web/lib/flight.js` on the status card), a save on the recording page or the add sheet starts its sparkle, and the home start card and the sign-in view show `web/icons/fairy.svg`. The pen that she writes with in mood `think` is not ported.
+Not yet one light: the status card of a recording still uses the old fairy (`web/lib/fairy.js` and `web/lib/flight.js`), a save on the recording page or the add sheet starts its sparkle, and the home start card and the sign-in view show `web/icons/fairy.svg`. The pen that she writes with in mood `think` is not ported.
 
 ## Not in scope now
 

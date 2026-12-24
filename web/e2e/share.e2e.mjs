@@ -104,7 +104,7 @@ test('sharing three files opens one sheet with a row per file', async () => {
   await shareMany(page, ['One.m4a', 'Two.m4a', 'Three.m4a']);
   await page.locator('.sheet-row').nth(2).waitFor();
   assert.deepEqual(await page.locator('.sheet-row').evaluateAll((rows) => rows.map((r) => r.dataset.file)), ['One.m4a', 'Two.m4a', 'Three.m4a']);
-  assert.equal(await page.locator('h1').innerText(), '3 recordings coming in');
+  assert.equal(await page.locator('h1').innerText(), '3 recordings');
   await context.close();
 });
 
