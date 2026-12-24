@@ -210,6 +210,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   const keys = el.querySelector('.wl-keys');
   const phone = matchMedia(PHONE);
   let items = null, filter = 'unsure', active = null, answered = null, barRow = null, seated = false;
+  let lastBox = null; // the box under a line that opened last
 
   const keyOf = (i) => `${filter}|${i.line}|${i.doubt ?? ''}`;
   const all = () => (filter === 'all' ? [] : items?.[filter] ?? []);
@@ -225,7 +226,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
 
   // `li` is a row of a list, or the box under a line of the whole transcript.
   const send = (li, item, method, body, btn) => {
-    const key = keyOf(item);
+    const key = keyOf(item), was = active;
     return save(item.line, method, body, {
       box: li.querySelector('.wl-msg'), btn,
       done: () => {
@@ -234,7 +235,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
         answered = key;
         li.answered?.();
         const next = method === 'DELETE' || filter !== 'unsure' ? null : nextOpen(key);
-        active = next ? keyOf(next) : key;
+        if (active === was) active = next ? keyOf(next) : key; // the owner can open another row while the save runs
       },
     });
   };
@@ -360,16 +361,22 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     return box;
   };
 
+  // The active row has the class and the perch. A row with an open field is not built again, so both are set here.
+  const activate = (li, on) => {
+    li.classList.toggle('on', on);
+    const num = li.querySelector('.wl-num'), perch = num?.querySelector('.wl-perch');
+    if (!on) perch?.remove();
+    else if (num && !perch) num.append(Object.assign(node('span', '', 'wl-perch'), { ariaHidden: 'true' }));
+  };
+
   // A closed row is one line: what happened and Undo, or the button that opens it.
   const build = (item, key) => {
     const on = key === active;
     const li = node('li', '', 'witem');
-    li.classList.toggle('on', on);
     li.classList.toggle('answered', item.state !== 'open');
     li.dataset.line = item.line ?? '';
     if (item.line == null) { li.append(words(li, item)); return li; }
     const num = node('span', `${item.n}`, 'wl-num');
-    if (on) num.append(Object.assign(node('span', '', 'wl-perch'), { ariaHidden: 'true' }));
     if (!plays.has(key)) plays.set(key, ctx.player.playButton(item.line, el.parentElement, el.parentElement.querySelector('#clipError'), '', 'transcript'));
     li.append(num, plays.get(key), node('strong', item.who, 'spk'), words(li, item), node('div', '', 'wl-msg'));
     if (item.state !== 'open' || (on && !phone.matches)) li.append(actions(li, item));
@@ -443,6 +450,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
         rows.set(key, li = fresh);
         built = true;
       }
+      activate(li, key === active);
       // Items without a line come last, in their own list.
       const [into, pos] = item.line == null ? [lostList, at - found] : [list, at];
       if (into.children[pos] !== li) into.insertBefore(li, into.children[pos] ?? null);
@@ -450,11 +458,15 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     if (built) drawn();
     drawBar();
     seat();
-    // After an answer the focus goes to the answers of the next row, else to Undo. A field keeps it.
+    // After an answer the next row comes into view, and the focus goes to its answers, else to Undo. A field keeps both.
     const at = document.activeElement;
     if (after) {
       answered = null;
-      if (!at.matches(TYPING) && (at === document.body || el.contains(at) || bar.contains(at)) && !focusAnswer()) after.querySelector('.wl-undo')?.focus({ preventScroll: true });
+      if (!at.matches(TYPING)) {
+        // The focus can be elsewhere, on the tab: then the keys still answer the active row, so it must be in view.
+        rows.get(active)?.scrollIntoView({ block: 'nearest' });
+        if ((at === document.body || el.contains(at) || bar.contains(at)) && !focusAnswer()) after.querySelector('.wl-undo')?.focus({ preventScroll: true });
+      }
     } else if (refocus) refocus.querySelector('.wl-ans:enabled, .wl-open, .wl-undo:enabled')?.focus({ preventScroll: true });
   }
 
@@ -479,7 +491,8 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !items || !view?.getClientRects().length) return;
     if ((at !== document.body && !recording?.contains(at) && !bar.contains(at)) || at.matches(TYPING)) return;
     if (/^[123]$/.test(e.key)) {
-      const box = at.closest('.wbox');
+      // In the whole transcript no row is active. The focus can be on a mark or on nothing: then the box of that line, or the last one.
+      const box = at.closest('.wbox') ?? (filter === 'all' ? at.closest('.wline')?.querySelector('.wbox') ?? lastBox : null);
       const b = (box ?? (rows.get(active)?.dataset.editing ? null : answerHolder()))?.querySelector(`[aria-keyshortcuts="${e.key}"]`);
       if (!b || box?.dataset.editing) return;
       e.preventDefault();
@@ -511,6 +524,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
       const item = [...items.unsure, ...items.corrected].find((i) => i.line === line && (i.doubt ?? '') === doubt);
       if (!item) return;
       box.answered = answered;
+      lastBox = box;
       box.append(node('div', '', 'wl-msg'), actions(box, item));
     },
     destroy() {},

@@ -472,6 +472,68 @@ test('a field warns before it replaces a line that another answer changed', asyn
   await context.close();
 });
 
+test('one row is active, also while another row has an open field', async () => {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { context, page } = await open(viewport);
+    const active = () => page.locator('.witem.on').evaluateAll((rows) => rows.map((li) => li.dataset.line));
+    await choose(page, 2);
+    await answer(page, 2, /Type/);
+    await choose(page, 3);
+    assert.equal(await page.locator('.witem input').count(), 1);
+    assert.deepEqual(await active(), ['5']);
+    assert.equal(await page.locator('.wl-perch').count(), 1);
+    assert.equal(await item(page, 3).locator('.wl-perch').count(), 1);
+    await page.locator('.witem.on .wl-actions, .rec-bar .wl-actions').getByRole('button', { name: 'Use “Monday”' }).click();
+    await item(page, 3).locator('.wl-done').waitFor();
+    assert.equal(await page.locator('.witem.on').count(), 1);
+    assert.equal(await page.locator('.wl-perch').count(), 1);
+    await context.close();
+  }
+});
+
+test('a key answer with the focus on the tab brings the next row into view', async () => {
+  const { context, page } = await open({ width: 1440, height: 420 });
+  await page.getByRole('tab', { name: 'Word for word' }).focus();
+  await page.evaluate(() => scrollTo(0, 0));
+  const inView = () => page.locator('.witem.on').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; });
+  await page.keyboard.press('1');
+  await item(page, 1).locator('.wl-done').waitFor();
+  await page.locator('.witem.on .wl-num', { hasText: '2' }).waitFor();
+  assert.equal(await inView(), true);
+  await context.close();
+});
+
+test('a row that the owner opens during a save stays active', async () => {
+  let release;
+  const { context, page, calls } = await open(DESKTOP, {}, { hold: new Promise((r) => { release = r; }) });
+  await answer(page, 1, 'Keep “Tattle”');
+  await choose(page, 3);
+  release();
+  await item(page, 1).locator('.wl-done', { hasText: 'Kept' }).waitFor();
+  assert.equal(await page.locator('.witem.on .wl-num').textContent(), '3');
+  assert.equal(await item(page, 2).locator('.wl-open').count(), 1);
+  await page.keyboard.press('1'); // Use “Monday”, of row 3
+  await item(page, 3).locator('.wl-done', { hasText: 'Changed' }).waitFor();
+  assert.equal(calls.at(-1).path, '/api/recordings/w1/corrections/5');
+  await context.close();
+});
+
+test('the whole transcript: the keys 1, 2, 3 answer the box under a line, also from its mark or from nothing', async () => {
+  for (const from of ['mark', 'body']) {
+    const { context, page, calls } = await open(DESKTOP);
+    await chip(page, 'all').click();
+    const mark = page.locator('[data-line="4"] .fix');
+    await mark.click();
+    await page.locator('[data-line="4"] .wbox .wl-ans').first().waitFor();
+    if (from === 'mark') await mark.focus();
+    else await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('1'); // Use “Tatl”
+    await page.locator('[data-line="4"] .fix ins', { hasText: 'Tatl' }).waitFor();
+    assert.deepEqual(calls.map((c) => c.body.checked), [['Tattle']], from);
+    await context.close();
+  }
+});
+
 test('a poll keeps an open field and the focus', async () => {
   const { context, page } = await open(DESKTOP);
   await choose(page, 2);
@@ -490,10 +552,16 @@ test('3000 lines: the list opens, and the next row follows, within the limit', a
   const doubts = lines.flatMap((l, i) => (i % 100 === 0 ? [['Tattle', 'Tatl', i + 1]] : []));
   const { context, page } = await open(DESKTOP, {}, { doubts, lines });
   assert.equal(await page.locator('.witem').count(), 30);
-  const t0 = Date.now();
-  await page.keyboard.press('ArrowDown');
-  await page.locator('.witem.on .wl-num', { hasText: '2' }).waitFor();
-  assert.ok(Date.now() - t0 < 300, 'the next row opens at once');
+  // Measured in the page: the trips between the test and the browser do not count.
+  const { ms, on } = await page.evaluate(() => {
+    const t0 = performance.now();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const on = document.querySelector('.witem.on .wl-num').textContent;
+    document.body.getBoundingClientRect(); // the layout counts
+    return { ms: performance.now() - t0, on };
+  });
+  assert.equal(on, '2');
+  assert.ok(ms < 300, `the next row opens at once: ${ms} ms`);
   await page.keyboard.press('2');
   await item(page, 2).locator('.wl-done', { hasText: 'Kept' }).waitFor();
   await page.locator('.witem.on .wl-num', { hasText: '3' }).waitFor();
