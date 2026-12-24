@@ -71,7 +71,7 @@ for (const width of [1440, 390]) {
     await badge(page).getByText('2').waitFor();
     assert.equal(await summary(page).locator('.vh').textContent(), 'Profile, 2 people ask for access');
     assert.deepEqual(await badge(page).evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color, e.getBoundingClientRect().height]),
-      ['rgb(179, 38, 30)', 'rgb(255, 255, 255)', 22]);
+      ['rgb(245, 147, 0)', 'rgb(43, 22, 0)', 22]);
     await summary(page).click();
     await page.getByRole('heading', { name: 'These people ask for access' }).waitFor();
     assert.equal(await row(page, 'Nia New').locator('img').evaluate((i) => i.parentElement.getBoundingClientRect().width), 40);

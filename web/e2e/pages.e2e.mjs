@@ -227,7 +227,8 @@ test('every page has the top bar brand link, and the inner pages a back link', a
     await page.goto(`${base}${path}`);
     const brand = page.getByRole('link', { name: 'Tatl', exact: true });
     assert.equal(await brand.getAttribute('href'), '/', path);
-    assert.equal(await brand.locator('img[alt=""]').count(), 1, path);
+    assert.equal(await brand.locator('img').count(), 0, path);
+    assert.equal(await brand.locator('[data-home]').evaluate((e) => e.getBoundingClientRect().width), 28, path);
     if (path !== '/') assert.equal(await page.getByRole('link', { name: 'Recordings', exact: true }).getAttribute('href'), '/', path);
   }
   await context.close();

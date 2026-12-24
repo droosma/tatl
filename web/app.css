@@ -193,12 +193,19 @@ form { margin: 0; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 q { quotes: none; }
 
-/* --- top bar: brand left, profile menu right --- */
-.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) 0; }
-.brand { gap: var(--s1); font-size: var(--fs-h2); font-weight: 800; letter-spacing: -.02em; color: var(--text); text-decoration: none; }
-.brand img { width: 36px; height: 36px; filter: drop-shadow(0 0 6px rgb(255 214 107 / .6)); }
+/* --- top bar: one row on every page. Wordmark at the left edge, profile at the right edge, at the same place everywhere. --- */
+:root { --top-h: 64px; }
+@media (min-width: 700px) { html { scrollbar-gutter: stable; } } /* a long page and a short one keep the same right edge; a phone has no scrollbar that takes room */
+.top { box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); min-height: var(--top-h); padding: calc((var(--top-h) - var(--touch)) / 2) max(var(--gutter), (100% - 1440px) / 2 + var(--gutter)); }
+/* Every page but home: the bar stays while the page scrolls. It is fixed, so the width of the body does not move it. */
+body:not(.home):has(> .top) { padding-top: var(--top-h); }
+body:not(.home) > .top { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--bg); }
+html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
+.brand { flex: none; justify-content: flex-start; gap: 0; font: 700 29px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.brand [data-home] { width: 28px; height: 28px; } /* empty: the rest seat of the fairy */
+.top-title { display: none; }
 /* Profile menu: <details>, so it opens without JavaScript. */
-.profile { position: relative; }
+.profile { position: relative; flex: none; margin-left: auto; }
 .profile > summary { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; list-style: none; cursor: pointer; }
 .profile > summary::-webkit-details-marker { display: none; }
 .avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); transition: background-color var(--t-fast) var(--ease); }
@@ -206,8 +213,7 @@ q { quotes: none; }
 .profile > summary .avatar { width: var(--touch); height: var(--touch); }
 .profile > summary:hover .avatar { background: var(--surface); }
 .profile[open] > summary .avatar { color: var(--pick-line); background: var(--pick); border-color: var(--pick-line); }
-/* The same red in both modes: white on #B3261E is 6.54. */
-.profile .badge { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--r-pill); color: #FFFFFF; background: #B3261E; font-size: var(--fs-xs); font-weight: 700; line-height: 22px; text-align: center; }
+.profile .badge { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--r-pill); color: #2B1600; background: var(--ask-light); box-shadow: 0 0 0 2px var(--ground); font-size: var(--fs-xs); font-weight: 700; line-height: 22px; text-align: center; }
 .who { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); padding: var(--s1) var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); }
 .who .avatar { width: 52px; height: 52px; }
 .who p { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-small); }
@@ -221,7 +227,17 @@ q { quotes: none; }
 .request-acts { display: flex; gap: var(--s2); }
 .request p { flex: 1 1 100%; margin: 0; font-size: var(--fs-small); }
 .request-acts .deny { padding: 0; width: var(--touch); }
-.backlink { justify-content: flex-start; margin-left: -6px; font-size: var(--fs-small); text-decoration: none; }
+.backlink { flex: none; justify-content: flex-start; font-size: var(--fs-small); text-decoration: none; }
+/* On a phone one row of 56 px: back, the title once the h1 is scrolled away, profile. */
+@media (max-width: 699px) {
+  :root { --top-h: 56px; }
+  .top { gap: var(--s1); padding-inline: 16px 10px; }
+  body:not(.home) > .top .brand { display: none; }
+  .backlink { justify-content: center; margin-left: -10px; }
+  .back-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the link keeps its name */
+  .top-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ui-strong); opacity: 0; transform: translateY(6px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  .top-title[data-shown] { opacity: 1; transform: none; }
+}
 
 /* --- cards --- */
 .file .head { padding-bottom: var(--s3); border-bottom: 1px solid var(--hairline); margin-bottom: var(--s3); }
