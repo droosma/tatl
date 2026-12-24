@@ -1,7 +1,7 @@
 // Run: node web/e2e/add.e2e.mjs (also in npm run e2e). The add sheet: one sheet for all files of an upload.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, until } from './harness.mjs';
 
 const MB = 1024 * 1024;
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
@@ -53,8 +53,8 @@ test('four files, two shared people, one off for file 2: Start all sends four PA
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', four);
   await page.locator('#pane .sheet-row').nth(3).waitFor();
-  assert.equal(await page.locator('#pane h1').innerText(), '4 recordings', 'the sheet is in the work area');
-  assert.match(await page.locator('.for-all h2').innerText(), /For all four/);
+  await until(async () => assert.equal(await page.locator('#pane h1').innerText(), '4 recordings', 'the sheet is in the work area'));
+  await until(async () => assert.match(await page.locator('.for-all h2').innerText(), /For all four/));
   await addPeople(page, ['Mara', 'Bram']);
   await page.locator('.sheet-row').nth(1).locator('.row-title').fill('Second');
   await openMore(page.locator('.sheet-row').nth(1));

@@ -20,6 +20,14 @@ let host, container, dataDir;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// For a value that the page writes some time after a load or a click: runs `check` again until it passes.
+// After `ms` the test fails with the assertion of the last try.
+export async function until(check, ms = 10000) {
+  for (const end = Date.now() + ms; ; await sleep(50)) {
+    try { return await check(); } catch (error) { if (Date.now() > end) throw error; }
+  }
+}
+
 before(async () => {
   let connection = process.env.E2E_PG;
   if (!connection) {
