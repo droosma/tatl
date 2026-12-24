@@ -50,6 +50,33 @@ test('a flight takes its time by the distance, after at most 0.25 s of look and 
   }
 });
 
+test('a flight straight up slows down into the seat, with no jump at the landing', () => {
+  for (const climb of [100, 400, 600]) {
+    for (const dx of [0, 100]) {
+      const { start, steps } = flight({ x: 600, y: 740 }, { x: 600 + dx, y: 740 - climb });
+      const all = [start, ...steps];
+      const moved = all.slice(1).map((s, i) => Math.hypot(s.x - all[i].x, s.y - all[i].y));
+      const landing = steps.findIndex((s, i) => i && s.phase === 'sit' && steps[i - 1].phase === 'fly');
+      const before = Math.max(...moved.slice(landing - 3, landing)), after = Math.max(...moved.slice(landing, landing + 6));
+      assert.ok(after <= before, `${climb} px up, ${dx} across: a step of ${after} after steps of ${before}`);
+    }
+  }
+});
+
+test('in trouble and in sleep she looks, crouches and flies more slowly', () => {
+  const times = (pose) => {
+    const { leap, landed } = flight({ x: 100, y: 500 }, { x: 700, y: 500 }, { pose });
+    return { leap, took: landed - leap };
+  };
+  const rest = times(POSE.rest);
+  for (const [name, tempo] of [['trouble', 1.25], ['sleep', 1.3]]) {
+    const slow = times(POSE[name]);
+    assert.ok(Math.abs(slow.leap - 0.24 * tempo) <= FRAME, `${name}: leaps after ${slow.leap}`);
+    assert.ok(slow.leap > rest.leap, `${name}: leaps after ${slow.leap}, at rest after ${rest.leap}`);
+    assert.ok(Math.abs(slow.took / rest.took - tempo) < 0.08, `${name}: takes ${slow.took}, at rest ${rest.took}`);
+  }
+});
+
 test('plan gives the route, its time and the side she faces', () => {
   const from = { x: 200, y: 500 }, to = { x: 600, y: 500 };
   const way = plan(from, to, BOX);

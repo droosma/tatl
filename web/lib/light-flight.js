@@ -260,8 +260,10 @@ export function createMotion({ seed = 0, size: S = 64, box = ANYWHERE } = {}) {
       fx = (next.x - to.x) / (0.02 * path.T);
       fy = (next.y - to.y) / (0.02 * path.T);
     }
-    const off = seat.y - q.sit.x * S - y;
-    if ((u > 0.8 && off < 0.02 * S && abs(x - seat.x) < 0.2 * S) || path.t > path.T + 0.14) return land();
+    const off = seat.y - q.sit.x * S - y; // + while she is above the seat
+    const down = abs(off) < 0.02 * S || (off < 0 && path.off > 0); // there, or she has just come down through it: a climb is not enough
+    path.off = off;
+    if ((u > 0.8 && down && abs(x - seat.x) < 0.2 * S) || path.t > path.T + 0.14) return land();
     const brake = smooth((path.t / path.T - 0.6) / 0.3), grip = path.turning ? lerp(0.1, 1, smooth(path.t / 0.25)) : 1;
     const k = lerp(210, 330, brake) * grip, c = lerp(24, 32, brake) * grip;
     const ax = k * (to.x - x) + c * (fx * 0.97 - vx), ay = -(k * (to.y - y) + c * (fy * 0.97 - vy)) + G; // ay up
