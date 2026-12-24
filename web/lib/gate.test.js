@@ -89,14 +89,17 @@ test('Try again says that nobody answered yet, or that it could not check', asyn
   assert.deepEqual(view.calls, ['GET /api/access-request', 'GET /api/recordings', 'GET /api/access-request', 'GET /api/recordings', 'GET /api/recordings', 'GET /api/access-request']);
 });
 
-test('Try again reloads when the session ended, so the person gets the sign-in view', async () => {
-  for (const answers of [[401], [403, 401]]) {
-    const view = await accessView([200, 'asked'], ...answers);
+test('an ended session loads the page again, so the person gets the sign-in view', async () => {
+  const cases = [['press', 'none', 401], ['retry', 'asked', 401], ['retry', 'asked', 403, 401]];
+  for (const [action, state, ...answers] of cases) {
+    const view = await accessView([200, state], ...answers);
     let reloads = 0;
     view.doc.defaultView = { location: { reload: () => reloads++ } };
-    await view.retry();
-    assert.equal(reloads, 1, String(answers));
-    assert.equal(view.notYet.textContent, '');
+    view[action](); // never settles: the page goes away
+    await new Promise(setImmediate);
+    assert.equal(reloads, 1, `${action} ${answers}`);
+    assert.equal(view.doc.getElementById('askError').hidden, true);
+    assert.ok(!view.notYet.textContent);
   }
 });
 

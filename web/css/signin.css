@@ -66,7 +66,7 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
 .gate-note .fold { fill: none; stroke: #8C7FB8; stroke-width: 1.4; stroke-linejoin: round; }
 .gate-note .seal { fill: #FFB52E; }
 
-@media (max-width: 1099px) { .signin { column-gap: 56px; } .gate h1 { font-size: 54px; line-height: 56px; } }
+@media (max-width: 1099px) { .signin { column-gap: 56px; } .signin h1 { font-size: 54px; line-height: 56px; } }
 @media (max-width: 899px) {
   .signin { grid-template: "text" auto "example" auto "go" auto / minmax(0, 480px); row-gap: var(--s5); }
 }
