@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. The fairy reacts to needs-you and failed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, until } from './harness.mjs';
 
 const REC = { id: 'r1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, state: 'Finalizing', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'en-US', artifacts: { output: false } };
 
@@ -47,7 +47,7 @@ test('Failed seats her in trouble in the notice with no pulse; Try again perks h
   const { context, page, change } = await open('Transcribing');
   await change('Failed', { failureReason: 'internal' });
   await page.waitForSelector('#pipeline.halted #notice[data-mood="trouble"]');
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'trouble');
+  await until(async () => assert.equal(await page.evaluate(async () => (await import('/lib/light.js')).state().mood), 'trouble'));
   assert.equal(await page.locator('#pipeline .pulse').count(), 0);
   await change('Queued');
   await page.waitForSelector('#fairyHost.perk');

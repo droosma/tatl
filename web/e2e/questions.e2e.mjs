@@ -1,7 +1,7 @@
 // Run: node web/e2e/questions.e2e.mjs. AwaitingAnswers: one column, one open question, one press per answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { raw: true, corrected: true, output: false } };
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
@@ -317,8 +317,7 @@ test('she sits in front of the open question, goes to the next one, and after th
   const { context, page } = await open();
   const seat = () => page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.id || s.seat?.closest('.q-item')?.querySelector('.q-head').firstChild.textContent]; });
   const at = async (where) => {
-    await page.waitForFunction(async (w) => { const s = (await import('/lib/light.js')).state(); return s.mood === 'ask' && (s.seat?.id || s.seat?.closest('.q-item')?.querySelector('.q-head').firstChild.textContent) === w; }, where, { timeout: 8000 }).catch(() => {});
-    assert.deepEqual(await seat(), ['ask', where]);
+    await until(async () => assert.deepEqual(await seat(), ['ask', where]), 8000);
   };
   await at('Who owns the budget?');
   await page.getByRole('button', { name: 'Sanne', exact: true }).click();
