@@ -14,7 +14,7 @@ export function reaction(prevState, nextState) {
 }
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
-/** title: the problem. text: the way out. short: the list row. action: only Settings can solve it. line: her words, only on a recording that waits. */
+/** title: the problem. text: the way out. short: the list row. action: only Settings can solve it. line: her words, only on a recording that waits. newUpload: a retry fails again. sentence: for a place where nothing resumes by itself. */
 export const REASONS = {
   'speech-not-configured': { title: 'There is no Azure Speech connection', text: 'Add one in Settings, then try again.', short: 'No Speech connection', action: SETTINGS },
   'speech-auth': { title: 'The Speech key was rejected', text: 'Check the key and the endpoint, then try again.', short: 'Speech key rejected', action: SETTINGS },
@@ -24,10 +24,10 @@ export const REASONS = {
   'ffmpeg-missing': { title: 'The server cannot find ffmpeg', text: 'Ask the server owner to install it.', short: 'ffmpeg is missing' },
   'ffmpeg-failed': { title: 'The audio could not be converted', text: 'The file may be damaged.', short: 'Audio did not convert' },
   'original-missing': { title: 'The uploaded file is missing', text: 'Upload the recording again.', short: 'Uploaded file missing', lost: true },
-  'audio-too-long': { title: 'The joined recording is too long', text: 'It is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.', short: 'Recording too long' },
-  'claude-not-configured': { title: 'I need a Claude token', text: 'Without it I cannot correct or write. When you save one, I go on by myself.', short: 'No Claude token', action: SETTINGS, line: 'I lost my voice.' },
+  'audio-too-long': { title: 'The joined recording is too long', text: 'It is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.', short: 'Recording too long', newUpload: true },
+  'claude-not-configured': { title: 'I need a Claude token', text: 'Without it I cannot correct or write. When you save one, I go on by myself.', short: 'No Claude token', action: SETTINGS, line: 'I lost my voice.', sentence: 'There is no Claude token. Save one in Settings, then try again.' },
   'claude-auth': { title: 'The Claude token was rejected or has expired', text: 'Save a new token in Settings, then try again.', short: 'Claude token rejected', action: SETTINGS },
-  'claude-quota': { title: 'Paused', text: 'The Claude usage limit is reached. You do not have to do anything.', short: 'Claude usage limit', line: 'Out of breath. I try again in about an hour.' },
+  'claude-quota': { title: 'Paused', text: 'The Claude usage limit is reached. You do not have to do anything.', short: 'Claude usage limit', line: 'Out of breath. I try again in about an hour.', sentence: 'The Claude usage limit is reached. Try again later.' },
   'claude-missing': { title: 'The server cannot find the Claude Code CLI', text: 'Ask the server owner to install it.', short: 'Claude Code is missing' },
   'claude-unavailable': { title: 'Claude did not answer in time', text: 'Try again later.', short: 'Claude did not answer' },
   'claude-failed': { title: 'Claude could not finish the step', text: 'Try again. The server log has details.', short: 'Claude could not finish' },
@@ -96,8 +96,8 @@ export function reasonView(code) {
 
 /** The problem and the way out in one line, for a place without a heading. */
 export function reasonSentence(code) {
-  const { title, text } = reasonView(code);
-  return `${title}. ${text}`;
+  const { title, text, sentence } = reasonView(code);
+  return sentence ?? `${title}. ${text}`;
 }
 
 // The notice of a recording that stands still: her mood and the filled button. A paused one has no filled button.
@@ -107,7 +107,7 @@ function notice(recording, reason, truncated) {
   const settings = !!reason.action;
   return {
     mood: failed ? 'trouble' : 'sleep',
-    primary: paused ? null : truncated ? 'accept' : settings ? 'settings' : reason.lost ? 'add' : 'retry',
+    primary: paused ? null : truncated ? 'accept' : settings ? 'settings' : reason.lost || reason.newUpload ? 'add' : 'retry',
     safe: failed && !reason.lost,
   };
 }

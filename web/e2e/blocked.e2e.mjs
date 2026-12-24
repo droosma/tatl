@@ -65,6 +65,7 @@ test('BlockedAuth shows Try again', async () => {
 const STILL = {
   failed: { recording: { state: 'Failed', failureReason: 'speech-auth' }, mood: 'trouble', heading: 'The Speech key was rejected', buttons: ['Open Settings', 'Try again'], filled: ['Open Settings'], words: ['Check the key and the endpoint, then try again.', 'Your recording is safe.'] },
   'failed-retry': { recording: { state: 'Failed', failureReason: 'ffmpeg-failed' }, mood: 'trouble', heading: 'The audio could not be converted', buttons: ['Try again'], filled: ['Try again'], words: ['The file may be damaged.', 'Your recording is safe.'] },
+  'too-long': { recording: { state: 'Failed', failureReason: 'audio-too-long' }, mood: 'trouble', heading: 'The joined recording is too long', buttons: ['Add recordings', 'Try again'], filled: ['Add recordings'], words: ['Upload fewer or shorter parts.', 'Your recording is safe.'] },
   paused: { recording: { state: 'BlockedQuota', failureReason: 'claude-quota' }, mood: 'sleep', heading: 'Paused', buttons: ['Try now'], filled: [], words: ['Out of breath. I try again in about an hour.', 'You do not have to do anything.'] },
   'no-token': { recording: { state: 'BlockedAuth', failureReason: 'claude-not-configured' }, mood: 'sleep', heading: 'I need a Claude token', buttons: ['Open Settings', 'Try again'], filled: ['Open Settings'], words: ['I lost my voice.'] },
 };

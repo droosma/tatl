@@ -7,7 +7,7 @@ import { startFlight } from '/lib/flight.js';
 import { html } from '/lib/recording/dom.js';
 import { postRun, REPLACE } from '/lib/recording/edit-output.js';
 
-const MARKUP = `<section id="pipeline" class="card status" aria-live="polite">
+const MARKUP = `<section id="pipeline" class="card status" aria-live="polite" tabindex="-1">
   <div id="stage" class="stage"><span id="fairyHost" class="fairy-host"></span></div>
   <div class="say"><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><p class="leave" id="leave" hidden></p></div>
   <ol id="steps" class="steps" role="list" aria-label="" hidden>${STEP_NAMES.map((n) => `<li><span class="bar"></span>${n}</li>`).join('')}</ol>
@@ -62,7 +62,8 @@ export const status = (ctx) => {
     if (mood === seated) return;
     seated = mood;
     import('/lib/light-boot.js').then((m) => m.light).then(({ seat }) => {
-      if (!signal.aborted && seated === mood) seat(mood ? $('haltSeat') : null, mood || 'rest', { size: 56 });
+      // The release of destroy() runs after the view's signal aborted.
+      if (seated === mood && (!mood || !signal.aborted)) seat(mood ? $('haltSeat') : null, mood || 'rest', { size: 56 });
     });
   };
 
@@ -85,7 +86,7 @@ export const status = (ctx) => {
     $('haltLine').hidden = !vm.reason.line;
     $('reasonText').textContent = vm.reason.text;
     // The button that helps is filled and comes first.
-    const offered = { settings: vm.reason.action && settings, add: vm.reason.lost && add, accept: vm.showAccept && accept, retry: vm.showRetry && retry };
+    const offered = { settings: vm.reason.action && settings, add: (vm.reason.lost || vm.reason.newUpload) && add, accept: vm.showAccept && accept, retry: vm.showRetry && retry };
     for (const [name, button] of Object.entries({ settings, add, accept, retry })) {
       button.className = (button.tagName === 'A' ? 'btn ' : '') + (name === n.primary ? 'primary' : 'tonal');
       if (!offered[name]) button.remove();
@@ -201,7 +202,8 @@ export const status = (ctx) => {
     const back = () => { box.replaceWith(retry); retry.focus(); };
     no.addEventListener('click', back);
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); back(); } });
-    yes.addEventListener('click', () => { box.replaceWith(retry); post(retry, '/retry', 'Retry failed.'); });
+    // The button is disabled while it posts and can go with the notice: the focus goes to the card, which stays.
+    yes.addEventListener('click', () => { box.replaceWith(retry); el.focus(); post(retry, '/retry', 'Retry failed.'); });
     retry.replaceWith(box);
     no.focus();
   };

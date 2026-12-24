@@ -25,8 +25,13 @@ test('every reason code has a title, a text and a short text', () => {
     const { title, text, short } = reasonView(code);
     assert.ok(title.length > 3 && text.length > 10, code);
     assert.ok(short.length <= 24, code);
-    assert.equal(reasonSentence(code), `${title}. ${text}`, code);
+    assert.equal(reasonSentence(code), reasonView(code).sentence ?? `${title}. ${text}`, code);
   }
+});
+
+test('where nothing resumes by itself, the sentence promises nothing', () => {
+  assert.equal(reasonSentence('claude-quota'), 'The Claude usage limit is reached. Try again later.');
+  assert.equal(reasonSentence('claude-not-configured'), 'There is no Claude token. Save one in Settings, then try again.');
 });
 
 test('speech-auth and speech-not-configured link to Settings', () => {
@@ -45,7 +50,8 @@ test('the filled button is the one that helps, and a paused recording has none',
   const of = (state, failureReason) => viewModel({ state, failureReason }).notice;
   for (const code of CODES.filter((c) => c !== 'speech-truncated')) {
     const { action, lost } = reasonView(code);
-    assert.deepEqual(of('Failed', code), { mood: 'trouble', primary: action ? 'settings' : lost ? 'add' : 'retry', safe: !lost }, code);
+    const add = lost || code === 'audio-too-long'; // the same audio fails again
+    assert.deepEqual(of('Failed', code), { mood: 'trouble', primary: action ? 'settings' : add ? 'add' : 'retry', safe: !lost }, code);
   }
   assert.equal(of('Failed', 'speech-truncated').primary, 'accept');
   assert.equal(of('Failed', 'boom').primary, 'retry');
