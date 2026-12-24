@@ -54,7 +54,7 @@ export const sectionsFor = (admin) => SECTIONS.filter((s) => admin || !s.admin);
 
 /** The section of an address. No hash on a phone is the list (null); an unknown hash gives the first section. */
 export function sectionOf(hash, { admin = false, phone = false } = {}) {
-  const id = hash.replace(/^#/, '');
+  const id = hash.replace(/^#/, '').split('/')[0];
   if (!id && phone) return null;
   const shown = sectionsFor(admin);
   return (shown.find((s) => s.id === id) ?? shown[0]).id;

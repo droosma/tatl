@@ -1,6 +1,7 @@
 // The Settings page: the list of sections and one section. Under 700 px the list is the page and a section opens with Back.
 // The section is in the address (#people). A section is built when it opens the first time and is then kept.
 // users.html is this frame with Users selected: its links lead to the other sections on settings.html.
+// A type of "What I write" has its own address (#types/<id>): `shown` is this whole route, so that Back closes the editor.
 import { SECTIONS, sectionsFor, sectionOf } from './settings-sections.js';
 import { isAdmin } from './profile-menu.js';
 import { h } from './settings-dom.js';
@@ -21,23 +22,50 @@ if (own && me && !isAdmin(me)) {
   await new Promise(() => {}); // the page is going away
 }
 const admin = own || isAdmin(me); // users.html without an answer of /api/me: the API still refuses who is no admin
-const current = () => (own ? 'users' : sectionOf(location.hash, { admin, phone: phone.matches }));
+const sectionIn = (route) => route?.split('/')[0] ?? null;
+function current() {
+  if (own) return 'users';
+  const id = sectionOf(location.hash, { admin, phone: phone.matches });
+  const part = id === 'types' && location.hash.split('/')[1];
+  return part ? `${id}/${part}` : id;
+}
 const boxes = new Map(); // id -> the built section
-let shown = null; // the id of the section on screen, null: the list
+let shown = null; // the route of the section on screen, null: the list
 let at = history.state?.i ?? 0; // the place in the history of this page, to undo a Back that the owner refuses
-let undoing = false;
+let undone = null; // what to do when an undo of Back has arrived
 
 // Text that a save would send and that is not saved: every card keeps the stored text in defaultValue.
-const unsaved = () => [...(boxes.get(shown)?.querySelectorAll('input:not([type=search]):not([type=checkbox]), textarea') ?? [])]
+const unsaved = () => [...(boxes.get(sectionIn(shown))?.querySelectorAll('input:not([type=search]):not([type=checkbox]), textarea') ?? [])]
   .filter((el) => !el.closest('[hidden]') && el.value !== el.defaultValue);
 
-/** True when the section on screen may be left. A yes puts the stored text back. */
-function mayLeave() {
+// The question of a changed type. The other sections ask with the dialog of the browser.
+const stay = h('button', { type: 'button', textContent: 'Stay', autofocus: true });
+const leave = h('button', { type: 'button', textContent: 'Leave', className: 'danger' });
+const question = h('dialog', { className: 'dialog leave-dialog' }, h('h2', { id: 'leave-title', textContent: 'Leave without saving?' }), h('div', { className: 'actions' }, stay, leave));
+question.setAttribute('aria-labelledby', 'leave-title');
+document.body.append(question);
+stay.onclick = () => question.close();
+leave.onclick = () => question.close('leave');
+function ask() {
+  if (question.open) return Promise.resolve(false);
+  question.returnValue = '';
+  question.showModal();
+  return new Promise((done) => question.addEventListener('close', () => done(question.returnValue === 'leave'), { once: true }));
+}
+
+/** Runs `move` when the section on screen may be left. A yes puts the stored text back. `done` hears the answer. */
+function leaveThen(move, done = () => {}) {
   const fields = unsaved();
-  if (!fields.length) return true;
-  if (!confirm(UNSAVED)) return false;
-  for (const el of fields) { el.value = el.defaultValue; el.dispatchEvent(new Event('input')); }
-  return true;
+  const answer = (yes) => {
+    if (yes) {
+      for (const el of fields) { el.value = el.defaultValue; el.dispatchEvent(new Event('input', { bubbles: true })); }
+      move();
+    }
+    done(yes);
+  };
+  if (!fields.length) answer(true);
+  else if (sectionIn(shown) === 'types') ask().then(answer);
+  else answer(confirm(UNSAVED));
 }
 
 const links = new Map(sectionsFor(admin).map((s) => {
@@ -54,9 +82,10 @@ const links = new Map(sectionsFor(admin).map((s) => {
 }));
 nav.append(...[...links.values()].map((l) => l.link));
 
-// The fairy sits at a connection that needs you or is tested. Every other section leaves her at home.
+// The fairy sits at a connection that needs you or is tested, and at a trial while it is written. Else she is at home.
 const seatHer = seatKeeper(
-  () => (shown === 'connections' ? [...boxes.get(shown)?.querySelectorAll('.conn[data-state]') ?? []] : []).map((el) => ({ id: el.id, state: el.dataset.state, perch: el.querySelector('[data-perch]') })),
+  () => [...boxes.get(sectionIn(shown))?.querySelectorAll('.conn[data-state], .set-trial[data-state]:not([hidden])') ?? []]
+    .map((el) => ({ id: el.id || 'trial', state: el.dataset.state, perch: el.querySelector('[data-perch]') })),
   (row, mood) => light.then((l) => l.seat(row?.perch ?? null, mood)),
 );
 document.addEventListener('tatl:seat', seatHer);
@@ -86,9 +115,10 @@ async function readValues() {
 }
 
 function render() {
-  const id = current();
+  const route = current();
+  const id = sectionIn(route);
   const section = SECTIONS.find((s) => s.id === id);
-  shown = id;
+  shown = route;
   frame.dataset.view = section ? 'section' : 'list';
   title.textContent = section?.title ?? 'Settings';
   for (const [key, box] of boxes) box.hidden = key !== id;
@@ -100,61 +130,89 @@ function render() {
     cards.append(box);
     section.start?.();
   }
+  const part = route?.split('/')[1] ?? '';
+  const heading = section && boxes.get(id).firstElementChild.route?.(part);
+  if (heading) title.textContent = heading;
   for (const [key, { link }] of links) {
     if (key === id) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  // On a phone the Back of a section goes to the list, not to the recordings.
+  // On a phone the Back of a section goes to the list, and the Back of an editor to its types, not to the recordings.
   const inner = phone.matches && !!section;
-  back.href = inner ? '/settings.html' : '/';
-  back.querySelector('.back-text').textContent = inner ? 'Settings' : 'Recordings';
+  back.href = !inner ? '/' : part ? '/settings.html#types' : '/settings.html';
+  back.querySelector('.back-text').textContent = !inner ? 'Recordings' : part ? 'All types' : 'Settings';
   // A new section is a new screen: the ground looks again, after the values of the list when they are read.
   if (!phone.matches || !section) readValues().then(groundLoaded);
   else groundLoaded();
   seatHer();
 }
 
-// A new section starts at its top. On a phone the pressed row is gone, so the keyboard moves with the view.
+// A new view starts at its top. On a phone the pressed row is gone, so the keyboard moves with the view.
 function arrive(from) {
   render();
   scrollTo(0, 0);
-  if (!phone.matches) return;
+  if (!phone.matches && !shown?.includes('/') && !from?.includes('/')) return;
   if (shown) title.focus({ preventScroll: true });
-  else links.get(from)?.link.focus();
+  else links.get(sectionIn(from))?.link.focus();
 }
 
-function go(id) {
-  if (id === shown) { // on screen as the fallback: the address still gets its name
-    if (location.hash !== `#${id}`) history.replaceState(history.state, '', `#${id}`);
+function go(route) {
+  if (route === shown) { // on screen as the fallback: the address still gets its name
+    if (location.hash !== `#${route}`) history.replaceState(history.state, '', `#${route}`);
     return;
   }
-  if (!mayLeave()) return;
-  const from = shown;
-  history.pushState({ i: ++at, list: from === null }, '', `#${id}`);
-  arrive(from);
+  leaveThen(() => {
+    const from = shown;
+    history.pushState({ i: ++at, from: from ?? '' }, '', `#${route}`);
+    arrive(from);
+  });
+}
+
+// One step up: an editor to its types, a section to the list. Back does it when the entry before this one is that place.
+function up() {
+  const to = shown.includes('/') ? sectionIn(shown) : '';
+  if (history.state?.from === to) return history.back(); // popstate asks and draws
+  leaveThen(() => { // opened by its address: there is no entry to go back to
+    const from = shown;
+    history.replaceState({ i: at }, '', to ? `#${to}` : location.pathname);
+    arrive(from);
+  });
 }
 
 back.addEventListener('click', (event) => {
-  if (own || !phone.matches || !shown) return;
-  event.preventDefault();
-  if (history.state?.list) return history.back(); // popstate asks and draws
-  if (!mayLeave()) return; // opened by its address: there is no list to go back to
-  const from = shown;
-  history.replaceState({ i: at }, '', location.pathname);
-  arrive(from);
+  if (own || !shown) return;
+  if (phone.matches) {
+    event.preventDefault();
+    up();
+  } else if (sectionIn(shown) === 'types' && unsaved().length) {
+    event.preventDefault();
+    leaveThen(() => location.assign(back.href));
+  }
 });
+
+// What the types ask for: another route, the heading of the editor, and whether changed text may go.
+document.addEventListener('tatl:go', ({ detail }) => {
+  if (detail.up) return up();
+  if (!detail.replace) return go(detail.route);
+  const from = shown;
+  history.replaceState(history.state, '', `#${detail.route}`);
+  if (current() !== from) render();
+});
+document.addEventListener('tatl:title', ({ detail }) => { if (sectionIn(shown) === 'types') title.textContent = detail; });
+document.addEventListener('tatl:leave', ({ detail: done }) => leaveThen(() => {}, done));
 
 // Back, Forward and a hash typed in the address bar.
 addEventListener('popstate', (event) => {
-  if (undoing) { undoing = false; return; }
+  if (undone) { const then = undone; undone = null; then(); return; }
   const to = event.state?.i ?? at + 1; // no state: a new entry
   const next = current();
-  if (next !== shown && !mayLeave()) {
-    undoing = true;
-    history.go(at - to);
+  if (next !== shown && unsaved().length) { // first back to the text, then ask; a yes goes there again
+    const step = to - at;
+    undone = () => leaveThen(() => history.go(step));
+    history.go(-step);
     return;
   }
-  if (!event.state) history.replaceState({ i: to }, '');
+  if (!event.state) history.replaceState({ i: to, from: shown ?? '' }, '');
   at = to;
   if (next === shown) return;
   arrive(shown);
