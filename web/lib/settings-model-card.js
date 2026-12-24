@@ -8,7 +8,8 @@ const WORDS = { correct: ['Correct', 'Fix words I misheard'], speakers: ['Who is
 export function modelCard() {
   const status = h('p', { role: 'status', id: 'steps-status' });
   const list = h('div', { id: 'steps' });
-  const root = h('section', { className: 'card set-card', id: 'steps-card' }, h('h2', { textContent: 'How carefully I work' }), list, status);
+  const lead = h('p', { className: 'muted set-lead', textContent: 'Quick is done soonest. Thorough thinks longest. Choose it for each step.' });
+  const root = h('section', { className: 'card set-card', id: 'steps-card' }, h('h2', { textContent: 'How carefully I work' }), lead, list, status);
 
   function stepRow(row) {
     const id = `step-${row.step}`;
@@ -37,9 +38,10 @@ export function modelCard() {
           draw();
         });
         b.setAttribute('aria-pressed', String(!state.other && state.model === m));
+        b.disabled = !state.enabled;
         return b;
-      }), Object.assign(btn(state.model && !inList ? `Other: ${state.model}` : 'Other', () => { state.other = true; draw(); model.focus(); }), { ariaPressed: String(state.other) }));
-      custom.hidden = !state.other;
+      }), Object.assign(btn('Other', () => { state.other = true; draw(); model.focus(); }), { ariaPressed: String(state.other), disabled: !state.enabled }));
+      custom.hidden = !state.other || !state.enabled;
     };
     custom.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -49,17 +51,18 @@ export function modelCard() {
       draw();
     });
     const head = h('div', { className: 'set-step-name' }, h('strong', { textContent: name }), h('span', { className: 'muted', textContent: what }));
-    const parts = [head];
+    const toggle = h('div', { className: 'set-switch' }); // empty for a step that cannot be off, so that the rows are equal
     if (row.canSwitchOff) {
       const on = h('input', { id: `${id}-on`, type: 'checkbox', checked: row.enabled });
       on.addEventListener('change', async () => {
         state.enabled = on.checked;
         if (!await put(`${name} is ${on.checked ? 'on' : 'off'}.`)) { state.enabled = !on.checked; on.checked = state.enabled; }
+        draw();
       });
-      parts.push(h('label', { className: 'switch', htmlFor: on.id }, on, ' On'));
+      toggle.append(h('label', { className: 'switch', htmlFor: on.id }, on, h('span', { className: 'vh', textContent: `${name} is on` })));
     }
     draw();
-    return h('div', { className: 'set-step' }, ...parts, group, custom, err);
+    return h('div', { className: 'set-step' }, head, group, toggle, custom, err);
   }
 
   (async () => {

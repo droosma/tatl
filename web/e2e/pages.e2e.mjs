@@ -276,26 +276,27 @@ async function settings(speech, claudeAnswer) {
 
 test('settings status rows: set, and a Claude token that is fine', async () => {
   const { context, page } = await settings({ json: SPEECH }, { json: claude(days(60)) });
-  assert.equal(await page.locator('#speechRow.tone-ok .g-done').count(), 1);
-  assert.match(await page.textContent('#current'), /^https:\/\/x\.cognitiveservices\.azure\.com\/ ••••1234$/);
-  assert.equal(await page.locator('#claudeRow.tone-ok .g-done').count(), 1);
+  assert.equal(await page.locator('#speechRow.tone-muted .g-waiting').count(), 1);
+  assert.equal(await page.textContent('#speech-test-result'), 'Not tested');
+  assert.equal(await page.textContent('#current'), 'x.cognitiveservices.azure.com•••• 1234');
+  assert.equal(await page.locator('#claudeRow.tone-muted .g-waiting').count(), 1);
   assert.equal(await page.textContent('#claude-warning'), '');
   await context.close();
 });
 
 test('settings status rows: not set, and a Claude token that expires soon', async () => {
   const { context, page } = await settings({ status: 404 }, { json: claude(days(3)) });
-  assert.equal(await page.locator('#speechRow.tone-attn .g-blocked').count(), 1);
-  assert.equal(await page.textContent('#current'), 'Not set. I cannot hear without it.');
-  assert.equal(await page.locator('#claudeRow.tone-attn .g-blocked').count(), 1);
+  assert.equal(await page.locator('#speechRow.tone-attn .g-key').count(), 1);
+  assert.equal(await page.textContent('#speech-test-result'), 'Not set. I cannot hear without it.');
+  assert.equal(await page.locator('#claude .conn-warning.tone-attn .glyph').count(), 1);
   assert.match(await page.textContent('#claude-warning'), /expires soon/);
   await context.close();
 });
 
 test('settings Claude row: not set', async () => {
   const { context, page } = await settings({ json: SPEECH }, { status: 404 });
-  assert.equal(await page.locator('#claudeRow.tone-attn .g-blocked').count(), 1);
-  assert.equal(await page.textContent('#claude-current'), 'Not set. I cannot tattle without it.');
+  assert.equal(await page.locator('#claudeRow.tone-attn .g-key').count(), 1);
+  assert.equal(await page.textContent('#claude-test-result'), 'Not set. I cannot tattle without it.');
   await context.close();
 });
 

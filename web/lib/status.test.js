@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
+import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
@@ -264,4 +264,11 @@ test('every state gives a stage, a step name and a tone', async () => {
   assert.equal(stateView('Transcribing').name, 'Write it down');
   assert.equal(stateView('AwaitingSpeakers').name, 'Who is who');
   assert.equal(stateView('Writing').name, 'Write it up');
+});
+
+test('recentWhen says today and yesterday, and else the date of the pages', () => {
+  const now = new Date(2026, 11, 24, 12);
+  assert.match(recentWhen(new Date(2026, 11, 24, 9), now), /^today, \d/);
+  assert.match(recentWhen(new Date(2026, 11, 23, 23), now), /^yesterday, \d/);
+  assert.equal(recentWhen(new Date(2026, 11, 22, 9), now), formatWhen(new Date(2026, 11, 22, 9)));
 });

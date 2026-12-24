@@ -15,7 +15,7 @@ function labelCard(name) {
   let chosen = []; // values in the order they were pressed: at most two
   const filter = h('input', { type: 'search', id: `${name}-filter`, placeholder: `Filter ${title.toLowerCase()}`, autocomplete: 'off' });
   const chips = h('div', { className: 'set-chips' });
-  const panel = h('div', { className: 'set-panel' });
+  const panel = h('div', { className: 'set-panel' }); // in the list of chips, under the row of the chip pressed last
   const status = h('p', { role: 'status', id: `${name}-status` });
   const post = (action, body) => json('POST', `/api/${name}/${action}`, body);
   const count = (v) => items.find((x) => x.value === v)?.count ?? 0;
@@ -36,11 +36,25 @@ function labelCard(name) {
       return b;
     }));
     panel.replaceChildren(...(chosen.length === 2 ? merging() : chosen.length === 1 ? editing(chosen[0]) : []));
+    place();
+  }
+  const chipOf = (value) => [...chips.children].find((b) => b !== panel && b.firstChild.textContent === value);
+  /** Puts the panel after the last chip of the row that holds the chip pressed last. */
+  function place() {
+    const last = chosen.length ? chipOf(chosen.at(-1)) : null;
+    if (!last) return panel.remove();
+    const row = [...chips.children].filter((b) => b !== panel && b.offsetTop === last.offsetTop).at(-1);
+    if (row.nextSibling !== panel) {
+      const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+      row.after(panel);
+      focused?.focus(); // a move takes the focus away
+    }
+    panel.style.setProperty('--tip', `${last.offsetLeft + last.offsetWidth / 2 - panel.offsetLeft}px`);
   }
   function press(value) {
     chosen = chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value].slice(-2);
     draw();
-    [...chips.children].find((b) => b.firstChild.textContent === value)?.focus(); // draw made new buttons: keep the keyboard place
+    chipOf(value)?.focus(); // draw made new buttons: keep the keyboard place
   }
   const done = async (response, verb, fail) => {
     if (!response.ok) { status.textContent = fail; return; }
@@ -80,9 +94,20 @@ function labelCard(name) {
     return [ask];
   }
   filter.addEventListener('input', draw);
+  // A new width makes new rows. The panel is taken out first, so that the rows are those of the chips alone.
+  let width = 0;
+  new ResizeObserver(() => {
+    if (chips.clientWidth === width) return;
+    width = chips.clientWidth;
+    if (!chosen.length) return;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    panel.remove();
+    place();
+    focused?.focus();
+  }).observe(chips);
   reload();
   return h('section', { className: 'card set-card', id }, h('h2', { textContent: title }), h('p', { className: 'muted', textContent: hint }),
-    h('label', { htmlFor: filter.id, className: 'vh', textContent: `Filter ${title.toLowerCase()}` }), filter, chips, panel, status);
+    h('label', { htmlFor: filter.id, className: 'vh', textContent: `Filter ${title.toLowerCase()}` }), filter, chips, status);
 }
 
 export const peopleCard = () => labelCard('attendees');

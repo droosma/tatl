@@ -500,7 +500,7 @@ The pages have the colors, the controls, the header, the ground and the fairy of
 
 **Tokens.** The token part of `web/app.css` holds the colors, type, space, radius and time for paper and night (#618). The product follows the system theme. The old token names take their values from the new ones. `web/lib/tokens.test.js` computes the contrast of the text tokens and the field edge in both themes.
 
-**Moods in styles.** Each mood has an ink, a tint and a light token. `data-mood="<mood>"` on an element sets `--m-ink`, `--m-tint` and `--m-light` for it. `--m-light` is for lines and decoration, never for text. No page sets `data-mood` yet, so no page shows the word and shape of the table above.
+**Moods in styles.** Each mood has an ink, a tint and a light token. `data-mood="<mood>"` on an element sets `--m-ink`, `--m-tint` and `--m-light` for it. `--m-light` is for lines and decoration, never for text. No page sets `data-mood` yet. A connection in Settings shows its state with a shape, words and a tone color (#656).
 
 **Controls.** `web/css/parts.css` holds the shared controls (#619): button, icon button, chip, tabs, field, select, switch, checkbox, card, notice, action bar, list row, menu, dialog, toast and skeleton. The pages link it before `app.css`, so that a rule of one place wins. The primary button is indigo on paper and moonlight at night. A selected chip or tab has a tint with a line or a check, never that fill (`web/e2e/parts.e2e.mjs`).
 
@@ -517,7 +517,7 @@ The pages have the colors, the controls, the header, the ground and the fairy of
 | `hear(level)` | The level, 0 to 1, of a voice that plays. She moves to it in mood `listen`. |
 | `moment(el, mood, ms)` | A seat that `seat` cannot take from her for `ms`. The last `seat` call of that time applies after it. |
 
-Only the add sheet calls them (#653): `seat` at Start in mood `ask`, and home after Start. On the other pages she sits at home, in mood `rest`.
+The add sheet and Settings, Connections call them; on the other pages she sits at home, in mood `rest`. The add sheet (#653): `seat` at Start in mood `ask`, and home after Start. Settings, Connections (#656, `web/lib/settings-seat.js`): she sits at the connection that is tested (`listen` for Speech, `think` for Claude), for a moment at one whose test passed (`done`), else at a missing one (`ask`) or a rejected one (`trouble`).
 
 The rule for a seat: a seat is an empty element with `data-perch` that the page keeps free. She never sits over text or a control. Home is the element with `data-home` in the wordmark, so on a phone only the home page shows her.
 

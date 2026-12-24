@@ -88,9 +88,9 @@ const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `$
 
 test('replace a key: the same PUT as today, and the field is empty after it', async () => {
   const { context, page, calls } = await open();
-  assert.equal(await page.textContent('#current'), 'https://ears.cognitiveservices.azure.com/ ••••1234');
+  assert.equal(await page.textContent('#current'), 'ears.cognitiveservices.azure.com•••• 1234');
   assert.equal(await page.locator('#form').isHidden(), true);
-  assert.equal(await page.locator('#speech .set-head img').evaluate((i) => i.complete && i.naturalWidth > 0 && i.width === 56), true, 'the card has its fairy');
+  assert.equal(await page.locator('#speech [data-perch]').count(), 1, 'the row has a seat for the fairy');
   await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
   assert.equal(await page.locator('#speech').getByRole('button', { name: 'Cancel' }).count(), 1, 'one Cancel while the form is open');
   await page.fill('#key', 'abcdefghijklmnop1234');
@@ -115,11 +115,11 @@ test('a rejected key keeps the form open with the message', async () => {
 test('a connection that is not set opens its form at once; a token that expires soon warns', async () => {
   const { context, page } = await open({ speech: null, claude: { tokenLast4: '9876', expiresAbout: days(3) } });
   assert.equal(await page.locator('#form').isVisible(), true);
-  assert.equal(await page.textContent('#current'), 'Not set. I cannot hear without it.');
+  assert.equal(await page.textContent('#speech-test-result'), 'Not set. I cannot hear without it.');
   assert.equal(await page.locator('#speech').getByRole('button', { name: 'Replace' }).isHidden(), true);
   assert.match(await page.textContent('#claude-warning'), /expires soon/);
-  assert.match(await page.textContent('#claude-current'), /^••••9876\. Expires about /);
-  assert.doesNotMatch(await page.locator('#cards').innerText(), /works|checked/i, 'no card says it works before a test');
+  assert.match(await page.textContent('#claude-current'), /^•••• 9876Expires about /);
+  assert.doesNotMatch(await page.locator('#cards').innerText(), /works\.|checked/i, 'no card says it works before a test');
   await link(page, 'Connections').getByText('!').waitFor();
   await context.close();
 });
@@ -147,13 +147,14 @@ test('choose Thorough: one PUT with opus; a custom model shows as Other and stay
   await page.locator('#steps-status').getByText(/^Saved\./).waitFor();
   assert.deepEqual(calls, [['PUT', 'correct', { enabled: true, model: 'opus' }]]);
   assert.equal(await group('Correct').getByRole('button', { name: 'Thorough' }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await group('Write it up').getByRole('button', { name: 'Other: my-own-model' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await group('Write it up').getByRole('button', { name: 'Other' }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#step-output-model').inputValue(), 'my-own-model');
   assert.equal(calls.length, 1, 'nothing is sent until a press');
   await group('Who is who').getByRole('button', { name: 'Other' }).click();
   await page.fill('#step-speakers-model', 'claude-custom');
   await page.locator('.set-step', { has: page.locator('#step-speakers-model') }).getByRole('button', { name: 'Save' }).click();
-  await group('Who is who').getByRole('button', { name: 'Other: claude-custom' }).waitFor();
+  await page.locator('#steps-status').getByText('Saved. Who is who now uses claude-custom.').waitFor();
+  assert.equal(await group('Who is who').getByRole('button', { name: 'Other' }).getAttribute('aria-pressed'), 'true');
   assert.deepEqual(calls[1], ['PUT', 'speakers', { enabled: true, model: 'claude-custom' }]);
   await context.close();
 });
@@ -163,6 +164,7 @@ test('switch a step off and on', async () => {
   const on = page.locator('#step-correct-on');
   await on.uncheck();
   await page.locator('#steps-status').getByText('Saved. Correct is off.').waitFor();
+  assert.equal(await page.getByRole('group', { name: 'Correct' }).getByRole('button', { name: 'Quick' }).isDisabled(), true);
   await on.check();
   await page.locator('#steps-status').getByText('Saved. Correct is on.').waitFor();
   assert.deepEqual(calls.map((c) => c[2].enabled), [false, true]);
@@ -487,18 +489,87 @@ for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], 
     await cardShot('works');
     await axe();
     await save('wrongkeyabcdefgh1234');
-    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor({ timeout: 20000 });
+    await line.getByText('Key rejected').waitFor({ timeout: 20000 });
+    assert.equal(await page.textContent('#speech-why'), 'The Speech key was rejected. Check the key and the endpoint.');
     await cardShot('wrong-key');
     await axe();
     assert.deepEqual(posts, ['speech', 'speech']);
     await page.locator('#speech-test').click();
     await line.getByText('Testing…').waitFor();
-    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor({ timeout: 20000 });
+    await line.getByText('Key rejected').waitFor({ timeout: 20000 });
     await page.locator('#claude-test').click();
     await page.locator('#claude-test-result').getByText(/^Works\. Tested /).waitFor({ timeout: 20000 });
     await page.reload();
-    await line.getByText('The Speech key was rejected. Check the key and the endpoint.').waitFor();
+    await line.getByText('Key rejected').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
     await context.close();
   });
 }
+
+/** Her mood and the connection she sits at; "home" when she is at none. */
+const seated = (page, want) => page.waitForFunction(async (w) => {
+  const s = (await import('/lib/light.js')).state();
+  return `${s.seat?.closest('.conn')?.id ?? 'home'} ${s.mood}` === w;
+}, want, { timeout: 20000 });
+
+test('the fairy sits at a missing or rejected connection, listens during a test, and is done after it', async () => {
+  const { context, page, state } = await open({ claude: null });
+  await seated(page, 'claude ask');
+  await withTests(page, { speech: state.speech, claude: { tokenLast4: '9876', expiresAbout: days(400) } });
+  await seated(page, 'home rest');
+  const next = String(new Date(days(400)).getFullYear());
+  assert.ok((await page.textContent('#claude-current')).includes(next), 'the token date has the year, also a later one');
+  await page.locator('#speech-test').click();
+  await seated(page, 'speech listen');
+  await seated(page, 'speech done');
+  await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
+  await page.fill('#key', 'wrongkeyabcdefgh1234');
+  await page.locator('#form').getByRole('button', { name: 'Save' }).click();
+  await seated(page, 'speech trouble');
+  await link(page, 'Tags').click();
+  await page.waitForFunction(async () => !(await import('/lib/light.js')).state().seat?.closest('.conn'));
+  await context.close();
+});
+
+test('each state of a connection has words and a shape', async () => {
+  const { context, page } = await open({ speech: { ...SPEECH, test: { status: 'failed', reason: 'speech-auth', finishedAt: days(-1) } }, claude: { tokenLast4: '9876', expiresAbout: days(60), test: { status: 'passed', reason: null, finishedAt: new Date().toISOString() } } });
+  const row = async (id) => [await page.textContent(`#${id}-test-result`), await page.locator(`#${id} .conn-state .glyph`).getAttribute('class')];
+  assert.deepEqual(await row('speech'), ['Key rejected', 'glyph g-failed']);
+  const [words, shape] = await row('claude');
+  assert.match(words, /^Works\. Tested today, /);
+  assert.equal(shape, 'glyph g-done');
+  const colors = await page.$$eval('#speech .conn-state [role=status], #speech .conn-state .orb, #claude .conn-state [role=status]', (els) => els.map((e) => getComputedStyle(e).color));
+  assert.equal(colors[1], colors[0], 'the words have the color of the shape');
+  assert.notEqual(colors[2], colors[0], 'each state has its own color');
+  await context.close();
+});
+
+test('the edit form opens under the row of the chosen chip, among 300 people; merge two tags', async () => {
+  const attendees = Array.from({ length: 300 }, (_, i) => ({ value: `Person ${i}`, count: 1 }));
+  for (const viewport of [{ width: 1440, height: 900 }, PHONE]) {
+    const { context, page } = await open({ viewport, attendees, hash: '#people' });
+    const chip = page.getByRole('button', { name: 'Person 150, 1 recording' });
+    const under = async () => {
+      const [c, p, next] = await Promise.all([chip.boundingBox(), page.locator('#people .set-panel').boundingBox(),
+        page.locator('#people .set-panel + .set-chip').boundingBox()]);
+      assert.ok(p.y >= c.y + c.height && p.y - (c.y + c.height) < 30, 'the form is right under the chip');
+      assert.ok(next.y >= p.y + p.height, 'the next chips are under the form');
+    };
+    await chip.click();
+    await under();
+    await page.fill('#attendees-rename', 'Typed');
+    await page.setViewportSize({ width: viewport.width - 40, height: viewport.height });
+    await page.waitForTimeout(100);
+    await under();
+    assert.equal(await page.inputValue('#attendees-rename'), 'Typed', 'a new width keeps what was typed');
+    await context.close();
+  }
+  const { context, page, calls } = await open({ hash: '#tags' });
+  await page.locator('#tags .set-chip', { hasText: 'budget' }).click();
+  await page.locator('#tags .set-chip', { hasText: 'retro' }).click();
+  await page.locator('#tags').getByRole('button', { name: 'Make retro the same tag as budget' }).click();
+  await page.locator('#tags .set-panel').getByRole('button', { name: 'Make them one' }).click();
+  await page.locator('#tags-status').getByText('Merged in 3 recordings.').waitFor();
+  assert.deepEqual(calls, [['tags', 'rename', { from: 'retro', to: 'budget' }]]);
+  await context.close();
+});
