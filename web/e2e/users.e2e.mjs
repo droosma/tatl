@@ -134,7 +134,7 @@ for (const width of [1440, 390]) {
     await question.getByRole('button', { name: 'Delete it all: Rex Removed' }).click();
     await page.locator('#users-status').getByText('The data of Rex Removed is gone.').waitFor();
     assert.deepEqual(calls, [['DELETE', 'github/3', null]]);
-    assert.equal(await row(page, 'Rex Removed').count(), 0);
+    await row(page, 'Rex Removed').waitFor({ state: 'detached' }); // the page says it first, then reads the list again
     await context.close();
   });
 
