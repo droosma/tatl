@@ -820,13 +820,13 @@ test('at 390 px each tab has its own bar', async () => {
 
   await page.getByRole('tab', { name: /Word for word/ }).click();
   await page.locator('.witem').first().waitFor();
-  assert.deepEqual(await barButtons(page), []);
-  assert.equal(await page.locator('.rec-bar').isVisible(), false, 'nothing waits: no bar');
+  await page.locator('.rec-bar .wl-ans').first().waitFor();
+  assert.deepEqual(await barButtons(page), ['Use it', 'Keep', 'Type'], 'the answers of the open row');
   const refreshed = page.waitForResponse('**/api/recordings/r1/artifacts/transcript.*');
-  await page.getByRole('button', { name: 'Use it' }).click();
+  await page.locator('.rec-bar .how-use').click();
   await refreshed;
   await page.locator('.rec-bar').getByRole('button', { name: 'Update the text now' }).waitFor();
-  assert.deepEqual(await barButtons(page), ['Update the text now']);
+  assert.deepEqual(await barButtons(page), ['Update the text now', 'Use it', 'Keep', 'Type']);
   assert.equal(await noScroll(page), true);
 
   await page.getByRole('tab', { name: 'Details' }).click();

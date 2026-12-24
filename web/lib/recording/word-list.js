@@ -3,7 +3,7 @@
 // corrections.js does the requests; this file builds the rows. Every text from the transcript, a model or the owner goes in with textContent.
 import { splitLine } from '/lib/status.js';
 import { changedRange } from '/lib/changed-words.js';
-import { html, el as node, button, glyph } from '/lib/recording/dom.js';
+import { html, el as node, button } from '/lib/recording/dom.js';
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -176,12 +176,12 @@ export const suggestion = (item) => (item.likely && item.heard ? item.likely : '
 export const unfound = (item) => node('span', `I heard “${item.doubt}”${item.likely ? `, likely “${item.likely}”` : ''}.`, 'meta');
 
 const MARKUP = `<div class="wl" hidden>
-  <div class="wl-filters" role="group" aria-label="Show">
+  <div class="wl-filters seg" role="group" aria-label="Show">
     <button type="button" data-filter="unsure" aria-pressed="true">Not sure <span class="wl-n">0</span></button>
     <button type="button" data-filter="corrected" aria-pressed="false">Corrected <span class="wl-n">0</span></button>
     <button type="button" data-filter="all" aria-pressed="false"><span class="wl-long">Whole transcript</span><span class="wl-short">All</span></button>
   </div>
-  <p class="wl-voice tattle"></p>
+  <div class="wl-says"><p class="wl-voice tattle"></p><p class="wl-keys" aria-hidden="true" hidden><kbd>↑</kbd><kbd>↓</kbd> go to the next one</p></div>
   <ol class="wl-list"></ol>
   <div class="wl-lost" hidden>
     <p>I could not find these in the text.</p>
@@ -189,13 +189,16 @@ const MARKUP = `<div class="wl" hidden>
   </div>
 </div>`;
 
-const DONE = { changed: 'Changed.', kept: 'Kept as it was.', putback: 'Put back.' };
+const DONE = { changed: 'Changed', kept: 'Kept', putback: 'Put back' };
+const PHONE = '(max-width: 700px)'; // the same as in css/read.css
+const TYPING = 'input, textarea, select, [contenteditable]';
 
 /**
- * The filter chips and the list. `save(line, method, body, { box, btn, done })` sends one request and calls done when it worked;
- * `filtered(filter)` tells which part to show; `drawn()` runs after rows were built.
+ * The segmented control and the list. One row is active at a time: it has the answers, on a phone in `bar`.
+ * `save(line, method, body, { box, btn, done })` sends one request and calls done when it worked; `filtered(filter)` tells which
+ * part to show; `drawn()` runs after buttons were built; `sit(el)` seats the fairy at the number of the active row, null sends her home.
  */
-export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) => {
+export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}, sit = () => {} }) => {
   const el = html(MARKUP);
   const list = el.querySelector('ol.wl-list');
   const lost = el.querySelector('.wl-lost');
@@ -204,21 +207,16 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
   const rows = new Map(); // item key -> li
   const plays = new Map(); // item key -> play button; it lives as long as the view, so a redraw keeps a playing sound
   const seen = new Set(); // the items shown as open since the filter was chosen: they stay after an answer
-  let items = null, filter = 'unsure', active = null, answered = null;
+  const keys = el.querySelector('.wl-keys');
+  const phone = matchMedia(PHONE);
+  let items = null, filter = 'unsure', active = null, answered = null, barRow = null, seated = false;
 
   const keyOf = (i) => `${filter}|${i.line}|${i.doubt ?? ''}`;
   const all = () => (filter === 'all' ? [] : items?.[filter] ?? []);
   const shown = () => all().filter((i) => filter !== 'unsure' || i.state === 'open' || seen.has(keyOf(i)));
   const answersOn = (line) => [...items.unsure, ...items.corrected].filter((i) => i.line === line && i.state !== 'open').length;
   const needsEdit = (b) => { b.dataset.needsEdit = '1'; return b; };
-  const action = (name, label, cls, onclick) => {
-    const b = needsEdit(button('', () => onclick(b), `wl-act ${cls}`));
-    b.title = label;
-    b.append(glyph(name), node('span', label, 'wl-label'));
-    return b;
-  };
-
-  // The next open item after this one, or the first open one: the phone shows its buttons.
+  // The next open item after this one, or the first open one: it opens after an answer.
   const nextOpen = (key) => {
     const list = shown();
     const at = list.findIndex((i) => keyOf(i) === key);
@@ -235,19 +233,20 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
         delete li.dataset.sig; // build again with the new answer
         answered = key;
         li.answered?.();
-        const next = method === 'DELETE' ? null : nextOpen(key);
+        const next = method === 'DELETE' || filter !== 'unsure' ? null : nextOpen(key);
         active = next ? keyOf(next) : key;
       },
     });
   };
 
-  const openField = (li, item, btn) => {
-    if (li.dataset.editing) { li.querySelector('input').focus(); return; }
+  const openField = (row, item, btn) => {
+    if (row.dataset.editing) { row.querySelector('input').focus(); return; }
     // A save runs: the refresh after it builds the row again, so typed text would be lost.
     if (btn.getAttribute('aria-disabled') === 'true') return;
     const opener = document.activeElement;
-    active = keyOf(item);
-    mark();
+    const listed = row.classList.contains('witem');
+    if (listed) { active = keyOf(item); render(); }
+    const li = listed ? rows.get(keyOf(item)) : row;
     li.dataset.editing = '1';
     const input = Object.assign(document.createElement('input'), { defaultValue: item.text, ariaLabel: `Line ${item.line} text` });
     const key = keyOf(item);
@@ -271,12 +270,21 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       // inert, not disabled: a poll sets disabled again.
       for (const b of li.querySelectorAll('.wl-likely')) b.inert = off;
     };
-    const close = () => { delete li.dataset.editing; box.remove(); others(false); render(); if (opener?.isConnected) opener.focus(); };
+    const close = () => {
+      delete li.dataset.editing;
+      box.remove();
+      others(false);
+      if (!listed) { if (opener?.isConnected) opener.focus(); return; }
+      delete li.dataset.sig;
+      render();
+      (phone.matches && active === key ? bar : rows.get(key))?.querySelector('[data-how="type"], .wl-open')?.focus();
+    };
     const box = node('div', '', 'edit-form');
     box.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); if (!saveBtn.disabled) submit(); } };
     box.append(input, saveBtn, button('Cancel', close));
     li.querySelector('.wl-msg').before(box);
     others(true);
+    if (listed) render(); // the bar of a phone has no answers beside an open field
     drawn();
     input.focus();
     input.select();
@@ -293,10 +301,13 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     if (item.old && item.pre && !/\s$/.test(item.pre)) p.append(' '); // words removed at the end of the sentence
     const asks = filter === 'unsure' && item.state === 'open';
     p.append(...marks(item));
-    p.append(asks && item.heard ? ' ' : '');
-    if (asks) {
+    // The active row of a wide page says the suggestion on its button.
+    const offers = asks && (phone.matches || keyOf(item) !== active);
+    p.append(offers && item.heard ? ' ' : '');
+    if (offers) {
       const usable = item.likely && item.heard;
-      const likely = needsEdit(button(suggestion(item), () => (usable ? use(li, item, likely) : openField(li, item, likely)), 'wl-likely'));
+      const likely = needsEdit(button('', () => (usable ? use(li, item, likely) : openField(li, item, likely)), 'wl-likely'));
+      likely.append(node('span', suggestion(item)));
       likely.setAttribute('aria-label', usable ? `Use “${item.likely}”` : 'Type the words');
       if (!item.heard) p.append(' ');
       p.append(likely);
@@ -316,7 +327,8 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
 
   const use = (li, item, btn) => send(li, item, 'PUT', { after: item.label + replaceHeard(item.text, item.doubt, item.likely), checked: [item.doubt] }, btn);
 
-  const actions = (li, item) => {
+  // `short`: the words of the bar of a phone, where the three buttons share one line.
+  const actions = (li, item, short = false) => {
     const box = node('div', '', 'wl-actions');
     if (item.state !== 'open') {
       // Undo removes every answer of the line, so the button says so when there is more than this one.
@@ -324,46 +336,79 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       box.append(node('span', DONE[item.state], 'wl-done'), undo);
       return box;
     }
-    const type = (label) => action('edit', label, '', (b) => openField(li, item, b));
+    const answer = (how, brief, full, onclick) => {
+      const key = String(box.childElementCount + 1);
+      const b = needsEdit(button(short ? brief : full, () => onclick(b), `wl-ans how-${how}`));
+      b.dataset.how = how;
+      b.setAttribute('aria-label', full);
+      b.setAttribute('aria-keyshortcuts', key);
+      if (!phone.matches) b.append(node('kbd', key));
+      box.append(b);
+    };
+    const type = (label) => answer('type', label === 'Type it' ? 'Type' : label, label, (b) => openField(li, item, b));
     if (item.doubt == null) {
       // With an answer to a possible error on the line, only the corrected words go back.
       const back = item.restore === undefined ? { revert: true } : { after: item.label + item.restore, checked: [], putBack: true };
       // restore null: a revert would also remove the other new words of the line, so only Change it is offered.
-      if (item.restore !== null) box.append(action('undo', 'Put it back', '', (b) => send(li, item, 'PUT', back, b)));
-      box.append(type('Change it'));
+      if (item.restore !== null) answer('back', 'Put it back', item.old ? `Put “${item.old}” back` : 'Put it back', (b) => send(li, item, 'PUT', back, b));
+      type('Change it');
     } else {
-      if (item.likely && item.heard) box.append(action('check', 'Use it', 'wl-use', (b) => use(li, item, b)));
-      box.append(action('keep', 'Keep', '', (b) => send(li, item, 'PUT', { checked: [item.doubt] }, b)), type('Type'));
+      if (item.likely && item.heard) answer('use', 'Use it', `Use “${item.likely}”`, (b) => use(li, item, b));
+      answer('keep', 'Keep', `Keep “${item.heard || item.doubt}”`, (b) => send(li, item, 'PUT', { checked: [item.doubt] }, b));
+      type('Type it');
     }
     return box;
   };
 
+  // A closed row is one line: what happened and Undo, or the button that opens it.
   const build = (item, key) => {
+    const on = key === active;
     const li = node('li', '', 'witem');
+    li.classList.toggle('on', on);
+    li.classList.toggle('answered', item.state !== 'open');
     li.dataset.line = item.line ?? '';
     if (item.line == null) { li.append(words(li, item)); return li; }
-    li.append(node('span', `${item.n}`, 'wl-num'));
+    const num = node('span', `${item.n}`, 'wl-num');
+    if (on) num.append(Object.assign(node('span', '', 'wl-perch'), { ariaHidden: 'true' }));
     if (!plays.has(key)) plays.set(key, ctx.player.playButton(item.line, el.parentElement, el.parentElement.querySelector('#clipError'), '', 'transcript'));
-    li.append(plays.get(key), node('strong', item.who, 'spk'), words(li, item));
-    li.append(node('div', '', 'wl-msg'));
-    const acts = actions(li, item);
-    li.append(acts);
-    if (item.state === 'open') {
-      li.append(button('Check', () => {
-        active = key;
-        mark();
-        acts.querySelector('button')?.focus();
-      }, 'wl-check'));
+    li.append(num, plays.get(key), node('strong', item.who, 'spk'), words(li, item), node('div', '', 'wl-msg'));
+    if (item.state !== 'open' || (on && !phone.matches)) li.append(actions(li, item));
+    else if (!on) {
+      const fix = item.doubt == null;
+      const open = button(fix ? 'Change' : 'Check', () => { active = key; render(); focusAnswer(); }, 'wl-open');
+      li.append(open);
     }
     return li;
   };
 
-  // The open item whose buttons a phone shows.
-  function mark() {
-    const open = shown().filter((i) => i.state === 'open' && i.line != null).map(keyOf);
-    if (!open.includes(active)) active = open[0] ?? null;
-    for (const [key, li] of rows) li.classList.toggle('on', key === active);
+  const answerHolder = () => (phone.matches ? bar : rows.get(active));
+  const focusAnswer = () => {
+    const b = answerHolder()?.querySelector('.wl-ans:enabled');
+    b?.focus({ preventScroll: true });
+    rows.get(active)?.scrollIntoView({ block: 'nearest' });
+    return b;
+  };
+
+  // The answers of the active row in the bar of a phone. They change with the row that holds its messages.
+  function drawBar() {
+    const item = phone.matches ? shown().find((i) => keyOf(i) === active) : null;
+    const row = item && !rows.get(active)?.dataset.editing ? rows.get(active) : null;
+    if (row === barRow) return false;
+    const had = bar.contains(document.activeElement);
+    barRow = row;
+    bar.replaceChildren(...(row ? [actions(row, item, true)] : []));
+    drawn();
+    if (had) bar.querySelector('.wl-ans:enabled')?.focus({ preventScroll: true });
+    return true;
   }
+
+  // She sits at the number of the active row while it shows. A hidden perch sends her home by itself.
+  const seat = () => {
+    const perch = el.getClientRects().length ? rows.get(active)?.querySelector('.wl-perch') : null;
+    if (perch) sit(perch);
+    else if (seated) sit(null);
+    seated = Boolean(perch);
+  };
 
   function render() {
     const counts = [items?.unsure, items?.corrected].map((l) => (l ?? []).filter((i) => i.state === 'open' && i.line != null).length);
@@ -372,25 +417,28 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     voice.textContent = filter === 'all' ? 'Everything that was said, with my marks in it.'
       : filter === 'corrected' ? (all().length ? 'I corrected these myself. Did I do it right?' : 'I did not correct anything.')
         : counts[0] ? 'I was not sure about these. Can you help me?' : 'Thank you. Nothing left to check.';
+    keys.hidden = filter !== 'unsure' || !counts[0];
     const visible = shown();
+    // One row is active. A possible error opens by itself; a correction opens when the owner asks.
+    const open = visible.filter((i) => i.state === 'open' && i.line != null).map(keyOf);
+    if (!open.includes(active)) active = filter === 'unsure' ? open[0] ?? null : null;
     const found = visible.filter((i) => i.line != null).length;
     lost.hidden = found === visible.length;
-    const keys = new Set(visible.map(keyOf));
-    for (const [key, li] of rows) if (!keys.has(key)) { li.remove(); rows.delete(key); }
-    let built = false, refocus = null;
+    const shownKeys = new Set(visible.map(keyOf));
+    for (const [key, li] of rows) if (!shownKeys.has(key)) { li.remove(); rows.delete(key); }
+    let built = false, refocus = null, after = null;
     visible.forEach((item, at) => {
       const key = keyOf(item);
       if (item.state === 'open') seen.add(key);
       // The text of Undo depends on the other answers of the line.
-      const sig = JSON.stringify([item, answersOn(item.line)]);
+      const sig = JSON.stringify([item, answersOn(item.line), key === active, phone.matches]);
       let li = rows.get(key);
       // A poll leaves a row alone while its field is open, and every row that did not change.
       if (!li || (li.dataset.sig !== sig && !li.dataset.editing)) {
         const fresh = build(item, key);
         fresh.dataset.sig = sig;
-        // The focus goes back into a row that had it, or whose button was just pressed.
-        if (li?.contains(document.activeElement) || (answered === key && document.activeElement === document.body)) refocus = fresh;
-        if (answered === key) answered = null;
+        if (li?.contains(document.activeElement)) refocus = fresh;
+        if (answered === key) after = fresh;
         li?.replaceWith(fresh);
         rows.set(key, li = fresh);
         built = true;
@@ -399,14 +447,21 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
       const [into, pos] = item.line == null ? [lostList, at - found] : [list, at];
       if (into.children[pos] !== li) into.insertBefore(li, into.children[pos] ?? null);
     });
-    mark();
     if (built) drawn();
-    refocus?.querySelector('.wl-actions button:enabled')?.focus({ preventScroll: true });
+    drawBar();
+    seat();
+    // After an answer the focus goes to the answers of the next row, else to Undo. A field keeps it.
+    const at = document.activeElement;
+    if (after) {
+      answered = null;
+      if (!at.matches(TYPING) && (at === document.body || el.contains(at) || bar.contains(at)) && !focusAnswer()) after.querySelector('.wl-undo')?.focus({ preventScroll: true });
+    } else if (refocus) refocus.querySelector('.wl-ans:enabled, .wl-open, .wl-undo:enabled')?.focus({ preventScroll: true });
   }
 
   const choose = (next) => {
     if (next === filter) return;
     filter = next;
+    active = answered = null;
     seen.clear();
     rows.clear();
     list.replaceChildren();
@@ -416,15 +471,40 @@ export const wordList = (ctx, { save, filtered = () => {}, drawn = () => {} }) =
     render();
   };
   for (const b of el.querySelectorAll('[data-filter]')) b.addEventListener('click', () => choose(b.dataset.filter), { signal: ctx.signal });
+  phone.addEventListener('change', () => { if (items) render(); }, { signal: ctx.signal });
+
+  // 1, 2 and 3 press the answers of the active row, or of the box under a line. Up and down go through the open rows.
+  document.addEventListener('keydown', (e) => {
+    const at = e.target, view = el.parentElement, recording = view?.closest('.read'); // the tab that was pressed has the focus
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !items || !view?.getClientRects().length) return;
+    if ((at !== document.body && !recording?.contains(at) && !bar.contains(at)) || at.matches(TYPING)) return;
+    if (/^[123]$/.test(e.key)) {
+      const box = at.closest('.wbox');
+      const b = (box ?? (rows.get(active)?.dataset.editing ? null : answerHolder()))?.querySelector(`[aria-keyshortcuts="${e.key}"]`);
+      if (!b || box?.dataset.editing) return;
+      e.preventDefault();
+      if (!e.repeat) b.click();
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && filter !== 'all') {
+      const open = shown().filter((i) => i.state === 'open' && i.line != null).map(keyOf);
+      const k = open.indexOf(active), next = open[k < 0 ? 0 : k + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      active = next;
+      render();
+      focusAnswer();
+    }
+  }, { signal: ctx.signal });
 
   return {
     el,
+    seat,
     // null: there are no corrections yet (no corrected transcript), so there is nothing to filter.
     update(next) {
       items = next;
       el.hidden = !next;
       filtered(next ? filter : 'all');
       if (next) render();
+      else { bar.replaceChildren(); barRow = null; }
     },
     // The buttons of one item, for the box under its line. `doubt` is '' for a correction.
     panel(box, line, doubt, answered) {

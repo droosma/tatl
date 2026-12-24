@@ -6,6 +6,7 @@ import { celebrate } from '/lib/fairy.js';
 import { wordList, wordItems, marks, moreHeard, suggestion, unfound } from '/lib/recording/word-list.js';
 import { postRun } from '/lib/recording/edit-output.js';
 import { html, el as node, button } from '/lib/recording/dom.js';
+import { light } from '/lib/light-boot.js';
 
 const MARKUP = `<section id="corrections" class="words" hidden>
   <p id="gaps" class="meta" role="status" hidden></p>
@@ -23,10 +24,13 @@ const MARKUP = `<section id="corrections" class="words" hidden>
     <p id="noCorrections" class="meta" hidden>No corrections. The machine heard it right.</p>
     <div id="lines" class="wlines"></div>
   </div>
-  <div id="updateBar" class="retext" hidden>
-    <img id="updateFairy" src="/icons/fairy-scribble.svg" alt="" width="44" height="44" hidden>
-    <p><span id="updateText" role="status"></span> <span id="updateError" role="alert"></span></p>
-    <button id="updateNow" class="primary" type="button">Update the text now</button>
+  <div id="wordsBar" class="wbar">
+    <div id="updateBar" class="retext" hidden>
+      <img id="updateFairy" src="/icons/fairy-scribble.svg" alt="" width="44" height="44" hidden>
+      <p><span id="updateText" role="status"></span> <span id="updateError" role="alert"></span></p>
+      <button id="updateNow" class="primary" type="button">Update the text now</button>
+    </div>
+    <div id="answerBar" class="wl-answers"></div>
   </div>
 </section>`;
 
@@ -43,7 +47,7 @@ const buildLines = (transcript, items) => {
 
 export const corrections = (ctx) => {
   const el = html(MARKUP);
-  const parts = new Map([...el.querySelectorAll('[id]')].map((e) => [e.id, e])); // the update bar can stand in the bar of the phone
+  const parts = new Map([...el.querySelectorAll('[id]')].map((e) => [e.id, e])); // the update bar and the answers can stand in the bar of the phone
   const $ = (id) => parts.get(id);
   let nextAt = -1, canEditNow = true, saving = false, key = null, seq = 0, query = '', model = [], hits = [], at = -1;
   const rows = new Map(); // line number -> { div, body, textBox }
@@ -61,7 +65,7 @@ export const corrections = (ctx) => {
 
   // While a request runs, the other buttons say that they wait. aria-disabled, so the focus can stay on them.
   const setEditable = () => {
-    for (const b of el.querySelectorAll('[data-needs-edit]')) {
+    for (const b of [...el.querySelectorAll('[data-needs-edit]'), ...($('wordsBar').closest('#corrections') ? [] : $('wordsBar').querySelectorAll('[data-needs-edit]'))]) {
       b.disabled = !canEditNow;
       if (saving) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
     }
@@ -274,7 +278,8 @@ export const corrections = (ctx) => {
       setEditable();
     }
   };
-  const list = wordList(ctx, { save, drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
+  const sit = (perch) => { light.then(({ seat }) => { if (!ctx.signal.aborted) seat(perch, perch ? 'ask' : 'rest', { size: 36 }); }); };
+  const list = wordList(ctx, { save, sit, bar: $('answerBar'), drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
   $('allView').before(list.el);
 
   const draw = (list) => {
@@ -344,7 +349,7 @@ export const corrections = (ctx) => {
     el.hidden = !name;
     if (!name) return;
     // Before Done the tab loads when it is opened, so the questions page asks for nothing extra.
-    if (!listening) { listening = true; el.parentElement?.addEventListener('shown', () => update(last), { signal: ctx.signal }); }
+    if (!listening) { listening = true; el.parentElement?.addEventListener('shown', () => { list.seat(); update(last); }, { signal: ctx.signal }); }
     if (rec.state !== 'Done' && el.getClientRects().length === 0) return;
     const mine = ++seq;
     // Reserve the space while the first answer is on its way, so a late answer pushes nothing.
@@ -403,5 +408,5 @@ export const corrections = (ctx) => {
   };
 
   $('rewrite').addEventListener('click', () => ctx.$('retry').click(), { signal: ctx.signal }); // same handler and confirm as Retry
-  return { el, barNode: $('updateBar'), update, destroy() { closed.disconnect(); leave(false); list.destroy(); } };
+  return { el, barNode: $('wordsBar'), update, destroy() { closed.disconnect(); leave(false); list.destroy(); } };
 };
