@@ -283,7 +283,18 @@ const covered = (page) => page.evaluate(() => {
     range.selectNodeContents(node);
     if ([...range.getClientRects()].some(hits)) on.push(node.data.trim());
   }
-  return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on };
+  return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on, bottom: bottom + 1 / k }; // the lower edge of her last row
+});
+
+/** The top of the ink of the last letter of the wordmark. The text's box starts at the font's ascent, above the baseline. */
+const letterTop = (page) => page.evaluate(() => {
+  const brand = document.querySelector('.brand'), text = brand.firstChild, range = document.createRange();
+  range.setStart(text, text.length - 1);
+  range.setEnd(text, text.length);
+  const g = document.createElement('canvas').getContext('2d');
+  g.font = getComputedStyle(brand).font;
+  const m = g.measureText(text.data.at(-1));
+  return range.getBoundingClientRect().top + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
 });
 
 const PAGES = ['/', '/recording.html?id=r1', '/settings.html', '/settings.html#tags', '/users.html', '/add.html'];
@@ -308,7 +319,12 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const path of PAGES) {
       await go(path);
       await sleep(500);
-      assert.deepEqual(await covered(page), { drawn: true, inWindow: true, on: [] }, path);
+      const { bottom, ...found } = await covered(page);
+      assert.deepEqual(found, { drawn: true, inWindow: true, on: [] }, path);
+      if (width === 1440 && (path === '/' || path.startsWith('/recording'))) { // she sits on the last letter
+        const contact = bottom - await letterTop(page);
+        assert.ok(Math.abs(contact) <= 2, `${path}: ${contact} px into the last letter`);
+      }
       assert.equal(await page.evaluate(() => window.light.state().frames), 0, `${path}: reduced motion`);
     }
     await context.close();
