@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tatl settings</title>
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F2EADA" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#110F28" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/css/parts.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/settings.css"><link rel="manifest" href="/manifest.webmanifest"></head>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="theme-color" content="#F2EADA" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#110F28" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/css/parts.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/css/settings.css"><link rel="stylesheet" href="/css/users.css"><link rel="manifest" href="/manifest.webmanifest"></head>
 <body hidden>
 <header class="top">
   <a class="brand" href="/">Tatl<span data-home data-perch></span></a>
@@ -9,8 +9,13 @@
   <span class="top-title" aria-hidden="true"></span>
   <details class="profile"><summary><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><span class="badge" aria-hidden="true" hidden></span><span class="vh">Profile</span></summary><div class="menu"><div class="who"><span class="avatar"><span class="glyph g-profile" aria-hidden="true"></span></span><p><strong></strong><span class="role" hidden>Admin</span></p></div><section class="requests" aria-label="Access requests" hidden><h2>These people ask for access</h2><ul></ul><p class="vh" role="status"></p></section><a class="users-link" href="/users.html" hidden><span class="glyph g-users" aria-hidden="true"></span>Users</a><a href="/settings.html"><span class="glyph g-settings" aria-hidden="true"></span>Settings</a><form method="post" action="/.auth/logout"><button type="submit"><span class="glyph g-signout" aria-hidden="true"></span>Sign out</button></form></div></details>
 </header>
-<h1>Settings</h1>
-<div class="set-grid" id="cards"></div>
+<div class="set-frame" id="settings" hidden>
+  <nav class="set-nav" id="sections" aria-label="Settings"><p class="set-name" aria-hidden="true">Settings</p></nav>
+  <main class="set-sheet">
+    <h1 id="title" tabindex="-1">Settings</h1>
+    <div id="cards"></div>
+  </main>
+</div>
 <script type="module" src="/lib/settings-boot.js"></script>
 </body>
 </html>

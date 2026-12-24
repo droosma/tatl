@@ -53,6 +53,7 @@ function card(spec) {
     else if (running(test)) show('Testing…', true);
     else show(test.status === 'passed' ? `Works. Tested ${formatWhen(test.finishedAt)}.` : reasonView(test.reason).text);
   }
+  const changed = () => root.dispatchEvent?.(new Event('tatl:settings', { bubbles: true })); // the list marks what needs you
   async function press() {
     const mine = ++run;
     show('Testing…', true);
@@ -72,7 +73,7 @@ function card(spec) {
       if (mine !== run) return;
       const test = loaded?.test;
       if (test === null && !loaded.set) return refresh(loaded); // deleted elsewhere
-      if (test !== undefined && !running(test)) return showTest(test);
+      if (test !== undefined && !running(test)) { showTest(test); return changed(); }
     }
     show('No answer yet. Try again later.');
   }
@@ -88,6 +89,7 @@ function card(spec) {
     open(!r.set, false); // not set: the form is open at once
     testRow.hidden = !r.set;
     showTest(r.test);
+    changed();
     if (running(r.test)) follow(mine);
   }
   form.addEventListener('submit', async (event) => {
@@ -120,7 +122,7 @@ export function speechCard() {
       const c = await response.json();
       return { text: `${c.endpoint} ••••${c.keyLast4}`, ok: true, set: true, endpoint: c.endpoint, test: c.test ?? null };
     },
-    fill: (r) => { if (r.endpoint !== undefined) endpoint.value = r.endpoint; },
+    fill: (r) => { if (r.endpoint !== undefined) endpoint.value = endpoint.defaultValue = r.endpoint; },
     async save() {
       const response = await json('PUT', '/api/settings/speech', { endpoint: endpoint.value, key: key.value });
       return response.ok ? { ok: true, message: 'Saved.', changed: true } : { ok: false, message: 'Rejected: use an https Azure Speech endpoint and a key of 16 to 128 characters without spaces.' };

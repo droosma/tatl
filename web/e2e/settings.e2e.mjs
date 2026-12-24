@@ -1,4 +1,4 @@
-// Run: node web/e2e/settings.e2e.mjs. The Settings page: connections, steps, people, tags, output types and the trial.
+// Run: node web/e2e/settings.e2e.mjs. The Settings page: the list of sections, connections, steps, people, tags, output types and the trial.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
@@ -17,6 +17,7 @@ const DONE = [{ id: 'r1', title: 'Roadmap review', state: 'Done', uploadedAt: '2
 async function open(o = {}) {
   const context = await browser.newContext({ viewport: o.viewport ?? { width: 1440, height: 1000 }, colorScheme: o.scheme ?? 'light' });
   const page = await context.newPage();
+  await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 })); // no real picture in a screenshot
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   const calls = [];
   const state = { speech: o.speech === undefined ? SPEECH : o.speech, claude: o.claude === undefined ? { tokenLast4: '9876', expiresAbout: days(60) } : o.claude,
@@ -69,12 +70,20 @@ async function open(o = {}) {
     if (r.method() === 'POST') { calls.push(['POST', 'try', body(r)]); state.started = true; return route.fulfill({ status: 202, json: { recordingId: 'r1', title: 'Roadmap review', trial: true } }); }
     return o.tryAnswer ? o.tryAnswer(state, route) : route.fulfill(state.trial ? { json: state.trial } : { status: 404 });
   });
-  await page.goto(`${base}/settings.html`);
-  await page.locator('#types .set-type').first().waitFor();
-  await page.locator('#steps .set-step').first().waitFor();
-  await page.locator('#people .set-chip').first().waitFor();
+  if (o.me) await page.route('**/api/me', (route) => route.fulfill({ json: o.me }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: USERS }));
+  await page.route('**/api/access-requests', (route) => route.fulfill({ json: o.requests ?? [] }));
+  await page.goto(`${base}/settings.html${o.hash ?? ''}`);
+  const phone = (o.viewport?.width ?? 1440) < 700;
+  await page.locator(o.ready ?? READY[o.hash ?? (phone ? 'list' : '')]).first().waitFor();
   return { context, page, calls, state };
 }
+const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#users': '#user-list .user' };
+const USERS = [{ provider: 'github', id: '1', login: 'mara', name: 'Mara', role: 'Admin', status: 'active', isMe: true }, { provider: 'github', id: '2', login: 'bram', name: 'Bram', role: 'User', status: 'active', isMe: false }];
+const ADMIN = { userId: '1', provider: 'github', role: 'Admin', displayName: 'Mara' };
+const PHONE = { width: 390, height: 844 };
+const link = (page, name) => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: new RegExp(`^${name}`) }); // on a phone the value follows
+const hash = (page) => new URL(page.url()).hash;
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
 
 test('replace a key: the same PUT as today, and the field is empty after it', async () => {
@@ -111,6 +120,7 @@ test('a connection that is not set opens its form at once; a token that expires 
   assert.match(await page.textContent('#claude-warning'), /expires soon/);
   assert.match(await page.textContent('#claude-current'), /^••••9876\. Expires about /);
   assert.doesNotMatch(await page.locator('#cards').innerText(), /works|checked/i, 'no card says it works before a test');
+  await link(page, 'Connections').getByText('!').waitFor();
   await context.close();
 });
 
@@ -131,7 +141,7 @@ test('Claude: Replace sends the token and says how many recordings go again; Del
 });
 
 test('choose Thorough: one PUT with opus; a custom model shows as Other and stays', async () => {
-  const { context, page, calls } = await open();
+  const { context, page, calls } = await open({ hash: '#care' });
   const group = (n) => page.getByRole('group', { name: n });
   await group('Correct').getByRole('button', { name: 'Thorough' }).click();
   await page.locator('#steps-status').getByText(/^Saved\./).waitFor();
@@ -149,7 +159,7 @@ test('choose Thorough: one PUT with opus; a custom model shows as Other and stay
 });
 
 test('switch a step off and on', async () => {
-  const { context, page, calls } = await open();
+  const { context, page, calls } = await open({ hash: '#care' });
   const on = page.locator('#step-correct-on');
   await on.uncheck();
   await page.locator('#steps-status').getByText('Saved. Correct is off.').waitFor();
@@ -161,7 +171,7 @@ test('switch a step off and on', async () => {
 });
 
 test('merge two people: the question has the count, then one rename call; Cancel sends nothing', async () => {
-  const { context, page, calls } = await open();
+  const { context, page, calls } = await open({ hash: '#people' });
   const chip = (n) => page.locator('#people .set-chip', { hasText: n });
   await chip('Ines').click();
   await chip('Inez').click();
@@ -179,7 +189,7 @@ test('merge two people: the question has the count, then one rename call; Cancel
 });
 
 test('rename and remove one tag; the filter keeps long lists short', async () => {
-  const { context, page, calls } = await open();
+  const { context, page, calls } = await open({ hash: '#tags' });
   const chip = (n) => page.locator('#tags .set-chip', { hasText: n });
   await chip('retro').click();
   await page.fill('#tags-rename', 'review');
@@ -192,13 +202,14 @@ test('rename and remove one tag; the filter keeps long lists short', async () =>
   await page.locator('#tags .set-panel').getByRole('button', { name: 'Remove', exact: true }).click();
   await page.locator('#tags-status').getByText('Removed from 3 recordings.').waitFor();
   assert.deepEqual(calls[1], ['tags', 'delete', { value: 'budget' }]);
+  await link(page, 'People').click();
   await page.fill('#attendees-filter', 'in');
   assert.equal(await page.locator('#people .set-chip').count(), 2);
   await context.close();
 });
 
 test('output types: add, copy, change and delete; a type in use gives the message of today', async () => {
-  const { context, page, calls } = await open({ inUse: true });
+  const { context, page, calls } = await open({ inUse: true, hash: '#types' });
   await page.getByRole('button', { name: 'Add a type' }).click();
   await page.fill('#types .set-type:first-child input[id$="-name"]', 'Interview notes');
   await page.fill('#types .set-type:first-child textarea', 'Questions asked');
@@ -219,7 +230,7 @@ test('output types: add, copy, change and delete; a type in use gives the messag
 });
 
 test('the name field stops at 60 characters, as the API does', async () => {
-  const { context, page } = await open();
+  const { context, page } = await open({ hash: '#types' });
   await page.locator('#type-t1-name').fill('');
   await page.locator('#type-t1-name').pressSequentially('n'.repeat(70));
   assert.equal((await page.inputValue('#type-t1-name')).length, 60);
@@ -229,6 +240,7 @@ test('the name field stops at 60 characters, as the API does', async () => {
 test('try a text that is not saved: wait, then the result under the field; the saved type has not changed', async () => {
   let polls = 0;
   const { context, page, calls } = await open({
+    hash: '#types',
     tryAnswer: (s, route) => !s.started ? route.fulfill({ status: 404 }) : route.fulfill({ json: ++polls < 2 ? { state: 'working', title: 'Roadmap review', trial: true } : { state: 'ready', title: 'Roadmap review', html: '<h2>Summary</h2><p>Three decisions.</p>', trial: true } }),
   });
   const meeting = page.locator('#type-t1-form');
@@ -240,14 +252,15 @@ test('try a text that is not saved: wait, then the result under the field; the s
   assert.deepEqual(calls, [['POST', 'try', { recordingId: null, instructions: 'Only the decisions, as a list.' }]], 'no PUT of the type');
   assert.equal(await page.locator('#types .set-trial').count(), 1);
   await shot(page, 'trial-1440-light');
-  // The result is there when the owner comes back.
+  // The result is there when the owner comes back. The text is not saved: the browser asks before it leaves.
+  page.once('dialog', (d) => d.accept());
   await page.reload();
   await page.locator('#types .set-trial-body h2').waitFor();
   await context.close();
 });
 
 test('try on another finished recording; a failure shows the reason', async () => {
-  const { context, page, calls } = await open({ tryAnswer: (s, route) => route.fulfill({ json: { state: 'failed', title: 'Budget call', reason: 'blocked-auth', trial: true } }) });
+  const { context, page, calls } = await open({ hash: '#types', tryAnswer: (s, route) => route.fulfill({ json: { state: 'failed', title: 'Budget call', reason: 'blocked-auth', trial: true } }) });
   const meeting = page.locator('#type-t2-form');
   assert.deepEqual((await meeting.locator('select option').allInnerTexts()).map((t) => t.replace(/ \(.*/, '')), ['The last finished recording', 'Roadmap review', 'Budget call']);
   await meeting.locator('select').selectOption('r2');
@@ -262,32 +275,134 @@ test('types.html goes to the output types on Settings', async () => {
   await page.goto(`${base}/types.html`);
   await page.waitForURL(/\/settings\.html#types$/);
   await page.locator('#types .set-type').first().waitFor();
+  assert.equal(await page.textContent('#title'), 'What I write');
   await context.close();
 });
 
-test('390 px, dark: one column, no sideways scroll, 44 px targets; the page is reached by keyboard', async () => {
-  const { context, page } = await open({ viewport: { width: 390, height: 900 }, scheme: 'dark' });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
-  const lefts = await page.$$eval('#cards > section', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
-  assert.equal(lefts, 1, 'one column');
-  const small = await page.$$eval('#cards button', (els) => els.filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)).map((e) => e.textContent));
-  assert.deepEqual(small, []);
-  await shot(page, 'settings-390-dark');
-  await page.locator('#people .set-chip').first().focus();
+const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .set-type'],
+  ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['users', 'Users', '#user-list .user']];
+const visible = (page) => page.$$eval('#cards > div:not([hidden])', (els) => els.map((e) => e.dataset.section));
+
+test('each section opens by press, by keyboard and by its address; one at a time; Back and Forward', async () => {
+  const { context, page } = await open({ me: ADMIN });
+  assert.deepEqual(await visible(page), ['connections']);
+  assert.equal(await page.locator('#types').count(), 0, 'a section is not built before it opens');
+  for (const [id, title, ready] of [...SECTION.slice(1), SECTION[0]]) {
+    await link(page, title).click();
+    await page.locator(ready).first().waitFor();
+    assert.deepEqual([hash(page), await visible(page), await page.textContent('#title')], [`#${id}`, [id], title]);
+    assert.equal(await link(page, title).getAttribute('aria-current'), 'page');
+  }
+  await link(page, 'People').focus();
   await page.keyboard.press('Enter');
-  assert.equal(await page.locator('#people .set-chip').first().getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await visible(page), ['people']);
   await page.keyboard.press('Tab');
-  await page.keyboard.press('Space');
-  assert.equal(await page.locator('#people .set-chip').nth(1).getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await visible(page), ['tags']);
+  await page.goBack();
+  await page.locator('#people').waitFor();
+  assert.equal(hash(page), '#people');
+  await page.goBack();
+  await page.locator('#speech').waitFor();
+  await page.goForward();
+  await page.locator('#people').waitFor();
+  assert.deepEqual(await visible(page), ['people']);
+  for (const [id, , ready] of SECTION) {
+    await page.goto(`${base}/users.html`); // another page, so that the address loads Settings anew
+    await page.goto(`${base}/settings.html#${id}`);
+    await page.locator(ready).first().waitFor();
+    assert.deepEqual(await visible(page), [id]);
+  }
   await context.close();
 });
 
-test('1440 px: two columns in light and dark', async () => {
+test('a person who is no admin has no Users; an unknown address gives the first section', async () => {
+  const { context, page } = await open({ me: { ...ADMIN, role: 'User' }, hash: '#users', ready: '#speech' });
+  assert.deepEqual(await visible(page), ['connections']);
+  assert.equal(await link(page, 'Users').count(), 0);
+  await context.close();
+});
+
+test('unsaved text: leaving asks, No stays with the text, Yes leaves and puts the stored text back', async () => {
+  const { context, page, calls } = await open({ hash: '#types' });
+  const text = page.locator('#type-t1-instr');
+  await text.fill('Not saved yet.');
+  const answer = (yes) => new Promise((resolve) => page.once('dialog', async (d) => { const m = d.message(); await (yes ? d.accept() : d.dismiss()); resolve(m); }));
+  let asked = answer(false);
+  await link(page, 'Tags').click();
+  assert.equal(await asked, 'You have text that is not saved. Leave this section?');
+  assert.deepEqual([hash(page), await visible(page), await text.inputValue()], ['#types', ['types'], 'Not saved yet.']);
+  asked = answer(true);
+  await link(page, 'Tags').click();
+  await asked;
+  await page.locator('#tags .set-chip').first().waitFor();
+  await link(page, 'What I write').click();
+  assert.equal(await text.inputValue(), 'A short summary first.');
+  // The browser Back asks too, and No keeps the section and its address.
+  await text.fill('Not saved yet.');
+  asked = answer(false);
+  await page.evaluate(() => history.back());
+  await asked;
+  await page.waitForURL(/#types$/);
+  assert.deepEqual([await visible(page), await text.inputValue()], [['types'], 'Not saved yet.']);
+  // A saved text asks nothing.
+  await page.locator('#type-t1-form').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#types-status').getByText('Saved Meeting.').waitFor();
+  page.once('dialog', () => assert.fail('nothing to ask'));
+  await link(page, 'Connections').click();
+  await page.locator('#speech').waitFor();
+  assert.equal(calls.length, 1);
+  await context.close();
+});
+
+test('390 px: the list shows each value; a section opens alone and Back goes to the list', async () => {
   for (const scheme of ['light', 'dark']) {
-    const { context, page } = await open({ scheme });
-    const lefts = await page.$$eval('#cards > section:not(.set-wide)', (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
-    assert.equal(lefts, 2);
-    await shot(page, `settings-1440-${scheme}`);
+    const { context, page } = await open({ viewport: PHONE, scheme, me: ADMIN, requests: [{ provider: 'github', id: '9', login: 'nia', name: 'Nia' }] });
+    const rows = () => page.$$eval('#sections a', (els) => els.map((a) => [a.querySelector('.set-label > span').textContent, a.querySelector('.set-value').textContent]));
+    await link(page, 'Users').getByText(/asks for access/).waitFor();
+    assert.deepEqual(await rows(), [['Connections', 'Both work'], ['How carefully I work', 'Write it up: my-own-model'], ['What I write', 'Meeting, Interview'],
+      ['People', '4 names'], ['Tags', '2 tags'], ['Users', '2 people, 1 asks for access']]);
+    assert.equal(await page.locator('#cards > div:not([hidden])').count(), 0);
+    await shot(page, `settings-list-390-${scheme}`);
+    const axe = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#settings').analyze()).violations.map((v) => v.id), []);
+    await axe();
+    for (const [id, title, ready] of SECTION) {
+      await link(page, title).click();
+      await page.locator(ready).first().waitFor();
+      assert.equal(hash(page), `#${id}`);
+      assert.equal(await page.locator('#sections').isHidden(), true);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id}: no horizontal scroll`);
+      const small = await page.$$eval('#cards button', (els) => els.filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)).map((e) => e.textContent));
+      assert.deepEqual(small, []);
+      await shot(page, `settings-${id}-390-${scheme}`);
+      await page.locator('a.backlink').click();
+      await link(page, title).waitFor();
+      assert.equal(hash(page), '');
+    }
+    await context.close();
+  }
+});
+
+test('390 px: Back of a section that was opened by its address goes to the list', async () => {
+  const { context, page } = await open({ viewport: PHONE, hash: '#people' });
+  await page.locator('a.backlink').click();
+  await link(page, 'People').waitFor();
+  assert.equal(new URL(page.url()).pathname + hash(page), '/settings.html');
+  assert.equal(await page.getAttribute('a.backlink', 'href'), '/');
+  await context.close();
+});
+
+test('1440 px: the list at the left and one section at the right, in light and dark', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ viewport: { width: 1440, height: 900 }, scheme, me: ADMIN });
+    for (const [id, title, ready] of SECTION) {
+      await link(page, title).click();
+      await page.locator(ready).first().waitFor();
+      const [nav, sheet] = await Promise.all(['#sections', '.set-sheet'].map((s) => page.locator(s).boundingBox()));
+      assert.ok(nav.x + nav.width <= sheet.x, 'the list is at the left');
+      assert.deepEqual((await new AxeBuilder({ page }).include('#settings').analyze()).violations.map((v) => v.id), []);
+      await shot(page, `settings-${id}-1440-${scheme}`);
+    }
     await context.close();
   }
 });
@@ -305,6 +420,7 @@ async function withTests(page, state) {
     });
     await page.route(`**/api/settings/${kind}/test`, (route) => { posts.push(kind); polls = 0; test = { status: 'pending', reason: null, finishedAt: null }; route.fulfill({ status: 202 }); });
   }
+  await page.goto(`${base}/settings.html#connections`); // on a phone the page without a hash is the list
   await page.reload();
   await page.locator('#speech-test').waitFor();
   await page.locator('#claude-test').waitFor();

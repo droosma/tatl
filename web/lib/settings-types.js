@@ -69,6 +69,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     const name = h('input', { id: `${dom}-name`, maxLength: NAME_MAX, required: true, value: type?.name ?? '' });
     const instr = h('textarea', { id: `${dom}-instr`, rows: 8, maxLength: INSTR_MAX, value: type?.instructions ?? '' });
     const line = h('input', { id: `${dom}-status`, maxLength: STATUS_MAX, placeholder: 'Writing <name>', value: type?.statusLine ?? '' });
+    for (const el of [name, instr, line]) el.defaultValue = el.value;
     const errs = ['name', 'instr', 'status'].map((n) => h('p', { role: 'alert', id: `${dom}-${n}-err` }));
     const pick = h('select', { id: `${dom}-on` }, h('option', { value: '', textContent: 'The last finished recording' }),
       ...finished.map((r) => h('option', { value: r.id, textContent: `${r.title || 'Untitled'} (${formatWhen(r.recordedAt ?? r.uploadedAt, false)})` })));
@@ -91,10 +92,12 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
       h('div', { className: 'set-trial-host' }));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const r = await save({ id, name: name.value, instructions: instr.value, statusLine: line.value }, { api });
+      const sent = [name.value, instr.value, line.value];
+      const r = await save({ id, name: sent[0], instructions: sent[1], statusLine: sent[2] }, { api });
       errs[0].textContent = r.name ?? ''; errs[1].textContent = r.instructions ?? ''; errs[2].textContent = r.statusLine ?? '';
       if (!r.ok) return;
       if (!id) { const created = await r.response.json().catch(() => null); if (created?.id) { id = created.id; } }
+      [name, instr, line].forEach((el, i) => { el.defaultValue = sent[i]; });
       status.textContent = `Saved ${name.value}.`;
     });
     parts.set(key, { trialHost: form.lastChild, tryBtn });
@@ -119,7 +122,6 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
       else if (t.state === 'failed') showTrial(`The trial failed: ${reasonView(t.reason).text} The recording did not change.`);
       else { busy(true); poll(mine, t.title); }
     }
-    if (location.hash === '#types') root.scrollIntoView();
   })();
   return root;
 }

@@ -81,7 +81,7 @@ The pages use the night fairy design: `docs/design/one-light/` is the reference 
 
 ## Settings page
 
-Each user opens Settings after sign-in. It is one page of cards. Two cards hold the connections:
+Each user opens Settings after sign-in. It shows one section at a time (on a phone, a list of the sections first). The section Connections has two cards:
 
 - **Azure Speech:** the endpoint and the key.
 - **Claude Code:** the token from `claude setup-token`, and the model (default `haiku`). Tatl stores the token encrypted per user and never shows it again, only its last 4 characters and an expiry estimate. Delete removes it. When you save a token, Tatl queues your blocked recordings again.

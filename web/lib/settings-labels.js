@@ -49,6 +49,7 @@ function labelCard(name) {
   };
   function editing(value) {
     const input = h('input', { type: 'text', value, maxLength: 64, id: `${name}-rename` });
+    input.defaultValue = value;
     input.setAttribute('aria-label', `New name for ${value}`);
     const save = h('button', { type: 'submit', className: 'primary' });
     const note = h('span', { className: 'note' });

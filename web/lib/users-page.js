@@ -36,9 +36,23 @@ export function usersModel(list) {
   }).sort((a, b) => a.removed - b.removed || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.key.localeCompare(b.key));
 }
 
+/** The add form and the list, inside an element with the id "users". startUsersPage fills them. */
+export function usersCards() {
+  const input = h('input', { id: 'login', required: true, maxLength: 40, autocomplete: 'off', spellcheck: false });
+  input.setAttribute('autocapitalize', 'none');
+  const people = h('section', { className: 'card set-card set-wide' }, h('p', { role: 'alert', id: 'list-error' }), h('ul', { id: 'user-list' }));
+  people.setAttribute('aria-label', 'People');
+  return h('div', { className: 'set-grid' },
+    h('section', { className: 'card set-card set-wide' },
+      h('form', { id: 'add-form' }, h('label', { htmlFor: 'login', textContent: 'GitHub user name' }),
+        h('div', { className: 'add-line' }, input, h('button', { type: 'submit', className: 'primary', id: 'add', textContent: 'Add' }))),
+      h('p', { role: 'alert', id: 'add-error' }), h('p', { role: 'status', id: 'users-status' })),
+    people);
+}
+
 export function startUsersPage(doc = document, loc = location) {
   const $ = (id) => doc.getElementById(id);
-  const [main, form, input, add, addError, status, listError, people] = ['users', 'add-form', 'login', 'add', 'add-error', 'users-status', 'list-error', 'people'].map($);
+  const [main, form, input, add, addError, status, listError, people] = ['users', 'add-form', 'login', 'add', 'add-error', 'users-status', 'list-error', 'user-list'].map($);
   let rows = [];
   let reads = 0; // only the newest read of the list is drawn
   let asking = null; // the key of the row with the open question

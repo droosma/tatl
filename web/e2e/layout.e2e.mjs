@@ -41,6 +41,9 @@ const pages = [
   ['recording-confirm-delete', '/recording.html?id=d1'],
   ['add', '/add.html?local=none'],
   ['settings', '/settings.html'],
+  ['settings-connections', '/settings.html#connections'],
+  ['settings-care', '/settings.html#care'],
+  ['settings-types', '/settings.html#types'],
 ];
 
 for (const scheme of ['light', 'dark']) {
@@ -62,12 +65,14 @@ for (const scheme of ['light', 'dark']) {
       await page.route('**/api/recordings/d1/corrections', (route) => route.fulfill({ json: CORRECTIONS }));
       const seeded = [FAILED, ...['AwaitingAnswers', 'Writing', 'Done'].map((state, i) => ({ ...FAILED, id: `s${i}`, state, title: `Recording ${state}` }))];
       if (name.startsWith('index')) await page.route('**/api/recordings', (route) => route.fulfill({ json: name === 'index' ? seeded : [] }));
-      if (name === 'settings') {
+      if (name.startsWith('settings')) {
         await page.route('**/api/settings/speech', (route) => route.fulfill({ json: { endpoint: 'https://x.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' } }));
         await page.route('**/api/settings/claude', (route) => route.fulfill({ json: { tokenLast4: '9876', model: 'haiku', expiresAbout: new Date(Date.now() + 5 * 864e5).toISOString() } }));
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       await page.goto(base + path);
+      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.current.tone-ok', 'settings-care': '#steps .set-step', 'settings-types': '#types .set-type' }[name];
+      if (ready) await page.locator(ready).first().waitFor();
       if (name === 'recording-confirm-delete') { await page.getByRole('tab', { name: 'Details' }).click(); await page.getByRole('button', { name: 'Delete recording' }).click(); }
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${scheme}.png`, fullPage: true });
