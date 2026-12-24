@@ -1,0 +1,173 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createMotion, plan } from './light-flight.js';
+import { POSE } from './light-moods.js';
+
+const BOX = { x0: 0, y0: 0, x1: 1280, y1: 800 };
+const FRAME = 1 / 60;
+const SIT = POSE.rest.sit * 64;
+
+/** She sits at from, then goes to to. Returns every step until she rests, with the time of the leap and of the landing. */
+function flight(from, to, { seed = 1, pose } = {}) {
+  const motion = createMotion({ seed, box: BOX });
+  if (pose) motion.setPose(pose);
+  motion.goTo(from);
+  run(motion, 2);
+  const start = motion.step(0);
+  motion.goTo(to);
+  return { motion, start, ...follow(motion) };
+}
+function run(motion, seconds) {
+  return Array.from({ length: Math.round(seconds / FRAME) }, () => motion.step(FRAME));
+}
+function follow(motion) {
+  const steps = [];
+  let leap, landed;
+  for (let i = 1; i <= 600; i++) {
+    const s = motion.step(FRAME);
+    steps.push(s);
+    if (leap === undefined && s.phase === 'fly') leap = i * FRAME;
+    if (leap !== undefined && landed === undefined && s.phase === 'sit') landed = i * FRAME;
+    if (landed !== undefined && s.resting) return { steps, leap, landed, rested: i * FRAME };
+  }
+  return assert.fail('she never came to rest');
+}
+const speedOf = (s) => Math.hypot(s.vx, s.vy);
+
+test('a flight takes its time by the distance, after at most 0.25 s of look and crouch', () => {
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.8, 0.6], [-0.8, -0.6]];
+  const bounds = [[100, 0.4, 0.6], [400, 0.5, 0.95], [1000, 0, 1.2]];
+  for (const [distance, least, most] of bounds) {
+    for (const [dx, dy] of directions) {
+      if (Math.abs(dy * distance) > 600) continue; // taller than the box
+      const from = { x: dx < 0 ? 1180 : dx > 0 ? 100 : 640, y: dy < 0 ? 740 : dy > 0 ? 120 : 400 };
+      const { leap, landed } = flight(from, { x: from.x + dx * distance, y: from.y + dy * distance });
+      const what = `${distance} px toward ${dx}, ${dy}`, took = landed - leap;
+      assert.ok(leap <= 0.25 + 1e-9, `${what}: leaps after ${leap}`);
+      assert.ok(took >= least - 1e-9 && took <= most + 1e-9, `${what}: takes ${took}`);
+    }
+  }
+});
+
+test('plan gives the route, its time and the side she faces', () => {
+  const from = { x: 200, y: 500 }, to = { x: 600, y: 500 };
+  const way = plan(from, to, BOX);
+  assert.deepEqual(way.points[0], from);
+  assert.deepEqual(way.points.at(-1), to);
+  assert.equal(way.side, 1);
+  assert.equal(plan(to, from, BOX).side, -1);
+  assert.ok(way.points.some((p) => p.y < 460), 'the arc goes up');
+  assert.ok(plan(from, { x: 300, y: 500 }, BOX).seconds < way.seconds);
+  const corner = plan({ x: 100, y: 60 }, { x: 5000, y: -50 }, BOX, { velocity: { x: 3000, y: -3000 } });
+  for (const p of corner.points) assert.ok(p.x >= 0 && p.x <= BOX.x1 && p.y >= 0 && p.y <= BOX.y1, `${p.x}, ${p.y} is outside`);
+});
+
+test('200 flights between random points stay in the box, never jump and end at the point', () => {
+  let state = 7;
+  const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+  const point = () => ({ x: random() * BOX.x1, y: random() * BOX.y1 });
+  const motion = createMotion({ seed: 3, box: BOX });
+  motion.goTo(point());
+  let before = motion.step(0);
+  for (let i = 0; i < 200; i++) {
+    const to = point();
+    motion.goTo(to);
+    const frames = i % 2 ? 20 : 180; // every other one is cut short by the next: in the air or in the crouch
+    for (const s of run(motion, frames * FRAME)) {
+      assert.ok(s.x >= BOX.x0 && s.x <= BOX.x1 && s.y >= BOX.y0 && s.y <= BOX.y1, `flight ${i}: (${s.x}, ${s.y}) is outside`);
+      assert.ok(Math.hypot(s.x - before.x, s.y - before.y) <= 60, `flight ${i}: a jump to (${s.x}, ${s.y})`);
+      before = s;
+    }
+    if (frames !== 180) continue;
+    assert.equal(before.phase, 'sit', `flight ${i}`);
+    const x = Math.min(BOX.x1 - 40, Math.max(40, to.x));
+    assert.ok(Math.abs(before.x - x) < 15, `flight ${i}: sits at ${before.x}, not at ${x}`);
+  }
+});
+
+test('a new target half way changes her speed without a jump', () => {
+  for (const to of [{ x: 150, y: 150 }, { x: 640, y: 700 }, { x: 1200, y: 200 }]) {
+    const motion = createMotion({ seed: 1, box: BOX });
+    motion.goTo({ x: 100, y: 400 });
+    motion.goTo({ x: 900, y: 400 });
+    const half = run(motion, 0.65);
+    assert.equal(half.at(-1).phase, 'fly');
+    /** The most her speed changes in one step: a wing beat alone. */
+    const beats = Math.max(...half.slice(-12).map((s, i, a) => (i ? Math.abs(speedOf(s) - speedOf(a[i - 1])) : 0)));
+    motion.goTo(to);
+    const next = motion.step(FRAME), last = half.at(-1);
+    assert.ok(Math.hypot(next.vx - last.vx, next.vy - last.vy) <= Math.max(beats * 2, 200), `${to.x}, ${to.y}`);
+    assert.equal(next.phase, 'fly');
+    const { steps } = follow(motion);
+    assert.ok(Math.abs(steps.at(-1).x - to.x) < 15 && Math.abs(steps.at(-1).y - (to.y - SIT)) < 6);
+  }
+});
+
+test('after landing she rests within 2 s, on the point, with her wings folded', () => {
+  for (const distance of [20, 100, 400, 1000]) {
+    const { motion, steps, landed, rested } = flight({ x: 100, y: 500 }, { x: 100 + distance, y: 500 });
+    const end = steps.at(-1);
+    assert.ok(rested - landed <= 2, `${distance} px: rests ${rested - landed} s after landing`);
+    assert.ok(motion.resting);
+    assert.equal(end.wings.air, 0);
+    assert.ok(Math.abs(end.x - 100 - distance) < 15 && Math.abs(end.y - (500 - SIT)) < 6);
+    assert.ok(Math.abs(end.pose.nfa - POSE.rest.fa) < 2, `the near wing is at ${end.pose.nfa}`);
+  }
+});
+
+test('the same seed gives the same flight, another seed another one', () => {
+  const go = (seed) => flight({ x: 100, y: 500 }, { x: 700, y: 200 }, { seed }).steps;
+  assert.deepEqual(go(5), go(5));
+  assert.notDeepEqual(go(5), go(6));
+});
+
+test('she crouches, beats her wings, banks, brakes and lands', () => {
+  const { start, steps, leap, landed } = flight({ x: 100, y: 500 }, { x: 700, y: 500 });
+  const at = (seconds) => steps[Math.round(seconds / FRAME) - 1];
+  const crouch = at(leap - FRAME);
+  assert.equal(crouch.phase, 'gather');
+  assert.ok(crouch.y > start.y + 1, 'she goes down before the leap');
+  const air = steps.filter((s) => s.phase === 'fly');
+  assert.ok(Math.max(...air.map((s) => s.wings.air)) > 0.99 && Math.max(...air.map((s) => s.wings.amp)) > 30);
+  assert.ok(air.at(-1).wings.beat > 3, 'several beats');
+  assert.ok(Math.max(...air.map((s) => s.roll)) > 15, 'she leans into the way');
+  const top = Math.max(...air.map(speedOf));
+  assert.ok(speedOf(air.at(-1)) < top / 3, 'she brakes');
+  assert.ok(at(landed + 0.1).pose.sq < -0.02, 'the landing presses her down');
+});
+
+test('a gesture moves her on the seat, and in the air it waits for the landing', () => {
+  const motion = createMotion({ seed: 1, box: BOX });
+  motion.goTo({ x: 100, y: 500 });
+  motion.step(FRAME);
+  motion.gesture('nope');
+  assert.ok(run(motion, 0.2).at(-1).resting);
+  motion.gesture('greet');
+  assert.ok(!motion.resting);
+  assert.ok(Math.min(...run(motion, 0.5).map((s) => s.y)) < 500 - SIT - 10, 'she hops');
+  run(motion, 3);
+  motion.goTo({ x: 700, y: 500 });
+  run(motion, 0.5);
+  motion.gesture('greet');
+  const { steps, landed } = follow(motion);
+  assert.ok(Math.min(...steps.slice(Math.round(landed / FRAME)).map((s) => s.y)) < 500 - SIT - 10, 'she hops after the landing');
+});
+
+test('setPose moves her parts over one after the other, and a new pose sits at its own height', () => {
+  const motion = createMotion({ seed: 1, box: BOX });
+  motion.goTo({ x: 100, y: 500 });
+  motion.setPose(POSE.listen);
+  const early = run(motion, 0.1).at(-1);
+  const done = (s, from, to) => (s - from) / (to - from);
+  assert.ok(Math.abs(done(early.pose.nfa, POSE.rest.fa, POSE.listen.fa) - done(early.pose.glow, POSE.rest.glow, POSE.listen.glow)) > 0.1);
+  const late = run(motion, 2).at(-1);
+  assert.ok(Math.abs(late.pose.nfa - POSE.listen.fa) < 1 && Math.abs(late.y - (500 - POSE.listen.sit * 64)) < 1);
+  assert.ok(late.resting);
+});
+
+test('the module has no page access, no clock and no unseeded random', () => {
+  const code = readFileSync(new URL('./light-flight.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /\b(document|window|navigator|matchMedia|getComputedStyle|setTimeout|setInterval|requestAnimationFrame|performance|Date)\b|Math\.random/);
+  for (const line of code.split('\n')) assert.ok(line.length <= 160, line);
+});
