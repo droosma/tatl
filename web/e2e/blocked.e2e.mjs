@@ -1,4 +1,4 @@
-// Run: npm run e2e --prefix web. BlockedAuth recording with no Claude token. E2E_SHOTS=<dir> saves screenshots.
+// Run: node web/e2e/blocked.e2e.mjs. The notice of a recording that stands still (no token, paused, failed), and the corrections of a done one. E2E_SHOTS=<dir> saves screenshots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser } from './harness.mjs';
@@ -14,7 +14,7 @@ test('BlockedAuth without a Claude token shows the reason and a Settings link', 
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: RECORDING }));
   await page.goto(`${base}/recording.html?id=t1`);
-  await page.getByText('No Claude token is set up.').waitFor({ timeout: 5000 });
+  await page.getByRole('heading', { name: 'I need a Claude token' }).waitFor({ timeout: 5000 });
   assert.equal(await page.getByRole('link', { name: 'Open Settings' }).isVisible(), true);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/blocked-auth.png` });
   await context.close();
@@ -53,11 +53,72 @@ test('skipped lines show Corrected with gaps', async () => {
   await context.close();
 });
 
-test('BlockedAuth shows Retry', async () => {
+test('BlockedAuth shows Try again', async () => {
   const { context, page } = await open(RECORDING, {});
-  await page.getByRole('button', { name: 'Retry' }).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 5000 });
   assert.equal(await page.locator('#state').textContent(), 'Waiting for a Claude token');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/blocked-retry.png` });
+  await context.close();
+});
+
+// A recording that stands still, at a desk and on a phone, in light and dark. The heading, the buttons and which one is filled.
+const STILL = {
+  failed: { recording: { state: 'Failed', failureReason: 'speech-auth' }, mood: 'trouble', heading: 'The Speech key was rejected', buttons: ['Open Settings', 'Try again'], filled: ['Open Settings'], words: ['Check the key and the endpoint, then try again.', 'Your recording is safe.'] },
+  'failed-retry': { recording: { state: 'Failed', failureReason: 'ffmpeg-failed' }, mood: 'trouble', heading: 'The audio could not be converted', buttons: ['Try again'], filled: ['Try again'], words: ['The file may be damaged.', 'Your recording is safe.'] },
+  paused: { recording: { state: 'BlockedQuota', failureReason: 'claude-quota' }, mood: 'sleep', heading: 'Paused', buttons: ['Try now'], filled: [], words: ['Out of breath. I try again in about an hour.', 'You do not have to do anything.'] },
+  'no-token': { recording: { state: 'BlockedAuth', failureReason: 'claude-not-configured' }, mood: 'sleep', heading: 'I need a Claude token', buttons: ['Open Settings', 'Try again'], filled: ['Open Settings'], words: ['I lost my voice.'] },
+};
+const VIEWS = [[{ width: 1440, height: 900 }, 'light'], [{ width: 390, height: 844 }, 'dark'], [{ width: 1440, height: 900 }, 'dark'], [{ width: 390, height: 844 }, 'light']];
+
+for (const [name, c] of Object.entries(STILL)) {
+  test(`${name}: one notice says what is wrong, and only the button that helps is filled`, async () => {
+    for (const [viewport, colorScheme] of VIEWS) {
+      const context = await browser.newContext({ viewport, colorScheme });
+      const page = await context.newPage();
+      await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+      await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...RECORDING, ...c.recording } }));
+      await page.goto(`${base}/recording.html?id=t1`);
+      const notice = page.locator('#notice');
+      await notice.getByRole('heading', { name: c.heading, exact: true }).waitFor();
+      assert.equal(await notice.getAttribute('role'), 'status');
+      assert.equal(await notice.getAttribute('data-mood'), c.mood);
+      for (const text of c.words) assert.equal(await notice.getByText(text).isVisible(), true, text);
+      assert.deepEqual(await page.locator('#pipeline :is(button, a):visible').allTextContents(), c.buttons);
+      assert.deepEqual(await page.locator('#pipeline :is(button, a).primary:visible').allTextContents(), c.filled);
+      for (const b of await page.locator('#pipeline :is(button, a):visible').all()) assert.ok((await b.boundingBox()).height >= 44);
+      for (const gone of ['#state', '#steps', '#fairyHost', '#tattle']) assert.equal(await page.locator(gone).isVisible(), false, gone);
+      // She sits in the notice.
+      await page.waitForFunction(async (mood) => { const l = await import('/lib/light.js'); return l.state().mood === mood && l.state().seat?.id === 'haltSeat'; }, c.mood);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (process.env.E2E_SHOTS) {
+        await page.waitForTimeout(2500); // she has landed
+        await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${viewport.width}-${colorScheme}.png` });
+      }
+      await context.close();
+    }
+  });
+}
+
+test('a live change with the same state says nothing again; a new state replaces the notice and then the card returns', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  let current = { ...RECORDING, state: 'BlockedQuota', failureReason: 'claude-quota' }, gets = 0, ws;
+  await page.routeWebSocket('**/api/live', (route) => { ws = route; });
+  await page.route('**/api/recordings/t1', (route) => { gets++; return route.fulfill({ json: current }); });
+  const change = async (next) => { current = { ...RECORDING, ...next }; const n = gets; ws.send(JSON.stringify({ type: 'state', id: 't1' })); while (gets === n) await page.waitForTimeout(20); await page.waitForTimeout(100); };
+  await page.goto(`${base}/recording.html?id=t1`);
+  await page.getByRole('heading', { name: 'Paused' }).waitFor();
+  await page.evaluate(() => { window.__writes = 0; new MutationObserver(() => window.__writes++).observe(document.getElementById('notice'), { subtree: true, childList: true, characterData: true }); });
+  await change({ state: 'BlockedQuota', failureReason: 'claude-quota' });
+  assert.equal(await page.evaluate(() => window.__writes), 0);
+  await change({ state: 'BlockedAuth', failureReason: 'claude-auth' });
+  await page.getByRole('heading', { name: 'The Claude token was rejected or has expired' }).waitFor();
+  assert.deepEqual(await page.locator('#pipeline .primary:visible').allTextContents(), ['Open Settings']);
+  await change({ state: 'Correcting', failureReason: null });
+  assert.equal(await page.locator('#notice').isHidden(), true);
+  assert.equal(await page.locator('#state').textContent(), 'Correcting');
+  assert.equal(await page.locator('#fairyHost').isVisible(), true);
   await context.close();
 });
 

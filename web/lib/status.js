@@ -14,24 +14,26 @@ export function reaction(prevState, nextState) {
 }
 const SETTINGS = { label: 'Open Settings', href: '/settings.html' };
 
-const REASONS = {
-  'speech-not-configured': { text: 'No Azure Speech connection is set up.', short: 'No Speech connection', action: SETTINGS },
-  'speech-auth': { text: 'The Speech key was rejected. Check the key and the endpoint.', short: 'Speech key rejected', action: SETTINGS },
-  'speech-unavailable': { text: 'Azure Speech is not available now. Try again later.', short: 'Azure Speech is away' },
-  'speech-truncated': { text: 'The transcript ends before the audio does. Accept it as it is, or transcribe again.', short: 'Transcript ends early' },
-  'speech-empty': { text: 'Azure Speech found no speech. Check the audio and the locales.', short: 'No speech found' },
-  'ffmpeg-missing': { text: 'The server cannot find ffmpeg. Ask the server owner to install it.', short: 'ffmpeg is missing' },
-  'ffmpeg-failed': { text: 'ffmpeg could not convert the audio. The file may be damaged.', short: 'Audio did not convert' },
-  'original-missing': { text: 'The uploaded file is missing. Upload the recording again.', short: 'Uploaded file missing' },
-  'audio-too-long': { text: 'The joined recording is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.', short: 'Recording too long' },
-  'claude-not-configured': { text: 'No Claude token is set up.', short: 'No Claude token', action: SETTINGS },
-  'claude-auth': { text: 'The Claude token was rejected or has expired. Save a new token.', short: 'Claude token rejected', action: SETTINGS },
-  'claude-quota': { text: 'The Claude usage limit is reached. Tatl tries again in about an hour.', short: 'Claude usage limit' },
-  'claude-missing': { text: 'The server cannot find the Claude Code CLI. Ask the server owner to install it.', short: 'Claude Code is missing' },
-  'claude-unavailable': { text: 'Claude did not answer in time. Try again later.', short: 'Claude did not answer' },
-  'claude-failed': { text: 'Claude could not finish the step. Try again. The server log has details.', short: 'Claude could not finish' },
-  internal: { text: 'An unexpected error stopped the job. Try again. The server log has details.', short: 'Unexpected error' },
+/** title: the problem. text: the way out. short: the list row. action: only Settings can solve it. line: her words, only on a recording that waits. */
+export const REASONS = {
+  'speech-not-configured': { title: 'There is no Azure Speech connection', text: 'Add one in Settings, then try again.', short: 'No Speech connection', action: SETTINGS },
+  'speech-auth': { title: 'The Speech key was rejected', text: 'Check the key and the endpoint, then try again.', short: 'Speech key rejected', action: SETTINGS },
+  'speech-unavailable': { title: 'Azure Speech does not answer', text: 'Try again later.', short: 'Azure Speech is away' },
+  'speech-truncated': { title: 'The transcript ends too early', text: 'Accept it as it is, or transcribe again.', short: 'Transcript ends early' },
+  'speech-empty': { title: 'I found no speech', text: 'Check the audio and the language, then try again.', short: 'No speech found' },
+  'ffmpeg-missing': { title: 'The server cannot find ffmpeg', text: 'Ask the server owner to install it.', short: 'ffmpeg is missing' },
+  'ffmpeg-failed': { title: 'The audio could not be converted', text: 'The file may be damaged.', short: 'Audio did not convert' },
+  'original-missing': { title: 'The uploaded file is missing', text: 'Upload the recording again.', short: 'Uploaded file missing', lost: true },
+  'audio-too-long': { title: 'The joined recording is too long', text: 'It is longer than 5 hours or larger than 500 MB. Upload fewer or shorter parts.', short: 'Recording too long' },
+  'claude-not-configured': { title: 'I need a Claude token', text: 'Without it I cannot correct or write. When you save one, I go on by myself.', short: 'No Claude token', action: SETTINGS, line: 'I lost my voice.' },
+  'claude-auth': { title: 'The Claude token was rejected or has expired', text: 'Save a new token in Settings, then try again.', short: 'Claude token rejected', action: SETTINGS },
+  'claude-quota': { title: 'Paused', text: 'The Claude usage limit is reached. You do not have to do anything.', short: 'Claude usage limit', line: 'Out of breath. I try again in about an hour.' },
+  'claude-missing': { title: 'The server cannot find the Claude Code CLI', text: 'Ask the server owner to install it.', short: 'Claude Code is missing' },
+  'claude-unavailable': { title: 'Claude did not answer in time', text: 'Try again later.', short: 'Claude did not answer' },
+  'claude-failed': { title: 'Claude could not finish the step', text: 'Try again. The server log has details.', short: 'Claude could not finish' },
+  internal: { title: 'An unexpected error stopped the work', text: 'Try again. The server log has details.', short: 'Unexpected error' },
 };
+const UNKNOWN = { title: 'The work stopped', text: 'Try again.', short: 'That did not go well' };
 
 /** The five named steps of the work view. */
 export const STEP_NAMES = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'];
@@ -87,9 +89,27 @@ export function recentWhen(value, now = new Date()) {
   return word ? `${word}, ${new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : formatWhen(value);
 }
 
-/** `text` explains the problem; `short` names it in a list row. */
+/** `title` names the problem and `text` the way out; `short` names it in a list row. */
 export function reasonView(code) {
-  return REASONS[code] ?? { text: 'The job failed for an unknown reason. Try again.', short: 'That did not go well' };
+  return Object.hasOwn(REASONS, code) ? REASONS[code] : UNKNOWN;
+}
+
+/** The problem and the way out in one line, for a place without a heading. */
+export function reasonSentence(code) {
+  const { title, text } = reasonView(code);
+  return `${title}. ${text}`;
+}
+
+// The notice of a recording that stands still: her mood and the filled button. A paused one has no filled button.
+function notice(recording, reason, truncated) {
+  const paused = recording.state === 'BlockedQuota';
+  const failed = recording.state === 'Failed';
+  const settings = !!reason.action;
+  return {
+    mood: failed ? 'trouble' : 'sleep',
+    primary: paused ? null : truncated ? 'accept' : settings ? 'settings' : reason.lost ? 'add' : 'retry',
+    safe: failed && !reason.lost,
+  };
 }
 
 /** Text for a failed load of one recording: not signed in, not found or other. */
@@ -114,10 +134,12 @@ export function viewModel(recording) {
     ...stateView(recording.state),
     busy: poll,
     reason,
-    showRetry: failed || blocked || recording.transcriptOutdated === true || noOutput || outdated,
-    retryLabel: truncated || recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write output again' : noOutput ? 'Write output' : 'Retry',
+    notice: reason && notice(recording, reason, truncated),
+    // A lost file cannot run again: the way out is a new upload.
+    showRetry: (failed && !reason.lost) || blocked || recording.transcriptOutdated === true || noOutput || outdated,
+    retryLabel: truncated ? 'Transcribe again (this calls Azure again)' : recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write output again' : noOutput ? 'Write output' : recording.state === 'BlockedQuota' ? 'Try now' : failed || blocked ? 'Try again' : 'Retry',
     // The Speech response is stored, so a retry pays Azure again.
-    retryConfirm: truncated ? 'This calls Azure again. Continue?' : null,
+    retryConfirm: truncated ? 'This calls Azure again and costs money. Go on?' : null,
     showAccept: truncated,
     showRawDownload: recording.artifacts?.raw === true,
     showCorrectedDownload: recording.artifacts?.corrected === true,
@@ -139,7 +161,7 @@ const HTML_VIEWS = {
 export function htmlOutputView(recording) {
   const view = recording.artifacts?.output === true ? HTML_VIEWS[recording.outputHtml] : null;
   if (!view) return { action: null, label: '', reason: null };
-  return { ...view, reason: recording.outputHtml === 'failed' ? reasonView(recording.outputHtmlReason).text : null };
+  return { ...view, reason: recording.outputHtml === 'failed' ? reasonSentence(recording.outputHtmlReason) : null };
 }
 
 /** Rows for the Corrections table and the gaps text (null when no line was skipped). `edit` is "edited", "reverted" or null. */

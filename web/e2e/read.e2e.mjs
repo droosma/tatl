@@ -683,7 +683,7 @@ test('Accept anyway asks first with an own version: it has no refusal of its own
   const posts = [];
   await page.route('**/api/recordings/r1/accept-transcript', (route) => { posts.push(route.request().method()); return route.fulfill({ status: 202, body: '' }); });
   const d = dialogs(page, { yes: false });
-  const accept = page.getByRole('button', { name: 'Accept anyway' });
+  const accept = page.getByRole('button', { name: 'Accept it as it is' });
   await accept.click();
   await sleep(300);
   assert.deepEqual([d.asked, posts], [[REPLACE], []]);

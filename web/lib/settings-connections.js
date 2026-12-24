@@ -1,7 +1,7 @@
 // The Azure Speech and Claude rows: her word, what is saved, the state with a shape and words, Test and Replace. A connection that is
 // not set opens its form at once. Test asks the worker to try the saved connection; the row polls the GET call for the result. Typed values are never sent by a test.
 import { expiresSoon } from './claude-expiry.js';
-import { formatWhen, reasonView, recentWhen } from './status.js';
+import { formatWhen, reasonSentence, recentWhen } from './status.js';
 import { pollDelay } from './live.js';
 import { h, btn, field, json } from './settings-dom.js';
 
@@ -16,7 +16,7 @@ function view(spec, r) {
   if (running(test)) return { state: 'testing', tone: 'work', shape: spec.busy, text: 'Testing…' };
   if (test.status === 'passed') return { state: 'ok', tone: 'ok', shape: 'done', text: `Works. Tested ${recentWhen(test.finishedAt)}.` };
   const rejected = test.reason?.endsWith('-auth');
-  return { state: rejected ? 'rejected' : 'failed', tone: 'bad', shape: 'failed', text: rejected ? `${spec.secret} rejected` : 'Test failed', why: reasonView(test.reason).text };
+  return { state: rejected ? 'rejected' : 'failed', tone: 'bad', shape: 'failed', text: rejected ? `${spec.secret} rejected` : 'Test failed', why: reasonSentence(test.reason) };
 }
 
 /**

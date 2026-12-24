@@ -680,7 +680,7 @@ for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], 
     await axe();
     await save('wrongkeyabcdefgh1234');
     await line.getByText('Key rejected').waitFor({ timeout: 20000 });
-    assert.equal(await page.textContent('#speech-why'), 'The Speech key was rejected. Check the key and the endpoint.');
+    assert.equal(await page.textContent('#speech-why'), 'The Speech key was rejected. Check the key and the endpoint, then try again.');
     await cardShot('wrong-key');
     await axe();
     assert.deepEqual(posts, ['speech', 'speech']);

@@ -11,9 +11,9 @@ const NAMES = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'
 const CASES = {
   Uploaded: [1], Queued: [1], Converting: [1], Transcribing: [2], Correcting: [3], Writing: [5], Finalizing: [5],
   AwaitingType: [5, null, ['Start']],
-  Failed: [null, 'Retry', [], 'The server cannot find ffmpeg.', { failureReason: 'ffmpeg-missing' }],
-  BlockedAuth: [null, 'Retry', [], 'No Claude token is set up.', { failureReason: 'claude-not-configured' }],
-  BlockedQuota: [null, 'Retry', [], 'The Claude usage limit is reached.', { failureReason: 'claude-quota' }],
+  Failed: [null, 'Try again', [], 'The server cannot find ffmpeg', { failureReason: 'ffmpeg-missing' }],
+  BlockedAuth: [null, 'Try again', [], 'I need a Claude token', { failureReason: 'claude-not-configured' }],
+  BlockedQuota: [null, 'Try now', [], 'Paused', { failureReason: 'claude-quota' }],
 };
 
 const open = async (rec, { viewport = SIZES[0], types = [{ id: 't1', name: 'Minutes' }], reduced = false, colorScheme = 'light' } = {}) => {
@@ -27,7 +27,7 @@ const open = async (rec, { viewport = SIZES[0], types = [{ id: 't1', name: 'Minu
   await page.route('**/api/recordings/p1/**', (route) => route.fulfill({ json: { attendees: [], asking: null, labels: [], questions: [], changes: [], skipped: [] } }));
   await page.route('**/api/types', (route) => route.fulfill({ json: types }));
   await page.goto(`${base}/recording.html?id=p1`);
-  await page.waitForSelector('#fairyHost svg');
+  await page.waitForSelector('#fairyHost svg', { state: 'attached' }); // a notice hides her drawing
   const change = (next) => { box.current = { ...box.current, ...next }; ws.send(JSON.stringify({ type: 'state', id: 'p1', state: box.current.state })); };
   return { context, page, change };
 };
@@ -43,7 +43,7 @@ for (const [state, [step, retry, buttons = [], reason, extra]] of Object.entries
   for (const viewport of SIZES) {
     test(`${state} at ${viewport.width} px: line, steps and buttons`, async () => {
       const { context, page } = await open({ state, ...extra }, { viewport });
-      await page.locator('#pipeline.big').waitFor();
+      await page.locator(reason ? '#pipeline.halted' : '#pipeline.big').waitFor();
       const lis = page.locator('#steps li');
       if (step) {
         assert.deepEqual(await lis.allTextContents(), NAMES);
@@ -55,9 +55,8 @@ for (const [state, [step, retry, buttons = [], reason, extra]] of Object.entries
       assert.equal(await page.locator('#leave').isVisible(), state !== 'AwaitingType' && !reason);
       if (!reason) assert.equal(await page.textContent('#leave'), 'You can leave. I call you when I need you.');
       if (reason) {
-        assert.match(await page.textContent('#reasonText'), new RegExp(reason));
-        assert.equal(await page.locator('#tattle').isVisible(), false); // an error is plain
-        assert.match(await page.getAttribute('#pipeline', 'class'), /droop/);
+        assert.equal(await page.textContent('#haltTitle'), reason);
+        assert.equal(await page.locator('#tattle').isVisible(), false); // the notice has its own words
         assert.equal(await page.getByRole('button', { name: retry }).isVisible(), true);
       } else assert.equal(await page.locator('#retry').isVisible(), false);
       for (const name of buttons) assert.equal(await page.getByRole('button', { name }).isVisible(), true);
@@ -70,7 +69,7 @@ for (const [state, [step, retry, buttons = [], reason, extra]] of Object.entries
   }
 }
 
-test('the Settings link shows for a missing token, and Accept anyway works', async () => {
+test('the Settings link shows for a missing token, and Accept it as it is works', async () => {
   const a = await open({ state: 'BlockedAuth', failureReason: 'claude-not-configured' });
   assert.equal(await a.page.getByRole('link', { name: SETTINGS.label }).getAttribute('href'), SETTINGS.href);
   await a.context.close();
@@ -78,7 +77,7 @@ test('the Settings link shows for a missing token, and Accept anyway works', asy
   const posts = [];
   await page.route('**/api/recordings/p1/accept-transcript', (route) => { posts.push('accept'); route.fulfill({ status: 200, body: '' }); });
   await page.getByText('Speech covers 40% of the recording.').waitFor();
-  await page.getByRole('button', { name: 'Accept anyway' }).click();
+  await page.getByRole('button', { name: 'Accept it as it is' }).click();
   await page.waitForRequest('**/accept-transcript').catch(() => {});
   assert.deepEqual(posts, ['accept']);
   await context.close();
@@ -86,11 +85,10 @@ test('the Settings link shows for a missing token, and Accept anyway works', asy
 
 test('Retry asks first where it asks today', async () => {
   const { context, page } = await open({ state: 'Failed', failureReason: 'speech-truncated', failureDetail: 0.4 });
-  const asked = [], posts = [];
-  page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+  const posts = [];
   await page.route('**/api/recordings/p1/retry', (route) => { posts.push(1); route.fulfill({ status: 200, body: '' }); });
-  await page.getByRole('button', { name: 'Transcribe again' }).click();
-  assert.deepEqual(asked, ['This calls Azure again. Continue?']);
+  await page.getByRole('button', { name: 'Transcribe again (this calls Azure again)' }).click();
+  await page.getByRole('group', { name: 'This calls Azure again and costs money. Go on?' }).waitFor();
   assert.deepEqual(posts, []);
   await context.close();
 });
@@ -149,7 +147,7 @@ test('reduced motion: nothing moves', async () => {
 test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   const shot = async (rec, name, options) => {
     const { context, page } = await open(rec, options);
-    await page.locator('#pipeline.big').waitFor();
+    await page.locator('#pipeline:is(.big, .halted)').waitFor();
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
     await context.close();
   };
