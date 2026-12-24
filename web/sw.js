@@ -18,6 +18,7 @@ export const SHELL_FILES = [
   '/types.html',
   '/users.html',
   '/app.css',
+  '/css/parts.css',
   '/css/recording.css',
   '/css/who.css',
   '/css/work.css',

@@ -22,8 +22,8 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 
 .home-list { min-width: 0; }
 .pills { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }
-.pills button { padding: 0 var(--s3); font-size: var(--fs-small); border-color: transparent; background: var(--surface-2); }
-.pills button[aria-pressed=true] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.pills button { padding: 0 var(--s3); font-size: var(--fs-small); background: var(--tone); }
+.pills button[aria-pressed=true] { background: var(--pick); box-shadow: inset 0 -3px var(--pick-line); }
 #filterButton .badge { min-width: 22px; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--primary); color: var(--on-primary); font-size: var(--fs-xs); line-height: 22px; text-align: center; }
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
 
@@ -78,7 +78,7 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 .rowx .row[aria-current="true"] { background: none; }
 .rowx .row:hover { background: none; }
 .rowx .pick { width: var(--touch); height: var(--touch); padding: 0; border: 0; cursor: pointer; }
-.rowx .pick[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); }
+.rowx .pick[aria-pressed="true"] { color: var(--pick-line); background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
 .rowx .row-title, .rowx .meta-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rowx .row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rowx .meta-text { flex: 0 1 auto; min-width: 0; }
@@ -99,7 +99,7 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 .start-text { flex: 1; min-width: 0; }
 .start-text strong { display: block; font-size: 17px; line-height: 1.25; }
 .start-text span { font-size: var(--fs-small); }
-.start-card button { flex: none; padding: 0 18px; border: 0; border-radius: 22px; background: var(--text); color: var(--bg); font-weight: 600; cursor: pointer; }
+.start-card button { flex: none; padding: 0 18px; background: var(--primary); color: var(--on-primary); }
 .calm { margin: 0; padding: var(--s3) var(--s1); font: italic 18px/1.4 ui-serif, Georgia, serif; }
 .start-card[hidden], .calm[hidden] { display: none; }
 #status button, #status a { min-height: var(--touch); min-width: var(--touch); } /* Undo and Open in the toast */
