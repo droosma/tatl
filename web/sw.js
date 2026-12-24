@@ -38,6 +38,8 @@ export const SHELL_FILES = [
   '/lib/backdrop.js',
   '/lib/fairy.js',
   '/lib/flight.js',
+  '/lib/light.js',
+  '/lib/light-boot.js',
   '/lib/light-body.js',
   '/lib/light-flight.js',
   '/lib/light-moods.js',

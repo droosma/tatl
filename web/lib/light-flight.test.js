@@ -195,6 +195,24 @@ test('setPose moves her parts over one after the other, and a new pose sits at i
   assert.ok(late.resting);
 });
 
+test('a seat that moves takes her with it at once, on the seat and on the way', () => {
+  const sitting = createMotion({ seed: 1, box: BOX });
+  sitting.goTo({ x: 200, y: 500 });
+  const before = sitting.step(0);
+  assert.equal(sitting.ride({ x: 200, y: 500 }), false);
+  assert.equal(sitting.ride({ x: 240, y: 400 }), true);
+  const after = sitting.step(0);
+  assert.deepEqual([after.x - before.x, after.y - before.y, after.phase], [40, -100, 'sit']);
+
+  const flying = createMotion({ seed: 1, box: BOX });
+  flying.goTo({ x: 200, y: 500 });
+  flying.goTo({ x: 700, y: 500 });
+  run(flying, 0.4);
+  flying.ride({ x: 700, y: 300 });
+  const end = run(flying, 3).at(-1);
+  assert.ok(Math.abs(end.x - 700) < 12 && Math.abs(end.y - (300 - SIT)) < 2, `${end.x}, ${end.y}`);
+});
+
 test('the module has no page access, no clock and no unseeded random', () => {
   const code = readFileSync(new URL('./light-flight.js', import.meta.url), 'utf8');
   assert.doesNotMatch(code, /\b(document|window|navigator|matchMedia|getComputedStyle|setTimeout|setInterval|requestAnimationFrame|performance|Date)\b|Math\.random/);

@@ -69,6 +69,13 @@ function follower(points) {
   const ease = (u) => 0.86 * (u ** 1.12 / (u ** 1.12 + (1 - u) ** 1.75 || 1)) + 0.14 * u;
   return {
     length,
+    /** The end of the route moved by dx, dy: each point moves by its part of the way. */
+    shift(dx, dy) {
+      points.forEach((p, i) => {
+        p.x += dx * i / (points.length - 1);
+        p.y += dy * i / (points.length - 1);
+      });
+    },
     at(u) {
       const s = ease(u) * length;
       let i = 1;
@@ -107,8 +114,9 @@ function noiseOf(seed) {
  *   step(dt)      moves dt seconds on and returns what drawBody takes: { x, y, size, face, pose, roll, wings }, with vx, vy, phase and resting
  *   resting       true when nothing moves
  */
-export function createMotion({ seed = 0, size: S = 64, box = ANYWHERE } = {}) {
-  const noise = noiseOf(seed), keep = inside(box, S);
+export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {}) {
+  let S = size, box = within, keep = inside(box, S);
+  const noise = noiseOf(seed);
   let pose = POSE.rest, placed = false, phase = 'sit', seat = { x: 0, y: 0 }, base = seat, path = null, gather = null;
   let x = 0, y = 0, vx = 0, vy = 0, face = 1, lean = 0, leanV = 0, beat = 0, air = 0, pull = 1, hop = 0, hopV = 0, live = 0, quiet = 0;
   let playing = null, offsets = {}, waiting = [];
@@ -360,6 +368,27 @@ export function createMotion({ seed = 0, size: S = 64, box = ANYWHERE } = {}) {
 
   return {
     goTo,
+    /** The page moved under her seat: she rides along at once, without a flight. False when the seat did not move. */
+    ride(point) {
+      const dx = point.x - seat.x, dy = point.y - seat.y;
+      if (abs(dx) < 0.05 && abs(dy) < 0.05) return false;
+      const same = base === seat;
+      seat = { x: point.x, y: point.y };
+      if (same) base = seat;
+      if (phase === 'fly') path?.shift(dx, dy); // on the way: the end of the route moves with the seat
+      else if (same) {
+        x += dx;
+        y += dy;
+      }
+      return true;
+    },
+    /** A new size or a new box. */
+    resize(next, px = S) {
+      if (px !== S) quiet = 0;
+      S = px;
+      box = next;
+      keep = inside(box, S);
+    },
     gesture(name) {
       if (!GESTURE[name]) return;
       quiet = 0;

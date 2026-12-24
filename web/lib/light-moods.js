@@ -156,6 +156,9 @@ export const GESTURE = {
   twitch: [[0.08, { nfe: 9 }], [0.1, { nfe: -4 }], [0.08, { nfe: 6, tip: 20 }], [0.3, {}]],
 };
 
+/** She is glad: the hop of her greeting, then a bow. */
+GESTURE.celebrate = [...GESTURE.greet.slice(0, 2), ...GESTURE.bow];
+
 /** enter: the gesture when the mood begins. every: pause between habits in seconds, it grows with `slow`.
  *  list: [habit, weight]. A habit is a gesture, or 'write': she writes in the air. */
 export const HABITS = {
