@@ -190,12 +190,12 @@ test('A press shows the buttons of the list; Put it back sends the revert, and U
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.wbox button').count(), 0);
   await fix(page, 'Tatl').click();
-  await page.getByRole('button', { name: 'Put it back' }).click();
+  await page.getByRole('button', { name: /^Put .*back$/ }).click();
   await page.locator('#lines ins', { hasText: 'Tatle' }).waitFor();
   assert.deepEqual(calls, [{ method: 'PUT', url: '/api/recordings/t1/corrections/1', body: { revert: true } }]);
   await page.waitForFunction(() => !document.getElementById('outdated').hidden);
   await page.locator('#lines .fix').first().click();
-  await page.locator('.wbox').getByText('Put back.').waitFor();
+  await page.locator('.wbox').getByText('Put back', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.locator('#lines ins', { hasText: /^Tatl$/ }).waitFor();
   assert.equal(calls[1].method, 'DELETE');
@@ -223,7 +223,7 @@ test('Change it opens a field with the text; Save sends the text after the label
 test('The owner\'s own change is marked and Undo sends DELETE', async () => {
   const { context, page, calls } = await editable({ width: 390, height: 844 });
   await fix(page, 'mine').click();
-  await page.locator('.wbox').getByText('Changed.').waitFor();
+  await page.locator('.wbox').getByText('Changed', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.locator('#lines ins', { hasText: 'new' }).waitFor();
   assert.deepEqual(calls, [{ method: 'DELETE', url: '/api/recordings/t1/corrections/2/edit', body: null }]);
@@ -239,9 +239,9 @@ test('A possible error has the dashed box of the list; a press shows its buttons
   assert.equal(await doubt.locator('.wl-likely').textContent(), 'Tatl');
   assert.equal(await doubt.locator('.wl-likely').evaluate((e) => getComputedStyle(e).borderTopStyle), 'dashed');
   await doubt.click();
-  assert.deepEqual(await page.locator('.wbox .wl-actions button').allTextContents(), ['Use it', 'Keep', 'Type']);
+  assert.deepEqual(await page.locator('.wbox .wl-actions button').allTextContents(), ['Use “Tatl”', 'Keep “Tattle”', 'Type it']);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/doubt-open-390-dark.png` });
-  await page.getByRole('button', { name: 'Type', exact: true }).click();
+  await page.getByRole('button', { name: 'Type it' }).click();
   const input = page.getByRole('textbox', { name: 'Line 7 text' });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Line 7 text');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -341,7 +341,7 @@ test('While Tatl works the edit buttons are disabled with a reason, and enable w
   const { context, page, s } = await saving(204, 'Queued', undefined, true);
   await page.locator('#lines .fix').click();
   assert.equal(await page.getByRole('button', { name: 'Change it' }).isDisabled(), true);
-  assert.equal(await page.getByRole('button', { name: 'Put it back' }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: /^Put .*back$/ }).isDisabled(), true);
   assert.equal(await page.locator('#correctionNoteText').textContent(), 'I am working on this recording. You can edit when I am done.');
   s.state = 'Done';
   s.live.send(JSON.stringify({ type: 'state', id: 't1' })); // the server pushes a state change
