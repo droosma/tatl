@@ -215,6 +215,8 @@ Proposed, based on Squirrel's PWA.
 
 Decided (#217 audit, matches the code in `web/lib/list-filter.js`): the home list filters and sorts in the browser. The server returns the full list and has no filter parameters.
 
+- **Decided (owner, #617), not built yet:** a recording that waits for the Claude usage limit (`BlockedQuota`) has its own group `paused` and does not count as "needs you": the owner can do nothing there. This changes the groups below.
+- **Decided (owner, #617), not built yet:** the work area opens the next recording by itself: the newest that needs the owner, else the newest finished one, else the calm state. It takes no focus, and `?open=` wins. After Escape it stays empty until the owner chooses.
 - Status groups: `needs` (AwaitingAnswers, AwaitingType, AwaitingDetails, AwaitingSpeakers, BlockedAuth, BlockedQuota), `working` (every other state, also an unknown one), `done` (Done, not processed), `processed` (Done with a processed mark) and `failed` (Failed). `statusGroup(record)` in `list-filter.js` is the only place that maps a record to a group.
 - Decided (owner, 2026-12-17, #449): the owner marks a Done recording as processed with the tick of the row, and in the read view (Processed button, also in the fixed bar on a phone). The mark is the nullable column `processed_at`, set only by `PATCH /api/recordings/{id}` with `{"processed": true|false}` (409 when not Done). It is not a `RecordingState`. A processed row is muted. A row shows its state in words, not in a chip. `SetState` clears the mark when it sets `Done`. Tatl never sets it.
 - Match rule: status is any-of. Tags and attendees are all-of and ignore case.
@@ -297,10 +299,13 @@ How Tatl reads the vault is open:
 - **Decided (owner, 2026-12-17, #453):** the read view. A Done recording shows, in the recording view (`web/lib/recording/read.js`, in the work area from 1024 px and on `recording.html`; `?open=<id>` in the URL): Copy and Processed, three tabs (What was said, Word for word, Details), the formatted output, a side with who spoke (a play button per named speaker, Change who is who), the tags and Take it with you. Before Done the view is flat: the transcript and details parts, no tabs, no output. The server renders the output: `GET /api/recordings/{id}/output-view` returns an HTML fragment (`no-store`, 404 without an output). Markdig with raw HTML off, pipe tables and task lists, no Claude call. Links allow `http`, `https` and `mailto` only, open in a new tab with `noopener noreferrer`. Images show as their alt text. Headings start at `h3`. The page puts the fragment in one element with `innerHTML`, and the CSP stays `default-src 'self'`.
 - **Decided (owner, 2026-12-23, #561 to #564; replaces #456):** the owner works through the possible errors one by one, and an answer is never asked twice. Tatl remembers for each possible error whether the owner changed or kept it (#561, built: the server only). Built (#562): the Word for word tab (`web/lib/recording/corrections.js`, `word-list.js`) opens with a numbered list with the filters "Not sure", "Corrected" and "Whole transcript". Built (#563): the filter "Whole transcript" shows the best transcript as lines with play, speaker and text, with the marks and numbers of the lists (from `wordItems`). A press on a mark shows the buttons of the list under the line. Find does not search the crossed out words.
   - Built (#564): the output is written again by itself after the owner's corrections. On a `Done` recording a bar at the bottom of the tab counts the lines that the owner changed since the last start and has "Update the text now". The page sends `POST /retry` (with `keepalive`, so it survives a leave) when the last possible error is handled, and once when the owner leaves the recording or closes the page. It starts only when the record says `outputOutdated`, never for kept words alone, and not while a word field has text that is not saved. A start that waits for such a field follows when the field closes. A leave or a press of the button while a save runs sends the start after the save. A page that closes during a save sends it at once. The host can refuse that start, and then the notice stays. When an earlier change already made the output outdated, the host can handle the start first and refuse the save; the owner does not see that, because the page is gone, and that last change is lost. A refused start shows "I could not start. Try again.". The notice with "Write output again" stays for every other cause, and when the page was closed without a start. Not in scope: a start by the server after a quiet time, a partial update of the text.
-- **Decided (owner, 2026-12-17, #454):** the status card shows the work in progress and what went wrong: the step names, the reason and Retry. The type picker of `AwaitingType` is a group of chips.
+- **Decided (owner, #617; replaces #454), not built yet:** there is no status card. While work runs, a line of steps shows where it is. When something is wrong, a notice says the reason and the way out.
+- **Decided (owner, 2026-12-17, #454):** the type picker of `AwaitingType` is a group of chips.
 - Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
 
 ## Settings page
+
+**Decided (owner, #617), not built yet:** Settings shows one section at a time. This replaces the cards in two columns below.
 
 **Decided (owner, 2026-12-17, #457).** `web/settings.html` is one page of cards, in two columns (one on a phone), one module per card (`settings-page.js`): the Speech connection, the Claude connection, the model per step, people, tags and "What I write" (the output types). `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
 
@@ -468,8 +473,27 @@ Decided (owner, 2026-12-21, #507): install and update with one pasted line on th
 - Voice: first person, one line. Use it only for state lines and empty states. Errors stay plain.
 - IP rule: Tatl and Zelda are Nintendo trademarks. All art is original: a gold light with four wings, a sparkle trail and a night sky. Do not copy or trace Nintendo sprites, the Triforce, Hylian script, logos or character designs. Do not add game quotes to the copy.
 - IP exception: the owner made an explicit exception (2026-12-04) to the no-game-quote rule, for the one fairy line "Hey, listen!" of `AwaitingType`. No other game quotes.
-- Reference (decided, owner, 2026-12-17): the approved design in [`docs/design/redesign/`](docs/design/redesign/) (open the `.dc.html` boards, laid out in `canvas.json`: the workspace, who is who, questions, several selected, add, Settings, night, phone). Colors and tokens live in `web/app.css`.
+- Reference (decided, owner, #617): the One light design in [`docs/design/one-light/`](docs/design/one-light/). It is a clickable prototype: run `python3 -m http.server` in that folder and open it over http (a file address does not load its modules). [`AUDIT.md`](docs/design/one-light/AUDIT.md) holds the screen specs and [`KIT.md`](docs/design/one-light/KIT.md) the components. Where the audit and `css/tokens.css` differ on a value, `css/tokens.css` wins. The folder is not served and not tested. The pages are not built to it yet: `web/app.css` holds the colors and tokens of the present pages.
+- [`docs/design/redesign/`](docs/design/redesign/) (owner, 2026-12-17) is history. It is no longer the reference.
 - [`docs/design/mockup.html`](docs/design/mockup.html) is the older look. Only `tokens.css`, `components.css` and `build.py` still use it.
+
+Rules of One light (decided, owner, #617):
+
+- **One filled button:** a view has one filled button, the next step. Everything else is tonal or text. A selected thing has a tint and a check or a line, never the fill of a button.
+- **One light:** a page has one fairy, and she sits at the next thing to do. The brand is a wordmark. Gold is hers and "needs you", never a button.
+- **Nothing loops at rest:** no animation repeats while nothing happens. No animation moves a control, covers text or changes the opacity of text.
+
+The mood is the state. It means the same everywhere and always comes with a word and a shape, never color alone. The colors are in `css/tokens.css` of the reference.
+
+| Mood | When | Shape | Word | Color |
+|---|---|---|---|---|
+| `rest` | Nothing to do | none | none | gold |
+| `listen` | Audio comes in or plays | sound bars | Listening | blue |
+| `think` | Correcting, writing | pen | Correcting, Writing | violet |
+| `ask` | Needs the owner | question mark, two heads, page, pencil (by need) | Needs you | amber |
+| `done` | A moment after the work ends, then `rest` | check | Done | green |
+| `trouble` | Failed | exclamation mark | Failed | red |
+| `sleep` | Paused, or no Claude token | crescent, key | Paused, Needs a token | grey blue |
 
 ## Not in scope now
 
