@@ -326,7 +326,8 @@ $('recordings').addEventListener('keydown', (e) => {
   const next = items[items.indexOf(li) + step];
   if (!next) return;
   const same = ['pick', 'tick', 'del'].find((c) => e.target.classList.contains(c));
-  ((same && next.querySelector('.' + same)) || next.querySelector('a.row')).focus();
+  // A row that asks to delete has no link: there the focus goes to Keep.
+  ((same && next.querySelector('.' + same)) || next.querySelector('a.row, .asking button')).focus();
 });
 $('skip').addEventListener('click', (e) => { e.preventDefault(); $('paneTitle').focus(); });
 // The choice sits in the URL next to the filter values.

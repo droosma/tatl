@@ -1,5 +1,5 @@
-// The marker of a state: a ground and a sign (docs/design/one-light/js/kit.js). The ground has its own outline per mood, so that
-// the states stay apart in grey. Colors come from [data-mood] in CSS: the pages allow no style attributes.
+// The marker of a state: a ground and a sign (docs/design/one-light/js/kit.js). Ask, think and trouble have their own
+// outline; listen, done and sleep are circles. In grey the sign and the words of the row keep the states apart. Colors come from [data-mood] in CSS: the pages allow no style attributes.
 const NS = 'http://www.w3.org/2000/svg';
 const ROUND = 'M16 2.5a13.5 13.5 0 1 1 0 27 13.5 13.5 0 0 1 0-27Z';
 const GROUND = {
