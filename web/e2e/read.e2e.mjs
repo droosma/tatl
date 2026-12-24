@@ -631,6 +631,69 @@ test('at 390 px Edit after a scroll keeps the line that is read, with the caret 
   await context.close();
 });
 
+/** Opens the text at 390 px, puts one heading at y 200, starts Edit. Where that heading was and is, and the line of the caret. */
+async function editAt(html, markdown, pick) {
+  const { context, page, errors } = await open(SIZES[1]);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: html, contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: markdown, contentType: 'text/markdown' }));
+  await page.reload();
+  await page.locator('#outputText h2').first().waitFor();
+  const before = await page.evaluate(([text, nth]) => {
+    const head = [...document.querySelectorAll('#outputText h2')].filter((h) => h.textContent === text)[nth];
+    scrollBy({ top: head.getBoundingClientRect().top - 200, behavior: 'instant' });
+    const r = document.createRange();
+    r.selectNodeContents(head);
+    return Math.round(r.getClientRects()[0].top);
+  }, pick);
+  await startEdit(page);
+  const { after, caret, at } = await page.evaluate(([text, nth]) => {
+    const field = document.querySelector('#editText');
+    const r = document.createRange();
+    r.selectNodeContents([...document.querySelectorAll('.edit-ink .hd')].filter((h) => h.textContent === text)[nth]);
+    return { after: Math.round(r.getClientRects()[0].top), caret: field.value.slice(field.selectionStart).split('\n')[0], at: field.selectionStart };
+  }, pick);
+  assert.deepEqual(errors, []);
+  await context.close();
+  return { before, after, caret, at };
+}
+
+const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `Line ${from + i} of the text.`);
+const paragraphs = (list) => list.map((l) => `<p>${l}</p>`).join('');
+// A loose list draws a paragraph in each item. Its words come back at the end, and one heading stands twice.
+const LOOSE = {
+  html: `<h2>People</h2><ul><li><p>Bram</p></li><li><p>Anna</p></li></ul><h2>Notes</h2>${paragraphs(lines(1, 20))}<h2>Decisions</h2>${paragraphs(lines(21, 40))}<h2>Notes</h2>${paragraphs(lines(41, 60))}<h2>Actions</h2><p>Bram</p><p>Anna</p>`,
+  markdown: ['## People', '- Bram', '- Anna', '## Notes', ...lines(1, 20), '## Decisions', ...lines(21, 40), '## Notes', ...lines(41, 60), '## Actions', 'Bram', 'Anna'].join('\n\n'),
+};
+
+for (const [name, pick] of [['the heading below a loose list', ['Decisions', 0]], ['the second of two equal headings', ['Notes', 1]]]) {
+  test(`at 390 px Edit after a scroll keeps ${name} in its place`, async () => {
+    const { before, after, caret, at } = await editAt(LOOSE.html, LOOSE.markdown, pick);
+    const head = LOOSE.markdown[pick[1] ? 'lastIndexOf' : 'indexOf']('## ' + pick[0]);
+    assert.ok(Math.abs(at - head) < 200, `${caret} at ${at}, heading at ${head}`);
+    assert.ok(Math.abs(after - before) <= 100, `${before} -> ${after}`);
+  });
+}
+
+test('at 390 px Edit keeps the share of the text above the window when no block is found', async () => {
+  const words = lines(1, 60);
+  const html = paragraphs(words);
+  const { context, page, errors } = await open(SIZES[1]);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: html, contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: words.map((_, i) => `Andere regel ${i}.`).join('\n\n'), contentType: 'text/markdown' }));
+  await page.reload();
+  await page.getByText('Line 60 of the text.').waitFor();
+  await page.evaluate(() => { const b = document.querySelector('#outputText').getBoundingClientRect(); scrollBy({ top: b.top + b.height / 2, behavior: 'instant' }); });
+  await startEdit(page);
+  const share = await page.evaluate(() => {
+    const b = document.querySelector('.edit-ink').getBoundingClientRect(), field = document.querySelector('#editText');
+    return { scrolled: -b.top / b.height, caret: field.selectionStart / field.value.length };
+  });
+  assert.ok(share.scrolled > 0.35 && share.scrolled < 0.65, JSON.stringify(share));
+  assert.ok(share.caret > 0.35 && share.caret < 0.65, JSON.stringify(share));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('at 1440 px Escape in the question closes only the question', async () => {
   const { context, page } = await open(SIZES[0], {}, { path: '/?open=r1' });
   await page.locator('#outputText h2').waitFor();
@@ -753,6 +816,7 @@ test('at 390 px each tab has its own bar', async () => {
   await page.reload();
   await page.locator('#outputText h2').waitFor();
   assert.deepEqual(await barButtons(page), ['Copy', 'Edit', 'Processed']);
+  assert.equal(await page.locator('.edit-acts').evaluate((e) => e.hidden), true, 'a closed field shows nothing in the bar');
 
   await page.getByRole('tab', { name: /Word for word/ }).click();
   await page.locator('.witem').first().waitFor();

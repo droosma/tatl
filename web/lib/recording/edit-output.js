@@ -35,7 +35,7 @@ export async function postRun(post, own, ask = confirm) {
 
 // Save and Cancel, and what went wrong. Apart from the field, so that they stay in sight: the read view puts them in the title
 // row or in the bar of a phone.
-const ACTS = `<div class="edit-acts">
+const ACTS = `<div class="edit-acts" hidden>
   <div class="edit-buttons" hidden>
     <button type="button" data-act="cancel">Cancel</button>
     <span class="edit-confirm" hidden><span>Throw away what you typed?</span> <button type="button" class="danger" data-act="throw">Throw away</button> <button type="button" data-act="keep">Keep writing</button></span>
@@ -66,8 +66,8 @@ const inkLine = (line) => {
 // The text without its marks, so that a drawn block can be found again in the Markdown.
 const plain = (text) => text.replace(/[^\p{L}\p{N}]/gu, '');
 
-/** Where each drawn text starts in the Markdown. blocks: the texts of the blocks in their order. A block that is not found
- *  gets the place of the block before it. Pure. */
+/** Where each drawn text starts in the Markdown. blocks: the texts of the blocks in their order, none inside another.
+ *  null: the block is not found. Pure. */
 export function sourceOffsets(markdown, blocks) {
   let letters = '';
   const at = []; // at[i]: the place of letters[i] in the Markdown
@@ -78,12 +78,14 @@ export function sourceOffsets(markdown, blocks) {
     for (const found of shown.matchAll(/[\p{L}\p{N}]/gu)) { letters += found[0]; at.push(start); }
     start += line.length + 1;
   }
-  let from = 0, last = 0;
+  let from = 0;
   return blocks.map((block) => {
-    const key = plain(block).slice(0, 40);
+    const text = plain(block), key = text.slice(0, 40);
     const found = key ? letters.indexOf(key, from) : -1;
-    if (found >= 0) { from = found + 1; last = at[found]; }
-    return last;
+    if (found < 0) return null;
+    // Past the whole block, so that a later block with the same words is not found inside this one.
+    from = found + (letters.startsWith(text, found) ? text.length : key.length);
+    return at[found];
   });
 }
 
@@ -126,6 +128,9 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
   // The drawn text is in the flow, so it gives the field its height. The last space keeps the room of a last empty line.
   const paint = () => ink.replaceChildren(...field.value.split('\n').flatMap((line, i) => (i ? ['\n', ...inkLine(line)] : inkLine(line))), '\u200b');
   const dirty = () => phase !== 'closed' && field.value !== original;
+  // With no button and no words there is nothing to show: the bar of a phone then stays away (css/read.css).
+  const tidy = () => { acts.hidden = buttons.hidden && !$('editStatus').textContent; };
+  const say = (text) => { acts.hidden = false; $('editStatus').textContent = text; tidy(); };
   const ask = (on) => { confirmRow.hidden = !on; cancel.hidden = on; };
   // She waits at the left of Save.
   const seat = (on) => import('/lib/light-boot.js').then((m) => m.light).then((light) => light.seat(on ? acts.querySelector('.edit-seat') : null));
@@ -138,7 +143,8 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     field.readOnly = view.busy;
     for (const b of acts.querySelectorAll('button')) b.disabled = view.busy;
     // A poll must not say the alert again.
-    if (view.message && $('editStatus').textContent !== view.message) $('editStatus').textContent = view.message;
+    if (view.message && $('editStatus').textContent !== view.message) say(view.message);
+    tidy();
   };
   const set = (next) => {
     const was = phase !== 'closed', is = next !== 'closed';
@@ -152,13 +158,13 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
   };
   const discard = () => {
     if (phase === 'closed') return;
-    $('editStatus').textContent = '';
+    say('');
     set('closed');
   };
 
   const open = async () => {
     editButton.disabled = true;
-    $('editStatus').textContent = '';
+    say('');
     try {
       // The version first: a change between the two requests then refuses the save.
       const record = await ctx.fetch(ctx.url(), { cache: 'no-store' });
@@ -169,9 +175,12 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
       original = field.value;
       paint();
       // The blocks of the formatted text and where they are now: the field has another height, so the place is kept by block.
-      const nodes = [...drawn.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,tr,pre')];
+      // Only the outermost block of a piece of text counts (a list item can hold a paragraph with the same words).
+      let outer = null;
+      const nodes = [...drawn.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,tr,pre')].filter((n) => !outer?.contains(n) && (outer = n));
       const places = sourceOffsets(field.value, nodes.map((n) => n.textContent));
       const tops = nodes.map((n) => lineTop(n));
+      const whole = drawn.getBoundingClientRect();
       const scroller = scrollerOf(drawn);
       // Save and Cancel are narrower than the actions they replace: the title row keeps its height, so the text stays.
       row = acts.closest('.title-row');
@@ -181,12 +190,23 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
       const covered = row && getComputedStyle(row).position === 'sticky' ? row.getBoundingClientRect().bottom : 0;
       let top = tops.findIndex((y) => y >= covered && y < innerHeight);
       if (top < 0) top = tops.findLastIndex((y) => y < covered);
-      const caret = places[top] ?? 0;
-      if (top >= 0) scroller.scrollBy({ top: inkTop(ink, caret) - tops[top], behavior: 'instant' });
+      // A block that is not found cannot hold the place: the last one above it that is found does.
+      let known = top;
+      while (known >= 0 && places[known] === null) known--;
+      let caret = places[known], move = 0;
+      if (known >= 0) move = inkTop(ink, caret) - tops[known];
+      else {
+        // No place is certain: the same share of the text stays above the window.
+        const share = whole.height ? Math.min(1, Math.max(0, (covered - whole.top) / whole.height)) : 0;
+        caret = share ? field.value.lastIndexOf('\n', Math.round(share * field.value.length) - 1) + 1 : 0;
+        const now = ink.getBoundingClientRect();
+        if (share) move = now.top + share * now.height - covered;
+      }
+      scroller.scrollBy({ top: move, behavior: 'instant' });
       field.setSelectionRange(caret, caret);
       field.focus({ preventScroll: true });
     } catch {
-      $('editStatus').textContent = 'I could not read this output. Try again.';
+      say('I could not read this output. Try again.');
     } finally {
       editButton.disabled = false;
     }
@@ -199,7 +219,7 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
 
   const save = async () => {
     if (field.value === original) return close(); // no change: the text stays the one of Tatl
-    $('editStatus').textContent = '';
+    say('');
     set('saving');
     const res = await ctx.fetch(ctx.url() + '/output', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: field.value, baseVersion: version }),
@@ -207,7 +227,7 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
     if (res?.status === 409) return set('refused');
     if (!res?.ok) {
       set('editing');
-      $('editStatus').textContent = res?.status === 400 ? 'Not saved. The text is empty or too long.' : 'Not saved. Try again.';
+      say(res?.status === 400 ? 'Not saved. The text is empty or too long.' : 'Not saved. Try again.');
       return;
     }
     await reload(); // before the field closes, so the old text does not show again
@@ -217,10 +237,10 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
   const back = async (button) => {
     if (!confirm(REPLACE)) return;
     button.disabled = true;
-    $('editStatus').textContent = '';
+    say('');
     try {
       const res = await ctx.fetch(ctx.url() + '/output/edit', { method: 'DELETE' }).catch(() => null);
-      if (!res?.ok) { $('editStatus').textContent = 'That did not work. Try again.'; return; }
+      if (!res?.ok) { say('That did not work. Try again.'); return; }
       await reload();
       await ctx.poll().catch(() => {});
     } finally {

@@ -68,7 +68,7 @@
 .edit-hint code { margin-left: var(--s2); padding: 1px 5px; border-radius: 5px; background: var(--tone); color: var(--ink); }
 .edit-hint code:first-child { margin-left: 0; }
 .edit-acts, .edit-buttons, .edit-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
-.edit-acts:has(> .edit-buttons[hidden]):has(> p:empty) { display: none; }
+.edit-acts[hidden] { display: none; }
 .edit-acts > p { flex: 1 0 100%; max-width: 20rem; margin: 0; text-align: right; }
 .edit-acts > p:empty { display: none; }
 .edit-seat { flex: none; width: 40px; height: 40px; }
