@@ -253,7 +253,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 
 /* --- tones: one meaning per color --- */
 .tone-work { --state: var(--info); --state-bg: var(--info-bg); }
-.tone-attn, .tone-you { --state: var(--attn); --state-bg: var(--attn-bg); }
+.tone-attn { --state: var(--attn); --state-bg: var(--attn-bg); }
 .tone-ok   { --state: var(--ok); --state-bg: var(--ok-bg); }
 .tone-bad  { --state: var(--danger); --state-bg: var(--danger-bg); }
 .tone-muted { --state: var(--muted); --state-bg: var(--surface-2); }
@@ -471,9 +471,6 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 .reason a { color: inherit; font-weight: 600; }
 
 /* --- recording: questions --- */
-.slide { padding: var(--s3) 0; }
-.slide label { margin-top: 0; font-size: var(--fs-body); }
-.carousel { touch-action: pan-y; }
 .dots { display: flex; gap: var(--s1); }
 .dot { width: 12px; height: 12px; border: 2px solid var(--border); border-radius: 50%; }
 .dot.done { background: var(--text); border-color: var(--text); }
@@ -485,8 +482,6 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 .excerpt-foot .pager { display: inline-flex; align-items: center; margin-left: auto; border: 1px solid var(--border); border-radius: 999px; }
 .pager .count { padding: 0 var(--s1); font-variant-numeric: tabular-nums; }
 @keyframes ask-pulse { 50% { opacity: .45; } }
-.q-kind { display: inline-block; margin: var(--s2) 0 var(--s1); }
-.q-why { margin: 0 0 var(--s3); }
 .ctx-box { max-height: 15rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--s2); border: 1px solid var(--hairline); border-radius: var(--r-control); background: var(--surface-2); }
 .snip + .snip { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px dashed var(--hairline); }
 .snip .quiet { min-height: 44px; font-size: var(--fs-small); }
@@ -502,7 +497,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2p
 @media (prefers-reduced-motion: reduce) { .play[aria-busy="true"] .glyph { animation-duration: 2.4s; } }
 .speaker { margin-right: var(--s1); }
 .speaker::after { content: ':'; }
-.slide textarea { margin-top: var(--s2); }
 
 /* --- recording: corrections --- */
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
