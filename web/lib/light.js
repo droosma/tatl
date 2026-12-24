@@ -96,7 +96,7 @@ function frame(now) {
   motion.resize(boxOf(), size);
   mixed = Math.min(1, mixed + dt / COLOR_S);
   colors = mixLight(from, lightAt(mood, night.matches), mixed);
-  level += ((now - heardAt < 300 ? heard : 0) - level) * (1 - Math.exp(-dt * 12));
+  level += ((mood === 'listen' && now - heardAt < 300 ? heard : 0) - level) * (1 - Math.exp(-dt * 12));
   const state = motion.step(dt);
   paint(state);
   if (state.resting && mixed === 1 && size === goal && level < 0.01) last = 0;
@@ -124,10 +124,11 @@ function place(point) {
 
 /** Looks where her seat is now and puts her there. It draws only when something changed. */
 function sync(redraw = false) {
-  if (wanted.el && !wanted.el.isConnected) {
+  let calmed = false;
+  if (wanted.el && !wanted.el.isConnected && !pending) { // a pending call replaces the removed seat
     wanted = { el: null, mood: 'rest', size: wanted.size };
     if (held) return endMoment();
-    setMood('rest');
+    calmed = setMood('rest');
     redraw = true;
   }
   const own = wanted.el?.getClientRects().length ? wanted.el : null, el = own ?? home();
@@ -143,11 +144,11 @@ function sync(redraw = false) {
   const moved = el !== target, appeared = !shown;
   target = el;
   show(true);
-  if (!motion || appeared || (still.matches && (moved || redraw))) place(point);
+  if (!motion || appeared || (still.matches && (moved || redraw || size !== goal))) place(point);
   else if (moved) motion.goTo(point);
   else if (!motion.ride(point) && !redraw) return;
   if (!raf) paint(motion.step(0));
-  if (moved && !still.matches) wake();
+  if (moved || calmed) wake();
 }
 
 /* ---------------- mood and habits ---------------- */
