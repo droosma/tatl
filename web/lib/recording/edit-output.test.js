@@ -68,5 +68,11 @@ test('each drawn block is found at its line of the Markdown, also after marks, l
   const md = '## Plan\n\n- **Bram** owns [the export](https://example.org/a).\n1. Same line\n\nSame line';
   const at = (line) => md.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
   assert.deepEqual(sourceOffsets(md, ['Plan', 'Bram owns the export.', 'Same line', 'Same line']), [at(0), at(2), at(3), at(5)]);
-  assert.deepEqual(sourceOffsets(md, ['Plan', 'not in the text', '']), [0, 0, 0]);
+  assert.deepEqual(sourceOffsets(md, ['Plan', 'not in the text', '']), [0, null, null]);
+});
+
+test('a heading that stands twice and words that come back later keep their own places', () => {
+  const md = '## Notes\n\n- Bram\n\n- Anna\n\n## Notes\n\nBram';
+  const at = (line) => md.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
+  assert.deepEqual(sourceOffsets(md, ['Notes', 'Bram', 'Anna', 'Notes', 'Bram']), [at(0), at(2), at(4), at(6), at(8)]);
 });
