@@ -112,7 +112,7 @@ test('without SyncManager the hint to keep Tatl open stays after Start', async (
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', [audio('One.m4a'), audio('Two.m4a')]);
   await page.locator('.sheet-row').nth(1).waitFor();
-  assert.equal(await page.locator('.sheet-note').innerText(), 'Keep Tatl open until the upload is done.');
+  await page.locator('.sheet-note').getByText('Keep Tatl open until the upload is done.', { exact: true }).waitFor(); // the note can come after the rows
   await page.getByRole('button', { name: 'Start both' }).click();
   await page.getByText('Started. Keep Tatl open until the upload is done.').waitFor();
   // A removed file lays the sheet out again, with one file left.
