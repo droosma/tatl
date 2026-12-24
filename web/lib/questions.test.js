@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersPayload, contextLabel, splitSpeaker, kindLabel, snippets, widen, slideState } from './questions.js';
+import { answersPayload, contextLabel, splitSpeaker, changesText, snippets, widen, slideState } from './questions.js';
 
 test('answersPayload turns blank answers into null', () => {
   assert.deepEqual(answersPayload(['a', '  ', '']), { answers: ['a', null, null] });
@@ -16,16 +16,16 @@ test('splitSpeaker splits at the first ": " only', () => {
   assert.deepEqual(splitSpeaker('Ruben: note: it is 5: ok'), { speaker: 'Ruben', text: 'note: it is 5: ok' });
 });
 
-test('kindLabel names the kind and what a material question changes', () => {
-  assert.equal(kindLabel('material', 'owner'), 'Changes the owner');
-  assert.equal(kindLabel('material', 'decision'), 'Changes a decision');
-  assert.equal(kindLabel('material', 'action'), 'Changes an action');
-  assert.equal(kindLabel('material', 'deadline'), 'Changes a deadline');
-  assert.equal(kindLabel('material', 'dependency'), 'Changes a dependency');
-  assert.equal(kindLabel('material', 'risk'), 'Changes a risk');
-  assert.equal(kindLabel('material', null), 'Changes the outcome');
-  assert.equal(kindLabel('term', null), 'Name spelling');
-  assert.equal(kindLabel('identity', null), 'Who is who');
+test('changesText says in one sentence what an answer changes, for each kind', () => {
+  assert.equal(changesText('material', 'decision'), 'This changes a decision.');
+  assert.equal(changesText('material', 'action'), 'This changes a to-do.');
+  assert.equal(changesText('material', 'owner'), 'This changes who does it.');
+  assert.equal(changesText('material', 'deadline'), 'This changes a date.');
+  assert.equal(changesText('material', 'dependency'), 'This changes a dependency.');
+  assert.equal(changesText('material', 'risk'), 'This changes a risk.');
+  assert.equal(changesText('material', null), 'This changes the outcome.');
+  assert.equal(changesText('term', null), 'I want to spell it right.');
+  assert.equal(changesText('identity', null), 'I want to know who this is.');
 });
 
 test('snippets: one per cited line, merged on overlap, clamped', () => {
