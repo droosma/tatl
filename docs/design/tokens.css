@@ -1,87 +1,170 @@
-/* Tatl design tokens. Copy this block to the top of web/app.css.
-   Contrast ratios are WCAG 2.1 ratios, computed from the hex values (sRGB relative luminance).
-   Text needs 4.5:1 (AA). Borders of inputs and buttons need 3:1.
-   --glow is decoration only. Never use it for text on a light surface. */
+/* Tatl design tokens ("One light", docs/design/one-light/css/tokens.css). Copy this block to the top of web/app.css.
+   Every color, size, space, shadow and time of the product is here.
+   web/lib/tokens.test.js computes the contrast: text needs 4.5:1 (AA), borders of fields need 3:1.
+   --m-light and --glow are lines and decoration only. Never use them for text. */
 :root {
   color-scheme: light dark;
 
-  /* Light: daybreak paper with indigo ink */
-  --bg: #F7F5EF;
-  --bg-glow: #FFF1C9;      /* soft dawn light behind the header, decoration */
-  --surface: #FFFFFF;      /* cards */
-  --surface-2: #F0EEF8;    /* inputs, table head, hover */
-  --text: #1B1838;         /* 15.60 on bg, 17.01 on surface, 14.82 on surface-2 */
-  --muted: #55517A;        /* 6.77 on bg, 7.38 on surface, 6.43 on surface-2 */
-  --link: #3A33A8;         /* 8.68 on bg, 9.46 on surface */
-  --border: #76729C;       /* control borders: 4.14 on bg, 4.51 on surface, 3.93 on surface-2 */
-  --hairline: #DEDAEC;     /* card edges and dividers, decoration */
-  --primary: #2F2A72;      /* primary button fill: 11.36 on bg */
-  --on-primary: #FFFFFF;   /* 12.39 on primary */
-  --focus: #3A33A8;        /* focus ring: 8.68 on bg */
-  --glow: #FFD66B;         /* the fairy light */
-  --info: #2F2A72;    --info-bg: #E7E5FA;    /* working states: 10.02 */
-  --attn: #6B4A00;    --attn-bg: #FFEFC0;    /* needs you, blocked: 7.05 (8.06 on surface) */
-  --ok: #17603D;      --ok-bg: #DDF3E7;      /* done: 6.50 (7.56 on surface) */
-  --danger: #B3261E;  --danger-bg: #FBE3E0;  /* failed, delete: 5.34 (6.54 on surface, 6.00 on bg) */
-  --shadow: 0 1px 2px rgb(27 24 56 / .08), 0 6px 16px rgb(27 24 56 / .06);
-  --shadow-glow: 0 0 20px rgb(255 214 107 / .55);
+  /* Paper: warm ground, quiet indigo ink */
+  --ground: #F2EADA;          /* the desk */
+  --ground-deep: #E8DDC8;
+  --sheet: #FFFDF8;           /* a sheet that lies on it */
+  --sheet-top: #FFFFFF;       /* the upper edge catches the light */
+  --float: #FFFEFB;           /* menus, toasts, sheets that slide in */
+  --tone: rgb(255 253 246 / .62);       /* tonal button, segment ground; a wash of ink on a sheet, see below */
+  --tone-2: rgb(255 254 250 / .92);     /* the same under the pointer */
+  --tone-3: #FFFFFF;                    /* and pressed */
+  --ink: #221D45;
+  --muted: #5A5377;
+  --link: #41389F;
+  --edge: #857D9F;            /* borders of fields */
+  --hairline: rgb(58 48 138 / .13);
+  --primary: #352D7D; --primary-2: #423995; --on-primary: #FFFDF8;
+  --pick: #EAE3F5; --pick-line: #5145BE;                               /* selected: tint and line, never a fill */
+  --focus: #5145BE; --focus-gap: #FFFDF8;
+  --scrim: rgb(52 42 30 / .28);
+  --sh-1: 0 1px 2px rgb(82 62 24 / .07);
+  --sh-sheet: 0 0 0 1px rgb(94 72 30 / .05), 0 1px 1px rgb(82 62 24 / .05), 0 10px 22px -10px rgb(82 62 24 / .14), 0 36px 60px -34px rgb(82 62 24 / .28);
+  --sh-float: 0 0 0 1px rgb(94 72 30 / .07), 0 4px 10px -2px rgb(60 44 20 / .12), 0 22px 48px -12px rgb(60 44 20 / .28);
 
-  /* Type: system fonts only, no font files */
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-voice: ui-serif, Georgia, "Times New Roman", serif;   /* the fairy's own lines, italic */
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --fs-xs: .8125rem;   /* 13 px: chips, line numbers */
-  --fs-small: .875rem; /* 14 px: meta, labels, context */
-  --fs-body: 1rem;     /* 16 px */
-  --fs-lead: 1.125rem; /* 18 px: state label, row title */
-  --fs-h2: 1.25rem;    /* 20 px */
-  --fs-h1: 1.625rem;   /* 26 px */
-  --lh: 1.5;
-  --lh-tight: 1.25;
+  /* The moods: ink (text, icons), tint (ground of a marker or a notice), light (lines and decoration, never text) */
+  --rest-ink: #6B4A00;    --rest-tint: #FBE6B0;    --rest-light: #F2B21E;
+  --listen-ink: #0B5784;  --listen-tint: #C6E3F6;  --listen-light: #2E9FEA;
+  --think-ink: #5B3A9E;   --think-tint: #DED2F7;   --think-light: #8F62EE;
+  --ask-ink: #7A4300;     --ask-tint: #FFD78E;     --ask-light: #F59300;
+  --done-ink: #17603D;    --done-tint: #C3EBD6;    --done-light: #1FB97F;
+  --trouble-ink: #A32E17; --trouble-tint: #F8CDBE; --trouble-light: #E9502F;
+  --sleep-ink: #4A5268;   --sleep-tint: #D5DBEB;   --sleep-light: #8E9CC4;
+
+  /* Type: system fonts only. SERIF is what is written, SANS is what you use. */
+  --serif: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", "Iowan Old Style", ui-serif, Georgia, "Noto Serif", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* sizes in rem, so they follow the text size of the browser */
+  --size-caption: .8125rem;  /* 13 px */
+  --size-meta: .875rem;      /* 14 px */
+  --size-ui: 1rem;           /* 16 px */
+  --size-read: 1.0625rem;    /* 17 px */
+  --size-h2: 1.375rem;       /* 22 px */
+  --size-h1: 2.0625rem;      /* 33 px */
+  --leading: 1.5; --leading-tight: 1.25;
+  /* size/line pairs for `font:`. All lines are on the 2 px grid. */
+  --hero: 600 4.125rem/4.25rem var(--serif);
+  --h1: 600 var(--size-h1)/2.5rem var(--serif);
+  --h2: 600 var(--size-h2)/1.75rem var(--serif);
+  --h3: 600 var(--size-ui)/1.5rem var(--sans);
+  --read: 400 var(--size-read)/1.75rem var(--sans);
+  --ui: 400 var(--size-ui)/1.5rem var(--sans);
+  --ui-strong: 600 var(--size-ui)/1.5rem var(--sans);
+  --meta: 400 var(--size-meta)/1.25rem var(--sans);
+  --meta-strong: 600 var(--size-meta)/1.25rem var(--sans);
+  --caption: 400 var(--size-caption)/1.125rem var(--sans);
+  --caption-strong: 600 var(--size-caption)/1.125rem var(--sans);
+  --voice: italic 400 1.1875rem/1.625rem var(--serif);
+  --voice-l: italic 400 1.625rem/2.125rem var(--serif);
 
   /* Space: 4 px base */
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px;
+  --gutter: 24px;       /* page edge; 16 on a phone */
+  --touch: 44px;        /* minimum touch target, checked by web/e2e/layout.e2e.mjs */
 
   /* Radii */
-  --r-control: 10px;  /* buttons, inputs */
-  --r-card: 16px;
-  --r-pill: 999px;
+  --r-s: 8px; --r-control: 12px; --r-block: 16px; --r-pane: 22px; --r-round: 999px;
 
-  /* Sizes */
-  --touch: 44px;      /* minimum touch target, checked by web/e2e/layout.e2e.mjs */
+  /* Time */
+  --t-press: 90ms; --t-fast: 140ms; --t-move: 240ms;
+  --t-float: 2.6s;      /* one float cycle of the fairy */
+  --ease: cubic-bezier(.2, .75, .25, 1);        /* arrives softly */
+  --spring: cubic-bezier(.3, 1.5, .5, 1);       /* a small overshoot, for things you press */
 
-  /* Motion */
-  --t-fast: 120ms;
-  --t-base: 200ms;
-  --ease: cubic-bezier(.2, .7, .2, 1);
-  --bob: 2.6s;        /* one float cycle of the fairy */
+  /* Layers */
+  --z-top: 3; --z-fairy: 5; --z-layer: 20; --z-toast: 30;
+
+  /* The old names. The components use them until each one moves to the names above. */
+  --bg: var(--ground);
+  --bg-glow: var(--sheet-top);     /* soft light behind the header, decoration */
+  --surface: var(--sheet);         /* cards */
+  --surface-2: var(--pick);        /* inputs, table head, hover */
+  --text: var(--ink);
+  --border: var(--edge);
+  --bar: var(--rest-ink);          /* a gold line that must be seen */
+  --glow: var(--rest-light);       /* the fairy light */
+  --info: var(--think-ink);    --info-bg: var(--think-tint);      /* working states */
+  --attn: var(--ask-ink);      --attn-bg: var(--ask-tint);        /* needs you, blocked */
+  --ok: var(--done-ink);       --ok-bg: var(--done-tint);         /* done */
+  --danger: var(--trouble-ink); --danger-bg: var(--trouble-tint); /* failed, delete */
+  --shadow: var(--sh-sheet);
+  --shadow-glow: 0 0 20px color-mix(in srgb, var(--rest-light) 55%, transparent);
+  --font-ui: var(--sans);
+  --font-voice: var(--serif);      /* the fairy's own lines, italic */
+  --font-mono: var(--mono);
+  --fs-xs: var(--size-caption);    /* chips, line numbers */
+  --fs-small: var(--size-meta);    /* meta, labels, context */
+  --fs-body: var(--size-ui);
+  --fs-lead: var(--size-read);     /* state label, row title */
+  --fs-h2: var(--size-h2);
+  --fs-h1: var(--size-h1);
+  --lh: var(--leading);
+  --lh-tight: var(--leading-tight);
+  --r-card: var(--r-block);
+  --r-pill: var(--r-round);
+  --t-base: var(--t-move);
+  --bob: var(--t-float);
+}
+
+/* On a sheet a tonal thing is a wash of ink: ink on cream would look dirty. Night washes work everywhere. */
+@media (prefers-color-scheme: light) {
+  .card, .menu, .tip, .confirm-remove { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Dark: night sky with a gold fairy light */
-    --bg: #121126;
-    --bg-glow: #2A2766;
-    --surface: #1C1B3A;
-    --surface-2: #272650;
-    --text: #F2F0FB;         /* 16.43 on bg, 14.70 on surface, 12.60 on surface-2 */
-    --muted: #B8B4D8;        /* 9.31 on bg, 8.33 on surface, 7.14 on surface-2 */
-    --link: #B8BEFF;         /* 10.45 on bg, 9.35 on surface */
-    --border: #7773B0;       /* 4.29 on bg, 3.84 on surface, 3.29 on surface-2 */
-    --hairline: #33315F;
-    --primary: #FFD66B;      /* 13.30 on bg, 11.90 on surface */
-    --on-primary: #1B1838;   /* 12.22 on primary */
-    --focus: #FFD66B;        /* 13.30 on bg */
-    --info: #C9C6FF;    --info-bg: #2D2B66;    /* 7.89 */
-    --attn: #FFD66B;    --attn-bg: #3D3413;    /* 8.88 (11.90 on surface) */
-    --ok: #7EE0B1;      --ok-bg: #173A2E;      /* 7.84 (10.40 on surface) */
-    --danger: #FF9C8F;  --danger-bg: #4A1F25;  /* 6.87 (8.21 on surface, 9.18 on bg) */
-    --shadow: none;
-    --shadow-glow: 0 0 24px rgb(255 214 107 / .4);
+    /* Night: deep indigo; surfaces come forward by light, not by lines */
+    --ground: #110F28;
+    --ground-deep: #0A0918;
+    --sheet: #1D1A40;
+    --sheet-top: #242150;
+    --float: #2A2659;
+    --tone: rgb(190 182 255 / .10);
+    --tone-2: rgb(190 182 255 / .17);
+    --tone-3: rgb(190 182 255 / .24);
+    --ink: #F1EEFD;
+    --muted: #B9B3DB;
+    --link: #C3BDFF;
+    --edge: #7F79B4;
+    --hairline: rgb(190 182 255 / .14);
+    --primary: #ECE9FF; --primary-2: #FFFFFF; --on-primary: #1B1838;     /* moonlight: gold is hers */
+    --pick: rgb(150 138 255 / .17); --pick-line: #A9A0FF;
+    --focus: #C3BDFF; --focus-gap: #110F28;
+    --scrim: rgb(5 4 16 / .56);
+    --sh-1: none;
+    --sh-sheet: inset 0 1px 0 rgb(214 208 255 / .10), 0 24px 60px -20px rgb(3 2 14 / .7);
+    --sh-float: inset 0 1px 0 rgb(214 208 255 / .16), 0 0 0 1px rgb(190 182 255 / .08), 0 24px 56px -8px rgb(3 2 14 / .8);
+
+    --rest-ink: #FFE3A0;    --rest-tint: #3A3130;    --rest-light: #FFD27A;
+    --listen-ink: #93D5FF;  --listen-tint: #17355A;  --listen-light: #6CC6FF;
+    --think-ink: #D0BCFF;   --think-tint: #3A2C6E;   --think-light: #B094FF;
+    --ask-ink: #FFCB69;     --ask-tint: #48351A;     --ask-light: #FFB52E;
+    --done-ink: #83E3B6;    --done-tint: #173F39;    --done-light: #5FE3A8;
+    --trouble-ink: #FFA58B; --trouble-tint: #51262E; --trouble-light: #FF6B4F;
+    --sleep-ink: #CBD3E8;   --sleep-tint: #30335A;   --sleep-light: #B9C3E6;
   }
 }
 
+/* One attribute gives an element its mood: use --m-ink, --m-tint and --m-light under it. */
+[data-mood="rest"]    { --m-ink: var(--rest-ink);    --m-tint: var(--rest-tint);    --m-light: var(--rest-light); }
+[data-mood="listen"]  { --m-ink: var(--listen-ink);  --m-tint: var(--listen-tint);  --m-light: var(--listen-light); }
+[data-mood="think"]   { --m-ink: var(--think-ink);   --m-tint: var(--think-tint);   --m-light: var(--think-light); }
+[data-mood="ask"]     { --m-ink: var(--ask-ink);     --m-tint: var(--ask-tint);     --m-light: var(--ask-light); }
+[data-mood="done"]    { --m-ink: var(--done-ink);    --m-tint: var(--done-tint);    --m-light: var(--done-light); }
+[data-mood="trouble"] { --m-ink: var(--trouble-ink); --m-tint: var(--trouble-tint); --m-light: var(--trouble-light); }
+[data-mood="sleep"]   { --m-ink: var(--sleep-ink);   --m-tint: var(--sleep-tint);   --m-light: var(--sleep-light); }
+
+@media (max-width: 599px) {
+  :root { --gutter: 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root { --t-fast: 0ms; --t-base: 0ms; }
+  :root { --t-press: 0ms; --t-fast: 0ms; --t-move: 0ms; }
   /* components: the fairy does not float and the sparkles do not blink (see .status in components.css) */
 }
