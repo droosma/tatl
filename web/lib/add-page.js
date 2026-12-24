@@ -10,7 +10,7 @@ export function payloadOf(values) {
   return Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== '' && v.length !== 0));
 }
 
-const sizeText = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+export const sizeText = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
 /** '?local=a,b,c' -> ['a','b','c']. The old single id works too. Empty parts and repeats drop out. */
 export function parseLocalIds(search) {
@@ -101,4 +101,4 @@ const WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight
 export const countWord = (n) => WORDS[n] || String(n);
 
 /** The line of one row under its title. */
-export const fileLine = (name, size) => `${name} · ${sizeText(size)}`;
+export const fileLine = (name, size) => `${name}, ${sizeText(size)}`;

@@ -5,6 +5,7 @@ import { base, browser, sleep } from './harness.mjs';
 
 const MB = 1024 * 1024;
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
+const shot2 = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` }); // the window as the owner sees it
 const audio = (name, size = 4096) => ({ name, mimeType: 'audio/mp4', buffer: Buffer.alloc(size, 1) });
 const four = ['Standup Monday.m4a', 'Planning.m4a', 'Retro Friday.m4a', 'Customer call.m4a'].map((n) => audio(n));
 
@@ -32,6 +33,8 @@ const addPeople = async (page, names) => {
   }
 };
 
+const openMore = (row) => row.getByRole('button', { name: /^More for/ }).click();
+
 test('four files, two shared people, one off for file 2: Start all sends four PATCH calls', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1440, height: 1000 } });
   const got = patches(context);
@@ -39,14 +42,15 @@ test('four files, two shared people, one off for file 2: Start all sends four PA
   await page.locator('#add').waitFor();
   await page.setInputFiles('#pick', four);
   await page.locator('#pane .sheet-row').nth(3).waitFor();
-  assert.equal(await page.locator('#pane h1').innerText(), '4 recordings coming in', 'the sheet is in the work area');
+  assert.equal(await page.locator('#pane h1').innerText(), '4 recordings', 'the sheet is in the work area');
   assert.match(await page.locator('.for-all h2').innerText(), /For all four/);
   await addPeople(page, ['Mara', 'Bram']);
   await page.locator('.sheet-row').nth(1).locator('.row-title').fill('Second');
+  await openMore(page.locator('.sheet-row').nth(1));
   await page.locator('.sheet-row').nth(1).locator('.row-people').getByRole('button', { name: 'Bram' }).click();
   assert.equal(await page.locator('.sheet-row').nth(1).locator('.row-people').getByRole('button', { name: 'Bram' }).getAttribute('aria-pressed'), 'false');
   await shot(page, 'add-four-1440-light');
-  await page.getByRole('button', { name: 'Start all four' }).click();
+  await page.getByRole('button', { name: 'Start all 4' }).click();
   for (const deadline = Date.now() + 60000; got().length < 4 && Date.now() < deadline; await sleep(250));
   const bodies = got();
   assert.equal(bodies.length, 4);
@@ -64,6 +68,7 @@ test('the same sheet in dark mode with one exception, and at 390 px', async () =
   await dark.page.setInputFiles('#pick', four);
   await dark.page.locator('#pane .sheet-row').nth(3).waitFor();
   await addPeople(dark.page, ['Mara', 'Bram']);
+  await openMore(dark.page.locator('.sheet-row').nth(2));
   await dark.page.locator('.sheet-row').nth(2).locator('.row-people').getByRole('button', { name: 'Mara' }).click();
   await shot(dark.page, 'add-four-1440-dark');
   await dark.context.close();
@@ -91,7 +96,7 @@ test('Start all while two files still upload: both start when they are in', asyn
   await page.waitForURL(/\/add\.html\?local=/);
   await page.locator('.sheet-row').nth(1).waitFor();
   await addPeople(page, ['Tess']);
-  await page.getByRole('button', { name: 'Start all two' }).click();
+  await page.getByRole('button', { name: 'Start both' }).click();
   assert.equal(got().length, 0, 'nothing is sent before the files are in');
   for (const deadline = Date.now() + 60000; (got().length < 2 || new Set(confirms).size < 2) && Date.now() < deadline; await sleep(250));
   assert.equal(got().length, 2);
@@ -109,12 +114,13 @@ test('a reload in the middle keeps the titles and the people', async () => {
   await page.locator('.sheet-row').nth(2).waitFor();
   await addPeople(page, ['Mara', 'Bram']);
   await page.locator('.sheet-row').nth(0).locator('.row-title').fill('Kick-off');
+  await openMore(page.locator('.sheet-row').nth(1));
   await page.locator('.sheet-row').nth(1).locator('.row-people').getByRole('button', { name: 'Bram' }).click();
   await sleep(500);
   await page.reload();
   await page.locator('.sheet-row').nth(2).waitFor();
   assert.equal(await page.locator('.sheet-row').nth(0).locator('.row-title').inputValue(), 'Kick-off');
-  // Scope to .row-people: the hidden solo block of a row also holds a chip per name while the sheet starts up.
+  for (const i of [1, 2]) await openMore(page.locator('.sheet-row').nth(i));
   assert.equal(await page.locator('.sheet-row').nth(1).locator('.row-people').getByRole('button', { name: 'Bram' }).getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('.sheet-row').nth(2).locator('.row-people').getByRole('button', { name: 'Bram' }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.for-all').getByRole('button', { name: 'Mara' }).getAttribute('aria-pressed'), 'true');
@@ -146,7 +152,7 @@ test('a sheet with only the last unfinished part of a join does not join, and se
   await context.close();
 });
 
-test('a failed upload shows Retry and does not stop the others', async () => {
+test('a failed upload shows Try again, goes on after it, and does not stop the others', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
   await context.route('**/api/uploads', async (route) => {
     const meta = route.request().headers()['upload-metadata'] ?? '';
@@ -159,9 +165,15 @@ test('a failed upload shows Retry and does not stop the others', async () => {
   await page.setInputFiles('#pick', [audio('Good.m4a'), audio('Bad.m4a'), audio('Fine.m4a')]);
   await page.waitForURL(/\/add\.html\?local=/);
   const bad = page.locator('.sheet-row[data-file="Bad.m4a"]');
-  await bad.getByRole('button', { name: /Retry/ }).waitFor({ timeout: 30000 });
+  await bad.getByRole('button', { name: /Try again/ }).waitFor({ timeout: 30000 });
+  assert.equal(await bad.locator('.state').innerText(), 'Upload failed');
+  await openMore(bad);
+  await shot(page, 'add-failed-390');
   await page.locator('.sheet-row[data-file="Good.m4a"] .state', { hasText: 'Uploaded' }).waitFor({ timeout: 30000 });
   await page.locator('.sheet-row[data-file="Fine.m4a"] .state', { hasText: 'Uploaded' }).waitFor({ timeout: 30000 });
+  await context.unroute('**/api/uploads');
+  await bad.getByRole('button', { name: /Try again/ }).click();
+  await bad.locator('.state', { hasText: 'Uploaded' }).waitFor({ timeout: 30000 });
   await context.close();
 });
 
@@ -178,7 +190,7 @@ test('two audio files and one PDF dropped on the home page: two rows, the PDF is
   });
   await page.locator('#pane .sheet-row').nth(1).waitFor();
   assert.equal(await page.locator('#pane .sheet-row').count(), 2);
-  assert.match(await page.locator('#status').innerText(), /Notes\.pdf/);
+  assert.equal(await page.locator('#status').innerText(), 'Not added: Notes.pdf. Only m4a, mp3, wav and aac.');
   await context.close();
 });
 
@@ -190,9 +202,9 @@ test('a share from the recorder opens "Caught it" at 390 px', async () => {
   await page.goto(`${base}/add.html?local=${id}`);
   await page.getByRole('heading', { name: 'Caught it' }).waitFor();
   await page.getByLabel('What was it?').waitFor();
-  await page.locator('.solo-label', { hasText: 'Who was there?' }).waitFor();
+  await page.getByRole('heading', { name: 'Who was there?' }).waitFor();
   await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
-  assert.equal(await page.locator('.for-all').isVisible(), false);
+  assert.equal(await page.locator('.for-all h2').isVisible(), false, 'one file has no heading for all');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await shot(page, 'caught-it-390');
   await context.close();
@@ -206,6 +218,7 @@ test('switching the first shared person off for one file keeps the order of the 
   await page.locator('#pane .sheet-row').nth(3).waitFor();
   await addPeople(page, ['Mara', 'Bram']);
   const row = page.locator('.sheet-row').nth(2);
+  await openMore(row);
   const people = row.locator('.row-people');
   const names = () => people.locator('button').allInnerTexts();
   assert.deepEqual(await names(), ['Mara', 'Bram']);
@@ -216,5 +229,125 @@ test('switching the first shared person off for one file keeps the order of the 
   await people.getByRole('button', { name: 'Mara' }).click();
   assert.equal(await people.getByRole('button', { name: 'Mara' }).getAttribute('aria-pressed'), 'true');
   await people.getByRole('button', { name: 'Mara' }).click();
+  await context.close();
+});
+
+// Inside the window, not only rendered.
+const inView = async (page, selector) => {
+  const box = await page.locator(selector).first().boundingBox();
+  const { width, height } = page.viewportSize();
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height;
+};
+const fairySeat = (page) => page.evaluate(async () => (await import('/lib/light.js')).state().seat?.className);
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const colorScheme of ['light', 'dark']) {
+    test(`two files that upload: the first file and Start are in view, the type is open (${width}, ${colorScheme})`, async () => {
+      const { context, page } = await signedIn({ viewport: { width, height }, colorScheme });
+      await context.route('**/api/uploads/*', () => {}); // the files stay on their way
+      // With one type the server uses it without asking, so the choice is open from two types on.
+      await context.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Meeting' }, { id: 't2', name: 'Interview' }] }));
+      await page.goto(`${base}/`);
+      await page.locator('#add').waitFor();
+      await page.setInputFiles('#pick', [audio('recording-1.m4a', 3 * MB), audio('recording-2.m4a', 2 * MB)]);
+      await page.locator('.sheet-row').nth(1).waitFor();
+      await page.getByRole('button', { name: 'Start both' }).waitFor();
+      assert.equal(await page.locator('.sheet h1').innerText(), '2 recordings');
+      assert.equal(await page.locator('.for-all h2').innerText(), 'For both');
+      assert.equal(await page.locator('.sheet-note').innerText(), 'They keep uploading while you do something else.');
+      assert.equal(await inView(page, '.sheet-row'), true, 'the first file is in view');
+      assert.equal(await inView(page, 'button.start'), true, 'Start is in view');
+      const type = page.getByLabel('Type', { exact: true });
+      assert.equal(await type.inputValue(), '');
+      assert.equal(await type.locator('option:checked').innerText(), 'Choose later');
+      await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.className === 'sheet-perch');
+      // The uploads are held back, so the progress comes over the channel that the uploaders report on.
+      await page.evaluate(async () => {
+        const channel = new BroadcastChannel('tatl-upload');
+        const records = await (await import('/lib/outbox.js')).all();
+        // Again and again: the held uploader reports 0% once, at a time of its own.
+        setInterval(() => records.forEach((r, i) => channel.postMessage({ localId: r.localId, sent: i ? 15 : 60, total: 100 })), 100);
+      });
+      await page.locator('.sheet-row .state', { hasText: 'Uploading 60%' }).waitFor();
+      await sleep(1500); // she lands
+      await shot2(page, `add-two-${width}-${colorScheme}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await context.close();
+    });
+  }
+}
+
+test('one file: Title and people come first, Start is in view at 390 x 844, and she waits at Start', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 } });
+  await context.route('**/api/uploads**', () => {});
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', audio('One.m4a'));
+  await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  await page.getByLabel('Title', { exact: true }).waitFor();
+  const y = async (locator) => (await locator.boundingBox()).y;
+  assert.ok(await y(page.getByLabel('Title', { exact: true })) < await y(page.getByRole('heading', { name: 'Who was there?' })));
+  assert.ok(await y(page.getByRole('heading', { name: 'Who was there?' })) < await y(page.getByLabel('Type', { exact: true })));
+  assert.equal(await inView(page, '.sheet-row'), true);
+  assert.equal(await inView(page, 'button.start'), true);
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.className === 'sheet-perch');
+  assert.equal(await fairySeat(page), 'sheet-perch');
+  await shot2(page, 'add-one-390');
+  await context.close();
+});
+
+test('what one file had of its own shows in the shared fields when it is the only one left', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  await context.route('**/api/uploads**', () => {});
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', [audio('One.m4a'), audio('Two.m4a')]);
+  await page.locator('.sheet-row').nth(1).waitFor();
+  await addPeople(page, ['Mara', 'Bram']);
+  const second = page.locator('.sheet-row').nth(1);
+  await openMore(second);
+  await second.locator('.row-people').getByRole('button', { name: 'Bram' }).click();
+  await page.locator('.sheet-row').nth(0).getByRole('button', { name: 'Remove One.m4a' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  assert.equal(await page.locator('.sheet-row').count(), 1);
+  assert.equal(await page.locator('.for-all').getByRole('button', { name: 'Bram' }).getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('.for-all').getByRole('button', { name: 'Mara' }).getAttribute('aria-pressed'), 'true');
+  await context.close();
+});
+
+test('join two files and change the order: Start sends the new order', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  await context.route('**/api/uploads**', () => {});
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', [audio('One.m4a'), audio('Two.m4a')]);
+  await page.locator('.sheet-row').nth(1).waitFor();
+  await page.getByRole('switch').check();
+  await page.getByRole('heading', { name: 'One recording, 2 parts' }).waitFor();
+  await page.getByRole('button', { name: 'Move down: One.m4a' }).click();
+  assert.deepEqual(await page.locator('#parts strong').allInnerTexts(), ['Two.m4a', 'One.m4a']);
+  await page.getByRole('button', { name: 'Start both' }).click();
+  await page.waitForURL(/\/recording\.html\?local=/); // the joined recording opens
+  const order = await page.evaluate(async () => (await (await import('/lib/outbox.js')).all()).find((r) => r.metadata?.order).metadata.order);
+  assert.deepEqual(order, [2, 1]);
+  await context.close();
+});
+
+test('offline: the files and Start stay, and the upload goes on when the connection is back', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  const got = patches(context);
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await context.setOffline(true);
+  await page.setInputFiles('#pick', [audio('One.m4a'), audio('Two.m4a')]);
+  await page.locator('.sheet-row').nth(1).waitFor();
+  await addPeople(page, ['Tess']);
+  await page.getByRole('button', { name: 'Start both' }).click();
+  await page.getByText('Started. You can leave this page.').waitFor();
+  assert.equal(got().length, 0);
+  await context.setOffline(false);
+  for (const deadline = Date.now() + 60000; got().length < 2 && Date.now() < deadline; await sleep(250));
+  assert.equal(got().length, 2);
   await context.close();
 });
