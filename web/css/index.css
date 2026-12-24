@@ -1,6 +1,9 @@
 /* Home page: top bar, list column, work area, filter drawer. Shared shapes live in app.css. */
-body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); } /* flat: the sticky list head can be opaque without a visible box */
-.top { flex-wrap: wrap; }
+body.home { max-width: none; --home-pad: var(--s4); padding-inline: var(--home-pad); background: var(--bg); } /* flat: the sticky list head can be opaque without a visible box */
+/* The home bar scrolls with the page and wraps (search, upload). It bleeds over the body padding, so its edges are those of the other pages. */
+.top { flex-wrap: wrap; row-gap: var(--s2); }
+body.home > .top { margin-inline: calc(-1 * var(--home-pad)); padding-inline: max(var(--gutter), (100% + 2 * var(--home-pad) - 1440px) / 2 + var(--gutter)); }
+@media (max-width: 699px) { body.home > .top { padding-inline: 16px 10px; } }
 .top .brand, .top .btn { flex: none; white-space: nowrap; }
 .list-head { justify-content: flex-end; margin: 0; padding: var(--s2) 0; background: var(--bg); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
 .row[aria-current="true"] { background: var(--info-bg); border-radius: 14px; }
@@ -50,7 +53,7 @@ body.home { max-width: none; padding-inline: var(--s4); background: var(--bg); }
 }
 @media (min-width: 1024px) {
   /* App shell: the page never scrolls; the list and the work area each scroll on their own. */
-  body.home { padding-inline: 28px; padding-bottom: var(--s3); box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  body.home { --home-pad: 28px; padding-bottom: var(--s3); box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); }
   .home-list { overflow-y: auto; overflow-x: hidden; } /* guard: nothing may scroll sideways */
   /* #480 stopped the RIGHT bleed; the LEFT bleed clipped the orb ring, so both sides are gone now (#487).

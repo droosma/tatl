@@ -1,4 +1,5 @@
 import { guard } from '/lib/session.js';
+import { topTitle } from '/lib/top-title.js';
 import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
 import { nextNeeding, thanks } from '/lib/walk.js';
@@ -6,6 +7,7 @@ import { nextNeeding, thanks } from '/lib/walk.js';
 const id = new URLSearchParams(location.search).get('id');
 if (id) globalThis.tatlEarly = { id, response: fetch('/api/recordings/' + encodeURIComponent(id)).catch(() => null) };
 if (await guard()) {
+  topTitle(document.querySelector('#heading'), document.querySelector('.top-title'));
   // The list wrote what it knows for this id and user. It paints the head only, after the sign-in check named the same
   // user; the real answer replaces it. textContent only.
   let peek = null;

@@ -88,6 +88,7 @@ export const SHELL_FILES = [
   '/lib/recording/joined.js',
   '/lib/recording/playback.js',
   '/lib/session.js',
+  '/lib/top-title.js',
   '/lib/output-html.js',
   '/lib/settings-types.js',
   '/lib/settings-model-card.js',
