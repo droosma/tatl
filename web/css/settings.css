@@ -1,6 +1,41 @@
-/* Settings: cards in two columns, one on a phone. */
+/* Settings: the section list on the desk, one section on a sheet. Under 700 px the list is the page. */
 body { max-width: 70rem; }
 .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: var(--s5); align-items: start; margin-top: var(--s4); }
+.set-frame { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; margin-top: var(--s4); }
+.set-nav { position: sticky; top: calc(var(--top-h) + var(--s1)); display: grid; gap: 2px; padding-top: var(--s5); }
+.set-name { margin: 0; padding: 0 var(--s3) var(--s2); font: var(--h2); }
+.set-link { position: relative; justify-content: flex-start; gap: 10px; min-height: var(--touch); padding: 0 var(--s3); border-radius: var(--r-control); color: var(--text); font: var(--ui); text-decoration: none; transition: background-color var(--t-fast); }
+.set-link:hover { background: var(--tone); }
+.set-link > .glyph { width: 20px; height: 20px; color: var(--muted); }
+.set-link > .g-chevron-right, .set-value { display: none; }
+.set-label { flex: 1; min-width: 0; display: grid; }
+.set-link[aria-current] { background: var(--pick); font-weight: 600; }
+.set-link[aria-current] > .glyph { color: var(--pick-line); }
+.set-link[aria-current]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pick-line); }
+.set-dot { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--attn-bg); color: var(--attn); font: 700 12px/20px var(--sans); text-align: center; }
+.set-sheet { min-width: 0; min-height: 440px; padding: 28px 36px 36px; border-radius: var(--r-pane); background: linear-gradient(var(--sheet-top), var(--sheet) 180px); box-shadow: var(--sh-sheet); }
+.set-sheet h1 { margin: 0 0 var(--s3); }
+.set-sheet h1:focus { outline: none; }
+
+/* On the sheet a card is a part of the page, not a box. The title of the section is above it already. */
+.set-sheet .set-card { padding: var(--s4) 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.set-sheet .set-card + .set-card { border-top: 1px solid var(--hairline); }
+.set-sheet .set-grid { display: block; margin: 0; }
+.set-sheet :is(#steps-card, #types, #people, #tags) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 699px) {
+  .set-frame { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .set-frame[data-view="list"] { flex-direction: column-reverse; } /* the heading above the list */
+  .set-frame[data-view="section"] .set-nav { display: none; }
+  .set-sheet { min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .set-nav { position: static; gap: 0; padding: 0; }
+  .set-name { display: none; }
+  .set-link { min-height: 72px; gap: var(--s3); padding: var(--s2) 0; border-radius: 0; font: var(--ui-strong); }
+  .set-link + .set-link { border-top: 1px solid var(--hairline); }
+  .set-link > .g-chevron-right, .set-value { display: block; }
+  .set-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--meta); }
+}
+
 .set-card { display: flex; flex-direction: column; gap: var(--s3); margin: 0; padding: var(--s5); border-radius: 20px; box-shadow: none; }
 .set-card h2, .set-card p, .set-card form { margin: 0; }
 .set-wide { grid-column: 1 / -1; }

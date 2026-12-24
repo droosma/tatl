@@ -42,13 +42,13 @@ async function open(o = {}) {
     return route.fulfill(method === 'DELETE' ? { status: 204 } : { json: {} });
   });
   await page.goto(`${base}/users.html`);
-  if (!o.denied) await page.locator('#people .user').first().waitFor();
+  if (!o.denied) await page.locator('#user-list .user').first().waitFor();
   return { context, page, calls, state };
 }
 
-const row = (page, name) => page.locator('#people .user', { hasText: name });
+const row = (page, name) => page.locator('#user-list .user', { hasText: name });
 const press = (page, name, label) => row(page, name).getByRole('button', { name: `${label}: ${name}` }).click();
-const names = (page) => page.locator('#people .user strong').allInnerTexts();
+const names = (page) => page.locator('#user-list .user strong').allInnerTexts();
 const axe = async (page) => assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id), []);
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
 

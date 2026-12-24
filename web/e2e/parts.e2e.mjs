@@ -14,8 +14,9 @@ const PAGES = [
   ['home', '/', '#recordings li'],
   ['recording', '/recording.html?id=d1', '#outputText h3'],
   ['add', '/add.html?local=none', '#sheet h1'],
-  ['settings', '/settings.html', '#people .set-chip'],
-  ['users', '/users.html', '#people .user'],
+  ['settings', '/settings.html', '#sections a'],
+  ['settings-people', '/settings.html#people', '#people .set-chip'],
+  ['users', '/users.html', '#user-list .user'],
 ];
 
 async function open(path, ready, { scheme = 'light', width = 390 } = {}) {
@@ -51,12 +52,13 @@ for (const scheme of ['light', 'dark']) {
     assert.notEqual(await fill(home.page.locator('#pills [aria-pressed="true"]')), primary);
     await home.context.close();
 
-    const settings = await open('/settings.html', '#people .set-chip', { scheme, width: 1440 });
+    const settings = await open('/settings.html#people', '#people .set-chip', { scheme, width: 1440 });
     await settings.page.locator('#people .set-chip').first().click();
     const chip = await fill(settings.page.locator('#people .set-chip[aria-pressed="true"]'));
     assert.notEqual(chip, primary);
-    assert.notEqual(await fill(settings.page.locator('.seg-group [aria-pressed="true"]')), primary);
     assert.notEqual(await settings.page.locator('#people .set-chip[aria-pressed="true"]').evaluate((e) => getComputedStyle(e, '::before').maskImage), 'none', 'a selected chip has a check');
+    await settings.page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'How carefully I work' }).click();
+    assert.notEqual(await fill(settings.page.locator('.seg-group [aria-pressed="true"]')), primary);
     await settings.context.close();
 
     const done = await open('/recording.html?id=d1', '#outputText h3', { scheme });
@@ -89,7 +91,7 @@ for (const scheme of ['light', 'dark']) {
   });
 
   test(`a suggested chip shows the focus ring, and a field answers hover and focus, ${scheme}`, async () => {
-    const { context, page } = await open('/settings.html', '#people .set-chip', { scheme, width: 1440 });
+    const { context, page } = await open('/settings.html#people', '#people .set-chip', { scheme, width: 1440 });
     await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<button type="button" class="chip-btn suggested">Mo</button><input id="probe" aria-label="probe">'));
     const chip = page.locator('.chip-btn.suggested');
     await page.keyboard.press('Tab');

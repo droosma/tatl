@@ -1,7 +1,150 @@
-// The Settings page: cards in two columns (one on a phone). One module per card.
-import { speechCard, claudeCard } from './settings-connections.js';
-import { modelCard } from './settings-model-card.js';
-import { peopleCard, tagsCard } from './settings-labels.js';
-import { typesCard } from './settings-types.js';
+// The Settings page: the list of sections and one section. Under 700 px the list is the page and a section opens with Back.
+// The section is in the address (#people). A section is built when it opens the first time and is then kept.
+import { SECTIONS, sectionsFor, sectionOf } from './settings-sections.js';
+import { isAdmin } from './profile-menu.js';
+import { h } from './settings-dom.js';
 
-document.getElementById('cards').replaceChildren(speechCard(), claudeCard(), modelCard(), peopleCard(), tagsCard(), typesCard());
+const UNSAVED = 'You have text that is not saved. Leave this section?';
+const $ = (id) => document.getElementById(id);
+const [frame, nav, title, cards] = ['settings', 'sections', 'title', 'cards'].map($);
+const back = document.querySelector('a.backlink');
+const phone = matchMedia('(max-width: 699px)');
+
+const me = await fetch('/api/me').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const admin = isAdmin(me);
+const boxes = new Map(); // id -> the built section
+let shown = null; // the id of the section on screen, null: the list
+let at = history.state?.i ?? 0; // the place in the history of this page, to undo a Back that the owner refuses
+let undoing = false;
+
+// Text that a save would send and that is not saved: every card keeps the stored text in defaultValue.
+const unsaved = () => [...(boxes.get(shown)?.querySelectorAll('input:not([type=search]):not([type=checkbox]), textarea') ?? [])]
+  .filter((el) => !el.closest('[hidden]') && el.value !== el.defaultValue);
+
+/** True when the section on screen may be left. A yes puts the stored text back. */
+function mayLeave() {
+  const fields = unsaved();
+  if (!fields.length) return true;
+  if (!confirm(UNSAVED)) return false;
+  for (const el of fields) { el.value = el.defaultValue; el.dispatchEvent(new Event('input')); }
+  return true;
+}
+
+const links = new Map(sectionsFor(admin).map((s) => {
+  const value = h('span', { className: 'set-value' });
+  const mark = h('span', { className: 'set-dot', hidden: true });
+  const link = h('a', { className: 'set-link', href: `#${s.id}` }, h('span', { className: `glyph g-${s.icon}`, ariaHidden: 'true' }),
+    h('span', { className: 'set-label' }, h('span', { textContent: s.title }), value), mark, h('span', { className: 'glyph g-chevron-right', ariaHidden: 'true' }));
+  link.addEventListener('click', (event) => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; // a new tab
+    event.preventDefault();
+    go(s.id);
+  });
+  return [s.id, { link, value, mark }];
+}));
+nav.append(...[...links.values()].map((l) => l.link));
+
+// What the rows and the marks say now. Only the newest read is drawn.
+const PATHS = { speech: '/api/settings/speech', claude: '/api/settings/claude', steps: '/api/settings/steps', types: '/api/types', attendees: '/api/attendees', tags: '/api/tags', users: '/api/users', requests: '/api/access-requests' };
+let reads = 0;
+async function readValues() {
+  const mine = ++reads;
+  const list = sectionsFor(admin).filter((s) => phone.matches || s.alert); // the wide list shows no values, only marks
+  const data = Object.fromEntries(await Promise.all(list.flatMap((s) => s.reads).map(async (key) => {
+    const response = await fetch(PATHS[key]).catch(() => null);
+    if (response?.status === 404) return [key, false];
+    const body = response?.ok ? await response.json().catch(() => null) : null;
+    return [key, key === 'attendees' || key === 'tags' ? body?.[key] ?? null : body];
+  })));
+  if (mine !== reads) return;
+  for (const s of list) {
+    const { link, value, mark } = links.get(s.id);
+    value.textContent = s.value(data);
+    const alert = s.alert?.(data) ?? '';
+    mark.textContent = alert;
+    mark.hidden = !alert;
+    if (alert) link.setAttribute('aria-description', 'needs you');
+    else link.removeAttribute('aria-description');
+  }
+}
+
+function render() {
+  const id = sectionOf(location.hash, { admin, phone: phone.matches });
+  const section = SECTIONS.find((s) => s.id === id);
+  shown = id;
+  frame.dataset.view = section ? 'section' : 'list';
+  title.textContent = section?.title ?? 'Settings';
+  for (const [key, box] of boxes) box.hidden = key !== id;
+  if (section && !boxes.has(id)) {
+    const box = h('div', { className: 'set-section' });
+    box.dataset.section = id;
+    box.append(...section.build());
+    boxes.set(id, box);
+    cards.append(box);
+    section.start?.();
+  }
+  for (const [key, { link }] of links) {
+    if (key === id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  // On a phone the Back of a section goes to the list, not to the recordings.
+  const inner = phone.matches && !!section;
+  back.href = inner ? '/settings.html' : '/';
+  back.querySelector('.back-text').textContent = inner ? 'Settings' : 'Recordings';
+  if (!phone.matches || !section) readValues();
+}
+
+// A new section starts at its top. On a phone the pressed row is gone, so the keyboard moves with the view.
+function arrive(from) {
+  render();
+  scrollTo(0, 0);
+  if (!phone.matches) return;
+  if (shown) title.focus({ preventScroll: true });
+  else links.get(from)?.link.focus();
+}
+
+function go(id) {
+  if (id === shown || !mayLeave()) return;
+  const from = shown;
+  history.pushState({ i: ++at, list: from === null }, '', `#${id}`);
+  arrive(from);
+}
+
+back.addEventListener('click', (event) => {
+  if (!phone.matches || !shown) return;
+  event.preventDefault();
+  if (history.state?.list) return history.back(); // popstate asks and draws
+  if (!mayLeave()) return; // opened by its address: there is no list to go back to
+  const from = shown;
+  history.replaceState({ i: at }, '', location.pathname);
+  arrive(from);
+});
+
+// Back, Forward and a hash typed in the address bar.
+addEventListener('popstate', (event) => {
+  if (undoing) { undoing = false; return; }
+  const to = event.state?.i ?? at + 1; // no state: a new entry
+  const next = sectionOf(location.hash, { admin, phone: phone.matches });
+  if (next !== shown && !mayLeave()) {
+    undoing = true;
+    history.go(at - to);
+    return;
+  }
+  if (!event.state) history.replaceState({ i: to }, '');
+  at = to;
+  if (next === shown) return;
+  arrive(shown);
+});
+
+addEventListener('beforeunload', (event) => { if (unsaved().length) event.preventDefault(); });
+phone.addEventListener('change', () => {
+  const kept = shown;
+  // The window grew or shrank: the section on screen stays.
+  if (kept && !location.hash) history.replaceState(history.state, '', `#${kept}`);
+  render();
+});
+cards.addEventListener('tatl:settings', () => { if (!phone.matches) readValues(); }); // a connection changed: the mark follows
+
+history.replaceState({ ...history.state, i: at }, '');
+frame.hidden = false;
+render();

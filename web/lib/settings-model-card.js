@@ -2,7 +2,7 @@
 import { stepRows, stepPayload, stepErrors } from './settings-steps.js';
 import { h, btn, field, json } from './settings-dom.js';
 
-const CHOICES = [['haiku', 'Quick'], ['sonnet', 'Careful'], ['opus', 'Thorough']];
+export const CHOICES = [['haiku', 'Quick'], ['sonnet', 'Careful'], ['opus', 'Thorough']];
 const WORDS = { correct: ['Correct', 'Fix words I misheard'], speakers: ['Who is who', 'Prepare the voices'], output: ['Write it up', 'The text you read'] };
 
 export function modelCard() {
@@ -18,12 +18,13 @@ export function modelCard() {
     const put = async (said) => {
       err.textContent = '';
       const response = await json('PUT', `/api/settings/steps/${row.step}`, stepPayload(state));
-      if (response.ok) { status.textContent = `Saved. ${said}`; return true; }
+      if (response.ok) { model.defaultValue = state.model; status.textContent = `Saved. ${said}`; return true; }
       err.textContent = response.status === 400 ? (stepErrors((await response.json()).errors).model ?? 'Rejected.') : 'Save failed.';
       return false;
     };
     const group = h('div', { className: 'seg-group', role: 'group', ariaLabel: name });
     const model = h('input', { id: `${id}-model`, type: 'text', value: row.model, maxLength: 64, required: true });
+    model.defaultValue = row.model;
     model.setAttribute('aria-describedby', err.id);
     const custom = h('form', { className: 'set-other' }, field(model.id, 'Model', model), h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'primary', textContent: 'Save' })));
     const draw = () => {

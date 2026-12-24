@@ -1,5 +1,5 @@
 /* Users: the Settings frame with one column. A row is picture, person, then the buttons; on a phone they wrap below. */
-body { max-width: 48rem; }
+body:has(> #users) { max-width: 48rem; }
 .add-line { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .add-line input { flex: 1 1 12rem; width: auto; }
 .user { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; }

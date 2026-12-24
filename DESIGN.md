@@ -305,9 +305,9 @@ How Tatl reads the vault is open:
 
 ## Settings page
 
-**Decided (owner, #617), not built yet:** Settings shows one section at a time. This replaces the cards in two columns below.
+**Decided (owner, #617), built (#655):** `web/settings.html` shows one section at a time: Connections, How carefully I work, What I write, People, Tags, and Users for an admin (`SECTIONS` in `web/lib/settings-sections.js`). The list is at the left. Under 700 px the list is the page, each row with its present value, and a section opens with Back. The section is in the address (`#people`), is built when it opens the first time, and leaving it with unsaved text asks first. A card keeps its stored text in `defaultValue`; that is how unsaved text is seen. `users.html` shows the same Users content.
 
-**Decided (owner, 2026-12-17, #457).** `web/settings.html` is one page of cards, in two columns (one on a phone), one module per card (`settings-page.js`): the Speech connection, the Claude connection, the model per step, people, tags and "What I write" (the output types). `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
+**Decided (owner, 2026-12-17, #457).** `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
 
 **Decided (owner, 2026-12-22, #540).** A connection test runs on a press and after a change, never on a schedule. The host stores the request (`POST /api/settings/speech/test` and `.../claude/test`; the client asks for it), the worker runs it with the saved connection, and the settings GET calls show the result in `test`. Saving or deleting a connection removes its result. Only a reason code is stored, never a key, a token or a service reply.
 

@@ -11,20 +11,6 @@
 </header>
 <main id="users" hidden>
   <h1>Users</h1>
-  <div class="set-grid">
-    <section class="card set-card set-wide">
-      <form id="add-form">
-        <label for="login">GitHub user name</label>
-        <div class="add-line"><input id="login" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="primary" id="add">Add</button></div>
-      </form>
-      <p role="alert" id="add-error"></p>
-      <p role="status" id="users-status"></p>
-    </section>
-    <section class="card set-card set-wide" aria-label="People">
-      <p role="alert" id="list-error"></p>
-      <ul id="people"></ul>
-    </section>
-  </div>
 </main>
 <script type="module" src="/lib/users-boot.js"></script>
 </body>

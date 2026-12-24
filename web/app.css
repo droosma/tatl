@@ -113,7 +113,7 @@
 
 /* On a sheet a tonal thing is a wash of ink: ink on cream would look dirty. Night washes work everywhere. */
 @media (prefers-color-scheme: light) {
-  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
+  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters, .set-sheet { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -283,6 +283,9 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-settings { mask-image: url(/icons/glyph-settings.svg); }
 .g-signout { mask-image: url(/icons/glyph-signout.svg); }
 .g-users { mask-image: url(/icons/glyph-users.svg); }
+.g-key { mask-image: url(/icons/glyph-key.svg); }
+.g-page { mask-image: url(/icons/glyph-page.svg); }
+.g-tag { mask-image: url(/icons/glyph-tag.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
 .g-check { mask-image: url(/icons/glyph-check.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }

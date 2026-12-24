@@ -5,5 +5,7 @@ backdrop();
 if (await guard()) {
   import('/lib/upload-bar.js').then((m) => m.startUploadBar());
   topTitle(document.querySelector('h1'), document.querySelector('.top-title'));
-  (await import('/lib/users-page.js')).startUsersPage();
+  const { usersCards, startUsersPage } = await import('/lib/users-page.js');
+  document.getElementById('users').append(usersCards());
+  startUsersPage();
 }
