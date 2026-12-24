@@ -1,18 +1,42 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateLine, tagBadges, startCard } from './row-text.js';
+import { marker, rowLine, tagBadges, startCard } from './row-text.js';
 
-test('needs lines', () => {
-  assert.equal(stateLine({ state: 'AwaitingSpeakers' }).text, 'Tell me who is who');
-  assert.equal(stateLine({ state: 'AwaitingAnswers', questionCount: 3 }).text, 'I have 3 questions');
-  assert.equal(stateLine({ state: 'AwaitingAnswers' }).text, 'I have questions');
-  assert.equal(stateLine({ state: 'AwaitingType' }).text, 'Choose a type');
-  assert.equal(stateLine({ state: 'AwaitingType' }).tone, 'attn');
+const STATES = {
+  Uploading: ['listen', 'bars', 'Uploading', 'Carrying it over'],
+  Uploaded: ['listen', 'bars', 'In line', 'In line'],
+  Queued: ['listen', 'bars', 'In line', 'In line'],
+  Converting: ['listen', 'bars', 'Listening', 'Unwrapping the audio'],
+  Transcribing: ['listen', 'bars', 'Listening', 'Listening to every word'],
+  Correcting: ['think', 'pen', 'Correcting', 'Fixing the names'],
+  AwaitingSpeakers: ['ask', 'people', 'Needs you', 'Tell me who is who'],
+  AwaitingAnswers: ['ask', 'question', 'Needs you', 'I have questions'],
+  AwaitingType: ['ask', 'page', 'Needs you', 'Choose a type'],
+  AwaitingDetails: ['ask', 'edit', 'Needs you', 'Save the details'],
+  Writing: ['think', 'pen', 'Writing', 'Writing it up'],
+  Finalizing: ['think', 'pen', 'Writing', 'Writing it up'],
+  Done: ['done', 'check', 'Done', null],
+  Failed: ['trouble', 'mark', 'Failed', 'That did not go well'],
+  BlockedAuth: ['sleep', 'key', 'Needs a token', 'Needs a Claude token'],
+  BlockedQuota: ['sleep', 'moon', 'Paused', 'Paused, I try again soon'],
+};
+
+test('marker and rowLine for each state', () => {
+  for (const [state, [mood, shape, word, text]] of Object.entries(STATES)) {
+    assert.deepEqual(marker({ state }), { mood, shape, word }, state);
+    assert.equal(rowLine({ state }).state, text, state);
+  }
 });
-test('working, failed and done', () => {
-  assert.equal(stateLine({ state: 'Transcribing' }).text, 'Listening to every word');
-  assert.equal(stateLine({ state: 'Mystery' }).tone, 'muted');
-  assert.equal(stateLine({ state: 'Done' }), null);
+test('a count of questions, the reason of a failure and an unknown state', () => {
+  assert.equal(rowLine({ state: 'AwaitingAnswers', questionCount: 3 }).state, 'I have 3 questions');
+  assert.equal(rowLine({ state: 'Failed', failureReason: 'speech-auth' }).state, 'Speech key rejected');
+  assert.deepEqual(marker({ state: 'Mystery' }), { mood: 'listen', shape: 'bars', word: 'Working' });
+});
+test('the people show only without a state; a processed recording says so', () => {
+  assert.deepEqual(rowLine({ state: 'Done', attendees: ['Mara', 'Bram'], tags: ['a'] }), { state: null, people: 'Mara, Bram', tags: ['a'] });
+  assert.equal(rowLine({ state: 'Writing', attendees: ['Mara'] }).people, '');
+  assert.equal(rowLine({ state: 'Done', processedAt: '2026-12-01' }).state, 'Processed');
+  assert.deepEqual(marker({ state: 'Done', processedAt: '2026-12-01' }), { mood: 'done', shape: 'check', word: 'Processed' });
 });
 test('tags: two, then a count', () => {
   assert.deepEqual(tagBadges([]), []);

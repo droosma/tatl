@@ -142,7 +142,7 @@ test('tags: none, two, five with +3; long title; nothing overlaps at 400 and 390
       const out = [];
       for (const li of document.querySelectorAll('#recordings li')) {
         const line = li.querySelector('.rowx').getBoundingClientRect();
-        const boxes = [...li.querySelectorAll('.pick, .row, .tick')].map((e) => e.getBoundingClientRect());
+        const boxes = [...li.querySelectorAll('.pick, .row')].map((e) => e.getBoundingClientRect());
         for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 0.5) out.push(li.dataset.id + ' overlap');
         for (const t of li.querySelectorAll('.row-meta > *')) if (t.getBoundingClientRect().right > li.querySelector('.row').getBoundingClientRect().right + 0.5) out.push(li.dataset.id + ' spill ' + t.className + ' ' + t.getBoundingClientRect().right + ' ' + li.querySelector('.row').getBoundingClientRect().right);
         if (line.right > innerWidth) out.push(li.dataset.id + ' wide');
@@ -163,7 +163,7 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   await page.getByText('2 need you', { exact: true }).waitFor();
   assert.equal((await page.locator('#startCard').boundingBox()).height, 56);
   assert.equal(await page.locator('#startCard img').count(), 0);
-  assert.deepEqual(await page.locator('#recordings .meta-text.tone-attn').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Resting, I try again soon', 'Tell me who is who']);
+  assert.deepEqual(await page.locator('#recordings li:is([data-mood=ask], [data-mood=sleep]) .meta-text').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Paused, I try again soon', 'Tell me who is who']);
   // She waits at the left of Start while nothing is open.
   const seated = () => page.evaluate(async () => { const { state } = await import('/lib/light.js'); return [state().seat?.id ?? '', state().mood]; });
   await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id === 'startSeat');

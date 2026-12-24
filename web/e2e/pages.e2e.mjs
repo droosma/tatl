@@ -36,14 +36,14 @@ test('signed-in user sees their name, and each recording links to its form with 
 
 const list = (page, json, status = 200) => page.route('**/api/recordings', (route) => route.fulfill({ status, json }));
 
-test('chips and orbs follow the state tone', async () => {
+test('state words and markers follow the state', async () => {
   const { context, page } = await signedIn();
   const at = '2026-12-01T10:05:00Z';
   await list(page, [{ id: 'a', title: 'A', state: 'AwaitingAnswers', uploadedAt: at }, { id: 'b', title: 'B', state: 'Writing', uploadedAt: at }, { id: 'c', title: 'C', state: 'Failed', uploadedAt: at }]);
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   assert.deepEqual(await page.locator('.meta-text').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop())), ['I have questions', 'Writing it up', 'That did not go well']);
-  assert.deepEqual(await page.locator('.orb').evaluateAll((e) => e.map((o) => o.className)), ['orb pick tone-attn needs-you', 'orb pick tone-work', 'orb pick tone-bad']);
+  assert.deepEqual(await page.locator('.marker').evaluateAll((e) => e.map((o) => `${o.dataset.mood} ${o.dataset.shape}`)), ['ask question', 'think pen', 'trouble mark']);
   await context.close();
 });
 

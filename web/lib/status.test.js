@@ -19,7 +19,10 @@ test('Done with both artifacts shows both downloads and does not poll', () => {
 });
 
 test('reasonView covers every code with text', () => {
-  for (const code of CODES) assert.ok(reasonView(code).text.length > 10, code);
+  for (const code of CODES) {
+    assert.ok(reasonView(code).text.length > 10, code);
+    assert.ok(reasonView(code).short.length <= 24, code);
+  }
 });
 
 test('speech-auth and speech-not-configured link to Settings', () => {
