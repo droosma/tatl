@@ -28,7 +28,7 @@ export const status = (ctx) => {
 
   // Needs you: every 6 s she winds up, darts at the main button, tugs it and darts back. Not while the section is in view.
   const tug = async () => {
-    const btn = ['start', 'nextSlide', 'saveAnswers', 'nextLabel', 'saveNames'].map(ctx.$).find((b) => b?.offsetParent);
+    const btn = ['start', 'nextSlide', 'saveAnswers'].map(ctx.$).find((b) => b?.offsetParent);
     if (!btn || !flight || inView.size || document.hidden || reduced.matches) return;
     const host = fairy.el.parentElement, h = host.getBoundingClientRect(), b = btn.getBoundingClientRect();
     const dx = b.left + b.width / 2 - (h.left + h.width / 2), dy = b.top - h.bottom;
@@ -47,7 +47,6 @@ export const status = (ctx) => {
     if (!watchView) { // the other sections exist only after the view has mounted all of them
       watchView = new IntersectionObserver((entries) => { for (const e of entries) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target); });
       watchView.observe(ctx.$('questions'));
-      watchView.observe(ctx.$('speakers'));
     }
     const vm = viewModel(r);
     $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
@@ -57,7 +56,7 @@ export const status = (ctx) => {
     const droop = r.state === 'Failed' || r.state.startsWith('Blocked');
     const needs = needsYou(r.state);
     const big = vm.tone === 'work' || r.state === 'AwaitingType' || droop;
-    el.hidden = r.state === 'Done'; // the text is the result: no card above it
+    el.hidden = r.state === 'Done' || r.state === 'AwaitingSpeakers'; // the text or the voices are the page: no card above them
     el.className = `card status tone-${vm.tone} pose-${p}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (droop ? ' droop' : '') + (needs ? ' needs-you' : '');
     const host = fairy.el.parentElement;
     if (react === 'failed' && !reduced.matches) flash(host, 'shake', 600);
@@ -72,7 +71,7 @@ export const status = (ctx) => {
     $('leave').hidden = !vm.busy || !big || needs;
     fairy.setPose(p);
     // She flies while a step runs, and rests otherwise.
-    const flies = vm.busy || p === 'wave' || needs;
+    const flies = !el.hidden && (vm.busy || p === 'wave' || needs);
     if (flight && big !== wasBig) { flight.stop(); flight = null; } // the flight area changes with the layout
     wasBig = big;
     if (flies && !flight) flight = startFlight(fairy.el, big ? $('stage') : el);

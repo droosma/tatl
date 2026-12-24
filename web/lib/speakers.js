@@ -9,19 +9,16 @@ export const excerptState = (excerpts, index) => ({ label: `Excerpt ${index + 1}
 /** choices: { label: select value }. "Not an attendee" becomes null. */
 export const namesPayload = (choices) => ({ names: Object.fromEntries(Object.entries(choices).map(([k, v]) => [k, v === NOT_ATTENDEE ? null : v])) });
 
-/** labels: [{ label, saved, proposal }]; setByYou: { label: value }. A saved name counts as set by you.
- *  Returns { label: value } for every label: set values unchanged, the others suggested. */
-export function suggestChoices(labels, attendees, setByYou) {
+/** What Claude thinks for the voices without a name: { label: attendee }. A name that a voice has, or that is guessed, is not guessed again.
+ *  chosen: { label: value }. A guess is not a choice: it is saved only after the owner takes it. */
+export function guesses(labels, attendees, chosen) {
   const out = {};
-  for (const l of labels) { const v = setByYou[l.label] ?? l.saved; if (v) out[l.label] = v; }
-  const mine = new Set(Object.values(out));
-  const taken = new Set(mine);
+  const taken = new Set(Object.values(chosen));
   for (const l of labels) {
-    if (out[l.label]) continue;
-    const p = attendees.includes(l.proposal?.attendee) ? l.proposal.attendee : null;
-    const free = !(p && mine.has(p)) && p ? p : attendees.find((a) => !taken.has(a));
-    out[l.label] = free ?? p ?? NOT_ATTENDEE;
-    taken.add(out[l.label]);
+    const p = l.proposal?.attendee;
+    if (l.label in chosen || !attendees.includes(p) || taken.has(p)) continue;
+    out[l.label] = p;
+    taken.add(p);
   }
   return out;
 }
