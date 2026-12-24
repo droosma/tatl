@@ -24,7 +24,7 @@ async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme
   await page.route(/api\/avatars/, (route) => route.abort()); // no photo of a real person in the shots
   await page.route('**/api/recordings', (route) => route.fulfill({ json: RECORDS }));
   await page.goto(base + path);
-  await page.locator(path === '/' ? '#recordings li' : '#cards > *').first().waitFor();
+  await page.locator(path === '/' ? '#recordings li' : ':is(#sections a, #cards > *):visible').first().waitFor();
   await page.waitForFunction(() => document.querySelector('canvas.backdrop')?.dataset.draws);
   await sleep(500);
   return { context, page };
@@ -66,7 +66,7 @@ test('a change of theme and a resize draw again; printing hides the canvas', asy
 });
 
 test('the header of Settings is clear at rest and filled when the page scrolls under it', async () => {
-  const { context, page } = await open('/settings.html', { viewport: { width: 390, height: 500 } });
+  const { context, page } = await open('/settings.html#connections', { viewport: { width: 390, height: 500 } });
   const bg = () => page.$eval('header.top', (e) => getComputedStyle(e).backgroundColor);
   assert.equal(await bg(), 'rgba(0, 0, 0, 0)');
   await page.evaluate(() => scrollTo(0, 100));
