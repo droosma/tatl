@@ -71,12 +71,14 @@ test('at 390 px the title comes into the header after a scroll and goes away at 
 
 test('the back link keeps its name and works with the keyboard on a phone', async () => {
   const { context, page } = await open(390, 844);
-  for (const [, path] of PAGES.slice(1)) {
+  for (const [name, path] of PAGES.slice(1)) {
     await visit(page, path);
-    const back = page.getByRole('link', { name: 'Recordings', exact: true });
+    // Users is a section of Settings: on a phone its Back goes to the list of sections.
+    const [label, target] = name === 'users' ? ['Settings', '/settings.html'] : ['Recordings', '/'];
+    const back = page.getByRole('link', { name: label, exact: true }).and(page.locator('a.backlink'));
     await back.focus();
     await page.keyboard.press('Enter');
-    await page.waitForURL(`${base}/`);
+    await page.waitForURL(`${base}${target}`);
   }
   await context.close();
 });

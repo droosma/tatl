@@ -1,4 +1,5 @@
 // Run: node web/e2e/users.e2e.mjs. The Users page of an admin, with stubbed API routes.
+// E2E_SHOTS=<dir> saves the page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
@@ -10,15 +11,26 @@ const PEOPLE = () => [
   person('2', 'uma-user', 'Uma User'),
   person('3', 'rex-removed', 'Rex Removed', 'User', 'blocked'),
 ];
+const ASK = (id, login, name) => ({ provider: 'github', id, login, name, date: '2026-12-01T10:00:00Z' });
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#3A33A8"/><circle cx="20" cy="16" r="8" fill="#FFD66B"/></svg>';
 
 // Opens the page with invented people. `calls` collects every write. `o.answer` overrides the answer of a write.
 async function open(o = {}) {
-  const context = await browser.newContext({ viewport: { width: o.width ?? 1440, height: 900 }, colorScheme: o.scheme ?? 'light', serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.width === 390 ? 844 : 900 }, colorScheme: o.scheme ?? 'light', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   const calls = [];
-  const state = { people: o.people ?? PEOPLE() };
+  const state = { people: o.people ?? PEOPLE(), requests: o.requests ?? [], answers: [] };
+  await page.route('**/api/access-requests', (route) => route.fulfill({ json: state.requests }));
+  await page.route('**/api/access-requests/*/*', (route) => {
+    const [provider, id] = new URL(route.request().url()).pathname.split('/').slice(-2);
+    const { add } = route.request().postDataJSON();
+    state.answers.push([`${provider}/${id}`, { add }]);
+    const asked = state.requests.find((r) => r.id === id);
+    state.requests = state.requests.filter((r) => r !== asked);
+    if (add) state.people.push(person(id, asked.login, asked.name));
+    return route.fulfill({ status: 204 });
+  });
   await page.route('**/api/avatars/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: PICTURE }));
   await page.route(/\/api\/users(\/.*)?$/, async (route) => {
     const request = route.request();
@@ -47,7 +59,19 @@ async function open(o = {}) {
 }
 
 const row = (page, name) => page.locator('#user-list .user', { hasText: name });
-const press = (page, name, label) => row(page, name).getByRole('button', { name: `${label}: ${name}` }).click();
+const IN_MENU = ['Make admin', 'Make user', 'Remove'];
+const item = (page, name, label) => row(page, name).getByRole('button', { name: `${label}: ${name}` });
+const press = async (page, name, label) => {
+  if (IN_MENU.includes(label)) await row(page, name).getByRole('button', { name: `Change ${name}` }).click();
+  await item(page, name, label).click();
+};
+// The menu of a row has this item. Opens and closes it.
+const offers = async (page, name, label) => {
+  const toggle = row(page, name).getByRole('button', { name: `Change ${name}` });
+  await toggle.click();
+  await item(page, name, label).waitFor();
+  await toggle.click();
+};
 const names = (page) => page.locator('#user-list .user strong').allInnerTexts();
 const axe = async (page) => assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id), []);
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true });
@@ -60,7 +84,7 @@ for (const width of [1440, 390]) {
         : body?.login === 'slow' ? { status: 503, json: { reason: 'github-unavailable' } } : null,
     });
     assert.deepEqual(await names(page), ['Ada Admin', 'Uma User', 'Rex Removed']);
-    assert.equal(await row(page, 'Uma User').locator('img').evaluate((i) => i.width), 40);
+    assert.equal(await row(page, 'Uma User').locator('.avatar').evaluate((a) => a.getBoundingClientRect().width), 40);
 
     await page.fill('#login', 'nobody');
     await page.locator('#add').click();
@@ -71,23 +95,24 @@ for (const width of [1440, 390]) {
 
     await page.fill('#login', ' @nia-new ');
     await page.locator('#add').click();
-    await page.locator('#users-status').getByText('Added nia-new.').waitFor();
+    await page.locator('#users-status').getByText('Nia New can use Tatl now.').waitFor();
     assert.deepEqual(calls.at(-1), ['POST', '', { login: 'nia-new' }]);
     assert.equal(await page.inputValue('#login'), '');
     assert.equal(await page.locator('#add-error').textContent(), '');
     await row(page, 'Nia New').waitFor();
 
     await press(page, 'Uma User', 'Make admin');
-    await row(page, 'Uma User').getByRole('button', { name: 'Make user: Uma User' }).waitFor();
+    await page.locator('#users-status').getByText('Uma User is an admin now.').waitFor();
+    await offers(page, 'Uma User', 'Make user');
     assert.deepEqual(calls.at(-1), ['PATCH', 'github/2', { role: 'admin' }]);
 
     await press(page, 'Uma User', 'Remove');
-    await row(page, 'Uma User').getByText('Removed', { exact: true }).waitFor();
+    await row(page, 'Uma User').and(page.locator('.removed')).waitFor();
     assert.deepEqual(calls.at(-1), ['PATCH', 'github/2', { status: 'blocked' }]);
     assert.deepEqual(await names(page), ['Ada Admin', 'Nia New', 'Rex Removed', 'Uma User']);
 
     await press(page, 'Uma User', 'Let in again');
-    await row(page, 'Uma User').getByRole('button', { name: 'Remove: Uma User' }).waitFor();
+    await offers(page, 'Uma User', 'Remove');
     assert.deepEqual(calls.at(-1), ['PATCH', 'github/2', { status: 'active' }]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
     await context.close();
@@ -97,13 +122,13 @@ for (const width of [1440, 390]) {
     const { context, page, calls } = await open({ width });
     const question = page.locator('.user-question');
     await press(page, 'Rex Removed', 'Clear data');
-    assert.equal(await question.locator('p').innerText(), 'This deletes all recordings, settings and saved keys of Rex Removed. You cannot undo it.');
-    await question.getByRole('button', { name: 'Cancel: Rex Removed' }).click();
+    assert.equal(await question.locator('p').innerText(), 'Delete all recordings, settings and keys of Rex Removed? You cannot undo it.');
+    await question.getByRole('button', { name: 'Keep: Rex Removed' }).click();
     assert.equal(await question.count(), 0);
-    assert.equal(calls.length, 0, 'Cancel sends nothing');
+    assert.equal(calls.length, 0, 'Keep sends nothing');
     await press(page, 'Rex Removed', 'Clear data');
-    await question.getByRole('button', { name: 'Clear data: Rex Removed' }).click();
-    await page.locator('#users-status').getByText('Cleared the data of Rex Removed.').waitFor();
+    await question.getByRole('button', { name: 'Delete it all: Rex Removed' }).click();
+    await page.locator('#users-status').getByText('The data of Rex Removed is gone.').waitFor();
     assert.deepEqual(calls, [['DELETE', 'github/3', null]]);
     assert.equal(await row(page, 'Rex Removed').count(), 0);
     await context.close();
@@ -113,8 +138,8 @@ for (const width of [1440, 390]) {
     test(`${width} px, ${scheme}: the last admin, the question and axe`, async () => {
       const { context, page } = await open({ width, scheme });
       const ada = row(page, 'Ada Admin');
-      await ada.getByText('Last admin').waitFor();
-      await ada.getByText('You', { exact: true }).waitFor();
+      await ada.getByText('The last admin stays.').waitFor();
+      await ada.getByText('ada-admin, Admin, you', { exact: true }).waitFor();
       assert.equal(await ada.getByRole('button').count(), 0, 'no Remove and no Make user');
       await axe(page);
       await shot(page, `users-${width}-${scheme}`);
@@ -133,10 +158,11 @@ test('a row is busy until its change is done, and takes one request at a time', 
   await press(page, 'Uma User', 'Make admin');
   await row(page, 'Uma User').getByText('Working…').waitFor();
   assert.equal(await row(page, 'Uma User').getAttribute('aria-busy'), 'true');
-  await row(page, 'Uma User').getByRole('button', { name: 'Remove: Uma User' }).click({ force: true });
+  await row(page, 'Uma User').getByRole('button', { name: 'Change Uma User' }).click();
+  await item(page, 'Uma User', 'Remove').click({ force: true });
   assert.equal(calls.length, 1);
   release();
-  await row(page, 'Uma User').getByRole('button', { name: 'Make user: Uma User' }).waitFor();
+  await page.locator('#users-status').getByText('Uma User is an admin now.').waitFor();
   assert.equal(await row(page, 'Uma User').getAttribute('aria-busy'), 'false');
   await context.close();
 });
@@ -153,7 +179,7 @@ test('a person whose data is being cleared: the page says why and the row stays'
   const { context, page } = await open({ answer: () => ({ status: 409, json: { reason: 'clearing' } }) });
   await press(page, 'Rex Removed', 'Let in again');
   await row(page, 'Rex Removed').getByRole('alert').getByText(text).waitFor();
-  await row(page, 'Rex Removed').getByText('Removed', { exact: true }).waitFor();
+  await row(page, 'Rex Removed').and(page.locator('.removed')).waitFor();
   await row(page, 'Rex Removed').getByRole('button', { name: 'Let in again: Rex Removed' }).waitFor();
   await page.fill('#login', 'rex-removed');
   await page.locator('#add').click();
@@ -169,15 +195,15 @@ test('a clear that runs cannot be cancelled', async () => {
   const { context, page, calls } = await open({ answer: () => gate });
   const question = page.locator('.user-question');
   await press(page, 'Rex Removed', 'Clear data');
-  await question.getByRole('button', { name: 'Clear data: Rex Removed' }).click();
+  await question.getByRole('button', { name: 'Delete it all: Rex Removed' }).click();
   await row(page, 'Rex Removed').getByText('Working…').waitFor();
-  const cancel = question.getByRole('button', { name: 'Cancel: Rex Removed' });
+  const cancel = question.getByRole('button', { name: 'Keep: Rex Removed' });
   await cancel.click({ force: true });
-  assert.equal(await question.count(), 1, 'Cancel keeps the question');
+  assert.equal(await question.count(), 1, 'Keep keeps the question');
   await cancel.press('Escape');
   assert.equal(await question.count(), 1, 'Escape keeps the question');
   release();
-  await page.locator('#users-status').getByText('Cleared the data of Rex Removed.').waitFor();
+  await page.locator('#users-status').getByText('The data of Rex Removed is gone.').waitFor();
   assert.equal(calls.length, 1);
   await context.close();
 });
@@ -197,7 +223,7 @@ for (const method of ['PATCH', 'DELETE']) {
     if (method === 'PATCH') await press(page, name, 'Remove');
     else {
       await press(page, name, 'Clear data');
-      await page.locator('.user-question').getByRole('button', { name: `Clear data: ${name}` }).click();
+      await page.locator('.user-question').getByRole('button', { name: `Delete it all: ${name}` }).click();
     }
     await page.locator('#users-status').getByText(`${name} is not in the list any more.`).waitFor();
     assert.equal(await row(page, name).count(), 0);
@@ -231,21 +257,94 @@ test('the keyboard alone: add, change, clear with Escape and with the yes', asyn
   await page.keyboard.press('Enter');
   await row(page, 'Nia New').waitFor();
 
+  await tabTo('Change Uma User');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  assert.equal(await item(page, 'Uma User', 'Make admin').isVisible(), false, 'Escape closes the menu');
+  assert.equal(await focused(), 'Change Uma User');
+  await page.keyboard.press('Enter');
   await tabTo('Make admin: Uma User');
   await page.keyboard.press('Enter');
-  await row(page, 'Uma User').getByRole('button', { name: 'Make user: Uma User' }).waitFor();
+  await page.locator('#users-status').getByText('Uma User is an admin now.').waitFor();
   await row(page, 'Uma User').and(page.locator('[aria-busy="false"]')).waitFor();
-  assert.ok(await page.evaluate(() => document.activeElement.closest('.user')?.textContent.includes('Uma User')), 'the focus stays in the row');
+  assert.equal(await focused(), 'Change Uma User', 'the focus stays in the row');
 
   await tabTo('Clear data: Rex Removed');
   await page.keyboard.press('Enter');
-  assert.equal(await focused(), 'Cancel: Rex Removed', 'a second Enter does not delete');
+  assert.equal(await focused(), 'Keep: Rex Removed', 'a second Enter does not delete');
   await page.keyboard.press('Escape');
   assert.equal(await focused(), 'Clear data: Rex Removed');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await page.locator('#users-status').getByText('Cleared the data of Rex Removed.').waitFor();
+  await page.locator('#users-status').getByText('The data of Rex Removed is gone.').waitFor();
   assert.deepEqual(calls.map((c) => c[0]), ['POST', 'PATCH', 'DELETE']);
+  await context.close();
+});
+
+const asks = (page) => page.locator('#ask-list .ask');
+const badge = (page) => page.locator('details.profile .badge');
+const TWO = () => [ASK('7', 'nia-new', 'Nia New'), ASK('8', 'bram-baker', 'Bram Baker')];
+
+for (const width of [1440, 390]) {
+  test(`${width} px: a request is added and another refused, and the badge follows`, async () => {
+    const { context, page, state } = await open({ width, requests: TWO() });
+    await badge(page).getByText('2').waitFor();
+    await page.getByRole('heading', { name: 'Asks for access' }).waitFor();
+    assert.match(await asks(page).first().innerText(), /nia-new, Asked /);
+    assert.ok((await page.locator('#ask-list').boundingBox()).y < (await page.locator('#add-form').boundingBox()).y, 'the requests come first');
+    await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'ask');
+    assert.ok(await page.evaluate(async () => (await import('/lib/light.js')).state().seat.matches('#ask-list .ask-seat')), 'she sits at the request');
+
+    await page.locator('#ask-list').getByRole('button', { name: 'Add Nia New', exact: true }).click();
+    await page.locator('#users-status').getByText('Nia New can use Tatl now.').waitFor();
+    await badge(page).getByText('1').waitFor();
+    await row(page, 'Nia New').waitFor();
+    await page.locator('#ask-list').getByRole('button', { name: 'Do not add Bram Baker' }).click();
+    await page.locator('#users-status').getByText('Bram Baker was not added.').waitFor();
+    await badge(page).waitFor({ state: 'hidden' });
+    await page.locator('#asks').waitFor({ state: 'hidden' });
+    assert.equal(await row(page, 'Bram Baker').count(), 0);
+    assert.deepEqual(state.answers, [['github/7', { add: true }], ['github/8', { add: false }]]);
+    await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'rest');
+    await context.close();
+  });
+
+  for (const scheme of ['light', 'dark']) {
+    test(`${width} px, ${scheme}: the frame of Settings with a request, axe and no sideways scroll`, async () => {
+      const { context, page } = await open({ width, scheme, requests: TWO().slice(0, 1) });
+      await asks(page).first().waitFor();
+      assert.equal(await page.textContent('#title'), 'Users');
+      const nav = page.getByRole('navigation', { name: 'Settings' });
+      if (width === 390) {
+        assert.equal(await nav.isVisible(), false);
+        assert.equal(await page.getAttribute('a.backlink', 'href'), '/settings.html');
+      } else {
+        assert.equal(await nav.getByRole('link', { name: 'Users' }).getAttribute('aria-current'), 'page');
+        assert.equal(await nav.getByRole('link', { name: 'People' }).getAttribute('href'), '/settings.html#people');
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll');
+      await axe(page);
+      await shot(page, `users-request-${width}-${scheme}`);
+      await context.close();
+    });
+  }
+}
+
+test('a request that is answered in the profile menu leaves the page too', async () => {
+  const { context, page } = await open({ requests: TWO() });
+  await asks(page).nth(1).waitFor();
+  await page.locator('details.profile > summary').click();
+  await page.locator('.requests').getByRole('button', { name: 'Add Nia New', exact: true }).click();
+  await row(page, 'Nia New').waitFor();
+  assert.equal(await asks(page).count(), 1);
+  await context.close();
+});
+
+test('the menu gives the last admin no Remove: a second admin ends that', async () => {
+  const { context, page } = await open();
+  assert.equal(await row(page, 'Ada Admin').getByRole('button').count(), 0);
+  await press(page, 'Uma User', 'Make admin');
+  await offers(page, 'Ada Admin', 'Remove');
   await context.close();
 });

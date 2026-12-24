@@ -1,9 +1,11 @@
-// The Users page of an admin: add a person, change the role, remove, let in again and clear data.
-// usersModel is pure. startUsersPage draws it. Names go in with textContent only.
+// The Users section of an admin (users.html and Settings): who asks for access, add a person, who can come in, who is removed.
+// usersModel and askModel are pure. startUsersPage draws them. Names go in with textContent only.
 import { h, btn, json } from './settings-dom.js';
-import { pictureUrl, PERSON_REFUSALS } from './profile-menu.js';
+import { pictureUrl, answerLine, PERSON_REFUSALS } from './profile-menu.js';
+import { ACCESS_CHANGED, REQUESTS, answerRequest, tellAccess } from './access.js';
+import { formatWhen } from './status.js';
 
-export const clearQuestion = (name) => `This deletes all recordings, settings and saved keys of ${name}. You cannot undo it.`;
+export const clearQuestion = (name) => `Delete all recordings, settings and keys of ${name}? You cannot undo it.`;
 
 const LAST_ADMIN = 'The last admin must stay. Make another person an admin first.';
 const REASONS = {
@@ -14,51 +16,92 @@ const REASONS = {
 const ADD_REASONS = { 'not-found': 'GitHub has no account of a person with this name.', 'github-unavailable': 'GitHub does not answer. Try again later.', ...PERSON_REFUSALS };
 const LABELS = { 'make-admin': 'Make admin', 'make-user': 'Make user', remove: 'Remove', 'let-in': 'Let in again', clear: 'Clear data' };
 const CHANGES = { 'make-admin': { role: 'admin' }, 'make-user': { role: 'user' }, remove: { status: 'blocked' }, 'let-in': { status: 'active' } };
+const DONE = {
+  'make-admin': (name) => `${name} is an admin now.`,
+  'make-user': (name) => `${name} is a user now.`,
+  remove: (name) => `${name} is removed.`,
+  'let-in': (name) => `${name} can use Tatl again.`,
+  clear: (name) => `The data of ${name} is gone.`,
+};
+const IN_MENU = ['make-admin', 'make-user', 'remove'];
+const SAY_FOR = 4000;
 
-/** The rows in page order: people with access by name, then removed people by name, each with its labels and allowed actions. */
+const nameOf = (u) => u.name || u.login || `${u.provider}:${u.id}`;
+// The login stands next to the name only when it says something else.
+const loginOf = (u) => (u.login && u.login.toLowerCase() !== nameOf(u).toLowerCase() ? u.login : '');
+const line = (...parts) => parts.filter(Boolean).join(', ');
+
+/** The rows in page order: people with access by name, then removed people by name, each with its line and allowed actions. */
 export function usersModel(list) {
   const admins = list.filter((u) => u.status === 'active' && u.role === 'Admin').length;
   return list.map((u) => {
     const removed = u.status === 'blocked';
-    const lastAdmin = !removed && u.role === 'Admin' && admins === 1;
+    const role = u.role === 'Admin' ? 'Admin' : 'User';
+    const lastAdmin = !removed && role === 'Admin' && admins === 1;
     return {
       key: `${u.provider}:${u.id}`,
       provider: u.provider,
       id: u.id,
-      name: u.name || u.login || `${u.provider}:${u.id}`,
-      login: u.login ?? '',
-      role: u.role === 'Admin' ? 'Admin' : 'User',
-      isMe: u.isMe,
+      name: nameOf(u),
+      meta: removed ? line(loginOf(u), 'Their recordings are kept') : line(loginOf(u), role, u.isMe && 'you'),
       removed,
       lastAdmin,
-      actions: removed ? ['let-in', 'clear'] : lastAdmin ? [] : [u.role === 'Admin' ? 'make-user' : 'make-admin', 'remove'],
+      actions: removed ? ['let-in', 'clear'] : lastAdmin ? [] : [role === 'Admin' ? 'make-user' : 'make-admin', 'remove'],
     };
   }).sort((a, b) => a.removed - b.removed || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.key.localeCompare(b.key));
 }
 
-/** The add form and the list, inside an element with the id "users". startUsersPage fills them. */
+/** The open access requests, in the order of the server. `key` is the one of the row that an Add makes. */
+export function askModel(list) {
+  return list.map((u) => ({
+    key: `${u.provider}:${u.id}`,
+    provider: u.provider,
+    id: u.id,
+    name: nameOf(u),
+    meta: line(loginOf(u), u.date && `Asked ${formatWhen(u.date)}`),
+  }));
+}
+
+/** The parts of the section, inside an element with the id "users". startUsersPage fills them. */
 export function usersCards() {
-  const input = h('input', { id: 'login', required: true, maxLength: 40, autocomplete: 'off', spellcheck: false });
+  const input = h('input', { id: 'login', required: true, maxLength: 40, autocomplete: 'off', spellcheck: false, placeholder: 'GitHub user name' });
   input.setAttribute('autocapitalize', 'none');
-  const people = h('section', { className: 'card set-card set-wide' }, h('p', { role: 'alert', id: 'list-error' }), h('ul', { id: 'user-list' }));
-  people.setAttribute('aria-label', 'People');
-  return h('div', { className: 'set-grid' },
-    h('section', { className: 'card set-card set-wide' },
-      h('form', { id: 'add-form' }, h('label', { htmlFor: 'login', textContent: 'GitHub user name' }),
-        h('div', { className: 'add-line' }, input, h('button', { type: 'submit', className: 'primary', id: 'add', textContent: 'Add' }))),
-      h('p', { role: 'alert', id: 'add-error' }), h('p', { role: 'status', id: 'users-status' })),
-    people);
+  const status = h('p', { className: 'toast', id: 'users-status' });
+  status.setAttribute('role', 'status');
+  return h('div', { className: 'users' },
+    h('section', { className: 'user-part', id: 'asks', hidden: true }, h('h2', { textContent: 'Asks for access' }), h('ul', { id: 'ask-list' })),
+    h('section', { className: 'user-part' },
+      h('form', { id: 'add-form' }, h('label', { htmlFor: 'login', textContent: 'Add a person' }),
+        h('div', { className: 'add-box' }, input, h('button', { type: 'submit', id: 'add', textContent: 'Add' }))),
+      h('p', { role: 'alert', id: 'add-error' })),
+    h('p', { role: 'alert', id: 'list-error' }),
+    h('div', { id: 'user-list' }),
+    status);
 }
 
 export function startUsersPage(doc = document, loc = location) {
   const $ = (id) => doc.getElementById(id);
-  const [main, form, input, add, addError, status, listError, people] = ['users', 'add-form', 'login', 'add', 'add-error', 'users-status', 'list-error', 'user-list'].map($);
+  const [main, form, input, add, addError, status, listError, asksPart, askList, people] =
+    ['users', 'add-form', 'login', 'add', 'add-error', 'users-status', 'list-error', 'asks', 'ask-list', 'user-list'].map($);
   let rows = [];
-  let reads = 0; // only the newest read of the list is drawn
+  let asks = [];
+  let reads = 0; // only the newest read of the lists is drawn
   let asking = null; // the key of the row with the open question
+  let menu = null; // the key of the row with the open menu
   let adding = false;
+  let sayTimer;
   const busy = new Set();
   const errors = new Map();
+  const spot = h('span', { className: 'ask-seat' }); // her seat, at the first request
+  spot.dataset.perch = '';
+
+  function say(text) {
+    status.textContent = text;
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { status.textContent = ''; }, SAY_FOR);
+  }
+  // She sits at an open request while the section is on screen.
+  const seatHer = () => import('/lib/light-boot.js').then((m) => m.light).then(({ seat }) => (spot.isConnected && main.getClientRects().length ? seat(spot, 'ask') : seat(null)));
 
   // null: no answer. 401 and 403 leave the page: sign in again, or this person is no admin (any more).
   async function call(request) {
@@ -69,24 +112,30 @@ export function startUsersPage(doc = document, loc = location) {
     return new Promise(() => {}); // the page is going away
   }
   const reasonOf = async (response) => (await response?.json().catch(() => null))?.reason;
+  const get = async (url) => {
+    const response = await call(fetch(url));
+    return response?.ok ? response.json().catch(() => null) : null;
+  };
 
   async function read() {
     const mine = ++reads;
-    const response = await call(fetch('/api/users'));
-    const list = response?.ok ? await response.json().catch(() => null) : null;
+    const [list, requests] = await Promise.all([get('/api/users'), get(REQUESTS)]);
     if (mine !== reads) return;
-    listError.textContent = list ? '' : 'Could not load the people. Load the page again.';
-    if (list) {
-      rows = usersModel(list);
-      for (const key of errors.keys()) if (!rows.some((r) => r.key === key)) errors.delete(key);
-    }
+    listError.textContent = !list ? 'Could not load the people. Load the page again.' : requests ? '' : 'Could not load who asks for access. Load the page again.';
+    if (list) rows = usersModel(list);
+    if (requests) asks = askModel(requests);
+    if (list && requests) for (const key of errors.keys()) if (![...rows, ...asks].some((r) => r.key === key)) errors.delete(key);
     main.hidden = false;
     draw();
   }
-  const changed = () => main.dispatchEvent?.(new Event('tatl:settings', { bubbles: true })); // Settings marks access requests
+  // Settings marks access requests, and the badge of the profile menu follows.
+  const changed = () => {
+    main.dispatchEvent?.(new Event('tatl:settings', { bubbles: true }));
+    tellAccess(doc, 'page');
+  };
 
   function picture(row) {
-    const box = h('span', { className: 'avatar user-picture' });
+    const box = h('span', { className: 'avatar' });
     const glyph = () => h('span', { className: 'glyph g-profile', ariaHidden: 'true' });
     const url = pictureUrl(row.provider, row.id);
     if (!url) { box.append(glyph()); return box; }
@@ -104,37 +153,97 @@ export function startUsersPage(doc = document, loc = location) {
     return b;
   }
 
-  function item(row) {
-    const tags = h('span', { className: 'user-tags' }, h('span', { className: 'chip tone-muted', textContent: row.role }));
-    if (row.isMe) tags.append(h('span', { className: 'chip tone-work', textContent: 'You' }));
-    if (row.removed) tags.append(h('span', { className: 'chip tone-muted', textContent: 'Removed' }));
-    const who = h('div', { className: 'user-who' }, h('strong', { textContent: row.name }), h('span', { className: 'muted', textContent: row.login }), tags);
-    const actions = h('div', { className: 'user-actions' });
-    if (row.lastAdmin) actions.append(h('span', { className: 'muted', textContent: 'Last admin' }));
-    if (asking !== row.key) actions.append(...row.actions.map((a) => button(row, a, () => press(row, a), LABELS[a], a === 'remove' || a === 'clear' ? 'danger' : '')));
-    const li = h('li', { className: row.removed ? 'user removed' : 'user' }, picture(row), who, actions);
+  // The "..." of a person with access: Make admin or Make user, and Remove.
+  function more(row) {
+    const toggle = btn('', () => openMenu(menu === row.key ? null : row.key), 'icon-btn');
+    toggle.append(h('span', { ariaHidden: 'true', textContent: '⋯' }));
+    toggle.dataset.action = 'more';
+    toggle.setAttribute('aria-label', `Change ${row.name}`);
+    toggle.setAttribute('aria-expanded', String(menu === row.key));
+    const items = h('div', { className: 'menu', hidden: menu !== row.key },
+      ...row.actions.map((a) => button(row, a, () => press(row, a), LABELS[a], a === 'remove' ? 'menu-danger' : '')));
+    const box = h('div', { className: 'user-more' }, toggle, items);
+    box.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || menu !== row.key) return;
+      openMenu(null);
+      find(row.key, 'more')?.focus();
+    });
+    return box;
+  }
+  function openMenu(key) {
+    menu = key;
+    draw();
+  }
+
+  function entry(row, className, ...kids) {
+    const li = h('li', { className }, picture(row), h('div', { className: 'user-who' }, h('strong', { textContent: row.name }), h('span', { className: 'muted', textContent: row.meta })), ...kids);
     li.dataset.key = row.key;
     li.setAttribute('aria-busy', String(busy.has(row.key)));
-    if (asking === row.key) {
-      const question = h('div', { className: 'user-question' }, h('p', { textContent: clearQuestion(row.name) }),
-        button(row, 'clear-yes', () => send(row, 'clear'), LABELS.clear, 'danger'), button(row, 'cancel', () => cancel(row), 'Cancel'));
-      question.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(row); });
-      li.append(question);
-    }
+    return li;
+  }
+  function notes(li, row) {
     if (busy.has(row.key)) li.append(h('p', { className: 'user-note muted', textContent: 'Working…' }));
     if (errors.has(row.key)) li.append(h('p', { className: 'user-note', role: 'alert', textContent: errors.get(row.key) }));
     return li;
   }
 
+  function request(row, first) {
+    const yes = btn('Add', () => answer(row, true), 'primary');
+    yes.dataset.action = 'add';
+    yes.setAttribute('aria-label', `Add ${row.name}`);
+    const no = btn('', () => answer(row, false), 'icon-btn');
+    no.append(h('span', { ariaHidden: 'true', textContent: '✕' }));
+    no.dataset.action = 'deny';
+    no.title = 'Do not add';
+    no.setAttribute('aria-label', `Do not add ${row.name}`);
+    if (busy.has(row.key)) for (const b of [yes, no]) b.setAttribute('aria-disabled', 'true');
+    return notes(entry(row, 'ask', ...(first ? [spot] : []), yes, no), row);
+  }
+
+  function item(row) {
+    const kids = [];
+    if (row.lastAdmin) kids.push(h('span', { className: 'muted user-last', textContent: 'The last admin stays.' }));
+    else if (!row.removed) kids.push(more(row));
+    else if (asking !== row.key) {
+      kids.push(h('div', { className: 'user-actions' },
+        ...row.actions.map((a) => button(row, a, () => press(row, a), LABELS[a], a === 'clear' ? 'quiet quiet-danger' : 'quiet'))));
+    }
+    const li = entry(row, row.removed ? 'user removed' : 'user', ...kids);
+    if (asking === row.key) {
+      const question = h('div', { className: 'user-question' }, h('p', { textContent: clearQuestion(row.name) }),
+        button(row, 'cancel', () => cancel(row), 'Keep'), button(row, 'clear-yes', () => send(row, 'clear'), 'Delete it all', 'danger'));
+      question.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(row); });
+      li.append(question);
+    }
+    return notes(li, row);
+  }
+
+  function part(title, list) {
+    return h('section', { className: 'user-part' }, h('h2', {}, `${title} `, h('span', { className: 'muted', textContent: list.length })), h('ul', {}, ...list.map(item)));
+  }
+
+  const rowAt = (key) => [...main.querySelectorAll('li')].find((e) => e.dataset.key === key);
   const find = (key, action) => {
-    const li = [...people.children].find((e) => e.dataset.key === key);
-    return (action && li?.querySelector(`[data-action="${action}"]`)) || li?.querySelector('button');
+    const li = rowAt(key);
+    const wanted = IN_MENU.includes(action) ? 'more' : action; // a menu item is out of sight after its press
+    return (wanted && li?.querySelector(`[data-action="${wanted}"]`)) || li?.querySelector('button');
+  };
+  // The focused row and control, or null when the keyboard is not in a row.
+  const heldPlace = () => {
+    const li = doc.activeElement?.closest?.('li');
+    return li && main.contains(li) ? { key: li.dataset.key, action: doc.activeElement.dataset.action } : null;
   };
   // A draw makes new buttons: keep the keyboard place, or go to the name field when the row has no button.
   function draw() {
-    const held = people.contains(doc.activeElement) ? { key: doc.activeElement.closest('li').dataset.key, action: doc.activeElement.dataset.action } : null;
-    people.replaceChildren(...rows.map(item));
-    if (held) (find(held.key, held.action) ?? input).focus();
+    const held = heldPlace();
+    const inMenu = held && menu === held.key && IN_MENU.includes(held.action);
+    asksPart.hidden = asks.length === 0;
+    askList.replaceChildren(...asks.map((a, i) => request(a, i === 0)));
+    const removed = rows.filter((r) => r.removed);
+    const active = rows.filter((r) => !r.removed);
+    people.replaceChildren(...(active.length ? [part('Can come in', active)] : []), ...(removed.length ? [part('Removed', removed)] : []));
+    if (held) ((inMenu ? rowAt(held.key)?.querySelector(`[data-action="${held.action}"]`) : find(held.key, held.action)) ?? input).focus();
+    seatHer();
   }
 
   function press(row, action) {
@@ -156,21 +265,44 @@ export function startUsersPage(doc = document, loc = location) {
     if (busy.has(row.key)) return;
     busy.add(row.key);
     errors.delete(row.key);
-    status.textContent = '';
+    say('');
+    if (menu === row.key) {
+      find(row.key, 'more')?.focus();
+      menu = null;
+    }
     draw();
     const url = `/api/users/${encodeURIComponent(row.provider)}/${encodeURIComponent(row.id)}`;
     const response = await call(action === 'clear' ? fetch(`${url}/data`, { method: 'DELETE' }) : json('PATCH', url, CHANGES[action]));
     if (!response?.ok) {
       const reason = await reasonOf(response);
       // The next list has no row for this person, so the page says it.
-      if (reason === 'not-found') status.textContent = `${row.name} is not in the list any more.`;
+      if (reason === 'not-found') say(`${row.name} is not in the list any more.`);
       else errors.set(row.key, REASONS[reason] ?? 'That did not work. Try again.');
-    } else if (action === 'clear') status.textContent = `Cleared the data of ${row.name}.`;
+    } else say(DONE[action](row.name));
     if (asking === row.key) asking = null;
     await read();
     changed();
     busy.delete(row.key);
     draw();
+  }
+
+  async function answer(row, yes) {
+    if (busy.has(row.key)) return;
+    busy.add(row.key);
+    errors.delete(row.key);
+    say('');
+    draw();
+    const response = await call(answerRequest(row, yes));
+    if (response?.ok) say(answerLine(row.name, yes));
+    else if (response?.status === 404) say(`${row.name} is not in the list any more.`); // another admin answered
+    else errors.set(row.key, PERSON_REFUSALS[await reasonOf(response)] ?? 'That did not work. Try again.');
+    const held = heldPlace()?.key === row.key;
+    await read();
+    changed();
+    busy.delete(row.key);
+    draw();
+    // Never to the next request: a second Enter must not answer another person.
+    if (held && !asks.some((a) => a.key === row.key)) (find(row.key, 'more') ?? input).focus();
   }
 
   form.addEventListener('submit', async (event) => {
@@ -180,20 +312,25 @@ export function startUsersPage(doc = document, loc = location) {
     adding = true;
     add.setAttribute('aria-disabled', 'true');
     addError.textContent = '';
-    status.textContent = 'Adding…';
+    say('Adding…');
     const response = await call(json('POST', '/api/users', { login }));
     if (response?.ok) {
+      const added = await response.json().catch(() => null);
       input.value = '';
       await read();
-      status.textContent = `Added ${login}.`;
+      say(answerLine(added?.name || login, true));
       changed();
     } else {
-      status.textContent = '';
+      say('');
       addError.textContent = ADD_REASONS[await reasonOf(response)] ?? 'Could not add the person. Try again.';
     }
     adding = false;
     add.removeAttribute('aria-disabled');
   });
 
+  // A press outside closes the menu. The path of the event: the press can draw its own element away.
+  doc.addEventListener('click', (e) => { if (menu && !e.composedPath().some((el) => el.classList?.contains('user-more'))) openMenu(null); });
+  doc.addEventListener(ACCESS_CHANGED, (e) => { if (e.detail === 'menu') read(); });
+  new ResizeObserver(seatHer).observe(main); // Settings hides the section: she goes home
   read();
 }

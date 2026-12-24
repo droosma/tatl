@@ -1,3 +1,5 @@
+import { ACCESS_CHANGED, REQUESTS, answerRequest, tellAccess } from './access.js';
+
 // What the list keeps for the next page (see index-page.js) is per user: sign-out and a 401 remove it.
 export const forgetKept = () => { sessionStorage.removeItem('tatl.peek'); sessionStorage.removeItem('tatl.list'); };
 export const userKey = (me) => `${me?.provider}:${me?.userId}`;
@@ -74,8 +76,7 @@ function startRequests(details, doc, win) {
     for (const b of buttons) b.setAttribute('aria-disabled', 'true'); // not disabled: the keyboard keeps its place
     row.li.querySelector('p')?.remove();
     status.textContent = '';
-    const response = await fetch(`/api/access-requests/${encodeURIComponent(person.provider)}/${encodeURIComponent(person.id)}`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add }) }).catch(() => null);
+    const response = await answerRequest(person, add).catch(() => null);
     answers++;
     row.busy = false;
     if (response?.ok) {
@@ -96,7 +97,10 @@ function startRequests(details, doc, win) {
       status.textContent = text;
     }
     count();
-    if (response?.ok || response?.status === 404) doc.dispatchEvent?.(new Event('tatl:settings')); // Settings reads the requests again
+    if (response?.ok || response?.status === 404) {
+      doc.dispatchEvent?.(new Event('tatl:settings')); // Settings reads the requests again
+      tellAccess(doc, 'menu');
+    }
   }
 
   function row(key, person) {
@@ -147,7 +151,7 @@ function startRequests(details, doc, win) {
       role.hidden = !me.role;
       details.querySelector('.users-link').hidden = !isAdmin(me);
     }
-    const people = isAdmin(me) ? await get('/api/access-requests') : null;
+    const people = isAdmin(me) ? await get(REQUESTS) : null;
     if (before === answers) show(Array.isArray(people) ? people : []);
   }
 
@@ -158,6 +162,13 @@ function startRequests(details, doc, win) {
     count();
   });
   win.addEventListener('focus', read);
+  // The Users page answered or added: the badge follows at once, and a read that runs is old.
+  doc.addEventListener(ACCESS_CHANGED, (e) => {
+    if (e.detail === 'menu') return;
+    answers++;
+    readAt = -Infinity;
+    read();
+  });
   read();
 }
 

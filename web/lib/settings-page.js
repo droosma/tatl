@@ -1,5 +1,6 @@
 // The Settings page: the list of sections and one section. Under 700 px the list is the page and a section opens with Back.
 // The section is in the address (#people). A section is built when it opens the first time and is then kept.
+// users.html is this frame with Users selected: its links lead to the other sections on settings.html.
 import { SECTIONS, sectionsFor, sectionOf } from './settings-sections.js';
 import { isAdmin } from './profile-menu.js';
 import { h } from './settings-dom.js';
@@ -12,8 +13,14 @@ const [frame, nav, title, cards] = ['settings', 'sections', 'title', 'cards'].ma
 const back = document.querySelector('a.backlink');
 const phone = matchMedia('(max-width: 699px)');
 
+const own = location.pathname === '/users.html';
 const me = await fetch('/api/me').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-const admin = isAdmin(me);
+if (own && me && !isAdmin(me)) {
+  location.replace('/');
+  await new Promise(() => {}); // the page is going away
+}
+const admin = own || isAdmin(me); // users.html without an answer of /api/me: the API still refuses who is no admin
+const current = () => (own ? 'users' : sectionOf(location.hash, { admin, phone: phone.matches }));
 const boxes = new Map(); // id -> the built section
 let shown = null; // the id of the section on screen, null: the list
 let at = history.state?.i ?? 0; // the place in the history of this page, to undo a Back that the owner refuses
@@ -35,9 +42,9 @@ function mayLeave() {
 const links = new Map(sectionsFor(admin).map((s) => {
   const value = h('span', { className: 'set-value' });
   const mark = h('span', { className: 'set-dot', hidden: true });
-  const link = h('a', { className: 'set-link', href: `#${s.id}` }, h('span', { className: `glyph g-${s.icon}`, ariaHidden: 'true' }),
+  const link = h('a', { className: 'set-link', href: own ? `/settings.html#${s.id}` : `#${s.id}` }, h('span', { className: `glyph g-${s.icon}`, ariaHidden: 'true' }),
     h('span', { className: 'set-label' }, h('span', { textContent: s.title }), value), mark, h('span', { className: 'glyph g-chevron-right', ariaHidden: 'true' }));
-  link.addEventListener('click', (event) => {
+  if (!own) link.addEventListener('click', (event) => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; // a new tab
     event.preventDefault();
     go(s.id);
@@ -78,7 +85,7 @@ async function readValues() {
 }
 
 function render() {
-  const id = sectionOf(location.hash, { admin, phone: phone.matches });
+  const id = current();
   const section = SECTIONS.find((s) => s.id === id);
   shown = id;
   frame.dataset.view = section ? 'section' : 'list';
@@ -125,7 +132,7 @@ function go(id) {
 }
 
 back.addEventListener('click', (event) => {
-  if (!phone.matches || !shown) return;
+  if (own || !phone.matches || !shown) return;
   event.preventDefault();
   if (history.state?.list) return history.back(); // popstate asks and draws
   if (!mayLeave()) return; // opened by its address: there is no list to go back to
@@ -138,7 +145,7 @@ back.addEventListener('click', (event) => {
 addEventListener('popstate', (event) => {
   if (undoing) { undoing = false; return; }
   const to = event.state?.i ?? at + 1; // no state: a new entry
-  const next = sectionOf(location.hash, { admin, phone: phone.matches });
+  const next = current();
   if (next !== shown && !mayLeave()) {
     undoing = true;
     history.go(at - to);
