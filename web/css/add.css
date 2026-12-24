@@ -10,7 +10,8 @@
 .sheet-body { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .sheet-list { display: flex; flex-direction: column; }
 .sheet-list[hidden], .joined[hidden], .join-row[hidden], .sheet-one[hidden], .sheet-extra[hidden], .for-all[hidden], .row-more[hidden] { display: none; }
-.sheet-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 7.5rem auto; align-items: center; gap: 0 var(--s3); min-height: 72px; padding: var(--s2) 0; border-bottom: 1px solid var(--hairline); }
+.sheet-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px 7.5rem auto; align-items: center; gap: 0 var(--s3); min-height: 72px; padding: var(--s2) 0; border-bottom: 1px solid var(--hairline); }
+.row-spot { width: 40px; height: 40px; }
 /* The ring: how much is in, in the color of the state. --p is 0 to 100. */
 .ring { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--m-ink); }
 .ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--m-light) calc(var(--p, 0) * 1%), var(--m-tint) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
@@ -61,7 +62,13 @@ html:has(.sheet-foot) { scroll-padding-bottom: 9rem; }
 @media (max-width: 600px) {
   .sheet-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .row-ends { grid-column: 3; grid-row: 1; }
-  .row-state { grid-column: 2 / -1; grid-row: 2; flex-direction: row; align-items: center; gap: var(--s2); text-align: left; }
+  .row-spot { grid-column: 3; grid-row: 2; justify-self: center; } /* beside the state, so the file line keeps its width */
+  .row-state { grid-column: 2; grid-row: 2; flex-direction: row; align-items: center; gap: var(--s2); text-align: left; }
   .sheet-note { flex-basis: 100%; }
 }
+/* Files over the window. The frame takes no pointer, so the drag goes through it. Its two seats are the halves of the window. */
+.drop-veil { position: fixed; z-index: 24; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-content: center; justify-items: center; gap: var(--s2); padding: var(--s5); background: color-mix(in srgb, var(--ground) 84%, transparent); backdrop-filter: blur(16px); text-align: center; pointer-events: none; }
+.drop-veil::before { content: ''; position: absolute; inset: 14px; border: 2px dashed var(--m-ink); border-radius: var(--r-pane); background: radial-gradient(60% 50% at 50% 50%, color-mix(in srgb, var(--m-light) 16%, transparent), transparent); }
+.drop-spot { grid-row: 1; width: 88px; height: 88px; }
+.drop-veil p { position: relative; grid-column: 1 / -1; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .sheet * { transition: none; animation: none; } }

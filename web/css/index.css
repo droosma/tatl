@@ -16,13 +16,6 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 .top .search input:focus-visible { outline: 0; }
 .top .search input::-webkit-search-cancel-button { margin-left: var(--s2); }
 .top .spacer { flex: 1 1 0; }
-.top .upload-bar { position: relative; display: flex; align-items: center; gap: var(--s2); margin: 0; padding: 0 var(--s3); border-radius: 22px; }
-.top .upload-bar summary { min-height: var(--touch); align-content: center; grid-template-columns: auto 72px; align-items: center; gap: var(--s2); }
-.top .upload-bar progress { width: 72px; }
-.top .upload-bar .ub-act { margin: 0; }
-.top .upload-bar .ub-act button { white-space: nowrap; }
-.top .upload-bar details[open] > ul { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 12; box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); max-height: 60vh; overflow-y: auto; margin: 0; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-.top .upload-bar li { grid-template-columns: 1fr auto; }
 
 .home-list { min-width: 0; }
 .pills { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }

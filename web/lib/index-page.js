@@ -408,7 +408,7 @@ $('pick').addEventListener('change', (event) => {
   event.target.value = '';
   addFiles(accepted, refused);
 });
-listenForDrops(addFiles);
+listenForDrops(addFiles, () => homeView !== 'signin' && homeView !== 'denied');
 // A press on the upload bar opens the sheet again.
 addEventListener('tatl-open-sheet', (event) => {
   if (homeView !== 'app' || !matchMedia(WIDE).matches) return; // without the work area the link goes to the add page

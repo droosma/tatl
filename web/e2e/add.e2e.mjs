@@ -33,6 +33,17 @@ const addPeople = async (page, names) => {
   }
 };
 
+// Polls her state: waitForFunction does not wait for the answer of an async function.
+async function waitForFairy(page, check, what) {
+  for (let i = 0; ; i++) {
+    const now = await page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return { mood: s.mood, seat: s.seat?.className, file: s.seat?.closest('.sheet-row')?.dataset.file, x: s.x }; });
+    if (check(now)) return now;
+    assert.ok(i < 100, `${what}: ${JSON.stringify(now)}`);
+    await sleep(100);
+  }
+}
+const seated = (page, name) => waitForFairy(page, (s) => s.seat === name, `she is not at ${name}`);
+
 const openMore = (row) => row.getByRole('button', { name: /^More for/ }).click();
 
 test('four files, two shared people, one off for file 2: Start all sends four PATCH calls', async () => {
@@ -213,6 +224,72 @@ test('two audio files and one PDF dropped on the home page: two rows, the PDF is
   await context.close();
 });
 
+// Files over the window, as the browser reports them: dragover repeats until the drag leaves or drops.
+const drag = (page, files, x) => page.evaluate(({ files, x }) => {
+  const data = new DataTransfer();
+  for (const [name, type] of files) data.items.add(new File([new Uint8Array(2048)], name, { type }));
+  if (!files.length) data.setData('text/plain', 'selected words');
+  window.dragged = data;
+  clearInterval(window.dragTimer);
+  const over = () => document.body.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, clientX: x, clientY: 300, bubbles: true, cancelable: true }));
+  over();
+  window.dragTimer = setInterval(over, 50);
+}, { files, x });
+const leave = (page) => page.evaluate(() => clearInterval(window.dragTimer));
+const drop = (page) => page.evaluate(() => {
+  clearInterval(window.dragTimer);
+  document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: window.dragged, bubbles: true, cancelable: true }));
+});
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const colorScheme of ['light', 'dark']) {
+    test(`files over the window: the frame shows, she comes to the pointer's half, and both go when the drag leaves (${width}, ${colorScheme})`, async () => {
+      const { context, page } = await signedIn({ viewport: { width, height }, colorScheme });
+      await context.route('**/api/uploads**', () => {});
+      await page.goto(`${base}/`);
+      await page.locator('#add').waitFor();
+      const veil = page.locator('.drop-veil');
+      await drag(page, [['Call.m4a', 'audio/mp4']], width * 0.2);
+      await page.getByText('Let go. I catch it.').waitFor();
+      await seated(page, 'drop-spot');
+      await sleep(1500); // she lands
+      await waitForFairy(page, (s) => s.mood === 'listen' && s.x < width / 2, 'not in the left half, in listen blue');
+      await shot2(page, `drop-frame-${width}-${colorScheme}`);
+      await drag(page, [['Call.m4a', 'audio/mp4']], width * 0.8);
+      await waitForFairy(page, (s) => s.x > width / 2, 'not in the right half');
+      assert.equal(await veil.count(), 1);
+      await leave(page);
+      await veil.waitFor({ state: 'detached' });
+      await waitForFairy(page, (s) => s.seat !== 'drop-spot' && s.mood !== 'listen', 'still in the frame');
+      await context.close();
+    });
+  }
+}
+
+test('dropped audio: she goes to the first file, then waits at Start; a dropped text file is named; dragged text does nothing', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  await context.route('**/api/uploads**', () => {});
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await drag(page, [], 200);
+  await sleep(100);
+  assert.equal(await page.locator('.drop-veil').count(), 0, 'selected text shows no frame');
+  await leave(page);
+  await drag(page, [['Notes.txt', 'text/plain']], 200);
+  await page.locator('.drop-veil').waitFor();
+  await drop(page);
+  await page.locator('.drop-veil').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#status').innerText(), 'Not added: Notes.txt. Only m4a, mp3, wav and aac.');
+  assert.equal(await page.locator('.sheet-row').count(), 0);
+  await drag(page, [['Call.m4a', 'audio/mp4'], ['Review.m4a', 'audio/mp4']], 200);
+  await page.locator('.drop-veil').waitFor();
+  await drop(page);
+  assert.equal(await page.locator('.drop-veil').count(), 0);
+  await waitForFairy(page, (now) => now.seat === 'row-spot' && now.file === 'Call.m4a' && now.mood === 'listen', 'she did not go to the first file');
+  await seated(page, 'sheet-perch');
+  await context.close();
+});
+
 test('a share from the recorder opens "Caught it" at 390 px', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await context.route('**/api/uploads**', () => {});
@@ -257,7 +334,6 @@ const inView = async (page, selector) => {
   const { width, height } = page.viewportSize();
   return box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height;
 };
-const fairySeat = (page) => page.evaluate(async () => (await import('/lib/light.js')).state().seat?.className);
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   for (const colorScheme of ['light', 'dark']) {
@@ -279,7 +355,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       const type = page.getByLabel('Type', { exact: true });
       assert.equal(await type.inputValue(), '');
       assert.equal(await type.locator('option:checked').innerText(), 'Choose later');
-      await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.className === 'sheet-perch');
+      await seated(page, 'sheet-perch');
       // The uploads are held back, so the progress comes over the channel that the uploaders report on.
       await page.evaluate(async () => {
         const channel = new BroadcastChannel('tatl-upload');
@@ -309,8 +385,7 @@ test('one file: Title and people come first, Start is in view at 390 x 844, and 
   assert.ok(await y(page.getByRole('heading', { name: 'Who was there?' })) < await y(page.getByLabel('Type', { exact: true })));
   assert.equal(await inView(page, '.sheet-row'), true);
   assert.equal(await inView(page, 'button.start'), true);
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.className === 'sheet-perch');
-  assert.equal(await fairySeat(page), 'sheet-perch');
+  await seated(page, 'sheet-perch');
   await shot2(page, 'add-one-390');
   await context.close();
 });
