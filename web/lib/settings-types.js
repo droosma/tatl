@@ -69,11 +69,11 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     place(key);
     busy(true);
     showTrial('Starting the trial…', { writing: true });
-    const response = await api('POST', '/api/types/try', { recordingId: recordingId || null, instructions: text });
+    const response = await api('POST', '/api/types/try', { recordingId: recordingId || null, instructions: text }).catch(() => null);
     if (mine !== seq) return;
-    if (response.status === 202) { const t = await response.json(); poll(mine, t.title); return; }
+    if (response?.status === 202) { const t = await response.json(); poll(mine, t.title); return; }
     busy(false);
-    showTrial(response.status === 409 ? 'A trial needs a finished recording and a Claude token.' : response.status === 400 ? 'Write some text first, at most 20000 characters.' : 'The trial did not start. Try again.');
+    showTrial(response?.status === 409 ? 'A trial needs a finished recording and a Claude token.' : response?.status === 400 ? 'Write some text first, at most 20000 characters.' : 'The trial did not start. Try again.');
   }
 
   function row(href, label, onPress, ...kids) {
@@ -131,7 +131,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     const close = () => { reset(); go('types', { up: true }); };
     const copyBtn = btn('Make a copy', async () => {
       if (!await new Promise((yes) => send('tatl:leave', yes))) return; // the copy is of the saved text
-      const r = await copy(id, { api });
+      const r = await copy(id, { api }).catch(() => ({ ok: false }));
       if (!r.ok) { note.textContent = 'Copy failed.'; return; }
       types.splice(types.findIndex((t) => t.id === id) + 1, 0, r.type);
       if (editing === self) go(`types/${r.type.id}`, { replace: true });
@@ -141,7 +141,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     const question = h('strong');
     const keep = btn('Keep', () => { ask(false); deleteBtn.focus(); });
     const yes = btn('Delete', async () => {
-      const r = await remove(id, { api });
+      const r = await remove(id, { api }).catch(() => ({ ok: false }));
       ask(false);
       if (r.inUse !== undefined) note.textContent = `${recordings(r.inUse)} still ${r.inUse === 1 ? 'waits' : 'wait'} for this type. It cannot go yet.`;
       else if (!r.ok) note.textContent = 'Delete failed.';
@@ -154,9 +154,9 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
       }
     }, 'danger');
     const confirmBox = h('div', { className: 'type-confirm', hidden: true }, question, keep, yes);
-    const cancel = btn('Cancel', close, 'quiet');
+    const cancel = btn('Cancel', () => go('types', { up: true }), 'quiet'); // typed text: the page asks first
     const acts = h('div', { className: 'type-acts' }, deleteBtn, copyBtn, cancel, unsaved, saveBtn);
-    const bar = h('div', { className: 'action-bar type-bar' }, note, confirmBox, acts);
+    const bar = h('div', { className: 'action-bar type-bar' }, note, status, confirmBox, acts); // the bar covers what comes after it
     function ask(on) { note.textContent = ''; question.textContent = `Delete ${self.title}?`; confirmBox.hidden = !on; acts.hidden = on; }
 
     const changed = () => {
@@ -207,9 +207,13 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
   function draw() {
     editing = null;
     if (!types) return view.replaceChildren();
-    if (!sub) return view.replaceChildren(...list());
+    if (!sub) {
+      root.append(status); // out of the bar of the editor that closes, with its message
+      return view.replaceChildren(...list());
+    }
     const type = types.find((t) => t.id === sub);
     if (!type && sub !== 'new') return go('types', { replace: true }); // an old address
+    status.textContent = ''; // the message was of the editor before
     view.replaceChildren(...editor(type));
   }
 
@@ -236,10 +240,12 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     // A trial that started earlier: show it in the editor that started it.
     const before = seq;
     const old = await api('GET', '/api/types/try').catch(() => null);
-    if (!old?.ok || !types.length || before !== seq) return;
+    if (!old?.ok || before !== seq) return;
     const t = await old.json();
     const stored = sessionStorage.getItem(TRIAL_KEY);
-    place(types.some((x) => x.id === stored) ? stored : types[0].id);
+    const key = stored === 'new' || types.some((x) => x.id === stored) ? stored : types[0]?.id;
+    if (!key) return;
+    place(key);
     if (t.state === 'ready' || t.state === 'failed') answer(t);
     else { busy(true); poll(++seq, t.title); }
   })();

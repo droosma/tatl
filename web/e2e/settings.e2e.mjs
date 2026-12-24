@@ -279,6 +279,65 @@ test('an address of a type that is gone shows the list', async () => {
   await context.close();
 });
 
+test('the save message is in sight above the bar; Cancel of a new type with text asks first', async () => {
+  const { context, page } = await open({ viewport: { width: 1440, height: 900 }, hash: '#types/t1' });
+  await page.fill('#type-t1-instr', 'Decisions first.');
+  await button(page, 'Save').click();
+  await page.locator('#types-status').getByText('Saved Meeting.').waitFor();
+  assert.ok(await page.locator('#types-status').evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + 5, box.y + box.height / 2));
+  }), 'nothing covers the message');
+  await page.locator('#types').getByRole('link', { name: 'All types' }).click();
+  await row(page, 'Add a type').click();
+  assert.equal(await page.textContent('#types-status'), '', 'the message was of the editor before');
+  await page.fill('#type-new-instr', 'Not saved yet.');
+  await button(page, 'Cancel').click();
+  await leaveDialog(page).getByRole('button', { name: 'Stay' }).click();
+  await atHash(page, '#types/new');
+  assert.equal(await page.inputValue('#type-new-instr'), 'Not saved yet.');
+  await button(page, 'Cancel').click();
+  await leaveDialog(page).getByRole('button', { name: 'Leave' }).click();
+  await atHash(page, '#types');
+  await context.close();
+});
+
+test('a trial of a new type is under the new editor after a reload', async () => {
+  const { context, page } = await open({
+    hash: '#types/new', ready: '#types .set-type',
+    tryAnswer: (s, route) => !s.started ? route.fulfill({ status: 404 }) : route.fulfill({ json: { state: 'ready', title: 'Roadmap review', html: '<h2>Summary</h2>', trial: true } }),
+  });
+  await page.fill('#type-new-instr', 'Only the decisions.');
+  await button(page, 'Try it').click();
+  await page.locator('#types .set-trial-body h2').waitFor({ timeout: 15000 });
+  page.once('dialog', (d) => d.accept()); // the text is not saved
+  await page.reload();
+  await page.locator('#types .set-trial-body h2').waitFor();
+  assert.equal(hash(page), '#types/new');
+  await context.close();
+});
+
+test('a copy or a delete that does not reach the server says so', async () => {
+  const { context, page } = await open({ hash: '#types/t1' });
+  await page.route('**/api/types/t1/copy', (route) => route.abort());
+  await page.route('**/api/types/t1', (route) => route.abort());
+  await button(page, 'Make a copy').click();
+  await page.locator('#types').getByText('Copy failed.').waitFor();
+  await button(page, 'Delete').click();
+  await button(page, 'Delete').click();
+  await page.locator('#types').getByText('Delete failed.').waitFor();
+  await context.close();
+});
+
+test('390 px: on the list after a type that is gone, Back goes to Settings', async () => {
+  const { context, page } = await open({ viewport: PHONE, hash: '#types', ready: '#types .type-row' });
+  await page.evaluate(() => { location.hash = '#types/gone'; });
+  await atHash(page, '#types');
+  await row(page, 'Meeting').waitFor();
+  assert.equal(await page.textContent('a.backlink .back-text'), 'Settings');
+  await context.close();
+});
+
 test('390 px: an editor opens from the list and Back closes it; a changed type asks first', async () => {
   for (const scheme of ['light', 'dark']) {
     const { context, page } = await open({ viewport: PHONE, scheme, hash: '#types' });
