@@ -1,9 +1,9 @@
-// Run: node web/e2e/who.e2e.mjs. The speakers card: all voices together, the next sample after a choice.
+// Run: node web/e2e/who.e2e.mjs. Who is who: one row per voice, a guess that waits for a press, one voice per screen on a phone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser } from './harness.mjs';
 
-const REC = { id: 'w1', fileName: 's.m4a', contentType: 'audio/mp4', sizeBytes: 1024, recordedAt: '2026-12-01T10:00:00Z', tags: [], locales: 'en-US', state: 'AwaitingSpeakers', title: 'Roadmap review', attendees: ['Mara', 'Bram', 'Tess'] };
+const REC = { id: 'w1', artifacts: { raw: true, corrected: true }, fileName: 's.m4a', contentType: 'audio/mp4', sizeBytes: 1024, recordedAt: '2026-12-01T10:00:00Z', tags: [], locales: 'en-US', state: 'AwaitingSpeakers', title: 'Roadmap review', attendees: ['Mara', 'Bram', 'Tess'] };
 const ex = (label, line, text) => ({ label, line, context: [{ line: line - 1, label: 'Guest-9', text: `before ${line}` }, { line, label, text }, { line: line + 1, label: 'Guest-9', text: `after ${line}` }] });
 const labels = () => [
   { label: 'Guest-1', proposal: { attendee: 'Mara', reason: 'Opens the meeting' }, saved: null, sample: { line: 2 }, excerpts: [ex('Guest-1', 2, 'Welcome all to the roadmap review'), ex('Guest-1', 5, 'Next item')], hasMore: true },
@@ -18,8 +18,8 @@ const wav = () => {
   return buf;
 };
 
-const open = async ({ width = 1440, height = 900, clips = 200, labelsOverride, saveStatus = 200 } = {}) => {
-  const context = await browser.newContext({ viewport: { width, height } });
+const open = async ({ width = 1440, height = 900, clips = 200, labelsOverride, saveStatus = 200, attendees = REC.attendees, scheme = 'light' } = {}) => {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.addInitScript(() => {
@@ -28,9 +28,9 @@ const open = async ({ width = 1440, height = 900, clips = 200, labelsOverride, s
     HTMLMediaElement.prototype.pause = () => { window.__pauses++; };
   });
   const posts = [];
-  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: REC }));
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, attendees } }));
   await page.route('**/api/recordings/w1/speakers', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { attendees: REC.attendees, asking: null, labels: labelsOverride ?? labels() } });
+    if (route.request().method() === 'GET') return route.fulfill({ json: { attendees, asking: null, labels: labelsOverride ?? labels() } });
     posts.push(['names', route.request().postDataJSON()]);
     route.fulfill({ status: saveStatus, body: '' });
   });
@@ -41,95 +41,191 @@ const open = async ({ width = 1440, height = 900, clips = 200, labelsOverride, s
   await page.route('**/api/recordings/w1/clips/speakers/*', (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav() }));
   await page.goto(`${base}/recording.html?id=w1`);
   await page.locator('.who-card').first().waitFor();
-  if (process.env.E2E_SHOTS) await page.emulateMedia({ colorScheme: process.env.E2E_DARK ? 'dark' : 'light' });
   return { context, page, posts };
 };
 const card = (page, n) => page.locator('.who-card').nth(n);
 const played = (page) => page.evaluate(() => window.__played);
 
-test('wide: every voice is visible with play, wave, quote and a chip per attendee; Someone else is last', async () => {
+const saveButton = (page) => page.locator('#saveNames');
+const sent = async (page) => page.waitForFunction(() => !document.getElementById('skipNames').disabled);
+const inView = async (page, locator) => {
+  const box = await locator.boundingBox(), { height } = page.viewportSize();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= height, `in view: ${JSON.stringify(box)} in ${height}`);
+};
+const shot = async (page, name) => {
+  if (!process.env.E2E_SHOTS) return;
+  await page.waitForTimeout(1200); // she has landed
+  await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` });
+};
+const chip = (page, n, name) => card(page, n).locator('.who-name', { hasText: name });
+const pressed = (page) => page.locator('.who-name[aria-pressed="true"]').count();
+const none = () => labels().map((l) => ({ ...l, proposal: null }));
+
+test('1440: three voices, the open one has the names, the others are one line, Save is in view', async () => {
   const { context, page } = await open();
   assert.equal(await page.locator('.who-card:visible').count(), 3);
+  assert.equal(await page.getByRole('heading', { name: 'Who do you hear?' }).count(), 1);
   assert.equal(await card(page, 0).locator('.who-quote').innerText(), '“Welcome all to the roadmap review”', 'text only');
-  assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['Mara\nI think', 'Bram', 'Tess', 'Someone else']);
-  assert.equal(await card(page, 0).locator('.who-reason').innerText(), 'Opens the meeting');
-  assert.equal(await card(page, 2).locator('.play').count(), 0, 'no sample: no large button');
-  assert.equal(await card(page, 2).locator('.who-quote').innerText(), '“No sample here”');
-  assert.equal(await page.getByRole('button', { name: 'Save 3 names' }).count(), 1);
+  assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['I think\nMara', 'Bram', 'Tess', 'Someone else']);
+  assert.equal(await card(page, 0).locator('.who-reason').innerText(), 'Opens the meeting.');
   assert.equal(await card(page, 0).getAttribute('aria-current'), 'true');
-  assert.deepEqual((await played(page)), [], 'the first sample does not play by itself');
-  for (const b of await page.locator('#speakers button:visible, #speakers summary:visible').all()) assert.ok((await b.boundingBox()).height >= 44, await b.innerText());
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/who-1440-${process.env.E2E_DARK ? 'dark' : 'light'}.png`, fullPage: true });
+  assert.equal(await card(page, 1).locator('.who-names').isVisible(), false);
+  assert.equal(await card(page, 1).locator('.who-is').innerText(), 'I think Bram');
+  assert.equal(await card(page, 2).locator('.who-is').innerText(), 'Not named');
+  assert.equal(await card(page, 2).locator('.play').count(), 0, 'no sample: no play button');
+  assert.equal(await chip(page, 0, 'Mara').evaluate((e) => getComputedStyle(e).borderTopStyle), 'dashed', 'a guess has a dashed edge');
+  assert.equal(await pressed(page), 0, 'a guess is not a choice');
+  assert.equal(await saveButton(page).innerText(), 'Use both guesses');
+  await inView(page, saveButton(page));
+  await inView(page, page.getByRole('button', { name: 'Go on without names' }));
+  assert.deepEqual(await played(page), [], 'the first sample does not play by itself');
+  for (const b of await page.locator('#speakers button:visible, #speakers a:visible').all()) assert.ok((await b.boundingBox()).height >= 44, await b.innerText());
+  await shot(page, 'who-first-1440-light');
   await context.close();
 });
 
-test('Save at once sends the proposals; Someone else sends null', async () => {
+test('a guess is saved only after the owner takes it', async () => {
   const { context, page, posts } = await open();
-  await page.getByRole('button', { name: 'Save 3 names' }).click();
-  await page.waitForFunction(() => !document.getElementById('saveNames').disabled);
-  assert.deepEqual(posts, [['names', { names: { 'Guest-1': 'Mara', 'Guest-2': 'Bram', 'Guest-3': 'Tess' } }]]);
-  posts.length = 0;
-  await card(page, 2).getByRole('button', { name: 'Someone else' }).click();
-  await page.getByRole('button', { name: 'Save 2 names' }).click();
-  await page.waitForFunction(() => !document.getElementById('saveNames').disabled);
-  assert.equal(posts[0][1].names['Guest-3'], null);
+  await chip(page, 0, 'Tess').click();
+  assert.equal(await saveButton(page).innerText(), 'Save 1 name');
+  await saveButton(page).click();
+  await sent(page);
+  assert.deepEqual(posts, [['names', { names: { 'Guest-1': 'Tess', 'Guest-2': null, 'Guest-3': null } }]], 'the guess of voice 2 is not sent');
   await context.close();
 });
 
-test('a choice stops the sound, plays the next sample and marks the next card; the last choice focuses Save and plays nothing', async () => {
+test('Use both guesses takes the guesses and saves them', async () => {
+  const { context, page, posts } = await open();
+  await page.getByRole('button', { name: 'Use both guesses' }).click();
+  await sent(page);
+  assert.deepEqual(posts, [['names', { names: { 'Guest-1': 'Mara', 'Guest-2': 'Bram', 'Guest-3': null } }]]);
+  await context.close();
+});
+
+test('a press on a guess takes it; Someone else sends null', async () => {
+  const { context, page, posts } = await open();
+  await chip(page, 0, 'Mara').click();
+  assert.equal(await card(page, 0).locator('.who-is').innerText(), 'Mara');
+  await chip(page, 1, 'Someone else').click();
+  assert.equal(await card(page, 1).locator('.who-is').innerText(), 'Someone else');
+  await page.getByRole('button', { name: 'Save 1 name' }).click();
+  await sent(page);
+  assert.deepEqual(posts[0][1].names, { 'Guest-1': 'Mara', 'Guest-2': null, 'Guest-3': null });
+  await context.close();
+});
+
+test('no guess at all: every voice says so and there is nothing to save yet', async () => {
+  const { context, page, posts } = await open({ labelsOverride: none() });
+  assert.equal(await card(page, 0).locator('.who-reason').innerText(), 'I do not know this voice.');
+  assert.equal(await page.locator('.who-name.guess').count(), 0);
+  assert.equal(await saveButton(page).innerText(), 'Save names');
+  assert.equal(await saveButton(page).isDisabled(), true);
+  await card(page, 0).locator('.who-name').first().focus();
+  await page.keyboard.press('Control+Enter'); // nothing to take
+  assert.equal(await pressed(page), 0);
+  assert.deepEqual(posts, []);
+  await page.getByRole('button', { name: 'Go on without names' }).click();
+  await sent(page);
+  assert.deepEqual(posts, [['skip']]);
+  await context.close();
+});
+
+test('a name opens the next voice; its sound starts only when the last voice was played by a press', async () => {
   const { context, page } = await open();
-  const frame = async (n) => { if (process.env.E2E_FRAMES) await page.locator('#speakers').screenshot({ path: `${process.env.E2E_FRAMES}/f${n}.png` }); };
-  await frame(0);
-  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
-  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
-  await page.waitForFunction(() => document.querySelector('.who-card .wave span').style.height);
-  await frame(1);
-  assert.match((await played(page)).at(-1), /\/clips\/speakers\/2$/);
-  const pauses = await page.evaluate(() => window.__pauses);
-  await card(page, 0).getByRole('button', { name: 'Bram' }).click();
-  await page.getByRole('button', { name: 'Stop line 8' }).waitFor();
-  await frame(2);
-  assert.ok(await page.evaluate(() => window.__pauses) > pauses, 'the sound of 1 is paused');
-  assert.match((await played(page)).at(-1), /\/clips\/speakers\/8$/);
+  await chip(page, 0, 'Mara').click();
   assert.equal(await card(page, 1).getAttribute('aria-current'), 'true');
   assert.equal(await card(page, 0).getAttribute('aria-current'), null);
+  assert.deepEqual(await played(page), [], 'voice 1 was not played: voice 2 stays silent');
+  await card(page, 1).getByRole('button', { name: 'Play voice of Guest-2' }).click();
+  await page.getByRole('button', { name: 'Stop line 8' }).waitFor();
+  const pauses = await page.evaluate(() => window.__pauses);
+  await card(page, 0).locator('.who-line').click(); // back to voice 1, which was not played
+  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.getByRole('button', { name: 'Stop line 2' }).waitFor();
+  await chip(page, 0, 'Tess').click();
+  assert.equal(await card(page, 1).getAttribute('aria-current'), 'true');
+  await page.getByRole('button', { name: 'Stop line 8' }).waitFor();
+  assert.ok(await page.evaluate(() => window.__pauses) > pauses, 'the sound before is paused');
+  assert.match((await played(page)).at(-1), /\/clips\/speakers\/8$/);
   const count = (await played(page)).length;
-  await card(page, 1).getByRole('button', { name: 'Bram' }).click();
+  await chip(page, 1, 'Bram').click();
   assert.equal(await card(page, 2).getAttribute('aria-current'), 'true', 'a voice without sample is next');
-  await card(page, 2).getByRole('button', { name: 'Tess' }).click();
-  await frame(3);
+  await chip(page, 2, 'Someone else').click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'saveNames');
   assert.equal((await played(page)).length, count, 'nothing plays after the last voice');
   await context.close();
 });
 
-test('the wave follows the sample once it plays', async () => {
+test('a press on play of a closed row opens that voice', async () => {
   const { context, page } = await open();
-  const heights = () => card(page, 0).locator('.wave span').evaluateAll((s) => s.map((x) => x.style.height));
-  assert.ok((await heights()).every((h) => h === ''), 'flat before');
-  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
-  await page.waitForFunction(() => document.querySelector('.who-card .wave span').style.height);
-  const h = (await heights()).map((x) => parseInt(x));
-  assert.ok(h[0] < h[23], 'quiet start, loud end');
+  await card(page, 1).getByRole('button', { name: 'Play voice of Guest-2' }).click();
+  await page.getByRole('button', { name: 'Stop line 8' }).waitFor();
+  assert.equal(await card(page, 1).getAttribute('aria-current'), 'true');
   await context.close();
 });
 
-test('Go on without names calls skip; a failed save keeps all choices', async () => {
+test('the fairy sits at the open voice and listens while it plays; the wave follows the sample', async () => {
+  const { context, page } = await open();
+  const state = () => page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.closest('.who-card')?.getAttribute('aria-label') ?? s.seat?.id ?? null]; });
+  const becomes = async (want) => {
+    for (let i = 0; i < 40 && JSON.stringify(await state()) !== JSON.stringify(want); i++) await page.waitForTimeout(100);
+    assert.deepEqual(await state(), want);
+  };
+  const heights = () => card(page, 0).locator('.wave span').evaluateAll((s) => s.map((x) => x.style.height));
+  await becomes(['ask', 'Guest-1']);
+  assert.ok((await heights()).every((h) => h === ''), 'flat before');
+  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.waitForFunction(() => document.querySelector('.who-card .wave span').style.height);
+  await becomes(['listen', 'Guest-1']);
+  const h = (await heights()).map((x) => parseInt(x));
+  assert.ok(h[0] < h.at(-1), 'quiet start, loud end');
+  await card(page, 0).getByRole('button', { name: 'Stop line 2' }).click();
+  await becomes(['ask', 'Guest-1']);
+  await chip(page, 0, 'Mara').click();
+  await becomes(['listen', 'Guest-2']); // voice 1 was played by a press: voice 2 starts
+  await context.close();
+});
+
+test('eight attendees: Save stays in view', async () => {
+  const attendees = ['Mara', 'Bram', 'Tess', 'Noor', 'Ines', 'Pieter', 'Saskia', 'Willem'];
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const { context, page } = await open({ width, height, attendees });
+    assert.equal(await card(page, 0).locator('.who-name').count(), 9);
+    for (const b of await card(page, 0).locator('.who-name').all()) await inView(page, b);
+    if (width < 700) await card(page, 0).locator('.who-name').first().click().then(() => card(page, 1).locator('.who-name').first().waitFor());
+    if (width < 700) { await page.getByRole('button', { name: 'Next voice' }).click(); }
+    await inView(page, saveButton(page));
+    await context.close();
+  }
+});
+
+test('a clip that does not load says so and the names still work', async () => {
+  const { context, page, posts } = await open({ clips: 500 });
+  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).click();
+  await page.getByText('The clip did not play. Try again.').waitFor();
+  await card(page, 0).getByRole('button', { name: 'Play voice of Guest-1' }).waitFor();
+  await chip(page, 0, 'Mara').click();
+  await saveButton(page).click();
+  await sent(page);
+  assert.equal(posts.at(-1)[1].names['Guest-1'], 'Mara');
+  await context.close();
+});
+
+test('a failed save keeps all choices; Go on without names calls skip', async () => {
   const { context, page, posts } = await open({ saveStatus: 500 });
-  await card(page, 0).getByRole('button', { name: 'Tess' }).click();
-  await page.getByRole('button', { name: 'Save 3 names' }).click();
+  await chip(page, 0, 'Tess').click();
+  await page.getByRole('button', { name: 'Save 1 name' }).click();
   await page.getByText('The names were not saved.').waitFor();
-  assert.equal(await card(page, 0).getByRole('button', { name: 'Tess' }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await card(page, 1).getByRole('button', { name: 'Bram' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await chip(page, 0, 'Tess').getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'Go on without names' }).click();
-  await page.waitForFunction(() => !document.getElementById('skipNames').disabled);
+  await sent(page);
   assert.deepEqual(posts.at(-1), ['skip']);
   await context.close();
 });
 
-test('Other parts, More and Ask Claude again stay in the card', async () => {
+test('Other parts, More and Ask again stay with the voice', async () => {
   const { context, page, posts } = await open();
-  await card(page, 0).getByText('Other parts').click();
+  await card(page, 0).getByRole('button', { name: 'Other parts' }).click();
   await card(page, 0).locator('.ctx-line.ref').waitFor();
   assert.equal(await card(page, 0).locator('.ctx-line').count(), 3);
   assert.equal(await card(page, 0).getByRole('button', { name: /^Play line/ }).count(), 3);
@@ -137,8 +233,9 @@ test('Other parts, More and Ask Claude again stay in the card', async () => {
   await card(page, 0).getByText('Excerpt 2 of 2').waitFor();
   await card(page, 0).getByRole('button', { name: 'More excerpts' }).click();
   await card(page, 0).getByText('Excerpt 2 of 3').waitFor();
-  await card(page, 0).getByRole('button', { name: 'Ask Claude again' }).click();
-  await page.getByRole('button', { name: 'Asking Claude…' }).first().waitFor();
+  await card(page, 0).getByRole('button', { name: 'Ask again' }).click();
+  await card(page, 0).getByText('I listen to this voice again.').waitFor();
+  assert.equal(await card(page, 0).getByRole('button', { name: 'Ask again' }).isDisabled(), true);
   assert.deepEqual(posts.find((p) => p[0] === 'ask'), ['ask', { label: 'Guest-1', lines: [2, 5, 9] }]);
   await context.close();
 });
@@ -150,35 +247,94 @@ test('409 on the clips hides every play button', async () => {
   await context.close();
 });
 
-test('keyboard only: every voice named and saved', async () => {
+test('the keyboard alone: every voice named and saved', async () => {
   const { context, page, posts } = await open();
-  await card(page, 0).getByRole('button', { name: 'Mara' }).focus();
+  const at = () => page.evaluate(() => document.activeElement.closest('.who-card')?.getAttribute('aria-label') ?? document.activeElement.id);
+  await chip(page, 0, 'Mara').focus();
   await page.keyboard.press('Tab'); // Bram
-  await page.keyboard.press('Enter'); // choose Bram for voice 1; focus moves to voice 2
-  assert.equal(await page.evaluate(() => document.activeElement.closest('.who-card').getAttribute('aria-label')), 'Guest-2');
-  await page.keyboard.press('Control+Enter'); // confirm the next free name (Mara) for voice 2
-  assert.equal(await page.evaluate(() => document.activeElement.closest('.who-card').getAttribute('aria-label')), 'Guest-3');
-  await page.keyboard.press('Control+Enter'); // last voice: saves
-  await page.waitForFunction(() => !document.getElementById('saveNames').disabled);
+  await page.keyboard.press('Enter'); // voice 1 is Bram; focus moves to voice 2, whose guess is taken now
+  assert.equal(await at(), 'Guest-2');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter'); // the first chip: Mara
+  assert.equal(await at(), 'Guest-3');
+  await page.keyboard.press('Tab'); // Bram
+  await page.keyboard.press('Tab'); // Tess
+  await page.keyboard.press('Enter');
+  assert.equal(await at(), 'saveNames');
+  await page.keyboard.press('Enter');
+  await sent(page);
   assert.deepEqual(posts.filter((p) => p[0] === 'names'), [['names', { names: { 'Guest-1': 'Bram', 'Guest-2': 'Mara', 'Guest-3': 'Tess' } }]]);
   await context.close();
 });
 
-for (const width of [820, 390, 360]) {
-  test(`${width} px: no sideways scroll, targets of 44 px, ${width >= 760 ? 'all voices' : 'one voice'}`, async () => {
-    const { context, page } = await open({ width, height: 844 });
-    assert.equal(await page.locator('.who-card:visible').count(), width >= 760 ? 3 : 1);
+test('Ctrl+Enter takes the guess and goes on, and saves after the last one', async () => {
+  const three = labels().map((l, n) => ({ ...l, proposal: { attendee: REC.attendees[n], reason: 'r' } }));
+  const { context, page, posts } = await open({ labelsOverride: three });
+  await chip(page, 0, 'Mara').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Enter');
+  await sent(page);
+  assert.deepEqual(posts.filter((p) => p[0] === 'names'), [['names', { names: { 'Guest-1': 'Mara', 'Guest-2': 'Bram', 'Guest-3': 'Tess' } }]]);
+  await context.close();
+});
+
+test('390 x 844: everything of one voice without a scroll, the names low, Back and Next voice in the bar', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page, posts } = await open({ width: 390, height: 844, scheme });
+    const here = page.locator('.who-card.active');
+    const bar = (name) => page.getByRole('button', { name, exact: true });
+    assert.equal(await page.locator('.who-card:visible').count(), 1);
+    assert.equal(await page.locator('#labelDots i').count(), 3);
+    assert.equal(await page.locator('#voiceCount').innerText(), '1 of 3');
+    for (const part of ['.play.voice', '.wave', '.who-quote', '.who-reason', '.who-names']) await inView(page, here.locator(part));
+    for (const name of ['Other parts', 'Ask again', 'Change the people']) await inView(page, here.getByRole('button', { name }));
+    const names = await here.locator('.who-names').boundingBox(), top = (await page.locator('.who-bar').boundingBox()).y;
+    assert.ok(names.y + names.height <= top && top - names.y - names.height < 60, `the names are low, above the bar: ${JSON.stringify(names)} ${top}`);
+    assert.equal(await here.locator('.who-names').evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length), 2);
+    await inView(page, bar('Back'));
+    await inView(page, bar('Next voice'));
+    assert.equal(await bar('Back').isDisabled(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    for (const b of await page.locator('#speakers button:visible, #speakers summary:visible, #speakers .who-nav a:visible').all()) assert.ok((await b.boundingBox()).height >= 44);
-    if (width < 700) {
-      assert.equal(await page.locator('#labelDots .dot').count(), 3);
-      assert.equal(await card(page, 0).locator('.who-names').evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length), 2);
-      await card(page, 0).getByRole('button', { name: 'Tess' }).click();
-      assert.equal(await page.locator('.who-card:visible').getAttribute('aria-label'), 'Guest-2');
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
-      assert.equal(await page.locator('.who-card:visible').getAttribute('aria-label'), 'Guest-1');
-      if (process.env.E2E_SHOTS && width === 390) { await page.emulateMedia({ colorScheme: 'dark' }); await page.screenshot({ path: `${process.env.E2E_SHOTS}/who-390-dark.png`, fullPage: true }); }
-    }
+    for (const b of await page.locator('#speakers button:visible, #speakers a:visible').all()) assert.ok((await b.boundingBox()).height >= 44, await b.innerText());
+    await shot(page, `who-first-390-${scheme}`);
+    await bar('Next voice').click();
+    await bar('Next voice').click();
+    assert.equal(await here.getAttribute('aria-label'), 'Guest-3');
+    assert.equal(await bar('Next voice').count(), 0);
+    await inView(page, saveButton(page));
+    await bar('Back').click();
+    await bar('Back').click();
+    await chip(page, 0, 'Mara').click();
+    await page.waitForFunction(() => document.querySelector('.who-card.active').getAttribute('aria-label') === 'Guest-2');
+    await chip(page, 1, 'Bram').click();
+    await page.waitForFunction(() => document.querySelector('.who-card.active').getAttribute('aria-label') === 'Guest-3');
+    await chip(page, 2, 'Tess').click();
+    await inView(page, page.getByRole('button', { name: 'Save 3 names' }));
+    assert.ok(await saveButton(page).evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth), 'the text of Save fits');
+    await shot(page, `who-last-390-${scheme}`);
+    assert.deepEqual(posts.filter((p) => p[0] === 'names'), []);
+    await context.close();
+  }
+});
+
+test('the last voice before Save at 1440, and both screens in the dark', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ scheme });
+    if (scheme === 'dark') await shot(page, 'who-first-1440-dark');
+    await chip(page, 0, 'Mara').click();
+    await chip(page, 1, 'Bram').click();
+    await inView(page, page.getByRole('button', { name: 'Save 2 names' }));
+    await shot(page, `who-last-1440-${scheme}`);
+    await context.close();
+  }
+});
+
+for (const width of [820, 360]) {
+  test(`${width} px: no sideways scroll, targets of 44 px`, async () => {
+    const { context, page } = await open({ width, height: 844 });
+    assert.equal(await page.locator('.who-card:visible').count(), width > 700 ? 3 : 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    for (const b of await page.locator('#speakers button:visible, #speakers a:visible').all()) assert.ok((await b.boundingBox()).height >= 44);
     await context.close();
   });
 }
@@ -214,8 +370,8 @@ test('The right name is not here: the link opens Details with focus in attendees
   await page.locator('#attendees').fill('Ines');
   await page.locator('#attendees').press('Enter');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.who-card')].some((c) => c.innerText.includes('Ines')));
+  await page.waitForFunction(() => [...document.querySelectorAll('.who-card')].some((c) => c.textContent.includes('Ines')));
   assert.deepEqual(patches[0].attendees, ['Mara', 'Ines']);
-  assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['Mara\nI think', 'Ines', 'Someone else']);
+  assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['I think\nMara', 'Ines', 'Someone else']);
   await context.close();
 });

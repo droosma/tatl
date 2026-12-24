@@ -48,8 +48,8 @@ for (const id of ['d1', 'a1', 'p1']) {
     // The head is there before the recording request ends (300 ms).
     assert.notEqual(await page.textContent('#when'), '', 'date from the list');
     await page.locator(SECTIONS[id]).waitFor({ state: 'visible' });
-    const seen = await page.evaluate((sel) => ({ pipeline: getComputedStyle(document.getElementById('pipeline')).display !== 'none', section: !document.querySelector(sel).hidden, pending: !!document.querySelector('.card.pending') }), SECTIONS[id]);
-    assert.deepEqual(seen, { pipeline: id !== 'd1', section: true, pending: false }, 'the part and its status show together, with its data'); // a finished recording has no status card
+    const seen = await page.evaluate((sel) => ({ pipeline: getComputedStyle(document.getElementById('pipeline')).display !== 'none', section: !document.querySelector(sel).hidden, pending: !!document.querySelector('.card.pending, #speakers.pending') }), SECTIONS[id]);
+    assert.deepEqual(seen, { pipeline: id === 'a1', section: true, pending: false }, 'the part and its status show together, with its data'); // a finished recording and the voices have no status card
     await sleep(300);
     const shift = await page.evaluate(() => window.__shift);
     console.log(`layout-shift ${id}: ${shift.toFixed(4)}`);

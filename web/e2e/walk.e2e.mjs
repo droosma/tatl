@@ -81,7 +81,8 @@ for (const [scheme, viewport] of [['light', { width: 1440, height: 900 }], ['dar
     await page.goto(`${base}/recording.html?id=r1`);
     await page.locator('.who-card').first().waitFor();
     await shot(page, `walk-who-${viewport.width}-${scheme}`);
-    await page.getByRole('button', { name: 'Save 2 names' }).click();
+    if (viewport.width < 700) await page.getByRole('button', { name: 'Next voice' }).click(); // a phone: Save is at the last voice
+    await page.getByRole('button', { name: 'Use both guesses' }).click();
     await page.locator('.q-item').first().waitFor();
     await shot(page, `walk-questions-${viewport.width}-${scheme}`);
     await page.getByRole('button', { name: 'Mara', exact: true }).click();

@@ -1,55 +1,95 @@
-/* The speakers card. Narrow: one voice at a time. From 700 px of the view: every voice side by side. */
-#speakers { container: who / inline-size; }
-.who-lead { margin: 0 0 var(--s3); font: italic var(--fs-lead) / var(--lh) var(--font-voice); }
-.who-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.who-nav a, .who-nav button { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0 var(--s2); border: 0; background: none; color: var(--link); font: inherit; }
-.who-nav button:disabled { opacity: .4; }
-.who-nav .dot { width: 10px; height: 10px; border-radius: 5px; }
-.who-nav .dot.now { width: 28px; background: var(--link); border-color: var(--link); }
-.who-nav .dot.done { background: var(--ok); border-color: var(--ok); }
-.who-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); margin: var(--s3) 0; }
-.who-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); border: 2px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); }
-.who-card:not(.active) { display: none; }
-.who-top { display: flex; flex-direction: column; align-items: center; gap: var(--s3); }
-.who-card .play.voice { float: none; flex: none; width: 96px; height: 96px; margin: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
-.who-card .play.voice .glyph { width: 36px; height: 36px; }
-.who-card .play.voice[aria-busy="true"] .glyph { width: 28px; height: 28px; }
-.wave { display: flex; align-items: center; gap: 3px; width: 100%; height: 44px; }
-.wave span { flex: 1; height: 3px; border-radius: 2px; background: var(--border); }
-.who-label { margin: 0; color: var(--muted); font-size: var(--fs-small); font-weight: 600; text-align: center; }
-.who-quote { min-height: 3em; margin: 0; font-size: var(--fs-body); }
-.who-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-.who-name { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 60px; padding: var(--s1) var(--s3); border-radius: 18px; color: var(--text); font-size: 1.125rem; font-weight: 600; }
-.who-name { position: relative; }
-.who-name[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
-.who-name[aria-pressed="true"]::after { content: ''; position: absolute; top: 6px; right: 8px; width: 14px; height: 14px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
-.who-name .think { font-size: var(--fs-xs); font-weight: 400; }
-.who-reason { margin: 0; color: var(--muted); font-size: var(--fs-small); }
-.who-parts summary { display: flex; align-items: center; min-height: var(--touch); color: var(--link); cursor: pointer; }
-.who-card .ask { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: var(--touch); height: var(--touch); padding: 0; color: var(--glow); }
-.who-card .ask.asking { animation: ask-pulse 2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .who-card .ask.asking { animation: none; } }
-#saveNames { min-height: 52px; }
-#skipNames { border: 0; background: none; color: var(--link); }
+/* Who is who: one row per voice with hairlines between, the open one with the names. A phone: one voice per screen. */
+.who-page { container: who / inline-size; margin-top: var(--s4); }
+#speakers.pending { min-height: 12rem; }
+#speakers.pending > * { visibility: hidden; }
+.who-head { display: flex; align-items: center; gap: var(--s3); }
+.who-head h2 { flex: 1; margin: 0; font: var(--h2); }
+.who-head a { font-size: var(--fs-small); }
+.who-lead { margin: 0; color: var(--muted); font: var(--voice); }
+.who-dots { display: none; align-items: center; gap: 8px; height: 24px; }
+.who-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--edge); opacity: .5; }
+.who-dots .done { background: var(--done-light); opacity: 1; }
+.who-dots .now { width: 24px; background: var(--ask-light); opacity: 1; }
+.who-list { margin-top: var(--s2); }
+.who-card { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 var(--s4); align-items: center; min-height: 72px; }
+.who-card + .who-card { border-top: 1px solid var(--hairline); }
+.who-card.active { align-items: start; padding: 18px 0 16px; }
+.who-sound { display: grid; grid-template-columns: 56px minmax(0, 1fr) 40px; align-items: center; gap: var(--s3); }
+.who-card .play.voice { float: none; justify-self: center; width: var(--touch); height: var(--touch); margin: 0; border: 0; border-radius: 50%; background: var(--tone); color: var(--text); }
+.who-card.active .play.voice { width: 56px; height: 56px; background: var(--ask-tint); color: var(--ask-ink); }
+.who-card .play.voice[data-on] { background: var(--listen-tint); color: var(--listen-ink); box-shadow: 0 0 0 3px var(--listen-light); }
+.who-card .play.voice[aria-busy="true"] .glyph { width: 24px; height: 24px; }
+.wave { display: flex; align-items: center; gap: 2px; min-width: 0; height: 32px; }
+.wave span { flex: 1; height: 3px; border-radius: 2px; background: var(--text); opacity: .3; }
+.wave span.past { background: var(--listen-light); opacity: 1; }
+.who-card:not(.active) .wave { opacity: .75; }
+.who-perch { width: 40px; height: 40px; }
+.who-line { justify-content: flex-start; gap: var(--s4); width: 100%; min-width: 0; min-height: 56px; padding: 0 var(--s2); background: none; color: var(--muted); font-weight: 400; text-align: left; }
+.who-card.active .who-line, .who-card:not(.active) .who-main { display: none; }
+.who-line-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-is { flex: none; font: var(--meta); }
+.who-card.named .who-is { color: var(--text); font: var(--ui-strong); }
+.who-card.named .who-is::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--done-ink); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+.who-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
+.who-label { margin: 0 0 calc(-1 * var(--s2)); color: var(--muted); font: var(--caption); }
+.who-quote { margin: 0; font: var(--read); }
+.who-names { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.who-name { gap: var(--s1); min-height: var(--touch); padding: 0 var(--s4); border: 2px solid transparent; border-radius: var(--r-pill); font: var(--ui); }
+.who-name[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); font-weight: 600; }
+.who-name[aria-pressed="true"]::before { content: ''; flex: none; width: 16px; height: 16px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+.who-name.guess { border: 2px dashed var(--ask-light); background: none; }
+.who-name .think { color: var(--ask-ink); font: var(--meta); }
+.who-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); min-height: var(--touch); }
+.who-reason { flex: 1 1 12rem; margin: 0; color: var(--muted); font: var(--meta); }
+.who-foot .btn { padding: 0 var(--s2); font: var(--meta-strong); }
+.who-parts { margin: 0; padding-top: var(--s2); border-top: 1px solid var(--hairline); }
 
-@container who (min-width: 700px) {
-  .who-nav { display: none; }
-  .who-grid { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
-  .who-card:not(.active) { display: flex; }
-  .who-card.active { border-color: var(--bar); box-shadow: var(--shadow-glow); }
-  .who-card:not(.active):not(.named) { background: var(--surface-2); }
-  .who-top { flex-direction: row; }
-  .who-card .play.voice { width: 60px; height: 60px; }
-  .who-card .play.voice .glyph { width: 24px; height: 24px; }
-  .who-label { text-align: left; }
-  .who-quote { min-height: 96px; line-height: var(--lh); }
-  .who-names { display: flex; flex-wrap: wrap; gap: var(--s2); }
-  .who-name { flex-direction: row; gap: var(--s2); min-height: var(--touch); padding: 0 var(--s4); border-radius: 22px; font-size: var(--fs-body); }
+/* The bar: what you can do with all voices. It stays in view under a long list. */
+.who-bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin: 0 calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(8px); }
+.who-change { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; margin: 0; color: var(--muted); font: var(--meta); }
+.who-change .btn { padding: 0 var(--s1); font: var(--meta-strong); }
+.who-bar #saveNames { min-height: 48px; }
+#backLabel, #nextLabel { display: none; }
+#speakers .keys { margin: 0 0 var(--s2); }
+@media (hover: hover) and (min-width: 701px) { #speakers .keys { display: block; } }
+
+/* A narrow pane: the sound is above the line. */
+@container who (max-width: 560px) {
+  .who-card { grid-template-columns: 196px minmax(0, 1fr); gap: 0 var(--s2); }
+  .who-sound { gap: var(--s2); }
 }
 
-/* The recording page column is 40rem: let this card break out of it, so the voices fit side by side. Nothing else moves. The work area on the home page is already wide: no break-out there. */
-@media (min-width: 700px) {
-  body:not(.home) #speakers { position: relative; left: 50%; width: min(60rem, calc(100vw - 2 * var(--s4))); translate: -50% 0; }
+/* The recording page column is 40rem: the voices take more. The work area on the home page is already wide. */
+@media (min-width: 701px) {
+  body:not(.home) #speakers { position: relative; left: 50%; width: min(56rem, calc(100vw - 2 * var(--s5))); translate: -50% 0; }
 }
-.who-change { margin: var(--s3) 0 0; }
-.who-change .link { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-align: left; }
+
+@media (max-width: 700px) {
+  #speakers { display: flex; flex-direction: column; }
+  .who-page { display: flex; flex: 1; flex-direction: column; margin-top: 0; }
+  .who-lead, #speakers .keys, .who-change > span { display: none; }
+  .who-dots { display: flex; }
+  .who-list { display: flex; flex: 1; flex-direction: column; margin-top: 0; }
+  .who-card:not(.active) { display: none; }
+  .who-card.active { display: flex; flex: 1; flex-direction: column; align-items: stretch; min-height: 0; padding: var(--s1) 0 0; }
+  .who-card.active .play.voice { width: 72px; height: 72px; }
+  .who-sound { grid-template-columns: 72px minmax(0, 1fr) 40px; }
+  .who-main { display: flex; flex: 1; flex-direction: column; gap: var(--s2); }
+  .who-label { margin: var(--s1) 0 0; }
+  .who-quote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+  .who-names { order: 3; display: grid; grid-template-columns: 1fr 1fr; margin-top: auto; }
+  .who-name { flex-wrap: wrap; row-gap: 0; min-height: 56px; padding: 0 var(--s2); border-radius: var(--r-block); line-height: 1.2; }
+  .who-names.many .who-name { min-height: 48px; }
+  .who-reason { flex-basis: 100%; }
+  .who-foot .btn { padding: 0 6px; }
+  .who-foot .btn:first-of-type { margin-left: calc(-1 * var(--s2)); }
+  .who-bar { position: fixed; inset: auto 0 0; z-index: 4; flex-wrap: nowrap; gap: var(--s1); margin: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border: 0; background: var(--float); box-shadow: 0 -1px 0 var(--hairline); }
+  .who-bar .who-change { display: none; }
+  .who-bar button { min-height: 48px; padding: 0 10px; white-space: nowrap; }
+  .who-bar .who-perch:not(.taken) { display: none; }
+  #backLabel, #nextLabel { display: inline-flex; }
+  #nextLabel, .who-bar #saveNames { flex: 1 0 auto; }
+  #speakers:not(.end) #saveNames, #speakers.end #nextLabel { display: none; }
+  body:has(#speakers:not([hidden])) { padding-bottom: 96px; }
+  html:has(#speakers:not([hidden])) { scroll-padding-bottom: 96px; }
+}

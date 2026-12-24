@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { excerptState, namesPayload, suggestChoices, nextVoice, NOT_ATTENDEE, voiceLines } from './speakers.js';
+import { excerptState, namesPayload, guesses, nextVoice, NOT_ATTENDEE, voiceLines } from './speakers.js';
 
 test('namesPayload maps "Not an attendee" to null', () => {
   assert.deepEqual(namesPayload({ 'Guest-1': 'Ann', 'Guest-2': NOT_ATTENDEE }), { names: { 'Guest-1': 'Ann', 'Guest-2': null } });
@@ -15,14 +15,12 @@ test('excerptState bounds the buttons', () => {
 
 const L = (label, attendee = null, saved = null) => ({ label, saved, proposal: attendee ? { attendee } : null });
 const AB = ['A', 'B'];
-test('suggestChoices', () => {
-  assert.deepEqual(suggestChoices([L('G1', 'A'), L('G2', 'A')], AB, { G1: 'A' }), { G1: 'A', G2: 'B' });
-  assert.deepEqual(suggestChoices([L('G1'), L('G2')], AB, { G1: 'B' }), { G1: 'B', G2: 'A' });
-  assert.deepEqual(suggestChoices([L('G1'), L('G2'), L('G3')], AB, { G1: 'A' }), { G1: 'A', G2: 'B', G3: NOT_ATTENDEE });
-  assert.deepEqual(suggestChoices([L('G1'), L('G2', 'B'), L('G3')], AB, {}), { G1: 'A', G2: 'B', G3: NOT_ATTENDEE });
-  assert.deepEqual(suggestChoices([L('G1', null, 'A'), L('G2')], AB, {}), { G1: 'A', G2: 'B' });
-  assert.deepEqual(suggestChoices([L('G1'), L('G2')], AB, { G1: NOT_ATTENDEE }), { G1: NOT_ATTENDEE, G2: 'A' });
-  assert.deepEqual(suggestChoices([L('G1', 'A'), L('G2', 'B'), L('G3', 'A')], AB, { G1: 'A', G2: 'B' }), { G1: 'A', G2: 'B', G3: 'A' });
+test('guesses: only what Claude proposed, for voices without a choice, each name once', () => {
+  assert.deepEqual(guesses([L('G1', 'A'), L('G2', 'B')], AB, {}), { G1: 'A', G2: 'B' });
+  assert.deepEqual(guesses([L('G1', 'A'), L('G2', 'A')], AB, {}), { G1: 'A' }, 'a name is guessed once');
+  assert.deepEqual(guesses([L('G1', 'A'), L('G2', 'A')], AB, { G1: 'A' }), {}, 'a chosen name is not guessed');
+  assert.deepEqual(guesses([L('G1'), L('G2', 'C')], AB, {}), {}, 'no proposal, or a name that is not an attendee');
+  assert.deepEqual(guesses([L('G1', 'A'), L('G2', 'B')], AB, { G1: NOT_ATTENDEE }), { G2: 'B' });
 });
 
 test('nextVoice: the next voice without your choice; none after the last', () => {

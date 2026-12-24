@@ -620,7 +620,7 @@ test('Done with names: two transcript links, Change who is who reopens, the outd
   await page.getByRole('button', { name: 'Write it again' }).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-named-transcript.png`, fullPage: true });
   await page.getByRole('button', { name: 'Change who is who' }).click();
-  await page.getByText('Waiting for speaker names').first().waitFor();
+  await page.getByRole('heading', { name: 'Who do you hear?' }).waitFor();
   assert.equal(reopened, 1);
   assert.equal(await page.getByRole('button', { name: 'Change who is who' }).isVisible(), false);
   current = { ...DONE, namedTranscript: false, speakersDone: false, outputOutdated: false };
@@ -1129,8 +1129,9 @@ test('speaker excerpt play button requests the clip, waits, then plays', async (
 });
 
 test('the voice sample stops on Skip and Save before the request goes out', async () => {
-  for (const label of ['Go on without names', 'Save 2 names']) {
+  for (const label of ['Go on without names', 'Save 1 name']) {
     const { context, page } = await clipPage(200);
+    await page.setViewportSize({ width: 1280, height: 800 }); // Save is in the bar at every voice
     let paused = null;
     await page.route('**/api/recordings/s1/speakers/**', (route) => { page.evaluate(() => window.__pauses).then((n) => { paused = n; route.abort(); }); });
     await page.route('**/api/recordings/s1/speakers', (route) => (route.request().method() === 'GET' ? route.fallback() : page.evaluate(() => window.__pauses).then((n) => { paused = n; route.abort(); })));

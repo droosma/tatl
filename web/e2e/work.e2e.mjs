@@ -56,7 +56,7 @@ test('a click opens every state in the work area and a reload shows it again', a
     await page.waitForFunction((n) => document.getElementById('paneTitle').textContent === n, name);
     assert.equal(new URL(page.url()).pathname, '/');
     assert.equal(new URL(page.url()).searchParams.get('open'), id);
-    if (id === 'd1') await page.locator('#paneBody h3').waitFor(); else await page.locator('#paneBody .rec-view #pipeline').waitFor();
+    if (id === 'd1') await page.locator('#paneBody h3').waitFor(); else await page.locator(id === 'a' ? '#paneBody .rec-view .who-card.active' : '#paneBody .rec-view #pipeline').waitFor(); // the voices have no status card
   }
   await row(page, 'Failed one').click();
   await page.locator('#paneBody .rec-view #pipeline').waitFor();
