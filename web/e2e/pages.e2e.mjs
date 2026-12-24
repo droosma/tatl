@@ -1818,7 +1818,7 @@ test('a joined row shows its parts, the view lists them, and a part links back; 
   await page.goto(`${base}/`);
   const row = page.locator('#recordings li', { hasText: 'Kickoff, whole day' });
   await row.waitFor();
-  assert.match(await row.locator('.meta-text').innerText(), / · 2 parts$/);
+  assert.match(await row.locator('.meta-text').innerText(), / · 2 parts · Done$/);
   assert.doesNotMatch(await page.locator('#recordings li', { hasText: 'Weekly sync' }).locator('.meta-text').innerText(), /part/);
   await sleep(500);
   await shot(page, 'parts-list-1280');

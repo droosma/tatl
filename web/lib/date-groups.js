@@ -44,7 +44,7 @@ export function rowWhen(date, key) {
   if (key === 'today') return d.toLocaleTimeString(undefined, time);
   if (key === 'this-week' || key === 'last-week') return d.toLocaleString(undefined, { weekday: 'short', ...time });
   if (key.startsWith('year-')) {
-    return d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...time });
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   }
   return formatWhen(d, false);
 }
