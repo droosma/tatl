@@ -86,6 +86,29 @@ for (const [path, width, height] of [['/', 390, 844], ['/', 1440, 900], ['/setti
   });
 }
 
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  test(`at ${width} px: no star lies near the text of another Settings section`, async () => {
+    const { context, page } = await open('/settings.html', { viewport: { width, height } });
+    await page.locator('#sections a[href$="#connections"]').click();
+    await page.locator('#cards > :visible').first().waitFor();
+    await sleep(500);
+    const { max, boxes } = await brightest(page);
+    assert.ok(boxes > 3 && max < 110, `red ${max} in ${boxes} boxes`);
+    await context.close();
+  });
+}
+
+for (const [path, grow] of [['/', '#recordings'], ['/recording.html?id=r0', '#outputText']]) {
+  test(`${path}: no star lies near content that comes later`, async () => {
+    const { context, page } = await open(path, { viewport: { width: 390, height: 844 } });
+    await page.$eval(grow, (e) => { for (let i = 0; i < 40; i++) e.append(Object.assign(document.createElement('p'), { textContent: 'A line that comes later and fills the whole width of the phone.' })); });
+    await sleep(500);
+    const { max, boxes } = await brightest(page);
+    assert.ok(boxes > 40 && max < 110, `red ${max} in ${boxes} boxes`);
+    await context.close();
+  });
+}
+
 test('the titles of the recording, Settings and Users pages are serif, 27 px on a phone', async () => {
   for (const [width, size] of [[1440, '33px'], [390, '27px']]) {
     const { context, page } = await open('/settings.html', { viewport: { width, height: 844 }, serviceWorkers: 'block' });
@@ -97,6 +120,9 @@ test('the titles of the recording, Settings and Users pages are serif, 27 px on 
       const [family, fontSize] = await h1.evaluate((e) => [getComputedStyle(e).fontFamily, getComputedStyle(e).fontSize]);
       assert.ok(family.startsWith('"Palatino Linotype"'), `${path}: ${family}`);
       assert.equal(fontSize, size, path);
+      if (!path.startsWith('/recording')) continue;
+      const heading = await page.locator('#outputText h2').evaluate((e) => getComputedStyle(e).fontFamily);
+      assert.ok(heading.startsWith('"Palatino Linotype"'), `a heading of the text: ${heading}`);
     }
     await context.close();
   }
