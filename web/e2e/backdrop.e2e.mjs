@@ -39,9 +39,7 @@ for (const path of ['/', '/settings.html']) {
     const { context, page } = await open(path);
     const look = await page.$eval('canvas.backdrop', (c) => [c.getAttribute('aria-hidden'), getComputedStyle(c).position, getComputedStyle(c).zIndex, c.width, c.height]);
     assert.deepEqual(look, ['true', 'fixed', '-1', await page.$eval('canvas.backdrop', (c) => c.clientWidth), 900]);
-    const settled = await draws(page);
-    await sleep(500);
-    assert.equal(await draws(page), settled);
+    assert.equal(await draws(page), 1); // open() waited past the late content of the header
     assert.deepEqual(await page.evaluate(() => [frames_, shifts]), [0, 0]);
     const before = await boxes(page);
     await page.$eval('canvas.backdrop', (c) => c.remove());
