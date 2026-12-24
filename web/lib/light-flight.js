@@ -39,10 +39,10 @@ function inside(box, size) {
 
 /**
  * The route of her core from one place to another: an arc that stays in the box { x0, y0, x1, y1 }.
- * velocity: how fast she moves now. land: false when she does not come down on a seat at the end.
+ * velocity: how fast she moves now.
  * Returns { points, seconds, side }: side is 1 or -1, the way she faces on the way.
  */
-export function plan(from, to, box = ANYWHERE, { size = 64, velocity = { x: 0, y: 0 }, land = true } = {}) {
+export function plan(from, to, box = ANYWHERE, { size = 64, velocity = { x: 0, y: 0 } } = {}) {
   const keep = inside(box, size), a = from, b = { x: keep.x(to.x), y: keep.y(to.y) };
   const d = hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, up = clamp(0.2 * d, 0.3 * size, 1.5 * size);
   const fast = hypot(velocity.x, velocity.y) > size; // she goes on a little the way she was going
@@ -50,7 +50,7 @@ export function plan(from, to, box = ANYWHERE, { size = 64, velocity = { x: 0, y
     x: keep.x(a.x + ux * d * 0.26 + (fast ? velocity.x * 0.12 : 0)),
     y: keep.y(a.y + uy * d * 0.26 - up * (fast ? 0.4 : 1) + (fast ? velocity.y * 0.12 : 0)),
   };
-  const p2 = { x: keep.x(b.x - ux * d * 0.2), y: keep.y(b.y - uy * d * 0.2 - (land ? up * 0.8 + 0.25 * size : 0)) };
+  const p2 = { x: keep.x(b.x - ux * d * 0.2), y: keep.y(b.y - uy * d * 0.2 - up * 0.8 - 0.25 * size) };
   let length = 0;
   const points = Array.from({ length: POINTS + 1 }, (_, i) => {
     const e = i / POINTS, r = 1 - e, w = [r * r * r, 3 * r * r * e, 3 * r * e * e, e * e * e];
@@ -146,6 +146,10 @@ export function createMotion({ seed = 0, size: S = 64, box = ANYWHERE } = {}) {
     for (const k of ['he', 'ft', 'ht', 'fc', 'hc']) q[k].to = p[k] + o[k];
     q.veil.to = max(0, (flying ? 0 : p.veil ?? 0) + o.veil);
     q.tip.to = (flying ? AIR_TIP : p.tip) + o.tip;
+    if (!flying && o.flap) { // a flap on the seat: fly() gives the beat its size in the air
+      q.amp.to = 46;
+      q.mean.to = 4;
+    }
   }
 
   /** Her parts are in their place at once: only for the first place, where she is there and does not fly in. */

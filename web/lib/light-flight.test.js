@@ -172,7 +172,9 @@ test('a gesture moves her on the seat, and in the air it waits for the landing',
   assert.ok(run(motion, 0.2).at(-1).resting);
   motion.gesture('greet');
   assert.ok(!motion.resting);
-  assert.ok(Math.min(...run(motion, 0.5).map((s) => s.y)) < 500 - SIT - 10, 'she hops');
+  const hop = run(motion, 0.5);
+  assert.ok(Math.min(...hop.map((s) => s.y)) < 500 - SIT - 10, 'she hops');
+  assert.ok(hop.some((s) => s.wings.air > 0.5 && s.wings.amp > 30), 'her wings beat on the seat');
   run(motion, 3);
   motion.goTo({ x: 700, y: 500 });
   run(motion, 0.5);
