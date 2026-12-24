@@ -71,7 +71,7 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       await page.goto(base + path);
-      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.current.tone-ok', 'settings-care': '#steps .set-step', 'settings-types': '#types .set-type' }[name];
+      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.conn-state.tone-muted', 'settings-care': '#steps .set-step', 'settings-types': '#types .set-type' }[name];
       if (ready) await page.locator(ready).first().waitFor();
       if (name === 'recording-confirm-delete') { await page.getByRole('tab', { name: 'Details' }).click(); await page.getByRole('button', { name: 'Delete recording' }).click(); }
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));

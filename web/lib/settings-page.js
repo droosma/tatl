@@ -3,6 +3,8 @@
 import { SECTIONS, sectionsFor, sectionOf } from './settings-sections.js';
 import { isAdmin } from './profile-menu.js';
 import { h } from './settings-dom.js';
+import { seatKeeper } from './settings-seat.js';
+import { light } from '/lib/light-boot.js';
 
 const UNSAVED = 'You have text that is not saved. Leave this section?';
 const $ = (id) => document.getElementById(id);
@@ -43,6 +45,13 @@ const links = new Map(sectionsFor(admin).map((s) => {
   return [s.id, { link, value, mark }];
 }));
 nav.append(...[...links.values()].map((l) => l.link));
+
+// The fairy sits at a connection that needs you or is tested. Every other section leaves her at home.
+const seatHer = seatKeeper(
+  () => (shown === 'connections' ? [...boxes.get(shown)?.querySelectorAll('.conn[data-state]') ?? []] : []).map((el) => ({ id: el.id, state: el.dataset.state, perch: el.querySelector('[data-perch]') })),
+  (row, mood) => light.then((l) => l.seat(row?.perch ?? null, mood)),
+);
+document.addEventListener('tatl:seat', seatHer);
 
 // What the rows and the marks say now. Only the newest read is drawn.
 const PATHS = { speech: '/api/settings/speech', claude: '/api/settings/claude', steps: '/api/settings/steps', types: '/api/types', attendees: '/api/attendees', tags: '/api/tags', users: '/api/users', requests: '/api/access-requests' };
@@ -92,6 +101,7 @@ function render() {
   back.href = inner ? '/settings.html' : '/';
   back.querySelector('.back-text').textContent = inner ? 'Settings' : 'Recordings';
   if (!phone.matches || !section) readValues();
+  seatHer();
 }
 
 // A new section starts at its top. On a phone the pressed row is gone, so the keyboard moves with the view.

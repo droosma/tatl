@@ -7,6 +7,7 @@ import { formatWhen, reasonView } from './status.js';
 class Element {
   constructor(tagName) { Object.assign(this, { tagName, children: [], listeners: {}, hidden: false, disabled: false, value: '', textContent: '', isConnected: true }); }
   append(...kids) { this.children.push(...kids); }
+  replaceChildren(...kids) { this.children = kids; }
   setAttribute() {}
   focus() {}
   addEventListener(type, fn) { this.listeners[type] = fn; }
@@ -29,6 +30,7 @@ const failed = (reason) => ({ status: 'failed', reason, finishedAt: FINISHED });
 const pending = { status: 'pending', reason: null, finishedAt: null };
 const RUNNING = { status: 'running', reason: null, finishedAt: null };
 const WORKS = `Works. Tested ${formatWhen(FINISHED)}.`;
+const text = (e) => e.textContent + e.children.map((k) => (k instanceof Element ? text(k) : k)).join('');
 
 // A card with a fake server. `server` holds what GET, PUT and POST /test answer; `posts` counts the tests asked for.
 async function setup(t, make = speechCard, server = {}) {
@@ -51,6 +53,7 @@ async function setup(t, make = speechCard, server = {}) {
   const line = root.querySelector(`#${id}-test-result`);
   const card = {
     s, root, button, line,
+    why: root.querySelector(`#${id}-why`),
     row: root.querySelector('.set-test'),
     press: async () => { button.onclick(); await flush(); },
     tick: async (ms = 5000) => { t.mock.timers.tick(ms); await flush(); },
@@ -68,7 +71,7 @@ test('the button shows only for a saved connection, and opening the page sends n
 test('a press shows testing until the test passed', async (t) => {
   const c = await setup(t);
   assert.equal(c.row.hidden, false);
-  assert.equal(c.line.textContent, '');
+  assert.equal(c.line.textContent, 'Not tested');
   await c.press();
   assert.equal(c.line.textContent, 'Testing…');
   assert.equal(c.button.disabled, true);
@@ -91,7 +94,9 @@ for (const reason of ['speech-auth', 'speech-unavailable', 'speech-not-configure
     await c.press();
     c.s.test = failed(reason);
     await c.tick();
-    assert.equal(c.line.textContent, reasonView(reason).text);
+    const secret = reason.startsWith('claude') ? 'Token' : 'Key';
+    assert.equal(c.line.textContent, reason.endsWith('-auth') ? `${secret} rejected` : 'Test failed');
+    assert.equal(c.why.textContent, reasonView(reason).text);
     assert.equal(c.button.disabled, false);
   });
 }
@@ -126,9 +131,9 @@ for (const [name, make, current] of [['Speech', speechCard, '#current'], ['Claud
     await c.press();
     c.s.saved = false;
     await c.tick();
-    assert.match(c.root.querySelector(current).textContent, /^Not set\./);
+    assert.match(c.line.textContent, /^Not set\./);
+    assert.equal(c.root.querySelector(current).hidden, true);
     assert.equal(c.row.hidden, true);
-    assert.equal(c.line.textContent, '');
     const gets = c.s.gets;
     await c.tick(60_000);
     assert.equal(c.s.gets, gets, 'no poll after that');
@@ -207,5 +212,14 @@ test('Delete hides the button and the result', async (t) => {
   c.root.querySelector('#delete').onclick();
   await flush();
   assert.equal(c.row.hidden, true);
-  assert.equal(c.line.textContent, '');
+  assert.match(c.line.textContent, /^Not set\./);
+});
+
+test('a saved connection shows the host and the last four characters only; the token date has its year', async (t) => {
+  const c = await setup(t);
+  assert.equal(text(c.root.querySelector('#current')), 'ears.example•••• 1234');
+  t.mock.timers.reset();
+  const claude = await setup(t, claudeCard);
+  assert.equal(text(claude.root.querySelector('#claude-current')), `•••• 9876Expires about ${formatWhen('2027-12-01T00:00:00Z', false, true)}`);
+  assert.match(text(claude.root.querySelector('#claude-current')), /2027/);
 });

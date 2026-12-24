@@ -74,10 +74,17 @@ export function pose(vm) {
   return 'idle';
 }
 
-/** The one date format of the pages. withTime false gives the date only. */
-export function formatWhen(value, withTime = true) {
+/** The one date format of the pages. withTime false gives the date only; withYear adds the year. */
+export function formatWhen(value, withTime = true, withYear = false) {
   const time = withTime ? { hour: '2-digit', minute: '2-digit' } : {};
-  return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...time });
+  return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), ...time });
+}
+
+/** A recent moment in words: "today, 09:00" or "yesterday, 09:00". Older: the date format of the pages. */
+export function recentWhen(value, now = new Date()) {
+  const day = (d) => new Date(d).setHours(0, 0, 0, 0);
+  const word = { 0: 'today', 1: 'yesterday' }[Math.round((day(now) - day(value)) / 864e5)];
+  return word ? `${word}, ${new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : formatWhen(value);
 }
 
 export function reasonView(code) {
