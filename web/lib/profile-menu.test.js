@@ -28,5 +28,5 @@ test('a person without a GitHub id has no picture', () => {
 
 test('the line after an answer', () => {
   assert.equal(answerLine('Nia', true), 'Nia can use Tatl now.');
-  assert.equal(answerLine('Nia', false), 'Nia was not added.');
+  assert.equal(answerLine('Nia', false), 'Nia is not added.');
 });

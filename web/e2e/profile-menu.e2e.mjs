@@ -15,7 +15,7 @@ async function open(o = {}) {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?userId=1&post_login_redirect_uri=/manifest.webmanifest`); // no app page before the stubs are in place
   if (o.clock) await page.clock.install();
-  const state = { people: people(o.requests ?? 0), reads: 0, listReads: 0, answers: [] };
+  const state = { people: o.people ?? people(o.requests ?? 0), reads: 0, listReads: 0, answers: [] };
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/avatars/**', (route) => (o.noPicture ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: 'image/svg+xml', body: PICTURE })));
   await page.route('**/api/me', (route) => { state.reads++; return route.fulfill({ json: { provider: 'github', userId: '1', role: o.role ?? 'Admin' } }); });
@@ -57,7 +57,12 @@ for (const width of [1440, 390]) {
     assert.equal(await summary(page).locator('img').evaluate((i) => i.parentElement.getBoundingClientRect().width), 44);
     await summary(page).click();
     await page.locator('.who .role').getByText('Admin').waitFor();
-    assert.equal(await page.locator('.who .avatar').evaluate((e) => e.getBoundingClientRect().width), 52);
+    assert.equal(await page.locator('.who .avatar').evaluate((e) => e.getBoundingClientRect().width), 36);
+    const [name, role] = await Promise.all(['.who strong', '.who .role'].map((s) => page.locator(s).boundingBox()));
+    assert.ok(Math.abs(name.y + name.height / 2 - (role.y + role.height / 2)) < 4, 'name and role on one line');
+    const menu = await page.locator('details.profile .menu').boundingBox();
+    const button = await summary(page).boundingBox();
+    assert.deepEqual([menu.x + menu.width, menu.width].map(Math.round), width === 390 ? [width - 16, width - 32] : [Math.round(button.x + button.width), 320]);
     await page.getByRole('link', { name: 'Users' }).waitFor();
     assert.equal(await page.locator('.requests').isVisible(), false);
     assert.equal(await badge(page).isVisible(), false);
@@ -73,8 +78,8 @@ for (const width of [1440, 390]) {
     assert.deepEqual(await badge(page).evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color, e.getBoundingClientRect().height]),
       ['rgb(245, 147, 0)', 'rgb(43, 22, 0)', 22]);
     await summary(page).click();
-    await page.getByRole('heading', { name: 'These people ask for access' }).waitFor();
-    assert.equal(await row(page, 'Nia New').locator('img').evaluate((i) => i.parentElement.getBoundingClientRect().width), 40);
+    await page.getByRole('heading', { name: 'Asks for access' }).waitFor();
+    assert.equal(await row(page, 'Nia New').locator('img').evaluate((i) => i.parentElement.getBoundingClientRect().width), 36);
     assert.match(await row(page, 'Nia New').innerText(), /nia-new/);
 
     await page.getByRole('button', { name: 'Add Nia New', exact: true }).click();
@@ -82,7 +87,7 @@ for (const width of [1440, 390]) {
     await badge(page).getByText('1').waitFor();
     assert.equal(await page.locator('details.profile').evaluate((e) => e.open), true);
     await page.getByRole('button', { name: 'Do not add Bram Baker' }).click();
-    await rows(page).getByText('Bram Baker was not added.').waitFor();
+    await rows(page).getByText('Bram Baker is not added.').waitFor();
     assert.deepEqual(state.answers, [['100', { add: true }], ['101', { add: false }]]);
     assert.equal(await badge(page).isVisible(), false);
     assert.equal(await page.locator('.requests h2').isVisible(), false);
@@ -115,7 +120,7 @@ for (const width of [1440, 390]) {
     assert.equal(state.listReads, 0);
     assert.equal(await page.locator('.requests').isVisible(), false);
     assert.equal(await page.locator('.users-link').isVisible(), false);
-    assert.equal(await page.locator('.who .role').isVisible(), false);
+    assert.equal(await page.locator('.who .role').textContent(), 'User');
     assert.equal(await badge(page).isVisible(), false);
     await context.close();
   });
@@ -135,6 +140,17 @@ for (const width of [1440, 390]) {
     });
   }
 }
+
+test('a login that says no more than the name is in the row once', async () => {
+  const [noName, sameName] = people(2);
+  const { context, page } = await open({ people: [{ ...noName, name: null }, { ...sameName, login: 'BramBaker', name: 'brambaker' }] });
+  await badge(page).getByText('2').waitFor();
+  await summary(page).click();
+  for (const login of ['nia-new', 'brambaker']) {
+    assert.equal((await row(page, login).innerText()).match(new RegExp(login, 'gi')).length, 1, login);
+  }
+  await context.close();
+});
 
 test('a picture that fails shows the icon in the button and the menu', async () => {
   const { context, page } = await open({ noPicture: true, requests: 1 });
@@ -231,10 +247,30 @@ test('the keyboard alone opens the menu, answers and closes it', async () => {
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Do not add Bram Baker');
   await page.keyboard.press('Space');
-  await rows(page).getByText('Bram Baker was not added.').waitFor();
+  await rows(page).getByText('Bram Baker is not added.').waitFor();
   assert.equal(state.answers.length, 2);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('details.profile').evaluate((e) => e.open), false);
   assert.equal(await summary(page).evaluate((e) => e === document.activeElement), true);
+  await context.close();
+});
+
+test('a press outside closes the menu, and the fairy dims while it is open', async () => {
+  const { context, page } = await open({ requests: 1 });
+  await summary(page).click();
+  await page.waitForFunction(() => document.querySelector('canvas.light-body')?.style.opacity === '0.3');
+  await page.mouse.click(5, 500);
+  assert.equal(await page.locator('details.profile').evaluate((e) => e.open), false);
+  await page.waitForFunction(() => document.querySelector('canvas.light-body').style.opacity === '');
+  await context.close();
+});
+
+test('four requests fit a phone without a scroll in the menu', async () => {
+  const { context, page } = await open({ width: 390, requests: 4 });
+  await badge(page).getByText('4').waitFor();
+  await summary(page).click();
+  assert.equal(await rows(page).count(), 4);
+  await inView(page);
+  assert.equal(await page.locator('.menu').evaluate((m) => m.scrollHeight > m.clientHeight), false);
   await context.close();
 });

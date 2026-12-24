@@ -13,7 +13,7 @@ export const PERSON_REFUSALS = {
   busy: 'Another change for this person is running. Try again in a moment.',
 };
 
-export const answerLine = (name, add) => (add ? `${name} can use Tatl now.` : `${name} was not added.`);
+export const answerLine = (name, add) => (add ? `${name} can use Tatl now.` : `${name} is not added.`);
 
 const READ_EVERY = 60_000;
 
@@ -82,7 +82,9 @@ function startRequests(details, doc, win) {
       row.done = true;
       const line = el('p', { tabIndex: -1, textContent: answerLine(person.name || person.login || key, add) });
       const held = row.li.contains(doc.activeElement);
-      row.li.replaceChildren(line);
+      const sign = el('span', { className: 'sign', ariaHidden: 'true', textContent: add ? '✓' : '✕' });
+      row.li.dataset.mood = add ? 'done' : 'rest';
+      row.li.replaceChildren(sign, line);
       if (held) line.focus(); // not the next button: a second Enter must not answer another person
       status.textContent = line.textContent;
     } else if (response?.status === 404) drop(key); // another admin answered
@@ -101,15 +103,18 @@ function startRequests(details, doc, win) {
     const who = person.name || person.login || key;
     const picture = el('span', { className: 'avatar' });
     drawPicture(picture, pictureUrl(person.provider, person.id), true);
-    const add = el('button', { type: 'button', className: 'primary', textContent: 'Add' });
+    const add = el('button', { type: 'button', className: 'btn mood', textContent: 'Add' });
     add.setAttribute('aria-label', `Add ${who}`);
-    const deny = el('button', { type: 'button', className: 'deny', title: 'Do not add' }, el('span', { ariaHidden: 'true', textContent: '✕' }));
+    const deny = el('button', { type: 'button', className: 'icon-btn deny', title: 'Do not add' }, el('span', { ariaHidden: 'true', textContent: '✕' }));
     deny.setAttribute('aria-label', `Do not add ${who}`);
     add.addEventListener('click', () => answer(key, person, true));
     deny.addEventListener('click', () => answer(key, person, false));
-    return el('li', { className: 'request' }, picture,
-      el('span', { className: 'request-who' }, el('strong', { textContent: who }), el('span', { textContent: person.login ?? '' })),
-      el('span', { className: 'request-acts' }, add, deny));
+    const text = el('span', { className: 'request-who' }, el('strong', { textContent: who }));
+    // The login only when it says more than the name.
+    if (person.login && person.login.toLowerCase() !== who.toLowerCase()) text.append(el('span', { textContent: person.login }));
+    const li = el('li', { className: 'request' }, picture, text, el('span', { className: 'request-acts' }, add, deny));
+    li.dataset.mood = 'ask';
+    return li;
   }
 
   function show(people) {
@@ -137,7 +142,9 @@ function startRequests(details, doc, win) {
     const before = answers;
     const me = await get('/api/me');
     if (me) {
-      details.querySelector('.who .role').hidden = !isAdmin(me);
+      const role = details.querySelector('.who .role');
+      role.textContent = me.role ?? '';
+      role.hidden = !me.role;
       details.querySelector('.users-link').hidden = !isAdmin(me);
     }
     const people = isAdmin(me) ? await get('/api/access-requests') : null;
