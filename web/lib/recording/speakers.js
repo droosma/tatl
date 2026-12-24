@@ -24,7 +24,7 @@ const MARKUP = `<section id="speakers" hidden>
     <button type="button" id="skipNames" class="btn text" aria-label="Go on without names">Go on without names</button>
     <span id="barPerch" class="who-perch" data-perch aria-hidden="true"></span>
     <button type="button" id="nextLabel">Next voice</button>
-    <button type="button" id="saveNames">Save names</button>
+    <button type="button" id="saveNames" disabled>Save names</button>
   </div>
 </section>`;
 
@@ -39,6 +39,7 @@ export const speakers = (ctx) => {
   let active = 0;
   let turn = 0; // a newer move drops the waiting one
   let seated = false; // the fairy is in this view
+  let sending = false; // the names or the skip are on their way
   const excerptAt = {}; // label -> excerpt index
   const setByYou = {}; // label -> value you chose or took
   const played = new Set(); // labels whose sample you heard: the next one then starts by itself
@@ -166,11 +167,11 @@ export const speakers = (ctx) => {
     });
     $('labelDots').setAttribute('aria-label', `Voice ${active + 1} of ${total}`);
     $('backLabel').disabled = active === 0;
-    const end = done || active === total - 1; // a phone: Save takes the place of Next voice
-    el.classList.toggle('end', end);
+    el.classList.toggle('end', active === total - 1); // a phone: no Next voice at the last voice
     const save = $('saveNames');
     save.textContent = any ? (count ? `Save ${count} ${count === 1 ? 'name' : 'names'}` : 'Save') : sure === 0 ? 'Save names' : sure === 1 ? 'Use the guess' : sure === 2 ? 'Use both guesses' : `Use ${sure} guesses`;
-    save.disabled = !any && !sure;
+    save.disabled = sending || (!any && !sure);
+    $('skipNames').disabled = sending;
     save.className = any ? 'primary' : 'tonal';
     $('skipNames').textContent = phone.matches ? 'No names' : 'Go on without names';
     // On a phone the way to other people is with the voice, not in the bar.
@@ -181,6 +182,7 @@ export const speakers = (ctx) => {
   // A phone: the voice fills the screen down to the bar, so the names are where the thumb is.
   const fit = () => {
     const bar = el.querySelector('.who-bar').offsetHeight;
+    el.style.setProperty('--who-bar', `${bar}px`); // wide: a voice scrolls to above the bar
     const height = !phone.matches || el.hidden ? '' : `${Math.max(0, Math.floor(innerHeight - (el.getBoundingClientRect().top + scrollY) - bar - 8))}px`;
     if (el.style.minHeight !== height) el.style.minHeight = height;
   };
@@ -226,7 +228,7 @@ export const speakers = (ctx) => {
       c.play = ctx.player.playButton(l.sample.line, el, status(), l.label, 'speakers', () => { drawWave(c, l.sample.line); if (n === active) seat(c.perch, 'listen'); follow(c); });
       c.play.stopped = stopped(c);
       // A press on the play of a closed row opens that voice.
-      c.play.addEventListener('click', () => { played.add(l.label); if (n !== active) { turn++; active = n; redraw(); rest(); } }, { signal });
+      c.play.addEventListener('click', (e) => { if (!e.isTrusted) return; played.add(l.label); if (n !== active) { turn++; active = n; redraw(); rest(); } }, { signal });
       sound.appendChild(c.play);
     } else sound.appendChild(node('span'));
     const wave = sound.appendChild(node('div', '', 'wave'));
@@ -303,7 +305,9 @@ export const speakers = (ctx) => {
   };
 
   const send = async (path, body) => {
+    if (sending) return;
     ctx.player.stop();
+    sending = true;
     $('saveNames').disabled = $('skipNames').disabled = true;
     try {
       const res = await sendJson(path, body);
@@ -312,11 +316,13 @@ export const speakers = (ctx) => {
     } catch {
       status().textContent = 'The names were not saved. Try again.';
     } finally {
-      $('saveNames').disabled = $('skipNames').disabled = false;
+      sending = false;
+      if (speakerData) redraw(); else $('skipNames').disabled = false;
     }
   };
   // A voice without a choice goes as null. With nothing chosen, the press on "Use the guesses" takes them.
   const save = () => {
+    if (!speakerData) return;
     if (!Object.keys(chosen()).length) Object.assign(setByYou, guessed());
     redraw();
     const mine = chosen();
@@ -331,8 +337,8 @@ export const speakers = (ctx) => {
     else { light.then((x) => x.act('shake')); cards[active].chips[0].focus({ preventScroll: true }); }
   };
   changePeople.addEventListener('click', () => ctx.changePeople(), { signal });
-  $('backLabel').addEventListener('click', () => goTo(active - 1, { focus: true }), { signal });
-  $('nextLabel').addEventListener('click', () => goTo(active + 1, { focus: true }), { signal });
+  $('backLabel').addEventListener('click', () => { if (speakerData) goTo(active - 1, { focus: true }); }, { signal });
+  $('nextLabel').addEventListener('click', () => { if (speakerData) goTo(active + 1, { focus: true }); }, { signal });
   $('saveNames').addEventListener('click', save, { signal });
   $('skipNames').addEventListener('click', () => send('/skip'), { signal });
   $('laterLink').addEventListener('click', (e) => { if (ctx.onLater) { e.preventDefault(); ctx.onLater(); } }, { signal });
