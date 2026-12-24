@@ -80,8 +80,7 @@ test('mixLight between each pair of moods never turns gray', () => {
     const rgb = css(color).match(/\d+/g).slice(0, 3).map(Number), high = Math.max(...rgb), low = Math.min(...rgb);
     return (high - low) / (255 - Math.abs(high + low - 255) || 1); // as in HSL
   };
-  const awake = MOODS.filter((m) => m !== 'sleep');
-  for (const dark of THEMES) for (const from of awake) for (const to of awake) {
+  for (const dark of THEMES) for (const from of MOODS) for (const to of MOODS) {
     for (let step = 0; step <= 20; step++) {
       const light = mixLight(lightAt(from, dark), lightAt(to, dark), step / 20);
       for (const part of PARTS) assert.ok(saturation(light[part]) > 0.1, `${from} to ${to}, ${part}, step ${step}, dark ${dark}`);
@@ -135,6 +134,29 @@ test('beating wings stay four sharp wings, with a blur, inside the box', () => {
     assert.equal(wingsOf(d), 4);
     assert.ok(d.ctx.log.fills.length > drawn('rest', size, false).ctx.log.fills.length);
     assertInside(d, size, `beat ${beat}`);
+  }
+});
+
+test('drawBody lays her wisp along the tail the caller moves', () => {
+  const tail = Array.from({ length: 8 }, (_, i) => ({ x: 503.25 + 11 * i, y: 330 }));
+  /** The wisp has one outline point on each side of a tail point, at the same distance. */
+  const follows = ({ ctx }, { x, y }) => {
+    const sides = ctx.log.points.filter(([px]) => Math.abs(px - x) < 1e-6).map(([, py]) => py - y);
+    return sides.some((a) => a < 0 && sides.some((b) => Math.abs(a + b) < 1e-6));
+  };
+  const moved = drawn('rest', 132, false, { tail }), resting = drawn('rest', 132, false);
+  for (const point of tail.slice(1, -1)) {
+    assert.ok(follows(moved, point), `the wisp passes ${point.x}, ${point.y}`);
+    assert.ok(!follows(resting, point), `the resting wisp does not pass ${point.x}, ${point.y}`);
+  }
+});
+
+test('the speed of each wing on a seat bends it', () => {
+  const still = drawn('rest', 132, false).ctx.log.points;
+  for (const wing of ['fa0', 'fa1', 'ha0', 'ha1']) {
+    const bent = drawn('rest', 132, false, { wings: { speed: { [wing]: 400 } } });
+    assert.equal(wingsOf(bent), 4, wing);
+    assert.notDeepEqual(bent.ctx.log.points, still, wing);
   }
 });
 
