@@ -373,16 +373,23 @@ for (const size of SIZES) {
     await startEdit(page);
     assert.equal(await field(page).inputValue(), SOURCE);
     assert.equal(await page.locator('#outputText').isVisible(), false);
-    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 2);
+    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 1);
     assert.ok(parseFloat(await field(page).evaluate((e) => getComputedStyle(e).fontSize)) >= 16);
     const height = (await field(page).boundingBox()).height;
     await field(page).fill(SOURCE + 'line\n'.repeat(40));
     assert.ok((await field(page).boundingBox()).height > height + 300, 'the field grows with its text');
     assert.equal(await field(page).evaluate((e) => e.scrollHeight <= e.clientHeight + 1), true, 'no scroll inside the field');
     assert.equal(await noScroll(page), true);
-    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); // with changes: it asks first
+    await page.getByRole('button', { name: 'Keep writing' }).click();
+    assert.match(await field(page).inputValue(), /line\nline/);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Throw away' }).click();
     await page.locator('#outputText h2').waitFor();
     assert.deepEqual(seen.puts, []);
+    await startEdit(page); // without changes: Cancel closes at once
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.locator('#outputText h2').waitFor();
 
     await startEdit(page);
     await field(page).fill('Bram owns the export.');
@@ -521,7 +528,7 @@ test('axe finds nothing in the field and the edited text, in light and dark mode
     for (const colorScheme of ['light', 'dark']) {
       const { context, page } = await open({ ...size, colorScheme }, { outputEdited: true });
       await page.locator('#outputText', { hasText: OWN }).waitFor();
-      const check = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#panel-said').include('.read-actions').analyze()).violations.map((v) => v.id), [], `${size.width} ${colorScheme}`);
+      const check = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#panel-said').include(await page.locator('.edit-buttons:visible').count() ? '.edit-acts' : '.read-actions').analyze()).violations.map((v) => v.id), [], `${size.width} ${colorScheme}`);
       await check();
       await startEdit(page);
       await check();
@@ -540,6 +547,83 @@ test('on a phone Copy, Edit and Processed stay on one line', async () => {
     assert.ok(boxes.every((b) => b.fits && b.right <= width), JSON.stringify(boxes));
     await context.close();
   }
+});
+
+const save = (page) => page.getByRole('button', { name: 'Save', exact: true });
+const cancel = (page) => page.getByRole('button', { name: 'Cancel', exact: true });
+/** The y of the first line of the open field, in the window. */
+const fieldLine = (page) => page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.edit-ink')); return Math.round(r.getClientRects()[0].top); });
+/** In the window and on top: nothing covers its middle. */
+const inSight = (button) => button.evaluate((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; });
+
+for (const [where, size, path] of [['the work area', SIZES[0], '/?open=r1'], ['its own page', SIZES[0], '/recording.html?id=r1'], ['its own page', SIZES[1], '/recording.html?id=r1']]) {
+  for (const over of [{}, { outputEdited: true, title: 'A very long meeting about the plan '.repeat(4).slice(0, 120) }]) {
+    test(`at ${size.width} px on ${where}${over.title ? ' with a long title' : ''} the first line stays when Edit starts`, async () => {
+      const { context, page, errors } = await open(size, over, { path });
+      await page.locator('#outputText p').first().waitFor();
+      const before = await firstLine(page);
+      await startEdit(page);
+      const after = await fieldLine(page);
+      assert.ok(Math.abs(after - before) <= 8, `${before} -> ${after}`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+
+  test(`at ${size.width} px on ${where} Save and Cancel are in sight after a scroll of 3000 px`, async () => {
+    const { context, page } = await open(size, {}, { path });
+    await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: 'A line of the text.\n\n'.repeat(200), contentType: 'text/markdown' }));
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    await page.mouse.move(size.width - 200, size.height / 2);
+    await page.mouse.wheel(0, 3000);
+    await page.waitForFunction(() => Math.max(scrollY, document.querySelector('#pane')?.scrollTop ?? 0) >= 2900);
+    assert.equal(await inSight(save(page)), true, 'Save');
+    assert.equal(await inSight(cancel(page)), true, 'Cancel');
+    await context.close();
+  });
+}
+
+for (const size of SIZES) {
+  test(`at ${size.width} px a failed Save keeps the text and says so in sight, and Save is at the right of her seat`, async () => {
+    const { context, page } = await open(size);
+    await page.route('**/api/recordings/r1/output', (route) => route.fulfill({ status: 500, body: '' }));
+    await page.locator('#outputText h2').waitFor();
+    await startEdit(page);
+    await field(page).fill('My change');
+    await page.waitForFunction(() => import('/lib/light.js').then((light) => light.state().seat?.matches('.edit-seat')));
+    const [slot, button] = [await page.locator('.edit-seat').boundingBox(), await save(page).boundingBox()];
+    assert.ok(slot.x + slot.width <= button.x && Math.abs(slot.y + slot.height / 2 - button.y - button.height / 2) < 8, JSON.stringify([slot, button]));
+    await save(page).click();
+    await page.getByText('Not saved. Try again.').waitFor();
+    assert.equal(await field(page).inputValue(), 'My change');
+    assert.equal(await save(page).isEnabled(), true);
+    assert.equal(await noScroll(page), true);
+    await context.close();
+  });
+}
+
+test('at 390 px with a short window Save and Cancel stand above the keyboard', async () => {
+  const { context, page } = await open({ width: 390, height: 420 });
+  await page.addInitScript(() => { // a browser without a keyboard: the test sets what it covers
+    const seen = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: seen });
+  });
+  await page.reload();
+  await page.locator('#outputText h2').waitFor();
+  await startEdit(page);
+  assert.deepEqual(await barButtons(page), ['Cancel', 'Save']);
+  assert.equal(await inSight(save(page)), true);
+  const keyboard = (height) => page.evaluate((h) => { visualViewport.height = innerHeight - h; visualViewport.dispatchEvent(new Event('resize')); }, height);
+  await keyboard(200);
+  for (const button of [save(page), cancel(page)]) { const b = await button.boundingBox(); assert.ok(b.y >= 0 && b.y + b.height <= 220, JSON.stringify(b)); }
+  await field(page).fill('half typed');
+  await cancel(page).click();
+  await page.getByRole('button', { name: 'Throw away' }).click();
+  await page.locator('#outputText h2').waitFor();
+  assert.equal(await page.locator('.rec-bar').evaluate((e) => e.style.bottom), '');
+  assert.deepEqual(await barButtons(page), ['Copy', 'Edit', 'Processed']);
+  await context.close();
 });
 
 // E2E_SHOTS=<dir> saves the proof images with invented data.
@@ -566,7 +650,12 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
     const { context, page } = await open(size);
     await page.locator('#outputText h2').waitFor();
     await startEdit(page);
+    await sleep(1500); // she flies to Save
     await page.screenshot({ path: `${dir}/field-${size.width}.png` });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await sleep(600);
+    await page.screenshot({ path: `${dir}/field-${size.width}-dark.png` });
+    await page.emulateMedia({ colorScheme: 'light' });
     await field(page).fill('Bram owns the export, ready by Thursday.');
     await page.getByRole('button', { name: 'Save', exact: true }).first().click();
     await page.getByText('Edited by you').waitFor();

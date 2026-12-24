@@ -80,11 +80,12 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   const { signal } = ctx;
   const phone = matchMedia(PHONE);
   // Copy, Edit and Processed belong to What was said; the other tabs bring their own actions.
+  // While the field is open, Save and Cancel take the place of those actions.
   const place = () => {
-    const tab = el.dataset.tab;
-    const open = phone.matches && !el.classList.contains('flat') && !el.classList.contains('editing');
-    const node = !open ? null : tab === 'said' ? actions : barNodes?.[tab]?.();
-    ctx.bar(node ? [node] : null);
+    const tab = el.dataset.tab, editing = el.classList.contains('editing');
+    const open = phone.matches && (editing || !el.classList.contains('flat'));
+    const nodes = !open ? [] : tab !== 'said' ? [barNodes?.[tab]?.()] : editing ? [editor.acts] : [editor.acts, actions];
+    ctx.bar(nodes.filter(Boolean));
   };
   phone.addEventListener('change', () => place(), { signal });
   let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
@@ -135,6 +136,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     }
   };
   $('outputText').before(editor.el);
+  actions.after(editor.acts);
   pick('said');
 
   // A slow answer for an earlier load never replaces a later one.
@@ -256,7 +258,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
 
   return {
     el, update,
-    destroy() { actions.remove(); },
+    destroy() { actions.remove(); editor.acts.remove(); },
     // The number of open doubts, on the Word for word tab.
     doubts(n) {
       const tab = tabs[1];

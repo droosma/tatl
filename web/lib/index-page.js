@@ -492,6 +492,7 @@ function renderNeeds() {
 // She sits at the left of Start while somebody needs the owner and the work area is empty. Else she is at home.
 let asked; // what the strip asked for last: only a change sends her home, a seat in the work area stays hers
 function seatStrip() {
+  if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
   const ask = !$('startCard').hidden && !busy;
   if (!ask && asked === false) return;

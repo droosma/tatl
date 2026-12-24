@@ -80,7 +80,15 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     if (next.length === held.length && next.every((n, i) => n === held[i].node)) return; // a move would drop the focus
     for (const { node, home } of held) home.replaceWith(node);
     held = next.map((node) => { const home = document.createComment('bar'); node.replaceWith(home); bar.append(node); return { node, home }; });
+    lift();
   };
+  // The keyboard of a phone covers the bottom of the page: Save and Cancel of the open text stand above it.
+  const seen = window.visualViewport;
+  const lift = () => {
+    const covered = seen && bar.querySelector('.edit-buttons:not([hidden])') ? Math.round(innerHeight - seen.height - seen.offsetTop) : 0;
+    bar.style.bottom = covered > 0 ? covered + 'px' : '';
+  };
+  for (const type of ['resize', 'scroll']) seen?.addEventListener(type, lift, { passive: true, signal });
   // The page leaves room for the bar, so the last line and a focused field stay free of it.
   const room = new ResizeObserver(() => {
     const height = bar.offsetHeight;

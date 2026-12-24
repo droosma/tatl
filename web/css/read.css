@@ -47,12 +47,36 @@
 .read .notice { margin: 0 0 var(--s3); padding-block: 2px; color: var(--m-ink); }
 .read .notice[data-mood="rest"] { padding-inline: 0; background: none; color: var(--muted); }
 .read .notice .btn { padding: 0 var(--s1); color: var(--link); }
-.edit-output .actions { margin: 0 0 var(--s3); }
-.edit-output .actions .primary { flex: none; }
-.edit-output .grow { display: grid; margin-bottom: var(--s3); }
-.edit-output .grow::after { content: attr(data-value) ' '; visibility: hidden; white-space: pre-wrap; }
-.edit-output .grow > textarea, .edit-output .grow::after { grid-area: 1 / 1; min-width: 0; min-height: 240px; padding: var(--s3); border: 1px solid var(--border); font: inherit; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
-.edit-output .grow > textarea { overflow: hidden; resize: none; }
+/* Edit at its own place: the field has the width, the size and the letters of the text. Tabs and side step back. */
+.read.editing .tabs, .read.editing .read-side { opacity: .5; }
+.read.editing #editedMark { visibility: hidden; } /* it keeps its room: the text does not move */
+.edit-box { position: relative; margin: -13px -13px 0; padding: 13px; border-radius: var(--r-control); box-shadow: inset 0 0 0 1px var(--edge); }
+.edit-box:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus); }
+/* One rule for both, so that every line breaks at the same place. */
+.edit-ink, .edit-box textarea { display: block; margin: 0; padding: 0; border: 0; font: inherit; font-size: 1.0625rem; line-height: 1.6; letter-spacing: 0; font-kerning: none; font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.edit-box textarea { position: absolute; top: 13px; left: 13px; width: calc(100% - 26px); height: calc(100% - 26px); min-height: 0; overflow: hidden; resize: none; border-radius: 0; background: none; color: var(--ink); -webkit-text-fill-color: transparent; caret-color: var(--ink); }
+.edit-box textarea:focus-visible { outline: none; } /* the box shows the focus */
+.edit-box textarea::selection { background: rgb(140 120 255 / .3); -webkit-text-fill-color: transparent; }
+.edit-ink { pointer-events: none; }
+.edit-ink .mk { color: var(--muted); }
+.edit-ink b { font-weight: inherit; -webkit-text-stroke: .55px currentColor; }
+.edit-ink .hd { color: var(--link); }
+@media (forced-colors: active) { .edit-ink { visibility: hidden; } .edit-box textarea { -webkit-text-fill-color: currentColor; } }
+.edit-hint { margin: var(--s2) 0 var(--s3); }
+.edit-hint code { margin-left: var(--s2); padding: 1px 5px; border-radius: 5px; background: var(--tone); color: var(--ink); }
+.edit-hint code:first-child { margin-left: 0; }
+.edit-acts, .edit-buttons, .edit-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.edit-acts:has(> .edit-buttons[hidden]):has(> p:empty) { display: none; }
+.edit-acts > p { flex: 1 0 100%; max-width: 20rem; margin: 0; text-align: right; }
+.edit-acts > p:empty { display: none; }
+.edit-seat { flex: none; width: 40px; height: 40px; }
+.title-actions:has(.edit-buttons:not([hidden])) > #paneOpen { display: none; }
+/* The title row stays while the text scrolls under it. The ring of the field stays behind it. */
+@media (min-width: 701px) {
+  body > .title-row:has(.edit-buttons:not([hidden])) { position: sticky; top: var(--top-h); z-index: 3; margin-inline: -13px; padding-inline: 13px; }
+  body[data-scrolled] > .title-row:has(.edit-buttons:not([hidden])) { background: var(--bg); }
+  .pane-head:has(.edit-buttons:not([hidden])) { position: sticky; top: calc(-1 * var(--s5)); z-index: 3; margin: calc(-1 * var(--s5)) -13px 0; padding: var(--s5) 13px 0; background: var(--surface); }
+}
 .rec-bar { display: none; }
 @media (max-width: 700px) {
   .read:not(.flat) { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
@@ -67,6 +91,14 @@
   .rec-bar .retext button { flex: 1 0 100%; }
   .read-actions .glyph { display: none; }
   #copyOutput, #editOutput { flex: 1; }
+  .rec-bar .edit-acts, .rec-bar .edit-buttons { flex-wrap: nowrap; }
+  .rec-bar .edit-acts { flex-direction: column; align-items: stretch; }
+  .rec-bar .edit-acts > p { flex: none; max-width: none; text-align: center; }
+  .rec-bar .edit-buttons > button.primary { flex: 1; }
+  .rec-bar .edit-confirm { flex: 1; flex-wrap: wrap; justify-content: center; }
+  .rec-bar .edit-confirm > span { flex: 1 0 100%; text-align: center; }
+  .rec-bar .edit-confirm button { flex: 1; }
+  .rec-bar .edit-confirm:not([hidden]) ~ * { display: none; }
   #processed { flex: 2; }
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }
