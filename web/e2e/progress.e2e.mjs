@@ -132,9 +132,8 @@ test('a live change from working to AwaitingSpeakers swaps the view without a re
   const { context, page, change } = await open({ state: 'Correcting' });
   await page.evaluate(() => { window.__same = true; });
   change({ state: 'AwaitingSpeakers' });
-  await page.locator('#pipeline.needs-you').waitFor();
-  assert.equal(await page.locator('#pipeline.big').count(), 0);
-  assert.equal(await page.locator('#leave').isVisible(), false);
+  await page.locator('#speakers').waitFor();
+  assert.equal(await page.locator('#pipeline').isVisible(), false, 'the voices have no status card above them');
   assert.equal(await page.evaluate(() => window.__same), true);
   await context.close();
 });
