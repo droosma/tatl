@@ -13,6 +13,7 @@ const COVERS = 'details.profile[open], .upload-bar details[open], dialog[open], 
 const ACTS = ['nod', 'greet', 'shake', 'celebrate', 'startle'];
 
 const still = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
+const phone = matchMedia('(max-width: 699px)');
 
 function layer(name) {
   const c = document.createElement('canvas');
@@ -33,7 +34,24 @@ let raf = 0, last = 0, frames = 0, heard = 0, heardAt = 0, level = 0;
 const boxOf = () => ({ x0: -goal, y0: -goal, x1: innerWidth + goal, y1: innerHeight + goal }); // wide: a seat is never moved
 
 /* ---------------- where ---------------- */
-const home = () => [...document.querySelectorAll('[data-home]')].find((e) => e.getClientRects().length) ?? null;
+const visible = (selector) => [...document.querySelectorAll(selector)].find((e) => e.getClientRects().length) ?? null;
+const home = () => visible('[data-home]') ?? titlePerch();
+
+/** A phone shows no wordmark on the pages but home: there her home is at the end of the page title. app.css keeps the room for her.
+ *  A page that writes its title anew takes the place with it, so it is made again here. */
+function titlePerch() {
+  if (document.body.classList.contains('home') || !phone.matches) return null;
+  const h1 = visible('h1:not(.vh)');
+  if (!h1) return null;
+  const perch = document.createElement('span'), place = document.createElement('span');
+  perch.className = 'title-perch';
+  perch.setAttribute('aria-hidden', 'true');
+  place.setAttribute('data-home', '');
+  place.setAttribute('data-perch', '');
+  perch.append(place);
+  h1.append(perch);
+  return place;
+}
 
 /** Is the seat in the window, in the part its scrolling parents let through, and not under the header? */
 function inSight(el, r) {
