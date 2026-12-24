@@ -169,7 +169,7 @@ Download: say how many have a write-up before the press.
 **Now:** 434 px card with a 190 px empty stage, then two unselected tabs over an empty page.
 **New:** a stage without a frame, 232 high desktop, 216 phone, tint of the mood fading to the page. From the top: fairy 88 on the progress line; the line, 640 wide, 5 segments of 6 px with labels under them (14, active 600 and ink color, others muted); her line 22/30 serif; "You can leave. I keep working." 14.
 She stands **on** the active segment and hops to the next when the step changes. The bar and the fairy are one thing. The label never blinks; the active segment fills with a slow light only while events come in.
-**Step names:** Bring it in, Listen, Correct, Who is who, Write it up. Uploading, queued and converting are step 1. Transcribing is step 2 and is called Listen. This ends the contradiction.
+**Step names:** Listen, Write it down, Correct, Who is who, Write it up, as the prototype and `KIT.md` show them. Uploading, queued, converting and transcribing are step 1, Listen.
 **Phone:** five segments, but only the active label: "2 of 5 · Listen".
 **Under it:** tabs with Details open while there is no transcript ("While I listen, tell me who was there." above People), Word for word open once there is one.
 **Upload:** the same stage, segment 1 fills with the percentage, "Carrying it over." and "Uploading 42%". On-device files: "Keep this page open until the upload is done." only where the browser needs it.
@@ -320,12 +320,13 @@ Random darts (1.6 to 4.2 s), the tug of the main button every 6 s, the gold puls
 
 ## For the owner to decide
 
-These touch a decision in DESIGN.md:
-1. A paused recording (usage limit) no longer counts as "needs you".
-2. The pane opens the next recording by itself.
-3. The red trash button on each row turns grey until you point at it.
-4. Settings shows one section at a time, not all cards.
-5. The step names change ("Bring it in, Listen, ...").
-6. Voices as rows, not side by side.
-7. At night the primary button is moonlight, not gold.
+These touch a decision in DESIGN.md. "Decided" means that DESIGN.md records it. "Open" means that it does not, so ask the owner before you build it.
+
+1. A paused recording (usage limit) no longer counts as "needs you". **Decided** (owner, #617).
+2. The pane opens the next recording by itself. **Decided** (owner, #617).
+3. The red trash button on each row turns grey until you point at it. **Open**: the prototype shows it grey.
+4. Settings shows one section at a time, not all cards. **Decided** (owner, #617).
+5. The step names change to "Listen, Write it down, Correct, Who is who, Write it up". **Open**: the prototype shows these names.
+6. Voices as rows, not side by side. **Open**: the prototype shows rows.
+7. At night the primary button is moonlight, not gold. **Open**: the prototype shows moonlight.
 The tab names, the four filters and the drawer content stay as decided.

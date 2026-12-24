@@ -26,7 +26,7 @@ export default {
     const wrong = h('p.set-error', { role: 'alert' }), add = () => {
       const v = login.control.value.trim().replace(/^@/, ''), have = store.users.find((u) => u.login.toLowerCase() === v.toLowerCase()); if (!v) return login.control.focus();
       wrong.textContent = have?.status === 'active' ? `${have.name} is on the list already.` : !/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(v) ? 'GitHub has no account of a person with this name.' : ''; if (wrong.textContent) return login.control.focus();
-      const name = have?.name ?? v; act(() => { store.requests = store.requests.filter((r) => r.login !== v); come({ id: have?.id ?? `u${Date.now()}`, login: v, name }); }, `${name} can use Tatl now.`);
+      const asked = store.requests.find((r) => r.login.toLowerCase() === v.toLowerCase()), name = have?.name ?? asked?.name ?? v; act(() => { store.requests = store.requests.filter((r) => r !== asked); come({ id: have?.id ?? asked?.id ?? `u${Date.now()}`, login: asked?.login ?? v, name }); }, `${name} can use Tatl now.`);
     };
     const login = field({ label: 'Add a person', placeholder: 'GitHub user name', autocapitalize: 'none', spellcheck: 'false', onEnter: add, onInput: () => { wrong.textContent = ''; }, end: button({ label: 'Add', onClick: add }) }); body.append(h('section.user-part.user-add', login, wrong));
 

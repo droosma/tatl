@@ -47,8 +47,14 @@ export const SAID = { changed: 'Changed', kept: 'Kept', back: 'Put back' };
 
 /** The final text now follows the words: remembers which words changed, so that a finished text can show them. */
 export function writeAgain(rec, w) {
-  const swaps = []; if (w) for (const i of w.items) if (i.n && i.state !== 'open' && line(w, i.n).text !== w.written.get(i.n)) swaps.push([i.kind === 'doubt' ? i.heard : i.state === 'back' ? i.likely : i.heard, i.word]);
-  if (w) w.written = new Map(w.lines.map((l) => [l.n, l.text])); rec.swaps = [...(rec.swaps ?? []), ...swaps]; Object.assign(rec, { own: null, edited: false, outdated: false, webPage: 'none' }); return swaps;
+  const fresh = []; if (w) {
+    // Her text holds what was heard for a doubt and the correction for a fix. The swaps start there each time, so an answer you take back is gone.
+    const from = (i) => i.kind === 'doubt' ? i.heard : i.likely, items = w.items.filter((i) => i.n);
+    for (const i of items) if (line(w, i.n).text !== w.written.get(i.n)) fresh.push([from(i), i.word]);
+    rec.swaps = items.filter((i) => i.word !== from(i)).map((i) => [from(i), i.word]);
+    w.written = new Map(w.lines.map((l) => [l.n, l.text]));
+  }
+  Object.assign(rec, { own: null, edited: false, outdated: false, webPage: 'none' }); return fresh;
 }
 const swapIn = (r, swaps) => typeof r === 'string' ? swaps.reduce((s, [a, b]) => a && b ? s.replace(word(a), () => b) : s, r) : Array.isArray(r) ? r.map((x) => swapIn(x, swaps)) : r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, swapIn(v, swaps)])) : r;
 /** The final text of a recording: your own version, else hers with your words in it. */

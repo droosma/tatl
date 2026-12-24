@@ -80,7 +80,8 @@ function fits(e) { const b = e.getBoundingClientRect(), row = e.closest('h1')?.p
 const act = (name) => fairy?.act(name);
 /** Hides her while her seat is scrolled out of sight. */
 function away() {
-  const el = seatNow?.el, s = el?.closest('[data-scroll]'); let out = !el?.isConnected; if (el && s) { const a = el.getBoundingClientRect(), b = s.getBoundingClientRect(); out = (s.scrollTop > 0 && a.top < b.top + 0.7 * (seatNow.px ?? 40)) || a.top < b.top || a.top > b.bottom - 2; } // before her wings stand over the header app.toggleAttribute('data-away', out);
+  const el = seatNow?.el, s = el?.closest('[data-scroll]'); let out = !el?.isConnected; if (el && s) { const a = el.getBoundingClientRect(), b = s.getBoundingClientRect(); out = (s.scrollTop > 0 && a.top < b.top + 0.7 * (seatNow.px ?? 40)) || a.top < b.top || a.top > b.bottom - 2; } // before her wings stand over the header
+  app.toggleAttribute('data-away', out);
 }
 app.addEventListener('scroll', away, { capture: true, passive: true });
 /** What a screen may ask of her directly. Safe before she is there. */

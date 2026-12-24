@@ -69,7 +69,7 @@ export function createList({ store, go, open, next, app, her, toast, isNarrow, c
     function paint(time, i) {
       const r = store.get(id), s = info(r), on = current() === id && !isNarrow(), chosen = store.selected.has(id), said = s.line && !r.processedAt, line = r.processedAt ? 'Processed' : s.line ?? r.people.join(', '), now = JSON.stringify([r.title, r.state, r.tags, line, r.parts, time, r.processedAt]);
       el.classList.toggle('on', on); el.classList.toggle('chosen', chosen); el.classList.toggle('past', Boolean(r.processedAt)); el.style.setProperty('--i', i); mark.setAttribute('aria-pressed', String(chosen)); link.href = `#/${s.screen}?id=${id}`; on ? link.setAttribute('aria-current', 'true') : link.removeAttribute('aria-current');
-      if (sig === now) return; sig = now; el.dataset.mood = s.mood;
+      if (sig === now) return; sig = now; el.dataset.mood = s.mood; mark.setAttribute('aria-label', `Select ${r.title}`);
       fill(mark, marker(r), h('span.box', { 'aria-hidden': 'true' }, icon('check', 16)));
       fill(link, h('span.row-title', r.title), h('span.row-line', h('span.time', time), r.parts ? h('span.state', `${r.parts} parts`) : null, h('span.state', { class: said ? 'tells' : '' }, line), r.tags[0] ? h('span.tag', r.tags.length > 1 ? `${r.tags[0]} +${r.tags.length - 1}` : r.tags[0]) : null));
       fill(acts, r.state === 'Done' ? iconButton({ icon: r.processedAt ? 'undo' : 'check', label: r.processedAt ? 'Back to open' : 'Mark processed', onClick: () => process(store.get(id)) }) : null, iconButton({ icon: 'trash', label: 'Delete', cls: 'bin', onClick: () => ask(el, id) }));
