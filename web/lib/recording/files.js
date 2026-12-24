@@ -41,7 +41,11 @@ export const files = (ctx) => {
   $('makeHtml').addEventListener('click', async () => {
     $('makeHtml').disabled = true;
     const res = await ctx.fetch(ctx.url() + '/output-html', { method: 'POST' });
-    if (res.status === 409) { htmlHidden = true; $('makeHtml').hidden = true; return; }
+    if (res.status === 409) { // no page can be made: the button and its notice go, also after a later poll
+      htmlHidden = ctx.pageRefused = true;
+      $('makeHtml').hidden = ctx.$('htmlReason').hidden = true;
+      return;
+    }
     if (res.ok) await ctx.poll(); // 202: the view says pending; 200: ready
     else { $('makeHtml').disabled = false; const note = ctx.$('htmlReason'); note.hidden = false; note.dataset.mood = 'trouble'; note.firstElementChild.textContent = 'The HTML page was not requested.'; ctx.$('htmlAgain').textContent = 'Try again'; }
   }, { signal });

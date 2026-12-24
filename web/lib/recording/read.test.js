@@ -17,6 +17,7 @@ for (const [name, over, notice] of [
   ['an older text', { outputOutdated: true }, ['ask', 'The text is older than your last change.', 'write', 'Write it again']],
   ['a changed language, which covers the older text', { transcriptOutdated: true, outputOutdated: true }, ['ask', 'The language changed.', 'transcribe', 'Transcribe again']],
   ['no output', { artifacts: { raw: true, output: false } }, ['ask', 'This recording has no output.', 'write', 'Write output']],
+  ['no output, which covers the older text', { outputOutdated: true, artifacts: { raw: true, output: false } }, ['ask', 'This recording has no output.', 'write', 'Write output']],
   ['a removed type', { typeDeleted: true }, ['rest', 'The type of this text is deleted. The text stays as it is.', 'details', 'Choose a type']],
   ['an own version', { outputEdited: true }, ['rest', 'Edited by you.', 'revert', 'Back to Tatl’s version']],
   ['a failed web page', { outputHtml: 'failed', outputHtmlReason: 'no-such-code' }, ['trouble', 'The job failed for an unknown reason. Try again.', 'web', 'Try again']],
