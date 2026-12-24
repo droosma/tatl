@@ -77,7 +77,7 @@ Config keys:
 
 ### Web design
 
-The pages use the night fairy design: `docs/design/redesign/` is the approved design (`docs/design/mockup.html` is the older look). Colors are tokens in `web/app.css` only. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
+The pages use the night fairy design: `docs/design/redesign/` is the approved design (`docs/design/mockup.html` is the older look). Colors, type and spacing are tokens in `web/app.css` only, with the values of `docs/design/one-light/`. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
 
 ## Settings page
 

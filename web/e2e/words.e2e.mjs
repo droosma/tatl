@@ -253,7 +253,7 @@ test('phone: one item shows its buttons, the next open one follows, and Check op
   assert.deepEqual(await shown(), ['Use it|Keep|Type', 'Check', 'Check']);
   const widths = await item(page, 1).locator('.wl-actions button').evaluateAll((b) => b.map((x) => Math.round(x.getBoundingClientRect().width)));
   assert.ok(Math.max(...widths) - Math.min(...widths) <= 1, `equal parts: ${widths}`);
-  assert.equal(await item(page, 1).locator('.wl-text').evaluate((e) => getComputedStyle(e).fontSize), '18px');
+  assert.equal(await item(page, 1).locator('.wl-text').evaluate((e) => getComputedStyle(e).fontSize), '17px');
   await item(page, 1).getByRole('button', { name: 'Keep' }).click();
   await item(page, 1).getByText('Kept as it was.').waitFor();
   assert.deepEqual(await shown(), ['Undo', 'Keep|Type', 'Check']);

@@ -76,11 +76,11 @@ for (const scheme of ['light', 'dark']) {
         await page.locator('.ctx-line.ref').first().waitFor();
         const bar = await page.$eval('.ctx-line.ref', (e) => { const c = getComputedStyle(e); return { w: parseFloat(c.borderLeftWidth), color: c.borderLeftColor }; });
         assert.ok(bar.w > 0, 'gold bar width');
-        assert.equal(bar.color, scheme === 'dark' ? 'rgb(255, 214, 107)' : 'rgb(154, 106, 0)');
+        assert.equal(bar.color, scheme === 'dark' ? 'rgb(255, 227, 160)' : 'rgb(107, 74, 0)');
       }
       if (name === 'recording-awaiting-type') assert.equal(await page.textContent('#tattle'), 'Hey, listen!');
       if (name === 'recording-outdated') assert.equal(await page.textContent('#retry'), 'Transcribe again');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), scheme === 'dark' ? 'rgb(18, 17, 38)' : 'rgb(247, 245, 239)');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), scheme === 'dark' ? 'rgb(17, 15, 40)' : 'rgb(242, 234, 218)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360), 'horizontal scroll');
       const small = await page.$$eval('a, button', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() }))
         .filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));

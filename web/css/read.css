@@ -35,7 +35,7 @@
 .speaker-row .play.voice { position: relative; }
 .speaker-row .play.voice .glyph { width: 16px; height: 16px; }
 .read-side .link, .read-side .quiet { justify-content: flex-start; text-align: left; padding: 0; border: 0; background: none; color: var(--link); font-weight: 400; }
-#tagList .chip { --tone: var(--info); --tone-bg: var(--info-bg); }
+#tagList .chip { --state: var(--info); --state-bg: var(--info-bg); }
 #copyStatus:empty { display: none; }
 .read.editing .read-actions, .read.editing #outputText { display: none; }
 .edited-mark { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s4); }
