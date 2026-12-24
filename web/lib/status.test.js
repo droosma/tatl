@@ -1,40 +1,60 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileLinks, stateView, viewModel, reasonView, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
+import { REASONS, fileLinks, stateView, viewModel, reasonView, reasonSentence, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
-  'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'internal'];
+  'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'claude-not-configured', 'claude-auth', 'claude-quota',
+  'claude-missing', 'claude-unavailable', 'claude-failed', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, notice: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-auth' });
-  assert.deepEqual(vm, { ...stateView('Failed'), busy: false, reason: reasonView('speech-auth'), showRetry: true, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: false });
+  assert.deepEqual(vm, { ...stateView('Failed'), busy: false, reason: reasonView('speech-auth'), notice: { mood: 'trouble', primary: 'settings', safe: true }, showRetry: true, retryLabel: 'Try again', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: false });
 });
 
 test('Done with both artifacts shows both downloads and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showOutput: false, poll: false });
+  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, notice: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showOutput: false, poll: false });
 });
 
-test('reasonView covers every code with text', () => {
+test('every reason code has a title, a text and a short text', () => {
+  assert.deepEqual(Object.keys(REASONS).sort(), [...CODES].sort());
   for (const code of CODES) {
-    assert.ok(reasonView(code).text.length > 10, code);
-    assert.ok(reasonView(code).short.length <= 24, code);
+    const { title, text, short } = reasonView(code);
+    assert.ok(title.length > 3 && text.length > 10, code);
+    assert.ok(short.length <= 24, code);
+    assert.equal(reasonSentence(code), `${title}. ${text}`, code);
   }
 });
 
 test('speech-auth and speech-not-configured link to Settings', () => {
-  assert.match(reasonView('speech-auth').text, /Speech key was rejected/);
+  assert.match(reasonView('speech-auth').title, /Speech key was rejected/);
   assert.equal(reasonView('speech-auth').action.href, '/settings.html');
   assert.equal(reasonView('speech-not-configured').action.href, '/settings.html');
 });
 
-test('an unknown or missing code gives generic text and no raw code', () => {
-  assert.match(reasonView('boom /data/x').text, /unknown reason/);
-  assert.doesNotMatch(reasonView('boom /data/x').text, /boom/);
-  assert.match(reasonView(null).text, /unknown reason/);
+test('an unknown or missing code gives generic words and no raw code', () => {
+  for (const code of ['boom /data/x', null, 'toString']) {
+    assert.deepEqual(reasonView(code), { title: 'The work stopped', text: 'Try again.', short: 'That did not go well' }, String(code));
+  }
+});
+
+test('the filled button is the one that helps, and a paused recording has none', () => {
+  const of = (state, failureReason) => viewModel({ state, failureReason }).notice;
+  for (const code of CODES.filter((c) => c !== 'speech-truncated')) {
+    const { action, lost } = reasonView(code);
+    assert.deepEqual(of('Failed', code), { mood: 'trouble', primary: action ? 'settings' : lost ? 'add' : 'retry', safe: !lost }, code);
+  }
+  assert.equal(of('Failed', 'speech-truncated').primary, 'accept');
+  assert.equal(of('Failed', 'boom').primary, 'retry');
+  assert.deepEqual(of('BlockedQuota', 'claude-quota'), { mood: 'sleep', primary: null, safe: false });
+  assert.deepEqual(of('BlockedAuth', 'claude-not-configured'), { mood: 'sleep', primary: 'settings', safe: false });
+  assert.equal(of('Done', null), null);
+  assert.equal(viewModel({ state: 'BlockedQuota' }).retryLabel, 'Try now');
+  assert.equal(viewModel({ state: 'BlockedAuth' }).retryLabel, 'Try again');
+  assert.equal(viewModel({ state: 'Failed', failureReason: 'original-missing' }).showRetry, false);
 });
 
 test('loadError tells 401, 404 and other apart', () => {
@@ -45,10 +65,10 @@ test('loadError tells 401, 404 and other apart', () => {
 
 test('speech-truncated shows the coverage, Accept anyway and Transcribe again with a confirm', () => {
   const vm = viewModel({ state: 'Failed', failureReason: 'speech-truncated', failureDetail: 0.72 });
-  assert.match(vm.reason.text, /^Speech covers 72% of the recording/);
+  assert.match(vm.reason.text, /^Speech covers 72% of the recording\. Accept it as it is/);
   assert.equal(vm.showAccept, true);
   assert.equal(vm.showRetry, true);
-  assert.equal(vm.retryLabel, 'Transcribe again');
+  assert.equal(vm.retryLabel, 'Transcribe again (this calls Azure again)');
   assert.match(vm.retryConfirm, /calls Azure again/);
   assert.equal(reasonView('speech-truncated').text.startsWith('Speech covers'), false, 'the shared reason text is not changed');
 });
@@ -247,7 +267,7 @@ test('htmlOutputView maps each status to an action and label; no output gives nu
   assert.deepEqual(htmlOutputView(rec('ready')), { action: 'download', label: 'Web page', reason: null });
   const failed = htmlOutputView(rec('failed', { outputHtmlReason: 'claude-auth' }));
   assert.equal(failed.action, 'make');
-  assert.equal(failed.reason, reasonView('claude-auth').text);
+  assert.equal(failed.reason, reasonSentence('claude-auth'));
   assert.equal(htmlOutputView({ artifacts: { output: false }, outputHtml: 'none' }).action, null);
   assert.equal(htmlOutputView({}).action, null);
 });

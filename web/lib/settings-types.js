@@ -2,7 +2,7 @@
 // the text in the field, saved or not. The trial runs on the server: leaving does not stop it, and the result is there later.
 import { save, copy, remove } from './types-page.js';
 import { pollDelay } from './live.js';
-import { reasonView, formatWhen } from './status.js';
+import { reasonSentence, formatWhen } from './status.js';
 import { setOutputHtml } from './output-html.js';
 import { h, btn, field, recordings } from './settings-dom.js';
 
@@ -48,7 +48,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
   const busy = (on) => { working = on; if (editing?.tryBtn) editing.tryBtn.disabled = on; };
   const answer = (t) => {
     if (t.state === 'ready') showTrial(`A trial with ${t.title}. The recording did not change.`, { html: t.html });
-    else showTrial(`The trial failed: ${reasonView(t.reason).text} The recording did not change.`);
+    else showTrial(`The trial failed: ${reasonSentence(t.reason)} The recording did not change.`);
     busy(false);
   };
 

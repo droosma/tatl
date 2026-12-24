@@ -439,7 +439,7 @@ test('status card: Failed and BlockedAuth', async () => {
   const { context, page } = await view({ state: 'Failed', failureReason: 'speech-auth' });
   assert.ok((await cls(page, 'pipeline')).includes('tone-bad'));
   assert.equal(await page.locator('#steps').isVisible(), false);
-  assert.equal(await page.locator('#reason').isVisible(), true);
+  assert.equal(await page.locator('#notice').isVisible(), true);
   assert.equal(await page.getByRole('link', { name: 'Open Settings' }).isVisible(), true);
   await page.unroute('**/api/recordings/q1');
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'BlockedAuth', failureReason: 'claude-auth' } }));

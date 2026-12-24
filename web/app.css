@@ -360,7 +360,6 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .status .dust { position: absolute; inset: 0; pointer-events: none; }
 .status .fairy-host, .status .fairy { display: block; width: 64px; height: 64px; }
 .status .fairy { filter: drop-shadow(0 0 10px rgb(255 214 107 / .7)); }
-.status.tone-bad .fairy, .status.tone-attn.is-blocked .fairy { filter: grayscale(.9) opacity(.75); }
 .status-label { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); color: var(--state, var(--text)); }
 .status > .wide { grid-column: 1 / -1; margin: 0; }
 .steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s1); }
@@ -391,18 +390,13 @@ button.celebrate-saved { position: relative; overflow: hidden; animation: celebr
 button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--glow); box-shadow: -10px 0 8px -2px rgb(255 214 107 / .8), -22px 0 10px -4px rgb(255 214 107 / .4); animation: zip .8s ease-in-out 1 both; }
 @keyframes zip { from { left: -14px; } to { left: 100%; } }
 @keyframes celebrate-saved { 0%, 100% { filter: none; } }
-/* --- reactions: tug (needs you), droop (failed) --- */
+/* --- reactions: tug (needs you), perk (retry) --- */
 .status.needs-you.tug .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
 button.tugged { animation: tug-x .35s ease-in-out 2; }
-.status.droop .fairy-host { transform: translateY(8px) rotate(-14deg); transform-origin: 50% 100%; }
-.status .fairy-host.shake { animation: shake .5s ease-in-out 1; }
 .status .fairy-host.perk { animation: perk .8s ease-out 1; }
-.status.droop #retry.pulse { animation: soft-pulse 2s ease-in-out infinite; }
 .orb.needs-you { animation: gold-pulse 2.4s ease-in-out infinite; }
 @keyframes tug-x { 25% { translate: -3px 0; } 75% { translate: 3px 0; } }
-@keyframes shake { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
 @keyframes perk { from { filter: grayscale(.9) opacity(.75); transform: translateY(8px) rotate(-14deg); } 50% { transform: translateY(-8px) scale(1.15); } }
-@keyframes soft-pulse { 50% { box-shadow: 0 0 0 6px rgb(255 214 107 / .3); } }
 @keyframes gold-pulse { 50% { box-shadow: 0 0 0 5px rgb(255 214 107 / .35); } }
 @keyframes beat { 50% { transform: scaleX(.74); } }
 @keyframes listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-8deg); } }
@@ -418,7 +412,7 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .fairy .wing-up, .fairy .wing-down { animation: none; }
-  .orb.needs-you, .status.droop #retry.pulse, button.tugged, .status .fairy-host.shake, .status .fairy-host.perk, button.celebrate-saved { animation: none; }
+  .orb.needs-you, button.tugged, .status .fairy-host.perk, button.celebrate-saved { animation: none; }
   button.celebrate-saved::before { display: none; }
   .status.needs-you .fairy-host::after { content: "!"; position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--bg); background: var(--glow); }
   .is-busy .fairy, .is-busy .steps li.now .bar, .pose-wave .fairy, .pose-loop .fairy { animation: none !important; }
@@ -445,8 +439,6 @@ button.tugged { animation: tug-x .35s ease-in-out 2; }
   #tip-questions { position-anchor: --tip-questions; }
   .tip { inset: auto; position-area: bottom span-right; margin: var(--s1) 0 0; position-try-fallbacks: flip-block, flip-inline; }
 }
-.status .reason { padding: var(--s3); border-radius: var(--r-control); color: var(--state); background: var(--state-bg); font-size: var(--fs-body); }
-.reason a { color: inherit; font-weight: 600; }
 
 /* --- recording: questions --- */
 .dots { display: flex; gap: var(--s1); }

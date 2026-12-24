@@ -43,24 +43,23 @@ test('a needs-you recording tugs every 6 s; the questions in view stop it', asyn
   await b.context.close();
 });
 
-test('Failed droops, shakes once and pulses only Retry; Retry perks her up', async () => {
+test('Failed seats her in trouble in the notice with no pulse; Try again perks her up', async () => {
   const { context, page, change } = await open('Transcribing');
   await change('Failed', { failureReason: 'internal' });
-  await page.waitForSelector('#fairyHost.shake');
-  assert.equal(await page.locator('#pipeline.droop').count(), 1);
-  assert.equal(await page.locator('#retry.pulse').count(), 1);
-  assert.equal(await page.locator('#accept.pulse').count(), 0);
+  await page.waitForSelector('#pipeline.halted #notice[data-mood="trouble"]');
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'trouble');
+  assert.equal(await page.locator('#pipeline .pulse').count(), 0);
   await change('Queued');
   await page.waitForSelector('#fairyHost.perk');
-  assert.equal(await page.locator('#pipeline.droop').count(), 0);
+  assert.equal(await page.locator('#pipeline.halted').count(), 0);
   await context.close();
 });
 
 test('reduced motion shows the end states only', async () => {
   const { context, page, change } = await open('Finalizing', { reducedMotion: 'reduce' });
   await change('Failed', { failureReason: 'internal' });
-  await page.waitForSelector('#pipeline.droop');
-  assert.equal(await page.locator('#fairyHost.shake').count(), 0);
+  await page.waitForSelector('#pipeline.halted');
+  assert.equal(await page.locator('#fairyHost.perk').count(), 0);
   await context.close();
 });
 

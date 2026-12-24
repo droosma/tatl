@@ -21,3 +21,31 @@
 .status .stage { display: contents; }
 .status.big .stage { display: flex; justify-content: center; align-items: center; width: 100%; height: 190px; }
 .status.big #startRow { margin-top: var(--s3); }
+
+/* Failed, paused, no token: one notice in place of the card (docs/design/one-light/css/work.css, .halt). She sits at its left. */
+.status.halted { display: block; padding: 0; border: 0; background: none; box-shadow: none; }
+.status.halted > :not(.halt), .status .halt[hidden], .status .halt [hidden] { display: none; }
+.status .halt { display: flex; gap: var(--s4); padding: 30px 28px 26px; border-radius: 20px; background: color-mix(in srgb, var(--m-tint) 58%, transparent); color: var(--ink); font-size: var(--fs-body); }
+.halt-seat { flex: none; }
+.halt-seat .perch { display: block; width: 56px; height: 56px; }
+.halt-text { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; overflow-wrap: anywhere; }
+.halt-text h2 { margin: 0; font: var(--h2); }
+.halt-text p { margin: 0; }
+.halt-text .voice { font: var(--voice); color: var(--m-ink); }
+.halt-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 14px; }
+.halt-row:empty { display: none; }
+.halt-row > * { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); }
+.halt-row > [hidden] { display: none; }
+.halt-row .btn.primary { color: var(--on-primary); }
+.halt-row .tonal { background: color-mix(in srgb, var(--m-light) 24%, transparent); }
+.halt-row .tonal:hover { background: color-mix(in srgb, var(--m-light) 38%, transparent); }
+.halt-row .danger { background: var(--danger-bg); }
+.halt-confirm { display: grid; gap: var(--s2); width: 100%; }
+.halt-confirm .halt-row { margin-top: 0; }
+.halt-notes { display: grid; gap: 2px; margin: 12px 0 0; padding: 0; list-style: none; font: var(--meta); }
+.halt-notes:empty { display: none; }
+@media (max-width: 700px) {
+  .status .halt { flex-direction: column; gap: var(--s2); padding: 6px 18px 22px; }
+  .halt-text > .halt-row { justify-self: stretch; }
+  .halt-row > * { flex: 1 1 auto; min-height: 48px; }
+}

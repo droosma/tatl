@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { speechCard, claudeCard } from './settings-connections.js';
-import { formatWhen, reasonView } from './status.js';
+import { formatWhen, reasonSentence } from './status.js';
 
 // Just enough DOM for a card: properties, children, listeners and lookup by id, class or tag.
 class Element {
@@ -96,7 +96,7 @@ for (const reason of ['speech-auth', 'speech-unavailable', 'speech-not-configure
     await c.tick();
     const secret = reason.startsWith('claude') ? 'Token' : 'Key';
     assert.equal(c.line.textContent, reason.endsWith('-auth') ? `${secret} rejected` : 'Test failed');
-    assert.equal(c.why.textContent, reasonView(reason).text);
+    assert.equal(c.why.textContent, reasonSentence(reason));
     assert.equal(c.button.disabled, false);
   });
 }
