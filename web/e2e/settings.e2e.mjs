@@ -203,6 +203,7 @@ test('rename and remove one tag; the filter keeps long lists short', async () =>
   await page.locator('#tags-status').getByText('Removed from 3 recordings.').waitFor();
   assert.deepEqual(calls[1], ['tags', 'delete', { value: 'budget' }]);
   await link(page, 'People').click();
+  await page.locator('#people .set-chip').first().waitFor(); // the section loads when it opens
   await page.fill('#attendees-filter', 'in');
   assert.equal(await page.locator('#people .set-chip').count(), 2);
   await context.close();
