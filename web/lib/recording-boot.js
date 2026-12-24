@@ -4,8 +4,9 @@ import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
 import { nextNeeding, thanks } from '/lib/walk.js';
 import { LONG_TITLE } from '/lib/work-pane.js';
-import { backdrop } from '/lib/backdrop.js';
+import { backdrop, groundLoaded } from '/lib/backdrop.js';
 import '/lib/light-boot.js';
+const PHONE_LONG_TITLE = 28; // about two lines of a 27 px title on a phone
 backdrop();
 // The recording request starts with the sign-in check; load() takes this promise. A 401 is still decided by guard().
 const id = new URLSearchParams(location.search).get('id');
@@ -33,12 +34,13 @@ if (await guard()) {
     onTitle(title, when) {
       recordingTitle = title;
       document.getElementById('heading').textContent = title;
-      document.getElementById('heading').classList.toggle('long', title.length > LONG_TITLE);
+      document.getElementById('heading').classList.toggle('long', title.length > (matchMedia('(max-width: 699px)').matches ? PHONE_LONG_TITLE : LONG_TITLE));
       document.title = `${title} · Tatl`;
       document.getElementById('when').textContent = when;
     },
     onReady: () => {
       document.body.classList.remove('booting');
+      groundLoaded();
       const thanked = sessionStorage.getItem('tatl.thanks'); // the save on the page before this one
       sessionStorage.removeItem('tatl.thanks');
       if (thanked) document.getElementById('recStatus').textContent = thanked;

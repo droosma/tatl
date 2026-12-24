@@ -181,8 +181,10 @@ body {
 }
 .backdrop { position: fixed; top: 0; left: 0; z-index: -1; width: 100vw; height: 100lvh; pointer-events: none; } /* vw, lvh: a scroll bar or the bar of a phone browser does not resize it */
 @media print { .backdrop { display: none; } }
-h1 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-h1); line-height: var(--lh-tight); letter-spacing: -.01em; }
-h2 { margin: 0 0 var(--s2); font-size: var(--fs-h2); line-height: var(--lh-tight); }
+h1 { margin: var(--s2) 0 var(--s1); font: var(--h1); letter-spacing: -.012em; }
+h2 { margin: 0 0 var(--s2); font: var(--h2); letter-spacing: -.004em; }
+h3 { font: var(--h3); }
+@media (max-width: 699px) { :root { --h1: 600 1.6875rem/2.0625rem var(--serif); --h2: 600 1.3125rem/1.6875rem var(--serif); } } /* 27/33 and 21/27 on a phone */
 p { margin: 0 0 var(--s3); }
 a { color: var(--link); text-underline-offset: 3px; }
 a, button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: var(--touch); min-height: var(--touch); }
@@ -196,7 +198,12 @@ q { quotes: none; }
 
 /* --- top bar: one row on every page. Wordmark at the left edge, profile at the right edge, at the same place everywhere. --- */
 :root { --top-h: 64px; }
-@media (min-width: 700px) { html { scrollbar-gutter: stable; } } /* a long page and a short one keep the same right edge; a phone has no scrollbar that takes room */
+/* A long page and a short one keep the same right edge. Not scrollbar-gutter: the ground does not paint in that space.
+   --sbw: the width of a scroll bar, from lib/backdrop.js. A phone has none that takes room. */
+@media screen and (min-width: 700px) {
+  html { width: calc(100vw - var(--sbw, 0px)); }
+  body:not(.home) > .top { width: calc(100vw - var(--sbw, 0px)); } /* the fixed header does not follow the width of html */
+}
 .top { box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); min-height: var(--top-h); padding: calc((var(--top-h) - var(--touch)) / 2) max(var(--gutter), (100% - 1440px) / 2 + var(--gutter)); }
 /* Every page but home: the bar stays while the page scrolls. It is fixed, so the width of the body does not move it. */
 body:not(.home):has(> .top) { padding-top: var(--top-h); }
@@ -325,7 +332,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .group:last-of-type::before { bottom: 28px; }
 .groups .rows li + li { border-top: 0; }
 .groups .orb { position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
-.day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + 44px); font-size: var(--fs-small); font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + 44px); font: var(--meta-strong); color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
 .day-head::before { content: ''; position: absolute; left: calc(var(--s4) + 13px); top: calc(var(--s3) + 3px); width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--border); }
 .group.today .day-head::before { background: var(--glow); border-color: var(--glow); box-shadow: var(--shadow-glow); }
 .day-head .span { margin-left: var(--s2); font-weight: 400; color: var(--muted); }

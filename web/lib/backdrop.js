@@ -1,6 +1,6 @@
 // The ground under every page: a night sky with a few quiet stars, or warm paper with a fine grain.
 // One fixed canvas behind the page. It draws once, and again after a resize or a change of theme. It never moves.
-// No star comes within 24 px of the header.
+// No star comes within 24 px of text, a control or a column that scrolls: draw() looks where they are at that time.
 
 /** The gradient of the ground from top to bottom: [place, color]. tokens.test.js checks the contrast of the ink on it. */
 export const SKY = {
@@ -28,6 +28,46 @@ export function starList(w, h, excluded = [], seed = 2026) {
     stars.push({ x, y, a, size: big > 0.94 ? 1.35 : big > 0.7 ? 0.95 : 0.6, color: tone > 0.86 ? '255,214,140' : tone > 0.5 ? '205,200,255' : '244,242,255' });
   }
   return stars;
+}
+
+/**
+ * The boxes with no star: each [left, top, right, bottom] of `rects` and 24 px around it.
+ * A page that scrolls is one column that scrolls: it has no star over its whole height h.
+ */
+export function keepOut(rects, h, scrolls) {
+  const boxes = rects.map(([left, top, right, bottom]) => [left - CLEAR, top - CLEAR, right + CLEAR, bottom + CLEAR]);
+  if (scrolls && boxes.length) boxes.push([Math.min(...boxes.map((b) => b[0])), 0, Math.max(...boxes.map((b) => b[2])), h]);
+  return boxes;
+}
+
+/** Where the text, the controls and the columns of the page are now. The header has its own strip. */
+function taken(host) {
+  const rects = [], range = document.createRange();
+  const shown = (e) => !e.closest('.vh') && e.checkVisibility({ visibilityProperty: true });
+  const add = (r) => { if (r.width && r.height) rects.push([r.left, r.top, r.right, r.bottom].map(Math.round)); };
+  for (const part of host.querySelectorAll(':scope > :not(.top, .backdrop, script, template)')) {
+    const walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (!n.data.trim() || !shown(n.parentElement)) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) add(r);
+    }
+    const things = 'a, button, input, select, textarea, summary, label, audio, img, .pane, .home-list, .set-nav, .set-sheet';
+    for (const e of [part, ...part.querySelectorAll(things)]) if (e.matches(things) && shown(e)) add(e.getBoundingClientRect());
+  }
+  return rects;
+}
+
+/** A page calls this when its content is there, so that the ground looks again where the stars may be. */
+export const groundLoaded = () => dispatchEvent(new Event('tatl-loaded'));
+
+/** The width of a scroll bar that takes room, for the width of the page (app.css). */
+function measureScrollbar() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:99px;height:99px;overflow:scroll';
+  document.documentElement.append(probe);
+  document.documentElement.style.setProperty('--sbw', `${probe.offsetWidth - probe.clientWidth}px`);
+  probe.remove();
 }
 
 const tiles = {};
@@ -109,13 +149,17 @@ export function backdrop(host = document.body) {
   const theme = matchMedia('(prefers-color-scheme: dark)');
   let drawn = '', draws = 0;
 
-  /** Where no star may be: the whole strip of the header. Its parts load late, so their places do not count. */
-  const excluded = (w) => (header?.offsetHeight ? [[0, 0, w, header.offsetHeight + CLEAR]] : []);
+  /** Where no star may be. The whole strip of the header: its parts load late, so their places do not count. */
+  const excluded = (w, h) => [
+    ...(header?.offsetHeight ? [[0, 0, w, header.offsetHeight + CLEAR]] : []),
+    ...keepOut(taken(host), h, document.documentElement.scrollHeight > innerHeight),
+  ];
 
   function draw(force = true) {
+    measureScrollbar();
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return; // the page is still hidden: the observer calls again when it shows
-    const ratio = Math.min(devicePixelRatio || 1, 2), boxes = theme.matches ? excluded(w) : [];
+    const ratio = Math.min(devicePixelRatio || 1, 2), boxes = theme.matches ? excluded(w, h) : [];
     const key = JSON.stringify([w, h, ratio, theme.matches, boxes]);
     if (!force && key === drawn) return;
     drawn = key;
@@ -127,6 +171,8 @@ export function backdrop(host = document.body) {
   const sizes = new ResizeObserver(changed);
   sizes.observe(canvas);
   theme.addEventListener('change', changed);
+  const loaded = () => setTimeout(changed); // after the page has put its content in place
+  addEventListener('tatl-loaded', loaded);
 
   // The sticky bars are clear at rest, so that they draw no box on the ground. They fill when something scrolls under them.
   const mark = (e, top) => e.toggleAttribute('data-scrolled', top > 0);
@@ -139,6 +185,7 @@ export function backdrop(host = document.body) {
     destroy() {
       sizes.disconnect();
       theme.removeEventListener('change', changed);
+      removeEventListener('tatl-loaded', loaded);
       removeEventListener('scroll', scrolled, { capture: true });
       canvas.remove();
     },
