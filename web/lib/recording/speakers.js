@@ -184,9 +184,11 @@ export const speakers = (ctx) => {
     const height = !phone.matches || el.hidden ? '' : `${Math.max(0, Math.floor(innerHeight - (el.getBoundingClientRect().top + scrollY) - bar - 8))}px`;
     if (el.style.minHeight !== height) el.style.minHeight = height;
   };
-  // What is above the voices can change after they show (the title, the loading placeholder).
-  const room = new ResizeObserver(() => { if (speakerData) fit(); });
+  // What is above the voices can change after they show (the title, the loading placeholder), and the page need not grow or shrink for it.
+  const refit = () => { if (speakerData) fit(); };
+  const room = new ResizeObserver(refit), shows = new MutationObserver(refit);
   room.observe(document.body);
+  shows.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 
   // Make voice i the present one. `play`: start its sample.
   const goTo = (i, { play = false, focus = false } = {}) => {
@@ -342,5 +344,5 @@ export const speakers = (ctx) => {
     e.preventDefault();
     confirmHere();
   }, { signal });
-  return { el, update, destroy: () => { room.disconnect(); leave(); }, dirty: () => !el.hidden && !!speakerData && Object.keys(setByYou).length > 0 };
+  return { el, update, destroy: () => { room.disconnect(); shows.disconnect(); leave(); }, dirty: () => !el.hidden && !!speakerData && Object.keys(setByYou).length > 0 };
 };
