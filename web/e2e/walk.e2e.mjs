@@ -65,13 +65,13 @@ for (const [scheme, viewport] of [['light', { width: 1440, height: 900 }], ['dar
     const sent = [];
     context.on('request', (r) => { if (r.method() === 'PATCH' && /^\/api\/recordings\/[^/]+$/.test(new URL(r.url()).pathname)) sent.push(r.postDataJSON()); });
 
-    // 1. Add four files. Start all sends one PATCH per file.
+    // 1. Add four files. Start all 4 sends one PATCH per file.
     await page.goto(`${base}/`);
     await page.locator('#add').waitFor();
     await shot(page, `walk-home-empty-${viewport.width}-${scheme}`);
     await page.setInputFiles('#pick', files);
     await page.locator('.sheet-row').nth(3).waitFor();
-    await page.getByRole('button', { name: 'Start all four' }).click();
+    await page.getByRole('button', { name: 'Start all 4' }).click();
     for (const deadline = Date.now() + 60000; sent.length < 4 && Date.now() < deadline; await sleep(250));
     await shot(page, `walk-added-${viewport.width}-${scheme}`);
     assert.ok(sent.length >= 4, `four PATCH calls, got ${sent.length} at ${page.url()}`);
