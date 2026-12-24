@@ -535,7 +535,7 @@ td:nth-child(3) { color: var(--text); }
 .upload-bar .ub-act:empty { display: none; }
 .upload-bar a { color: var(--link); }
 .top .upload-bar { position: relative; display: flex; align-items: center; gap: var(--s2); min-width: 0; margin: 0; padding: 0 var(--s3); border-radius: 22px; }
-body:not(.home) > .top .upload-bar:has(.ub-act:empty) { flex: none; } /* "2 files, 40%" stays on one line */
+body:not(.home) > .top .upload-bar[data-progress] { flex: none; } /* "2 files, 40%" stays on one line */
 body:not(.home) > .top .upload-bar { margin-left: auto; }
 body:not(.home) > .top .upload-bar:not([hidden]) + .profile { margin-left: 0; }
 .top .upload-bar summary { min-height: var(--touch); align-content: center; font-variant-numeric: tabular-nums; }
@@ -544,6 +544,11 @@ body:not(.home) > .top .upload-bar:not([hidden]) + .profile { margin-left: 0; }
 .top .upload-bar details[open] > ul { position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 12; box-sizing: border-box; width: min(24rem, calc(100vw - 2 * var(--s4))); max-height: 60vh; overflow-y: auto; margin: 0; padding: var(--s3); border: 1px solid var(--hairline); border-radius: var(--r-card); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .top .upload-bar li { grid-template-columns: 1fr auto; }
 .top .upload-bar[hidden] { display: none; }
+@media (max-width: 699px) { /* the label stands left of the profile: the list hangs from the header, not from the label */
+  .top { position: relative; } /* the fixed header of the other pages wins */
+  .top .upload-bar { position: static; }
+  .top .upload-bar details[open] > ul { top: 100%; left: var(--s4); right: var(--s4); width: auto; }
+}
 
 /* --- recording page: first paint --- */
 /* The parts of the page wait while the skeleton (css/parts.css) holds their place. */

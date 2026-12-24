@@ -81,6 +81,18 @@ test('the header label counts one and two files, and says what is left after a f
   await context.close();
 });
 
+test('offline at 390 px the long label wraps inside the header of the settings page', async () => {
+  const { context, page } = await openWithFiles({ width: 390, height: 844 });
+  await page.goto(`${base}/settings.html`);
+  await page.locator('header.top .upload-bar summary').waitFor();
+  await context.setOffline(true);
+  await page.locator('.ub-text', { hasText: 'wait for a connection' }).waitFor();
+  const avatar = await box(page, '.top .profile summary');
+  assert.ok(avatar.x + avatar.width <= 390, `profile ${JSON.stringify(avatar)}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll');
+  await context.close();
+});
+
 test('the header shows the upload on settings and users, and not on the add page', async () => {
   const { context, page } = await openWithFiles({ width: 390, height: 844 });
   for (const path of ['/settings.html', '/users.html']) {
@@ -90,6 +102,9 @@ test('the header shows the upload on settings and users, and not on the add page
     const [label, avatar] = await Promise.all([summary.boundingBox(), box(page, '.top .profile summary')]);
     assert.equal(overlap(label, avatar), false, `${path}: the label overlaps the profile`);
     assert.ok(avatar.x + avatar.width <= 390 && avatar.x - (label.x + label.width) < 40, `${path}: the label stands beside the profile`);
+    await summary.click();
+    const list = await box(page, '.upload-bar details[open] > ul');
+    assert.ok(list.x >= 0 && list.x + list.width <= 390, `${path}: list ${JSON.stringify(list)}`);
   }
   await page.goto(`${base}/add.html`);
   await page.getByRole('button', { name: 'Choose files' }).or(page.locator('.sheet-row').first()).first().waitFor();
