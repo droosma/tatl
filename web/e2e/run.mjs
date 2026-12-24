@@ -1,42 +1,217 @@
 // Runs every *.e2e.mjs in this folder, one after the other, each in its own node process.
 // `--shard 2/4` runs one of four parts, split by time. CI runs the parts side by side.
-import { spawnSync } from 'node:child_process';
+// `--changed origin/main` runs only the tests of the files that differ from the merge base with that
+// branch, committed or not: the verify step. `--list` prints that choice and runs nothing.
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Seconds of the slowest files, from `# duration_ms` in the log of a green run on main.
+// Seconds of each file, from `# duration_ms` in the log of a green run on main.
 const SECONDS = {
-  'settings.e2e.mjs': 188, 'pages.e2e.mjs': 134, 'bulk.e2e.mjs': 80, 'progress.e2e.mjs': 47,
-  'words.e2e.mjs': 46, 'read.e2e.mjs': 39, 'layout.e2e.mjs': 37, 'share.e2e.mjs': 31,
-  'first-paint.e2e.mjs': 28, 'signin.e2e.mjs': 27, 'reactions.e2e.mjs': 26, 'blocked.e2e.mjs': 21,
-  'walk.e2e.mjs': 21, 'questions.e2e.mjs': 20,
+  'settings.e2e.mjs': 239, 'pages.e2e.mjs': 162, 'read.e2e.mjs': 101, 'bulk.e2e.mjs': 95,
+  'light.e2e.mjs': 77, 'progress.e2e.mjs': 66, 'words.e2e.mjs': 64, 'layout.e2e.mjs': 64,
+  'add.e2e.mjs': 57, 'rows.e2e.mjs': 40, 'who.e2e.mjs': 38, 'backdrop.e2e.mjs': 37,
+  'parts.e2e.mjs': 36, 'first-paint.e2e.mjs': 35, 'questions.e2e.mjs': 34, 'share.e2e.mjs': 32,
+  'users.e2e.mjs': 30, 'signin.e2e.mjs': 29, 'blocked.e2e.mjs': 29, 'todo.e2e.mjs': 25,
+  'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
+  'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
+  'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
+  'flight.e2e.mjs': 10, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7,
 };
+// A file that is not in the table yet.
 const OTHER_SECONDS = 15;
+const secondsOf = (file) => SECONDS[file] ?? OTHER_SECONDS;
+
+// The most seconds of browser tests that `--changed` runs. CI runs the rest.
+export const LIMIT_SECONDS = 180;
+// The tests for a file that every page uses, for the server code and for a file without an entry below.
+const SHARED = ['first-paint', 'header', 'layout'];
+
+// The tests of each module, style sheet and page under web/, by the name of the test file.
+// Name only the tests that own the file: the limit drops the longest ones first.
+export const TESTS = {
+  'add.html': ['add', 'layout'],
+  'index.html': ['home-frame', 'pages', 'rows', 'signin'],
+  'recording.html': ['first-paint', 'layout', 'pages', 'read'],
+  'settings.html': ['parts', 'settings'],
+  'types.html': ['settings'],
+  'users.html': ['users'],
+
+  'app.css': SHARED,
+  'sw.js': SHARED,
+  'css/add.css': ['add'],
+  'css/bulk.css': ['bulk'],
+  'css/index.css': ['home-frame', 'list-fit', 'rows'],
+  'css/menu.css': ['profile-menu'],
+  'css/parts.css': SHARED,
+  'css/progress.css': ['progress'],
+  'css/questions.css': ['questions'],
+  'css/read.css': ['read'],
+  'css/recording.css': ['layout', 'pages', 'read'],
+  'css/settings.css': ['parts', 'settings', 'users'],
+  'css/signin.css': ['signin'],
+  'css/users.css': ['settings', 'users'],
+  'css/who.css': ['who'],
+  'css/words.css': ['words'],
+  'css/work.css': ['pane', 'work'],
+
+  'lib/access.js': ['profile-menu', 'users'],
+  'lib/add-boot.js': ['add'],
+  'lib/add-page.js': ['add'],
+  'lib/add-resolve.js': ['add'],
+  'lib/add-run.js': ['add'],
+  'lib/add-sheet.js': ['add', 'share'],
+  'lib/backdrop.js': ['backdrop'],
+  'lib/bulk-panel.js': ['bulk'],
+  'lib/bulk.js': ['bulk'],
+  'lib/changed-words.js': ['words'],
+  'lib/chip-editor.js': ['add', 'pages'],
+  'lib/chips.js': ['add', 'bulk', 'home-frame'],
+  'lib/claude-expiry.js': ['parts', 'settings'],
+  'lib/clip-player.js': ['read', 'who'],
+  'lib/date-groups.js': ['home-frame', 'rows'],
+  'lib/defer.js': ['bulk', 'todo'],
+  'lib/discard.js': ['add', 'remove'],
+  'lib/fairy.js': ['questions', 'reactions', 'who'],
+  'lib/flight.js': ['flight'],
+  'lib/gate.js': ['signin'],
+  'lib/index-boot.js': ['offline', 'signin'],
+  'lib/index-page.js': ['home-frame', 'pages', 'pane', 'rows', 'signin', 'todo'],
+  'lib/labels.js': ['parts', 'settings'],
+  'lib/light-body.js': ['light'],
+  'lib/light-boot.js': ['light'],
+  'lib/light-flight.js': ['light'],
+  'lib/light-moods.js': ['light'],
+  'lib/light-wing.js': ['light'],
+  'lib/light.js': SHARED,
+  'lib/list-filter.js': ['home-frame', 'walk'],
+  'lib/live.js': ['pages', 'pane'],
+  'lib/lock.js': ['offline', 'share'],
+  'lib/marker-svg.js': ['rows'],
+  'lib/outbox.js': ['offline', 'remove', 'share', 'upload-top'],
+  'lib/output-html.js': ['pane', 'read'],
+  'lib/profile-menu.js': ['profile-menu', 'users'],
+  'lib/questions.js': ['questions', 'who'],
+  'lib/recording-boot.js': ['pages', 'recording-view'],
+  'lib/recording-form.js': ['add', 'pages'],
+  'lib/recording-save.js': ['pages', 'work'],
+  'lib/recording-view.js': ['pages', 'read', 'recording-view'],
+  'lib/recording/corrections.js': ['blocked', 'read', 'words'],
+  'lib/recording/details.js': ['pages', 'read'],
+  'lib/recording/dom.js': ['questions', 'read', 'who'],
+  'lib/recording/edit-output.js': ['read'],
+  'lib/recording/files.js': ['read'],
+  'lib/recording/joined.js': ['pages'],
+  'lib/recording/playback.js': ['read', 'words'],
+  'lib/recording/questions.js': ['questions'],
+  'lib/recording/read.js': ['read'],
+  'lib/recording/speakers.js': ['who'],
+  'lib/recording/status.js': ['blocked', 'flight', 'progress', 'reactions'],
+  'lib/recording/word-list.js': ['words'],
+  'lib/reporter.js': ['pages'],
+  'lib/row-text.js': ['rows'],
+  'lib/session.js': ['header', 'profile-menu'],
+  'lib/settings-boot.js': ['parts', 'settings'],
+  'lib/settings-connections.js': ['parts', 'settings'],
+  'lib/settings-dom.js': ['parts', 'settings', 'users'],
+  'lib/settings-labels.js': ['parts', 'settings'],
+  'lib/settings-model-card.js': ['parts', 'settings'],
+  'lib/settings-page.js': ['parts', 'settings'],
+  'lib/settings-seat.js': ['parts', 'settings'],
+  'lib/settings-sections.js': ['parts', 'settings'],
+  'lib/settings-steps.js': ['parts', 'settings'],
+  'lib/settings-types.js': ['parts', 'settings'],
+  'lib/share-origin.js': ['share'],
+  'lib/speakers.js': ['walk', 'who'],
+  'lib/status.js': ['progress', 'read', 'rows'],
+  'lib/sync-boot.js': ['share', 'upload-top'],
+  'lib/sync.js': ['add', 'offline', 'share'],
+  'lib/text-changes.js': ['read'],
+  'lib/top-title.js': ['header'],
+  'lib/tus-fetch.js': ['remove', 'share'],
+  'lib/types-page.js': ['parts', 'settings'],
+  'lib/update-check.js': ['update-check'],
+  'lib/upload-bar.js': ['remove', 'upload-top'],
+  'lib/upload.js': ['share', 'upload-top'],
+  'lib/users-page.js': ['users'],
+  'lib/walk.js': ['start', 'walk'],
+  'lib/wave.js': ['who'],
+  'lib/work-pane.js': ['pane', 'work'],
+};
+
+// The test files for the changed paths (from the repository root), and the ones over the limit.
+// `files` is every test file that exists.
+export function choose(changed, files) {
+  const own = new Set();
+  const others = new Set();
+  const add = (names) => names.forEach((name) => others.add(`${name}.e2e.mjs`));
+  for (const path of changed) {
+    if (path.endsWith('.md') || path.endsWith('.test.js')) continue;
+    if (path.startsWith('src/')) add(SHARED);
+    if (!path.startsWith('web/')) continue;
+    const name = path.slice('web/'.length);
+    if (name.startsWith('e2e/') && name.endsWith('.e2e.mjs')) own.add(name.slice('e2e/'.length));
+    else add(TESTS[name] ?? SHARED);
+  }
+  const shortestFirst = (a, b) => secondsOf(a) - secondsOf(b) || a.localeCompare(b);
+  const wanted = [...[...own].sort(shortestFirst), ...[...others].filter((f) => !own.has(f)).sort(shortestFirst)];
+  const run = [];
+  const left = [];
+  let total = 0;
+  for (const file of wanted.filter((f) => files.includes(f))) {
+    if (total + secondsOf(file) > LIMIT_SECONDS) left.push(file);
+    else {
+      run.push(file);
+      total += secondsOf(file);
+    }
+  }
+  return { run, left };
+}
 
 // Longest first, always into the lightest part.
 export function split(files, count) {
-  const seconds = (file) => SECONDS[file] ?? OTHER_SECONDS;
   const parts = Array.from({ length: count }, () => ({ total: 0, files: [] }));
-  for (const file of [...files].sort((a, b) => seconds(b) - seconds(a) || a.localeCompare(b))) {
+  for (const file of [...files].sort((a, b) => secondsOf(b) - secondsOf(a) || a.localeCompare(b))) {
     const part = parts.reduce((lightest, p) => (p.total < lightest.total ? p : lightest));
     part.files.push(file);
-    part.total += seconds(file);
+    part.total += secondsOf(file);
   }
   return parts.map((p) => p.files);
+}
+
+// Committed, staged, unstaged and new files since the merge base with `ref`.
+function changedSince(ref) {
+  const root = join(import.meta.dirname, '..', '..');
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  const base = git('merge-base', ref, 'HEAD').trim();
+  return [git('diff', '--name-only', '--no-renames', '-z', base), git('ls-files', '--others', '--exclude-standard', '-z')]
+    .join('').split('\0').filter(Boolean);
 }
 
 function select(files, args) {
   if (args.length === 0) return files;
   const [, part, count] = (args.length === 2 && args[0] === '--shard' && /^(\d+)\/(\d+)$/.exec(args[1])) || [];
   if (!(Number(part) >= 1 && Number(part) <= Number(count))) {
-    throw new Error(`wrong arguments "${args.join(' ')}": use --shard <part>/<count>, for example --shard 2/4`);
+    throw new Error(`wrong arguments "${args.join(' ')}": use --shard <part>/<count>, for example --shard 2/4, or --changed <branch> [--list]`);
   }
   return split(files, Number(count))[part - 1];
 }
 
 function main() {
-  const files = select(readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs')).sort(), process.argv.slice(2));
-  if (files.length === 0) throw new Error('no browser test to run');
+  const all = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs')).sort();
+  const args = process.argv.slice(2);
+  let files;
+  if (args[0] === '--changed' && args[1] && (args.length === 2 || (args.length === 3 && args[2] === '--list'))) {
+    const { run, left } = choose(changedSince(args[1]), all);
+    for (const file of left) console.log(`# left for CI (limit ${LIMIT_SECONDS} s): ${file} (${secondsOf(file)} s)`);
+    if (run.length === 0) console.log('# no browser test to run for this change');
+    for (const file of run) console.log(`# chosen: ${file} (${secondsOf(file)} s)`);
+    if (args[2] === '--list') return;
+    files = run;
+  } else {
+    files = select(all, args);
+    if (files.length === 0) throw new Error('no browser test to run');
+  }
   for (const file of files) {
     console.log(`# file ${file}`);
     const { status } = spawnSync(process.execPath, [join('e2e', file)], { cwd: join(import.meta.dirname, '..'), stdio: 'inherit' });
