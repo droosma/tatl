@@ -584,6 +584,68 @@ for (const [where, size, path] of [['the work area', SIZES[0], '/?open=r1'], ['i
   });
 }
 
+// On a phone Edit is in the bar, so it can be pressed at any place of the text.
+test('at 390 px Edit after a scroll keeps the line that is read, with the caret there', async () => {
+  const size = SIZES[1];
+  const { context, page, errors } = await open(size, {}, { path: '/recording.html?id=r1' });
+  const numbers = Array.from({ length: 60 }, (_, i) => i + 1);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: numbers.map((n) => `<h2>Part ${n}</h2><p>Line ${n} of the text.</p>`).join(''), contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/artifacts/output.md', (route) => route.fulfill({ body: numbers.map((n) => `## Part ${n}\n\nLine ${n} of the text.`).join('\n\n'), contentType: 'text/markdown' }));
+  await page.reload();
+  await page.getByText('Line 60 of the text.').waitFor();
+  // Part 30 stands at y 200.
+  const before = await page.evaluate(() => {
+    const head = [...document.querySelectorAll('#outputText h2')][29];
+    head.scrollIntoView({ block: 'start', behavior: 'instant' });
+    scrollBy({ top: head.getBoundingClientRect().top - 200, behavior: 'instant' });
+    const r = document.createRange();
+    r.selectNodeContents(head);
+    return Math.round(r.getClientRects()[0].top);
+  });
+  await startEdit(page);
+  const { after, caret } = await page.evaluate(() => {
+    const field = document.querySelector('#editText'), ink = document.querySelector('.edit-ink');
+    const walker = document.createTreeWalker(ink, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode(), left = field.selectionStart;
+    while (left >= node.length) { left -= node.length; node = walker.nextNode(); }
+    const r = document.createRange();
+    r.setStart(node, left);
+    r.setEnd(node, left + 1);
+    return { after: Math.round(r.getClientRects()[0].top), caret: field.value.slice(field.selectionStart).split('\n')[0] };
+  });
+  // The block at the top of the window is at or above Part 30, and it stays where it was.
+  const part = Number(/(?:Part|Line) (\d+)/.exec(caret)[1]);
+  assert.ok(part > 1 && part <= 30, caret);
+  assert.ok(after >= 0 && after < size.height, `${after}`);
+  const moved = await page.evaluate(() => {
+    const r = document.createRange(), ink = document.querySelector('.edit-ink');
+    const node = [...ink.querySelectorAll('.hd')].find((e) => e.textContent === 'Part 30');
+    r.selectNodeContents(node);
+    return Math.round(r.getClientRects()[0].top);
+  });
+  // The lines of Markdown have other spaces between them than the formatted text, so only the block at the top is exact.
+  assert.ok(Math.abs(moved - before) <= 100, `${before} -> ${moved}`);
+  await page.keyboard.type('x'); // typing does not take the page to the top
+  assert.equal(await page.evaluate(() => scrollY > 500), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('at 1440 px Escape in the question closes only the question', async () => {
+  const { context, page } = await open(SIZES[0], {}, { path: '/?open=r1' });
+  await page.locator('#outputText h2').waitFor();
+  await startEdit(page);
+  await field(page).fill('My change');
+  await cancel(page).click();
+  await page.getByText('Throw away what you typed?').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByText('Throw away what you typed?').isVisible(), false);
+  assert.equal(await field(page).isVisible(), true);
+  assert.equal(await field(page).inputValue(), 'My change');
+  assert.equal(await cancel(page).evaluate((b) => b === document.activeElement), true);
+  await context.close();
+});
+
 for (const size of SIZES) {
   test(`at ${size.width} px a failed Save keeps the text and says so in sight, and Save is at the right of her seat`, async () => {
     const { context, page } = await open(size);

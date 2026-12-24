@@ -120,6 +120,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   let notices = [];
   const editor = editOutput(ctx, {
     editButton: $('editOutput'),
+    drawn: $('outputText'),
     reload: () => loadOutput(),
     shown: (open) => { el.classList.toggle('editing', open); syncActions(); if (open) pick('said'); else place(); },
     marked: (on) => { $('editedMark').hidden = !on || !notices.some((n) => n.action.name === 'revert'); },

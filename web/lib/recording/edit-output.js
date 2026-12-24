@@ -63,11 +63,59 @@ const inkLine = (line) => {
   return [mark(found[1]), ...(found[1].includes('#') ? [el('b', 'hd', ...inner)] : inner)];
 };
 
+// The text without its marks, so that a drawn block can be found again in the Markdown.
+const plain = (text) => text.replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Where each drawn text starts in the Markdown. blocks: the texts of the blocks in their order. A block that is not found
+ *  gets the place of the block before it. Pure. */
+export function sourceOffsets(markdown, blocks) {
+  let letters = '';
+  const at = []; // at[i]: the place of letters[i] in the Markdown
+  let start = 0;
+  for (const line of markdown.split('\n')) {
+    // The address of a link is not drawn, and the number of a list item is a marker.
+    const shown = line.replace(/\]\([^)]*\)/g, (m) => ' '.repeat(m.length)).replace(/^\s*\d+[.)] /, (m) => ' '.repeat(m.length));
+    for (const found of shown.matchAll(/[\p{L}\p{N}]/gu)) { letters += found[0]; at.push(start); }
+    start += line.length + 1;
+  }
+  let from = 0, last = 0;
+  return blocks.map((block) => {
+    const key = plain(block).slice(0, 40);
+    const found = key ? letters.indexOf(key, from) : -1;
+    if (found >= 0) { from = found + 1; last = at[found]; }
+    return last;
+  });
+}
+
+/** The top of the first line of the text in a node, in the window. */
+const lineTop = (node, offset) => {
+  const range = document.createRange();
+  if (offset === undefined) range.selectNodeContents(node);
+  else { range.setStart(node, offset); range.setEnd(node, offset + 1); }
+  return range.getClientRects()[0]?.top;
+};
+
+/** The top of one character of the drawn Markdown. */
+const inkTop = (ink, offset) => {
+  const walker = document.createTreeWalker(ink, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(), seen = 0; node; seen += node.length, node = walker.nextNode()) {
+    if (offset < seen + node.length) return lineTop(node, offset - seen);
+  }
+};
+
+/** What scrolls the element: the work area, or else the page. */
+const scrollerOf = (el) => {
+  for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight) return e;
+  }
+  return window;
+};
+
 /**
  * editButton opens the field. reload() draws the formatted text again. shown(open) tells the read view that the field opened or closed,
- * marked(on) that the "Edited by you" notice shows or not. acts holds Save and Cancel.
+ * marked(on) that the "Edited by you" notice shows or not. acts holds Save and Cancel. drawn is the formatted text.
  */
-export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
+export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) => {
   const el = html(MARKUP), acts = html(ACTS);
   const $ = (id) => el.querySelector('#' + id) ?? acts.querySelector('#' + id);
   const { signal } = ctx;
@@ -120,11 +168,22 @@ export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
       field.value = await text.text();
       original = field.value;
       paint();
+      // The blocks of the formatted text and where they are now: the field has another height, so the place is kept by block.
+      const nodes = [...drawn.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,tr,pre')];
+      const places = sourceOffsets(field.value, nodes.map((n) => n.textContent));
+      const tops = nodes.map((n) => lineTop(n));
+      const scroller = scrollerOf(drawn);
       // Save and Cancel are narrower than the actions they replace: the title row keeps its height, so the text stays.
       row = acts.closest('.title-row');
       if (row) row.style.minHeight = row.offsetHeight + 'px';
       set('editing');
-      field.setSelectionRange(0, 0);
+      // The block at the top of the window: the first that starts below what stays in sight there, else the one that fills it.
+      const covered = row && getComputedStyle(row).position === 'sticky' ? row.getBoundingClientRect().bottom : 0;
+      let top = tops.findIndex((y) => y >= covered && y < innerHeight);
+      if (top < 0) top = tops.findLastIndex((y) => y < covered);
+      const caret = places[top] ?? 0;
+      if (top >= 0) scroller.scrollBy({ top: inkTop(ink, caret) - tops[top], behavior: 'instant' });
+      field.setSelectionRange(caret, caret);
       field.focus({ preventScroll: true });
     } catch {
       $('editStatus').textContent = 'I could not read this output. Try again.';
