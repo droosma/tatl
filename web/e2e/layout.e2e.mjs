@@ -227,3 +227,31 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
     await context.close();
   });
 }
+
+// The label of the current step stays readable: only its bar animates. One state per busy pose (blink, shimmer, sparkle).
+for (const scheme of ['light', 'dark']) {
+  test(`the current step label stays readable during the whole animation in ${scheme} mode`, async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, colorScheme: scheme });
+    const page = await context.newPage();
+    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    for (const state of ['Transcribing', 'Correcting', 'Writing']) {
+      await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...WORKING, state } }));
+      await page.goto(`${base}/recording.html?id=w1`);
+      const now = page.locator('#pipeline.is-busy .steps li.now');
+      await now.waitFor();
+      for (const at of [0, 0.25, 0.5, 0.75]) {
+        const seen = await now.evaluate((li, at) => {
+          const animations = li.getAnimations({ subtree: true });
+          for (const a of animations) { a.pause(); a.currentTime = a.effect.getTiming().duration * at; }
+          const c = getComputedStyle(li);
+          return { opacity: c.opacity, behind: c.backgroundImage, onBar: animations.filter((a) => a.effect.target === li.querySelector('.bar')).length };
+        }, at);
+        assert.deepEqual(seen, { opacity: '1', behind: 'none', onBar: 1 }, `${state} at ${at}`);
+        if (at === 0.5 && process.env.E2E_SHOTS) await page.locator('#pipeline').screenshot({ path: `${process.env.E2E_SHOTS}/busy-${state}-${scheme}.png` });
+        const { violations } = await new AxeBuilder({ page }).include('#pipeline .steps li.now').withRules(['color-contrast']).analyze();
+        assert.deepEqual(violations.map((v) => v.id), [], `${state} at ${at}`);
+      }
+    }
+    await context.close();
+  });
+}
