@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const SPEECH = { endpoint: 'https://ears.cognitiveservices.azure.com/', keyLast4: '1234', updatedAt: '2026-12-01T10:00:00Z' };
 const days = (n) => new Date(Date.now() + n * 864e5).toISOString();
@@ -88,7 +88,7 @@ const shot = (page, name, fullPage = true) => process.env.E2E_SHOTS && page.scre
 
 test('replace a key: the same PUT as today, and the field is empty after it', async () => {
   const { context, page, calls } = await open();
-  assert.equal(await page.textContent('#current'), 'ears.cognitiveservices.azure.com•••• 1234');
+  await until(async () => assert.equal(await page.textContent('#current'), 'ears.cognitiveservices.azure.com•••• 1234'));
   assert.equal(await page.locator('#form').isHidden(), true);
   assert.equal(await page.locator('#speech [data-perch]').count(), 1, 'the row has a seat for the fairy');
   await page.locator('#speech').getByRole('button', { name: 'Replace' }).click();
@@ -114,11 +114,11 @@ test('a rejected key keeps the form open with the message', async () => {
 
 test('a connection that is not set opens its form at once; a token that expires soon warns', async () => {
   const { context, page } = await open({ speech: null, claude: { tokenLast4: '9876', expiresAbout: days(3) } });
-  assert.equal(await page.locator('#form').isVisible(), true);
-  assert.equal(await page.textContent('#speech-test-result'), 'Not set. I cannot hear without it.');
+  await until(async () => assert.equal(await page.locator('#form').isVisible(), true));
+  await until(async () => assert.equal(await page.textContent('#speech-test-result'), 'Not set. I cannot hear without it.'));
   assert.equal(await page.locator('#speech').getByRole('button', { name: 'Replace' }).isHidden(), true);
-  assert.match(await page.textContent('#claude-warning'), /expires soon/);
-  assert.match(await page.textContent('#claude-current'), /^•••• 9876Expires about /);
+  await until(async () => assert.match(await page.textContent('#claude-warning'), /expires soon/));
+  await until(async () => assert.match(await page.textContent('#claude-current'), /^•••• 9876Expires about /));
   assert.doesNotMatch(await page.locator('#cards').innerText(), /works\.|checked/i, 'no card says it works before a test');
   await link(page, 'Connections').getByText('!').waitFor();
   await context.close();
@@ -592,7 +592,7 @@ test('across 700 px: the list comes back as the list, an open section stays', as
   await wide();
   await narrow();
   await link(page, 'People').waitFor();
-  assert.deepEqual([hash(page), await visible(page)], ['', []]);
+  await until(async () => assert.deepEqual([hash(page), await visible(page)], ['', []]));
   await link(page, 'Tags').click();
   await page.locator('#tags .set-chip').first().waitFor();
   await page.setViewportSize({ width: 844, height: 390 });
@@ -724,10 +724,12 @@ test('the fairy sits at a missing or rejected connection, listens during a test,
 test('each state of a connection has words and a shape', async () => {
   const { context, page } = await open({ speech: { ...SPEECH, test: { status: 'failed', reason: 'speech-auth', finishedAt: days(-1) } }, claude: { tokenLast4: '9876', expiresAbout: days(60), test: { status: 'passed', reason: null, finishedAt: new Date().toISOString() } } });
   const row = async (id) => [await page.textContent(`#${id}-test-result`), await page.locator(`#${id} .conn-state .glyph`).getAttribute('class')];
-  assert.deepEqual(await row('speech'), ['Key rejected', 'glyph g-failed']);
-  const [words, shape] = await row('claude');
-  assert.match(words, /^Works\. Tested today, /);
-  assert.equal(shape, 'glyph g-done');
+  await until(async () => assert.deepEqual(await row('speech'), ['Key rejected', 'glyph g-failed']));
+  await until(async () => {
+    const [words, shape] = await row('claude');
+    assert.match(words, /^Works\. Tested today, /);
+    assert.equal(shape, 'glyph g-done');
+  });
   const colors = await page.$$eval('#speech .conn-state [role=status], #speech .conn-state .orb, #claude .conn-state [role=status]', (els) => els.map((e) => getComputedStyle(e).color));
   assert.equal(colors[1], colors[0], 'the words have the color of the shape');
   assert.notEqual(colors[2], colors[0], 'each state has its own color');
