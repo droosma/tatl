@@ -473,7 +473,7 @@ Decided (owner, 2026-12-21, #507): install and update with one pasted line on th
 - Voice: first person, one line. Use it only for state lines and empty states. Errors stay plain.
 - IP rule: Tatl and Zelda are Nintendo trademarks. All art is original: a gold light with four wings, a sparkle trail and a night sky. Do not copy or trace Nintendo sprites, the Triforce, Hylian script, logos or character designs. Do not add game quotes to the copy.
 - IP exception: the owner made an explicit exception (2026-12-04) to the no-game-quote rule, for the one fairy line "Hey, listen!" of `AwaitingType`. No other game quotes.
-- Reference (decided, owner, #617): the One light design in [`docs/design/one-light/`](docs/design/one-light/). It is a clickable prototype: run `python3 -m http.server` in that folder and open it over http (a file address does not load its modules). [`AUDIT.md`](docs/design/one-light/AUDIT.md) holds the screen specs and [`KIT.md`](docs/design/one-light/KIT.md) the components. Where the audit and `css/tokens.css` differ on a value, `css/tokens.css` wins. The folder is not served and not tested. The token part of `web/app.css` holds its colors, type, space, radius and time (#618), and the old token names take their values from them. `web/lib/tokens.test.js` computes the contrast. The shared controls are in `web/css/parts.css` (#619): the filled button is the next step, and a selected chip or tab has a tint with a line or a check, never a fill (`web/e2e/parts.e2e.mjs`). The pages are not built to it yet. The drawing of the new fairy is ported to `web/lib/light-body.js` (#622) and her motion to `web/lib/light-flight.js` (#623); no page uses them yet.
+- Reference (decided, owner, #617): the One light design in [`docs/design/one-light/`](docs/design/one-light/). It is a clickable prototype: run `python3 -m http.server` in that folder and open it over http (a file address does not load its modules). [`AUDIT.md`](docs/design/one-light/AUDIT.md) holds the screen specs and [`KIT.md`](docs/design/one-light/KIT.md) the components. Where the audit and `css/tokens.css` differ on a value, `css/tokens.css` wins. The folder is not served and not tested. "Built from One light" below says what the product has from it.
 - [`docs/design/redesign/`](docs/design/redesign/) (owner, 2026-12-17) is history. It is no longer the reference.
 - [`docs/design/mockup.html`](docs/design/mockup.html) is the older look. Only `tokens.css`, `components.css` and `build.py` still use it.
 
@@ -483,7 +483,7 @@ Rules of One light (decided, owner, #617):
 - **One light:** a page has one fairy, and she sits at the next thing to do. The brand is a wordmark. Gold is hers and "needs you", never a button.
 - **Nothing loops at rest:** no animation repeats while nothing happens. No animation moves a control, covers text or changes the opacity of text.
 
-The mood is the state. It means the same everywhere and always comes with a word and a shape, never color alone. The colors are in `css/tokens.css` of the reference.
+The mood is the state. It means the same everywhere and always comes with a word and a shape, never color alone. The colors of the product are tokens in `web/app.css`.
 
 | Mood | When | Shape | Word | Color |
 |---|---|---|---|---|
@@ -494,6 +494,42 @@ The mood is the state. It means the same everywhere and always comes with a word
 | `done` | A moment after the work ends, then `rest` | check | Done | green |
 | `trouble` | Failed | exclamation mark | Failed | red |
 | `sleep` | Paused, or no Claude token | crescent, key | Paused, Needs a token | grey blue |
+
+### Built from One light
+
+The pages have the colors, the controls, the header, the ground and the fairy of the reference. The screen layouts of [`AUDIT.md`](docs/design/one-light/AUDIT.md) are not built.
+
+**Tokens.** The token part of `web/app.css` holds the colors, type, space, radius and time for paper and night (#618). The product follows the system theme. The old token names take their values from the new ones. `web/lib/tokens.test.js` computes the contrast of the text tokens and the field edge in both themes.
+
+**Moods in styles.** Each mood has an ink, a tint and a light token. `data-mood="<mood>"` on an element sets `--m-ink`, `--m-tint` and `--m-light` for it. `--m-light` is for lines and decoration, never for text. No page sets `data-mood` yet, so no page shows the word and shape of the table above.
+
+**Controls.** `web/css/parts.css` holds the shared controls (#619): button, icon button, chip, tabs, field, select, switch, checkbox, card, notice, action bar, list row, menu, dialog, toast and skeleton. The pages link it before `app.css`, so that a rule of one place wins. The primary button is indigo on paper and moonlight at night. A selected chip or tab has a tint with a line or a check, never that fill (`web/e2e/parts.e2e.mjs`).
+
+**Header.** All pages have one header (#620): the wordmark "Tatl" at the left edge, the profile button at the right edge, and an amber badge with a number for access requests. Under 700 px every page but home has one row of 56 px: back, the page title once the heading is scrolled out of sight (`web/lib/top-title.js`), and profile. The wordmark is not shown there.
+
+**Ground.** `web/lib/backdrop.js` draws one fixed canvas behind each page (#621): a night sky with a few stars, or warm paper with a fine grain. It draws once, and again after a resize or a change of theme. No star comes within 24 px of the header. Printing hides it.
+
+**The fairy.** A page has one fairy of One light (#624). `web/lib/light-moods.js` holds her colors, poses and gestures for the seven moods, `web/lib/light-body.js` draws her (#622) and `web/lib/light-flight.js` moves her (#623). `web/lib/light.js` seats her on the page, and `web/lib/light-boot.js` loads it after the first paint. A page calls four functions:
+
+| Call | Effect |
+|---|---|
+| `seat(el, mood, { size = 40, act })` | Sends her to `el` in that mood. `null` sends her home. The last call in a turn wins. |
+| `act(name)` | One gesture: `nod`, `greet`, `shake`, `celebrate`, `startle`, or the gesture that starts a mood. In the air she does it after she lands. |
+| `hear(level)` | The level, 0 to 1, of a voice that plays. She moves to it in mood `listen`. |
+| `moment(el, mood, ms)` | A seat that `seat` cannot take from her for `ms`. The last `seat` call of that time applies after it. |
+
+No page calls them yet: she sits at home, in mood `rest`.
+
+The rule for a seat: a seat is an empty element with `data-perch` that the page keeps free. She never sits over text or a control. Home is the element with `data-home` in the wordmark, so on a phone only the home page shows her.
+
+- She follows her seat on scroll and on a layout change.
+- She is hidden while her seat is scrolled out of sight or under the header, and dims behind an open menu or dialog.
+- A removed seat sends her home in mood `rest`. A seat that is not displayed sends her home in the same mood.
+- `done` goes back to `rest` after 4.5 s. An unknown mood is `rest`.
+- At rest she does a short gesture now and then. The frame loop stops while she does not move and while the tab is hidden.
+- Reduced motion: no flight and no gesture. She stands at the new seat in the pose and color of the mood.
+
+Not yet one light: the status card of a recording and the add sheet still use the old fairy (`web/lib/fairy.js`, and `web/lib/flight.js` on the status card), a save on the recording page or the add sheet starts its sparkle, and the home start card and the sign-in view show `web/icons/fairy.svg`. The pen that she writes with in mood `think` is not ported.
 
 ## Not in scope now
 
