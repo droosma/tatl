@@ -82,7 +82,6 @@
 
   /* The old names. The components use them until each one moves to the names above. */
   --bg: var(--ground);
-  --bg-glow: var(--sheet-top);     /* soft light behind the header, decoration */
   --surface: var(--sheet);         /* cards */
   --surface-2: var(--pick);        /* inputs, table head, hover */
   --text: var(--ink);
@@ -178,8 +177,10 @@
 body {
   margin: 0 auto; padding: 0 var(--s4) var(--s7); max-width: 40rem; min-height: 100vh;
   font: var(--fs-body)/var(--lh) var(--font-ui); color: var(--text); overflow-wrap: anywhere;
-  background: radial-gradient(120% 320px at 50% -80px, var(--bg-glow), transparent 70%) no-repeat var(--bg);
+  background: var(--bg); /* the ground before the script runs; lib/backdrop.js draws over it */
 }
+.backdrop { position: fixed; top: 0; left: 0; z-index: -1; width: 100%; height: 100lvh; pointer-events: none; } /* lvh: the bar of a phone browser does not resize it */
+@media print { .backdrop { display: none; } }
 h1 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-h1); line-height: var(--lh-tight); letter-spacing: -.01em; }
 h2 { margin: 0 0 var(--s2); font-size: var(--fs-h2); line-height: var(--lh-tight); }
 p { margin: 0 0 var(--s3); }
@@ -200,6 +201,7 @@ q { quotes: none; }
 /* Every page but home: the bar stays while the page scrolls. It is fixed, so the width of the body does not move it. */
 body:not(.home):has(> .top) { padding-top: var(--top-h); }
 body:not(.home) > .top { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--bg); }
+body:not(.home):not([data-scrolled]) > .top { background: transparent; } /* at rest the ground shows */
 html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .brand { flex: none; justify-content: flex-start; gap: 0; font: 700 29px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
 .brand [data-home] { width: 28px; height: 28px; } /* empty: the rest seat of the fairy */
@@ -340,6 +342,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .groups .rows li + li { border-top: 0; }
 .groups .orb { position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
 .day-head { position: sticky; top: calc(var(--touch) + 2 * var(--s2)); z-index: 2; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) var(--s2) calc(var(--s4) + 44px); font-size: var(--fs-small); font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+body:not([data-scrolled]) .groups .day-head { background: transparent; backdrop-filter: none; }
 .day-head::before { content: ''; position: absolute; left: calc(var(--s4) + 13px); top: calc(var(--s3) + 3px); width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--border); }
 .group.today .day-head::before { background: var(--glow); border-color: var(--glow); box-shadow: var(--shadow-glow); }
 .day-head .span { margin-left: var(--s2); font-weight: 400; color: var(--muted); }
