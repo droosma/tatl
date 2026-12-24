@@ -13,7 +13,7 @@
 .read-main { min-width: 0; padding-top: var(--s4); }
 .tab .count { margin-left: var(--s1); }
 .read-side { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s5); font-size: .9375rem; }
-.read-side h2 { margin: 0 0 var(--s1); font-size: var(--fs-body); }
+.read-side h2 { margin: 0 0 var(--s1); font: var(--h3); } /* a label of the side column, not a heading of the text */
 .read-side:not(:has(> :not([hidden]))) { display: none; }
 @container (min-width: 820px) {
   .read-body { display: grid; grid-template-columns: minmax(0, 640px) 224px; justify-content: space-between; gap: 0 var(--s5); }
@@ -22,7 +22,7 @@
 .output-text { font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
 .output-text > * { margin: 0 0 22px; }
 .output-text > :first-child { margin-top: 0; }
-.output-text h1, .output-text h2, .output-text h3 { margin: 28px 0 8px; font-size: var(--fs-h2); line-height: var(--lh-tight); }
+.output-text :is(h1, h2, h3, h4, h5, h6) { margin: 28px 0 8px; font: var(--h2); }
 .output-text ul, .output-text ol { padding-left: 22px; }
 .output-text ul { list-style: disc; }
 .output-text ol { list-style: decimal; }

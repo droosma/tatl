@@ -6,6 +6,7 @@ import { isAdmin } from './profile-menu.js';
 import { h } from './settings-dom.js';
 import { seatKeeper } from './settings-seat.js';
 import { light } from '/lib/light-boot.js';
+import { groundLoaded } from './backdrop.js';
 
 const UNSAVED = 'You have text that is not saved. Leave this section?';
 const $ = (id) => document.getElementById(id);
@@ -107,7 +108,9 @@ function render() {
   const inner = phone.matches && !!section;
   back.href = inner ? '/settings.html' : '/';
   back.querySelector('.back-text').textContent = inner ? 'Settings' : 'Recordings';
-  if (!phone.matches || !section) readValues();
+  // A new section is a new screen: the ground looks again, after the values of the list when they are read.
+  if (!phone.matches || !section) readValues().then(groundLoaded);
+  else groundLoaded();
   seatHer();
 }
 

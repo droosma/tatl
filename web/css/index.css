@@ -68,7 +68,7 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
   .pane[data-open] .pane-empty { display: none; }
   .pane-empty { margin: var(--s7) 0; text-align: center; }
-  .pane-head h2 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; }
+  .pane-head h2 { margin: 0; font: var(--h1); letter-spacing: -.012em; } /* the title of the recording */
   .pane-head p { margin: var(--s1) 0 var(--s3); }
   .pane-body { max-width: 75ch; margin-top: var(--s4); overflow-wrap: anywhere; }
 }

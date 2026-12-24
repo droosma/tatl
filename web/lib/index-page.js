@@ -1,4 +1,5 @@
 import { stateView, formatWhen, needsYou } from '/lib/status.js';
+import { groundLoaded } from '/lib/backdrop.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
 import { connectLive } from '/lib/live.js';
@@ -598,6 +599,7 @@ document.addEventListener('keydown', (e) => {
   closeDrawer();
   if (mode) { const open = PARTS[mode]; openPart(''); $(open).focus(); } else if (selected.size) clearSelection(); // the open part closes first
 });
+let firstList = true;
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
@@ -610,6 +612,7 @@ async function loadList() {
   held(); // a waiting change stays on the screen
   if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
+  if (firstList) { firstList = false; groundLoaded(); } // once: a later change does not draw the ground again
   if (restoreOpen) {
     const record = records.find((r) => r.id === restoreOpen);
     restoreOpen = null;
