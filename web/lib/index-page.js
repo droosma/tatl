@@ -491,6 +491,7 @@ function renderNeeds() {
 }
 // She sits at the left of Start while somebody needs the owner and the work area is empty. Else she is at home.
 function seatStrip() {
+  if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
   const ask = !$('startCard').hidden && !busy;
   light.then(({ seat }) => (ask ? seat($('startSeat'), 'ask') : seat(null)));

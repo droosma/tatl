@@ -1,5 +1,6 @@
-// The owner's own version of the final text: one large Markdown field in place of the formatted text, the way back from that
-// version (the read view holds its notice), and the one question before a run replaces it. The text goes in with `value` only.
+// The owner's own version of the final text: one Markdown field at the place of the formatted text, Save and Cancel where the
+// actions of the text were (the read view places them), the way back from that version (the read view holds its notice), and
+// the one question before a run replaces it. The text goes in with `value` and text nodes only.
 import { html } from '/lib/recording/dom.js';
 import { LOSE_TEXT } from '/lib/walk.js';
 import { isPlainClick } from '/lib/work-pane.js';
@@ -13,7 +14,7 @@ export function textView({ done, output, edited, phase }) {
   return {
     editButton: done && output && !open,
     field: open,
-    mark: done && edited && !open,
+    mark: done && edited, // an open field leaves its room, so the text does not move (css/read.css)
     busy: phase === 'saving',
     message: phase === 'refused' ? CHANGED : '',
   };
@@ -32,45 +33,74 @@ export async function postRun(post, own, ask = confirm) {
   return ask(REPLACE) ? post('?replaceEdits=true') : null;
 }
 
-const ACTIONS = '<div class="actions"><button type="button" class="primary" data-act="save">Save</button><button type="button" data-act="cancel">Cancel</button></div>';
-const MARKUP = `<div class="edit-output">
-  <div id="editForm" hidden>
-    ${ACTIONS}
-    <div class="grow"><textarea id="editText" aria-label="Text in Markdown" spellcheck="true"></textarea></div>
-    ${ACTIONS}
+// Save and Cancel, and what went wrong. Apart from the field, so that they stay in sight: the read view puts them in the title
+// row or in the bar of a phone.
+const ACTS = `<div class="edit-acts">
+  <div class="edit-buttons" hidden>
+    <button type="button" data-act="cancel">Cancel</button>
+    <span class="edit-confirm" hidden><span>Throw away what you typed?</span> <button type="button" class="danger" data-act="throw">Throw away</button> <button type="button" data-act="keep">Keep writing</button></span>
+    <span class="edit-seat" data-perch></span>
+    <button type="button" class="primary" data-act="save">Save</button>
   </div>
   <p id="editStatus" role="alert"></p>
 </div>`;
+// The letters that show are drawn under the field, so that the marks of Markdown can be quieter than the words (css/read.css).
+const MARKUP = `<div class="edit-output">
+  <div id="editForm" hidden>
+    <div class="edit-box"><div class="edit-ink" aria-hidden="true"></div><textarea id="editText" aria-label="Text in Markdown" spellcheck="true"></textarea></div>
+    <p class="meta edit-hint"><code>##</code> a heading <code>-</code> a list <code>**bold**</code></p>
+  </div>
+</div>`;
+
+/** The line of Markdown as text nodes: the same characters, with the marks in their own element. */
+const inkLine = (line) => {
+  const el = (tag, cls, ...kids) => { const e = Object.assign(document.createElement(tag), { className: cls }); e.append(...kids); return e; };
+  const mark = (text) => el('span', 'mk', text);
+  if (/^\|[\s:|-]+$/.test(line)) return [mark(line)]; // the rule under the head of a table
+  const found = /^(\s*(?:#{1,6}|[-*]) )(.*)$/.exec(line);
+  const inner = (found ? found[2] : line).split(/(\*\*.+?\*\*|\|)/g).flatMap((s) => (s === '|' ? [mark(s)] : /^\*\*.+\*\*$/.test(s) ? [mark('**'), el('b', '', s.slice(2, -2)), mark('**')] : [s]));
+  if (!found) return inner;
+  return [mark(found[1]), ...(found[1].includes('#') ? [el('b', 'hd', ...inner)] : inner)];
+};
 
 /**
  * editButton opens the field. reload() draws the formatted text again. shown(open) tells the read view that the field opened or closed,
- * marked(on) that the "Edited by you" notice shows or not.
+ * marked(on) that the "Edited by you" notice shows or not. acts holds Save and Cancel.
  */
 export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
-  const el = html(MARKUP);
-  const $ = (id) => el.querySelector('#' + id);
+  const el = html(MARKUP), acts = html(ACTS);
+  const $ = (id) => el.querySelector('#' + id) ?? acts.querySelector('#' + id);
   const { signal } = ctx;
-  const field = $('editText');
-  let phase = 'closed', last = null, original = '', version = null;
+  const field = $('editText'), ink = el.querySelector('.edit-ink');
+  const buttons = acts.querySelector('.edit-buttons'), cancel = acts.querySelector('[data-act="cancel"]'), confirmRow = acts.querySelector('.edit-confirm');
+  let phase = 'closed', last = null, original = '', version = null, row = null;
 
-  // The hidden copy behind the field gives it the height of its text (css/read.css).
-  const grow = () => { field.parentElement.dataset.value = field.value; };
+  // The drawn text is in the flow, so it gives the field its height. The last space keeps the room of a last empty line.
+  const paint = () => ink.replaceChildren(...field.value.split('\n').flatMap((line, i) => (i ? ['\n', ...inkLine(line)] : inkLine(line))), '\u200b');
   const dirty = () => phase !== 'closed' && field.value !== original;
+  const ask = (on) => { confirmRow.hidden = !on; cancel.hidden = on; };
+  // She waits at the left of Save.
+  const seat = (on) => import('/lib/light-boot.js').then((m) => m.light).then((light) => light.seat(on ? acts.querySelector('.edit-seat') : null));
   const draw = () => {
     const view = textView({ done: last?.state === 'Done', output: last?.artifacts?.output === true, edited: last?.outputEdited === true, phase });
     editButton.hidden = !view.editButton;
     $('editForm').hidden = !view.field;
+    buttons.hidden = !view.field;
     marked(view.mark);
     field.readOnly = view.busy;
-    for (const b of $('editForm').querySelectorAll('button')) b.disabled = view.busy;
+    for (const b of acts.querySelectorAll('button')) b.disabled = view.busy;
     // A poll must not say the alert again.
     if (view.message && $('editStatus').textContent !== view.message) $('editStatus').textContent = view.message;
   };
   const set = (next) => {
-    const was = phase !== 'closed';
+    const was = phase !== 'closed', is = next !== 'closed';
     phase = next;
+    ask(false);
     draw();
-    if (was !== (next !== 'closed')) shown(next !== 'closed');
+    if (was === is) return;
+    if (!is && row) { row.style.minHeight = ''; row = null; }
+    shown(is);
+    seat(is);
   };
   const discard = () => {
     if (phase === 'closed') return;
@@ -89,11 +119,13 @@ export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
       version = (await record.json()).outputVersion;
       field.value = await text.text();
       original = field.value;
-      grow();
+      paint();
+      // Save and Cancel are narrower than the actions they replace: the title row keeps its height, so the text stays.
+      row = acts.closest('.title-row');
+      if (row) row.style.minHeight = row.offsetHeight + 'px';
       set('editing');
       field.setSelectionRange(0, 0);
       field.focus({ preventScroll: true });
-      el.scrollIntoView({ block: 'nearest' });
     } catch {
       $('editStatus').textContent = 'I could not read this output. Try again.';
     } finally {
@@ -138,10 +170,19 @@ export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
   };
 
   editButton.addEventListener('click', open, { signal });
-  field.addEventListener('input', grow, { signal });
-  el.addEventListener('click', (e) => {
+  field.addEventListener('input', paint, { signal });
+  acts.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'save') save(); else if (act === 'cancel') close();
+    if (act === 'save') save();
+    else if (act === 'throw' || (act === 'cancel' && !dirty())) close();
+    else if (act === 'cancel') { ask(true); confirmRow.querySelector('[data-act="keep"]').focus(); }
+    else if (act === 'keep') { ask(false); field.focus({ preventScroll: true }); }
+  }, { signal });
+  confirmRow.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation(); // the work area closes at Escape
+    ask(false);
+    cancel.focus();
   }, { signal });
   addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } }, { signal });
   // Safari on iOS does not reliably ask at beforeunload, so a link that leaves the page asks here. In the work area the list
@@ -153,5 +194,5 @@ export const editOutput = (ctx, { editButton, reload, shown, marked }) => {
     if (confirm(LOSE_TEXT)) discard(); else e.preventDefault(); // discarded: the page does not ask a second time
   }, { signal });
 
-  return { el, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard, back };
+  return { el, acts, update(r) { last = r; draw(); }, open: () => phase !== 'closed', dirty, discard, back };
 };
