@@ -27,7 +27,7 @@ const button = (text, onClick, props = {}) => h('button', { type: 'button', text
 const glyph = (name) => h('span', { className: `glyph ${name}`, ariaHidden: 'true' });
 const iconButton = (name, label, onClick, className) => h('button', { type: 'button', onclick: onClick, className: `icon-btn ${className}`, ariaLabel: label, title: label }, glyph(name));
 
-const DRAG_GONE_MS = 260; // dragover repeats while files are over the window: when it stops, they are gone
+const DRAG_GONE_MS = 700; // dragover repeats at most 550 ms apart while files are over the window: when it stops, they are gone
 const HOLD_MS = 600000; // she stays in the frame as long as it does: her seat leaves the page with it
 const CATCH_MS = 1600; // at the first file, then she goes on to where the sheet wants her
 
@@ -40,6 +40,12 @@ export function listenForDrops(onFiles, takes = () => true) {
   let veil = null;
   let away = 0;
   const hide = () => { clearTimeout(away); veil?.remove(); veil = null; };
+  let own = false; // a drag that starts in the page brings no file from outside, also when the browser says 'Files'
+  document.addEventListener('dragstart', (e) => {
+    if (e.defaultPrevented) return;
+    own = true;
+    e.target.addEventListener('dragend', () => { own = false; }, { once: true }); // on the node: it may have left the page
+  });
   function show(x) {
     if (!veil) {
       const spot = () => { const e = h('span', { className: 'drop-spot', ariaHidden: 'true' }); e.dataset.perch = ''; return e; };
@@ -55,7 +61,7 @@ export function listenForDrops(onFiles, takes = () => true) {
   document.addEventListener('dragover', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    if (!takes()) return;
+    if (own || !takes()) return;
     show(e.clientX);
     clearTimeout(away);
     away = setTimeout(hide, DRAG_GONE_MS);
@@ -64,6 +70,7 @@ export function listenForDrops(onFiles, takes = () => true) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     hide();
+    if (own) return;
     const { accepted, refused } = acceptFiles(e.dataTransfer.files);
     onFiles(accepted, refused);
   });

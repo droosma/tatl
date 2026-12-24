@@ -266,6 +266,36 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   }
 }
 
+test('the frame stays between dragover events 550 ms apart, and a drag that starts in the page shows none', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  const same = await page.evaluate(async () => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(2048)], 'Call.m4a', { type: 'audio/mp4' }));
+    window.dragged = data;
+    const over = () => document.body.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, clientX: 200, clientY: 300, bubbles: true, cancelable: true }));
+    over();
+    const first = document.querySelector('.drop-veil');
+    await new Promise((r) => setTimeout(r, 550));
+    over();
+    return !!first && document.querySelector('.drop-veil') === first;
+  });
+  assert.equal(same, true, 'the frame was built again');
+  await page.locator('.drop-veil').waitFor({ state: 'detached' });
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent('dragstart', { bubbles: true })));
+  await drag(page, [['Picture.png', 'image/png']], 200);
+  await sleep(100);
+  assert.equal(await page.locator('.drop-veil').count(), 0, 'a drag from the page shows no frame');
+  await drop(page);
+  assert.equal(await page.locator('#status').innerText(), '');
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent('dragend', { bubbles: true })));
+  await drag(page, [['Call.m4a', 'audio/mp4']], 200);
+  await page.locator('.drop-veil').waitFor();
+  await leave(page);
+  await context.close();
+});
+
 test('dropped audio: she goes to the first file, then waits at Start; a dropped text file is named; dragged text does nothing', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1440, height: 900 } });
   await context.route('**/api/uploads**', () => {});

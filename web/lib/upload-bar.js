@@ -71,6 +71,7 @@ export async function startUploadBar() {
     const m = barModel(files, state);
     bar.hidden = m.hidden || (onAdd && m.action !== 'login');
     $('.ub-text').textContent = m.text;
+    bar.toggleAttribute('data-progress', state.online && !m.action); // only the short "2 files, 40%" stays on one line
     if (m.spoken !== announced) { announced = m.spoken; $('[role=status]').textContent = m.spoken; }
     const act = $('.ub-act');
     act.replaceChildren();
