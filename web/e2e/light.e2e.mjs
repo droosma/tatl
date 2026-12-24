@@ -221,7 +221,8 @@ test('every page with one seat: she loads after the first paint and sits at the 
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
-  for (const path of ['/', '/add.html', '/settings.html', '/users.html', '/recording.html?id=r1']) {
+  // Connections is not in the list: there she sits at a connection that needs you (settings.e2e.mjs).
+  for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
     await page.goto(base + path);
     await page.locator('canvas.light-body').waitFor({ state: 'visible' });
     const found = await page.evaluate(async () => {
