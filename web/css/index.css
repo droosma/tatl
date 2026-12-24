@@ -6,6 +6,7 @@ body.home > .top { margin-inline: calc(-1 * var(--home-pad)); padding-inline: ma
 @media (max-width: 699px) { body.home > .top { padding-inline: 16px 10px; } }
 .top .brand, .top .btn { flex: none; white-space: nowrap; }
 .list-head { justify-content: flex-end; margin: 0; padding: var(--s2) 0; background: var(--bg); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
+body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .day-head) { background: transparent; backdrop-filter: none; } /* nothing under them: no box */
 .row[aria-current="true"] { background: var(--info-bg); border-radius: 14px; }
 .top label.btn { margin: 0; }
 .top .search { flex: 1 1 10rem; max-width: 32.5rem; display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); margin: 0; padding: 0 var(--s4); background: var(--surface); border: 1px solid var(--border); border-radius: 22px; font-weight: 400; }

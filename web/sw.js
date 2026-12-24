@@ -35,6 +35,7 @@ export const SHELL_FILES = [
   '/lib/changed-words.js',
   '/manifest.webmanifest',
   '/lib/add-boot.js',
+  '/lib/backdrop.js',
   '/lib/fairy.js',
   '/lib/flight.js',
   '/lib/light-body.js',

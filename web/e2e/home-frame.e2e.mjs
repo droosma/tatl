@@ -126,7 +126,10 @@ test('the open recording is marked in the list; the list head has no box of its 
   assert.equal(await page.locator('.rowx:has(.row[aria-current="true"])').evaluate((e) => getComputedStyle(e).borderRadius), '14px');
   const head = await page.locator('.list-head').evaluate((e) => { const c = getComputedStyle(e); return [c.marginLeft, c.marginRight, c.backgroundColor, getComputedStyle(document.body).backgroundColor]; });
   assert.deepEqual(head.slice(0, 2), ['0px', '0px']);
-  assert.equal(head[2], head[3]); // opaque, the page color: nothing shows at the edge
+  assert.equal(head[2], 'rgba(0, 0, 0, 0)'); // at rest: clear, so the ground shows without a box
+  await page.locator('.home-list').evaluate((e) => { e.style.height = '200px'; e.scrollTop = 40; });
+  await page.waitForFunction(() => document.querySelector('.home-list').hasAttribute('data-scrolled'));
+  assert.equal(await bg('.list-head'), head[3]); // scrolled: opaque, the page color, nothing shows at the edge
   await context.close();
 });
 

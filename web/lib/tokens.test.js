@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { SKY } from './backdrop.js';
 
 const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const declarations = (body) => Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
@@ -45,7 +46,7 @@ function check(tokens, ink, grounds, least) {
 for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
   test(`ink, muted and link are at least 4.5:1 on every ground, ${theme}`, () => {
     for (const ink of ['--ink', '--muted', '--link', '--text']) {
-      for (const under of [['--ground'], ['--sheet'], ['--float'], ['--bg-glow'], ['--ground', '--surface-2'], ['--sheet', '--surface-2'], ['--ground', '--tone']]) {
+      for (const under of [['--ground'], ['--sheet'], ['--float'], ['--ground', '--surface-2'], ['--sheet', '--surface-2'], ['--ground', '--tone']]) {
         check(tokens, ink, under, 4.5);
       }
       for (const wash of ['--tone', '--tone-2', '--pick']) check(onSheet[theme], ink, ['--sheet', wash], 4.5);
@@ -71,6 +72,14 @@ for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
     }
   });
 }
+
+test('ink, muted and link are at least 4.5:1 on every color of the ground', () => {
+  for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
+    for (const [i, [, hex]] of SKY[theme].entries()) {
+      for (const ink of ['--ink', '--muted', '--link']) check({ ...tokens, [`--sky-${i}`]: hex }, ink, [`--sky-${i}`], 4.5);
+    }
+  }
+});
 
 test('each mood sets its ink, tint and light', () => {
   for (const mood of MOODS) {
