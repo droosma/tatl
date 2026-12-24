@@ -20,7 +20,7 @@ export default {
     const skip = button({ label: phone ? 'No names' : 'Go on without names', kind: 'text', 'aria-label': 'Go on without names', onClick: () => finish(false) });
     const people = button({ label: 'Change the people', kind: 'text', onClick: changePeople }), back = button({ label: 'Back', onClick: () => go(at - 1) }), next = button({ label: 'Next voice', cls: 'grow', onClick: () => go(at + 1) });
     function finish(keep) {
-      if (!asks) { store.update(rec.id, { voices, outdated: true }); ctx.toast('The names are saved.'); return ctx.go('read', { id: rec.id }); }
+      if (!asks) { if (!keep) return ctx.go('read', { id: rec.id }); store.update(rec.id, { voices, outdated: true }); ctx.toast('The names are saved.'); return ctx.go('read', { id: rec.id }); }
       ctx.fairy.act('nod'); const names = Object.fromEntries(voices.map((v) => [v.label, keep && v.name !== ELSE ? v.name : null])); if (rec.id !== 'who') rec.voices = null;
       rec.names = names; rec.typeId ? run(store, rec.id, 'Writing') : store.update(rec.id, { state: 'AwaitingType' });
     }

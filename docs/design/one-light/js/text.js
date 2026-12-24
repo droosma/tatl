@@ -14,7 +14,7 @@ export function fromMarkdown(md) {
     if (!l) { last = null; continue; }
     if (/^#{1,6}\s+/.test(l)) { out.push({ h: l.replace(/^#+\s+/, '') }); last = null; }
     else if (/^[-*]\s+/.test(l)) { const x = rich(l.replace(/^[-*]\s+/, '')); if (last?.ul) last.ul.push(x); else out.push(last = { ul: [x] }); }
-    else if (l.startsWith('|')) { if (/^\|[\s:|-]+$/.test(l)) continue; if (last?.table) last.table.rows.push(cells(l)); else out.push(last = { table: { head: cells(l), rows: [] } }); }
+    else if (l.startsWith('|')) { if (/^\|[\s:|-]+$/.test(l)) continue; if (last?.table) last.table.rows.push(cells(l).map(rich)); else out.push(last = { table: { head: cells(l), rows: [] } }); }
     else if (last?.p) { last.src += ` ${l}`; last.p = rich(last.src); }
     else { last = { p: rich(l), src: l }; out.push(last); }
   }

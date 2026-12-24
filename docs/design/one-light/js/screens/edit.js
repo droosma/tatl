@@ -44,13 +44,18 @@ export default {
       const text = area.value.trim(); if (!text) { error.textContent = 'Not saved. The text is empty.'; error.hidden = false; area.focus(); return ctx.fairy.act('shake'); }
       if (area.value === base) return back(); // no change: the text stays hers
       if (conflict && other === null) return clash();
-      const hersNow = toMarkdown(textOf(store, { ...rec, edited: false })), own = text !== hersNow.trim(), undo = store.update(rec.id, { edited: own }), old = rec.own; rec.own = own ? fromMarkdown(text) : null; rec.webPage = 'none'; done = true;
-      back(); ctx.toast('Saved.', { undo: () => { undo(); rec.own = old; back(); } }); ctx.later(() => ctx.fairy.act('nod'), 0);
+      const undo = put(text); done = true;
+      back(); ctx.toast('Saved.', { undo: () => { undo(); back(); } }); ctx.later(() => ctx.fairy.act('nod'), 0);
+    }
+    /** Makes this the saved text. Gives the undo. */
+    function put(text) {
+      const hersNow = toMarkdown(textOf(store, { ...rec, edited: false })), own = text !== hersNow.trim(), undo = store.update(rec.id, { edited: own }), old = rec.own; rec.own = own ? fromMarkdown(text) : null; rec.webPage = 'none';
+      return () => { undo(); rec.own = old; };
     }
     /* Saved on another device meanwhile. You see what is different, and you choose. Nothing you typed is lost. */
     function clash() {
       other = elsewhere(base); const news = differs(base, other).slice(0, 3), gone = differs(other, base).slice(0, 3), mine = button({ label: 'Save mine', kind: 'primary', onClick: keep }), spot = perch(40);
-      const take = button({ label: 'Take the other one', onClick: () => { const typedText = area.value; area.value = base = other; conflict = false; shut(); typed(); ctx.toast('This is the text from the other device.', { undo: () => { area.value = typedText; typed(); } }); } });
+      const take = button({ label: 'Take the other one', onClick: () => { const typedText = area.value; area.value = base = other; put(other.trim()); conflict = false; shut(); typed(); ctx.toast('This is the text from the other device.', { undo: () => { area.value = typedText; typed(); } }); } });
       const box2 = h('section.notice.block.clash', { 'data-mood': 'ask', role: 'alert' }, spot, h('div.notice-text', h('h2', 'The text changed meanwhile'), h('p', `Saved on another device, ${when(new Date(2026, 11, 23, 14, 18)).toLowerCase()}. It says:`), h('ul.clash-lines', gone.map((l) => h('li', h('del', plain(l)))), news.map((l) => h('li', h('ins', plain(l)))))), h('div.row', mine, take, copyButton(ctx, () => area.value, 'Copy mine')));
       fill(room, box2); root.classList.add('clashing'); bar(); ctx.scroller.scrollTo({ top: 0, behavior: ctx.still() ? 'auto' : 'smooth' }); ctx.fairy.lookAt(null); ctx.seat(spot, 'ask', { act: 'startle' }); mine.focus({ preventScroll: true });
     }

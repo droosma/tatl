@@ -156,7 +156,7 @@ export function createStore() {
     filterCount: () => s.filter.people.length + s.filter.tags.length + s.filter.states.length + (s.filter.period !== 'all') + (s.filter.sort !== 'recorded'),
 
     /** Puts one recording (and what belongs to its screen) back to how it was, so that a screen can be opened again from the demo bar. */
-    reset(id) { const fresh = RECORDINGS(), f = fresh.find((r) => r.id === id); if (f) { const have = s.get(id); if (have) Object.assign(have, f); else { all.push(f); all.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)); } } if (id === 'ask') s.questions = QUESTIONS(); if (id === 'who') s.voices = VOICES(); if (id === 'done') { s.doubts = DOUBTS(); s.corrections = CORRECTIONS(); } s.emit(); },
+    reset(id) { const fresh = RECORDINGS(), f = fresh.find((r) => r.id === id); if (f) { const have = s.get(id); if (have) { for (const k of Object.keys(have)) if (!(k in f)) delete have[k]; Object.assign(have, f); } else { all.push(f); all.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)); } } if (id === 'ask') s.questions = QUESTIONS(); if (id === 'who') s.voices = VOICES(); if (id === 'done') { s.doubts = DOUBTS(); s.corrections = CORRECTIONS(); } s.emit(); },
     /** A scene is a state of the whole product: 'empty' (no recordings), 'notoken' (Claude has no token). null is the normal day. */
     setScene(name) { if (name === scene) return; if (scene === 'notoken') { Object.assign(s.get('quota') ?? {}, { state: 'BlockedQuota', reason: 'claude-quota' }); s.settings.claude.state = 'ok'; } scene = name; if (name === 'notoken') { Object.assign(s.get('quota') ?? {}, { state: 'BlockedAuth', reason: 'claude-auth' }); s.settings.claude.state = 'missing'; } s.emit(); },
     get scene() { return scene; },

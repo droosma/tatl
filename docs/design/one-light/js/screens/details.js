@@ -31,7 +31,7 @@ export default {
 
     const barPerch = perch(36);
     function paint() {
-      const changed = dirty(); check(); if (!changed && !waits) { ctx.bar(null); return ctx.seat(null); }
+      const changed = dirty(); check(); if (!changed && !waits) { paint.on = false; ctx.bar(null); return ctx.seat(null); }
       if (!paint.on) ctx.bar(actionBar({ status: h('span.bar-says', barPerch, h('span', '')), actions: [paint.back = button({ label: 'Put it back', kind: 'text', onClick: () => { d.form = null; Object.assign(now, was); gone = true; ctx.refresh(); } }), button({ label: waits ? 'Save and start' : 'Save', kind: 'primary', onClick: save })] }));
       paint.on = true; barPerch.nextSibling.textContent = changed ? 'Not saved yet' : 'I start when you save.'; paint.back.hidden = !changed;
       if (waits) return ctx.seat(!now.title.trim() ? slots.title : !now.people.length ? slots.people : barPerch, 'ask', { size: 36 }); ctx.seat(barPerch, 'rest', { size: 36 });

@@ -1,6 +1,5 @@
 // Several selected: the bar under the list, and the parts People, Tag and Delete that open beside it (a sheet on a phone). Owner: area "list".
 import { h, fill, icon, iconButton, button, chip, field } from './kit.js';
-import { info } from './data.js';
 import { facet, plural, statusOf } from './listing.js';
 import { ctx } from './app.js';
 

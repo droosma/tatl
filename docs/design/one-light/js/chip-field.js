@@ -15,12 +15,12 @@ export function chipField({ label, value, options, placeholder, help, onChange }
     const show = open && rows.length > 0; pop.hidden = !show; input.setAttribute('aria-expanded', String(show)); mark();
   }
   const mark = () => { [...pop.children].forEach((e, i) => e.setAttribute('aria-selected', String(i === now))); now >= 0 && !pop.hidden ? input.setAttribute('aria-activedescendant', `${id}o${now}`) : input.removeAttribute('aria-activedescendant'); };
-  input.addEventListener('input', () => { if (input.value.includes(',')) return add(input.value.split(',')[0]); suggest(); onChange?.(list); });
+  input.addEventListener('input', () => { if (input.value.includes(',')) { const parts = input.value.split(','), rest = parts.pop().trimStart(); parts.forEach(add); input.value = rest; } suggest(); onChange?.(list); });
   input.addEventListener('focus', () => suggest()); input.addEventListener('blur', () => suggest(false));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); if (now >= 0 && !pop.hidden) add(rows[now]); else add(input.value); }
     else if (e.key === 'Backspace' && !input.value && list.length) { said.textContent = `${list.at(-1)} removed`; list.pop(); paint(); input.focus(); suggest(); onChange?.(list); }
-    else if (/^Arrow(Down|Up)$/.test(e.key)) { e.preventDefault(); if (pop.hidden) return suggest(); now = (now + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; mark(); }
+    else if (/^Arrow(Down|Up)$/.test(e.key)) { e.preventDefault(); if (pop.hidden) return suggest(); const down = e.key === 'ArrowDown'; now = now < 0 ? (down ? 0 : rows.length - 1) : (now + (down ? 1 : -1) + rows.length) % rows.length; mark(); }
     else if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); suggest(false); }
   });
   paint(); const el = h('div.field.chip-field', h('label', { for: id }, label), h('div.box', chips), pop, said, help && h('p.help', { id: `${id}h` }, help)); return Object.assign(el, { values: () => list, half: () => input.value.trim(), control: input });
