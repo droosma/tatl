@@ -15,7 +15,7 @@ const STATES = {
   AwaitingDetails: ['ask', 'edit', 'Needs you', 'Save the details'],
   Writing: ['think', 'pen', 'Writing', 'Writing it up'],
   Finalizing: ['think', 'pen', 'Writing', 'Writing it up'],
-  Done: ['done', 'check', 'Done', null],
+  Done: ['done', 'check', 'Done', 'Done'],
   Failed: ['trouble', 'mark', 'Failed', 'That did not go well'],
   BlockedAuth: ['sleep', 'key', 'Needs a token', 'Needs a Claude token'],
   BlockedQuota: ['sleep', 'moon', 'Paused', 'Paused, I try again soon'],
@@ -32,8 +32,8 @@ test('a count of questions, the reason of a failure and an unknown state', () =>
   assert.equal(rowLine({ state: 'Failed', failureReason: 'speech-auth' }).state, 'Speech key rejected');
   assert.deepEqual(marker({ state: 'Mystery' }), { mood: 'listen', shape: 'bars', word: 'Working' });
 });
-test('the people show only without a state; a processed recording says so', () => {
-  assert.deepEqual(rowLine({ state: 'Done', attendees: ['Mara', 'Bram'], tags: ['a'] }), { state: null, people: 'Mara, Bram', tags: ['a'] });
+test('the people show only for a finished recording; a processed recording says so', () => {
+  assert.deepEqual(rowLine({ state: 'Done', attendees: ['Mara', 'Bram'], tags: ['a'] }), { state: 'Done', people: 'Mara, Bram', tags: ['a'] });
   assert.equal(rowLine({ state: 'Writing', attendees: ['Mara'] }).people, '');
   assert.equal(rowLine({ state: 'Done', processedAt: '2026-12-01' }).state, 'Processed');
   assert.deepEqual(marker({ state: 'Done', processedAt: '2026-12-01' }), { mood: 'done', shape: 'check', word: 'Processed' });

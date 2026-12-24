@@ -51,21 +51,24 @@ const focused = (page) => page.evaluate(() => [document.activeElement.closest('l
 
 test('each state has its own marker and words; a failed row names the problem', async () => {
   const { context, page } = await open({ viewport: { width: 1440, height: 900 } });
-  const seen = await page.locator('#recordings li').evaluateAll((lis) => lis.map((li) => [li.dataset.id, li.querySelector('.marker').dataset.mood, li.querySelector('.marker').dataset.shape, (li.querySelector('.state') ?? li.querySelector('.row-meta .vh')).textContent]));
+  const seen = await page.locator('#recordings li').evaluateAll((lis) => lis.map((li) => [li.dataset.id, li.querySelector('.marker').dataset.mood, li.querySelector('.marker').dataset.shape, li.querySelector('.state').textContent]));
   assert.deepEqual(seen, [
     ['ask', 'ask', 'question', 'I have 3 questions'], ['who', 'ask', 'people', 'Tell me who is who'], ['type', 'ask', 'page', 'Choose a type'],
     ['details', 'ask', 'edit', 'Save the details'], ['work', 'listen', 'bars', 'Listening to every word'], ['write', 'think', 'pen', 'Writing it up'],
     ['done', 'done', 'check', 'Done'], ['fail', 'trouble', 'mark', 'Speech key rejected'], ['token', 'sleep', 'key', 'Needs a Claude token'],
     ['quota', 'sleep', 'moon', 'Paused, I try again soon'],
   ]);
-  assert.equal(await row(page, 'done').locator('.meta-text').innerText().then((t) => t.endsWith(' · Mara, Bram')), true);
+  assert.equal(await row(page, 'done').locator('.meta-text').innerText().then((t) => t.endsWith(' · Done · Mara, Bram')), true);
+  assert.equal(await row(page, 'done').locator('.state').isVisible(), true, 'a finished row says so on screen');
   assert.equal(await page.locator('#recordings li').evaluateAll((lis) => lis.some((li) => getComputedStyle(li.parentElement.parentElement, '::before').content !== 'none')), false, 'no trail');
   await context.close();
 });
 
 for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
   test(`at ${width} px the second line stays on one line and the tags give way first`, async () => {
-    const { context, page } = await open({ viewport: { width, height } }, [...LONG, ...rows()]);
+    // Rows of an earlier year have the longest date: the state must still show in full.
+    const old = rows().map((r) => ({ ...r, id: `old-${r.id}`, uploadedAt: '2025-12-20T10:05:00Z' }));
+    const { context, page } = await open({ viewport: { width, height } }, [...LONG, ...rows(), ...old]);
     const bad = await page.evaluate(() => [...document.querySelectorAll('#recordings li')].flatMap((li) => {
       const meta = li.querySelector('.row-meta');
       const text = meta.querySelector('.meta-text');
@@ -74,6 +77,7 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
       if (meta.getBoundingClientRect().height > 21 || text.getClientRects().length !== 1 || text.getBoundingClientRect().height > 21) out.push('wraps');
       if (text.scrollWidth > text.clientWidth && shown.length) out.push('the text is cut while a tag shows');
       if (shown.some((t) => t.getBoundingClientRect().right > meta.getBoundingClientRect().right + 0.5)) out.push('tag spills');
+      if (li.dataset.id.startsWith('old-') && li.querySelector('.state').getBoundingClientRect().right > text.getBoundingClientRect().right + 0.5) out.push('the state is cut');
       return out.map((o) => `${li.dataset.id} ${o}`);
     }));
     assert.deepEqual(bad, []);
@@ -198,6 +202,36 @@ test('keyboard: the arrows go into and past a row that asks to delete, in both d
   assert.equal((await press('ArrowUp'))[0], 'ask');
   assert.deepEqual(await press('ArrowDown'), ['who', 'Keep'], 'from above');
   assert.equal((await press('ArrowDown'))[0], 'type');
+  await context.close();
+});
+
+for (const [width, height] of [[1440, 600], [390, 600]]) {
+  test(`at ${width} px ArrowUp in a scrolled list keeps the focused control clear of the sticky heads`, async () => {
+    const many = Array.from({ length: 30 }, (_, i) => rec(`m${i}`, `Meeting ${i}`, 'Done', '14', { uploadedAt: `2026-12-14T10:${String(59 - i).padStart(2, '0')}:00Z` }));
+    const { context, page } = await open({ viewport: { width, height } }, many);
+    for (const control of ['.pick', 'a.row', '.tick', '.del']) {
+      await row(page, 'm15').locator(control).evaluate((e) => e.focus({ preventScroll: true }));
+      await row(page, 'm14').evaluate((e) => e.scrollIntoView({ block: 'start' })); // under the heads
+      await page.keyboard.press('ArrowUp');
+      await sleep(400); // the actions slide in
+      const seen = await page.evaluate(() => {
+        const e = document.activeElement;
+        const box = e.getBoundingClientRect();
+        const head = document.querySelector('.day-head').getBoundingClientRect();
+        return [e.closest('li').dataset.id, box.top >= head.bottom - 0.5];
+      });
+      assert.deepEqual(seen, ['m14', true], control);
+    }
+    await context.close();
+  });
+}
+
+test('Keep after a click that gave the trash no focus leaves the row as the one Tab stop', async () => {
+  const { context, page } = await open({ viewport: { width: 1440, height: 900 } });
+  await row(page, 'who').locator('.del').evaluate((e) => e.click()); // Safari does not focus a clicked button
+  await row(page, 'who').getByRole('button', { name: 'Keep' }).click();
+  const stops = await page.locator('#recordings [tabindex="0"]').evaluateAll((all) => all.map((e) => e.closest('li').dataset.id));
+  assert.deepEqual(stops, ['who', 'who', 'who']); // marker, link and trash
   await context.close();
 });
 

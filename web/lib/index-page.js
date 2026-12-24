@@ -87,11 +87,12 @@ function rowFor(r, dateText = when(r)) {
   });
   const { state, people, tags } = rowLine(r);
   const parts = r.parts > 0 ? `${r.parts} part${r.parts === 1 ? '' : 's'}` : '';
-  const text = el('span', 'meta-text', [dateText, parts, people].filter(Boolean).join(' · '));
-  if (state) text.append(' · ', el('span', isProcessed(r) ? 'state' : 'state tells', state));
+  const text = el('span', 'meta-text', [dateText, parts].filter(Boolean).join(' · '));
+  // A finished row is quiet: only a state that says more than "finished" takes the color of its mood.
+  text.append(' · ', el('span', r.state === 'Done' ? 'state' : 'state tells', state));
+  if (people) text.append(' · ', people);
   const meta = el('span', 'row-meta');
   meta.append(text);
-  if (!state) meta.append(el('span', 'vh', look.word)); // no state words on the line: the marker still needs its word
   const tagBox = el('span', 'tags');
   tagBox.append(...tags.map((t) => el('span', 'tag', t)));
   meta.append(tagBox);
@@ -163,14 +164,15 @@ function askDelete(li, record) {
   yes.append(glyph('delete'), 'Delete');
   const asking = el('div', 'row asking');
   asking.append(main, keep, yes);
-  const restore = () => { asking.replaceWith(track); track.querySelector('.del').focus(); };
+  // The arrows and Tab do not reach the controls of a detached track: rove() sets them when it is back.
+  const restore = () => { asking.replaceWith(track); rove(record.id); track.querySelector('.del').focus(); };
   const shownAt = Date.now();
   keep.addEventListener('click', restore);
   asking.addEventListener('keydown', (e) => { if (e.key === 'Escape') restore(); });
   yes.addEventListener('click', async () => {
     if (Date.now() - shownAt < 400) return; // a fast double tap on the phone hits this button too
     yes.disabled = true;
-    if (!(await deleteRecording(record))) { yes.disabled = false; asking.replaceWith(track); track.querySelector('.del').focus(); }
+    if (!(await deleteRecording(record))) { yes.disabled = false; restore(); }
   });
   track.replaceWith(asking);
   keep.focus();

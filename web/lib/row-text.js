@@ -38,7 +38,7 @@ export const marker = (record) => {
   return MARKS[record.state] ?? mark('listen', 'bars', 'Working');
 };
 
-/** The state words of a row. Done gives null: the people go there. */
+/** The state words of a row. */
 function stateText(r) {
   if (isProcessed(r)) return 'Processed';
   if (r.state === 'AwaitingAnswers') {
@@ -49,14 +49,14 @@ function stateText(r) {
   if (r.state === 'BlockedAuth') return 'Needs a Claude token';
   if (r.state === 'BlockedQuota') return 'Paused, I try again soon';
   if (r.state === 'Failed') return reasonView(r.failureReason).short;
-  if (r.state === 'Done') return null;
+  if (r.state === 'Done') return 'Done';
   return WORK[r.state] ?? 'I am working on it';
 }
 
-/** The second line after the time: the state, or else the people, and the tags. */
+/** The second line after the time: the state, the people of a finished recording, and the tags. */
 export const rowLine = (record) => {
   const state = stateText(record);
-  return { state, people: state ? '' : (record.attendees ?? []).join(', '), tags: tagBadges(record.tags) };
+  return { state, people: record.state === 'Done' && !record.processedAt ? (record.attendees ?? []).join(', ') : '', tags: tagBadges(record.tags) };
 };
 
 /** At most two tags, then "+N" for the rest. */
