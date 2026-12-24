@@ -132,6 +132,7 @@ function render() {
   }
   const part = route?.split('/')[1] ?? '';
   const heading = section && boxes.get(id).firstElementChild.route?.(part);
+  if (shown !== route) return; // the address named a type that is gone: route() has drawn the list
   if (heading) title.textContent = heading;
   for (const [key, { link }] of links) {
     if (key === id) link.setAttribute('aria-current', 'page');

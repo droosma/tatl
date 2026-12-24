@@ -131,6 +131,7 @@ body { max-width: 70rem; }
 html:has(.type-bar) { scroll-padding-bottom: 96px; } /* a focused field does not go under the bar */
 .type-note { flex: 1 1 100%; }
 .type-note:empty { display: none; }
+.type-bar > [role=status] { flex: 1 1 100%; margin: 0; }
 .type-acts, .type-confirm { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
 .type-acts[hidden], .type-confirm[hidden] { display: none; }
 .type-delete { margin-right: auto; }
