@@ -83,6 +83,7 @@ export function startUsersPage(doc = document, loc = location) {
     main.hidden = false;
     draw();
   }
+  const changed = () => main.dispatchEvent?.(new Event('tatl:settings', { bubbles: true })); // Settings marks access requests
 
   function picture(row) {
     const box = h('span', { className: 'avatar user-picture' });
@@ -167,6 +168,7 @@ export function startUsersPage(doc = document, loc = location) {
     } else if (action === 'clear') status.textContent = `Cleared the data of ${row.name}.`;
     if (asking === row.key) asking = null;
     await read();
+    changed();
     busy.delete(row.key);
     draw();
   }
@@ -184,6 +186,7 @@ export function startUsersPage(doc = document, loc = location) {
       input.value = '';
       await read();
       status.textContent = `Added ${login}.`;
+      changed();
     } else {
       status.textContent = '';
       addError.textContent = ADD_REASONS[await reasonOf(response)] ?? 'Could not add the person. Try again.';

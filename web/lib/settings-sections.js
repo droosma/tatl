@@ -9,6 +9,7 @@ import { h } from './settings-dom.js';
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const NO_ANSWER = 'Could not load';
+const testing = (c) => ['pending', 'running'].includes(c.test?.status);
 
 // data.speech and data.claude: the answer of the API, false when not set, null when it did not load.
 const needs = (data) => [
@@ -23,7 +24,10 @@ export const SECTIONS = [
     value: (data) => {
       const bad = needs(data);
       if (bad.length) return `${bad.join(' and ')} ${bad.length > 1 ? 'need' : 'needs'} you`;
-      return data.speech && data.claude ? 'Both work' : NO_ANSWER;
+      const both = [data.speech, data.claude];
+      if (!both.every(Boolean)) return NO_ANSWER;
+      if (both.every((c) => c.test?.status === 'passed')) return 'Both work';
+      return both.some(testing) ? 'Testing…' : 'Both set, not tested';
     },
     alert: (data) => (needs(data).length ? '!' : '') },
   { id: 'care', title: 'How carefully I work', icon: 'settings', reads: ['steps'], build: () => [modelCard()],

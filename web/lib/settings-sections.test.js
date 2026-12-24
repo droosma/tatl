@@ -24,7 +24,11 @@ test('Users is only there for an admin', () => {
 });
 
 test('a row of the list says the present value', () => {
-  assert.equal(value('connections', { speech: { test: null }, claude: { expiresAbout: later } }), 'Both work');
+  const both = (speech, claude) => value('connections', { speech: { test: speech }, claude: { expiresAbout: later, test: claude } });
+  assert.equal(both({ status: 'passed' }, { status: 'passed' }), 'Both work');
+  assert.equal(both(null, { status: 'passed' }), 'Both set, not tested');
+  assert.equal(both({ status: 'pending' }, { status: 'passed' }), 'Testing…');
+  assert.equal(both(null, { status: 'running' }), 'Testing…');
   assert.equal(value('connections', { speech: false, claude: { expiresAbout: later } }), 'Azure Speech needs you');
   assert.equal(value('connections', { speech: { test: { status: 'failed' } }, claude: false }), 'Azure Speech and Claude need you');
   assert.equal(value('connections', { speech: null, claude: null }), 'Could not load');
