@@ -456,6 +456,11 @@ test('a changed type: each way out asks first; Stay keeps the text, Leave puts t
   await leaveDialog(page).waitFor({ state: 'hidden' });
   assert.equal(await text.inputValue(), 'Not saved yet.');
   await link(page, 'Tags').click();
+  // The next question in the same task as Stay, before the dialog has said that it is closed: that must not answer it.
+  await page.evaluate(() => {
+    document.querySelector('.leave-dialog[open] button').click();
+    document.querySelector('#sections a[href="#tags"]').click();
+  });
   await leaveDialog(page).getByRole('button', { name: 'Leave' }).click();
   await page.locator('#tags .set-chip').first().waitFor();
   await link(page, 'What I write').click();

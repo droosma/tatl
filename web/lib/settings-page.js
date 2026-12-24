@@ -38,19 +38,19 @@ let undone = null; // what to do when an undo of Back has arrived
 const unsaved = () => [...(boxes.get(sectionIn(shown))?.querySelectorAll('input:not([type=search]):not([type=checkbox]), textarea') ?? [])]
   .filter((el) => !el.closest('[hidden]') && el.value !== el.defaultValue);
 
-// The question of a changed type. The other sections ask with the dialog of the browser.
-const stay = h('button', { type: 'button', textContent: 'Stay', autofocus: true });
-const leave = h('button', { type: 'button', textContent: 'Leave', className: 'danger' });
-const question = h('dialog', { className: 'dialog leave-dialog' }, h('h2', { id: 'leave-title', textContent: 'Leave without saving?' }), h('div', { className: 'actions' }, stay, leave));
-question.setAttribute('aria-labelledby', 'leave-title');
-document.body.append(question);
-stay.onclick = () => question.close();
-leave.onclick = () => question.close('leave');
+// The question of a changed type. The other sections ask with the dialog of the browser. Each question has its own dialog:
+// its close event comes later, and must not answer the next question.
 function ask() {
-  if (question.open) return Promise.resolve(false);
-  question.returnValue = '';
-  question.showModal();
-  return new Promise((done) => question.addEventListener('close', () => done(question.returnValue === 'leave'), { once: true }));
+  if (document.querySelector('.leave-dialog[open]')) return Promise.resolve(false);
+  const stay = h('button', { type: 'button', textContent: 'Stay', autofocus: true });
+  const leave = h('button', { type: 'button', textContent: 'Leave', className: 'danger' });
+  const box = h('dialog', { className: 'dialog leave-dialog' }, h('h2', { textContent: 'Leave without saving?' }), h('div', { className: 'actions' }, stay, leave));
+  box.setAttribute('aria-label', 'Leave without saving?');
+  stay.onclick = () => box.close();
+  leave.onclick = () => box.close('leave');
+  document.body.append(box);
+  box.showModal();
+  return new Promise((done) => box.addEventListener('close', () => { box.remove(); done(box.returnValue === 'leave'); }, { once: true }));
 }
 
 /** Runs `move` when the section on screen may be left. A yes puts the stored text back. `done` hears the answer. */
