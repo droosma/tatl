@@ -7,6 +7,7 @@ import { base, browser, sleep } from './harness.mjs';
 
 const at = (d) => `2026-12-${d}T10:00:00Z`;
 const RECORDS = ['Weekly sync', 'Roadmap review', 'Supplier call'].map((title, i) => ({ id: `r${i}`, title, state: i === 2 ? 'AwaitingAnswers' : 'Done', uploadedAt: at(`0${3 - i}`), recordedAt: at(`0${3 - i}`), attendees: ['Ann', 'Bob'], tags: ['planning'] }));
+const OUTPUT = `<h2>Summary</h2>${'<p>The team moved the release to Thursday. Ann sends the test data first, and Bob tells the team about it.</p>'.repeat(4)}`;
 
 async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme = 'dark', serviceWorkers = 'allow' } = {}) {
   const context = await browser.newContext({ viewport, colorScheme, serviceWorkers });
@@ -24,8 +25,10 @@ async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route(/api\/avatars/, (route) => route.abort()); // no photo of a real person in the shots
   await page.route('**/api/recordings', (route) => route.fulfill({ json: RECORDS }));
+  await page.route('**/api/recordings/r0', (route) => route.fulfill({ json: { ...RECORDS[0], artifacts: { output: true } } }));
+  await page.route('**/api/recordings/r0/output*', async (route) => { await sleep(600); await route.fulfill({ contentType: 'text/html', body: OUTPUT }); }); // the text comes late
   await page.goto(base + path);
-  await page.locator(path === '/' ? '#recordings li' : ':is(#sections a, #cards > *):visible').first().waitFor();
+  await page.locator(path === '/' ? '#recordings li' : path.startsWith('/recording') ? '#outputText h2' : ':is(#sections a, #cards > *):visible').first().waitFor();
   await page.waitForFunction(() => document.querySelector('canvas.backdrop')?.dataset.draws);
   await sleep(500);
   return { context, page };
@@ -74,7 +77,7 @@ const brightest = (page) => page.evaluate(() => {
   return { max, boxes: rects.length };
 });
 
-for (const [path, width, height] of [['/', 390, 844], ['/', 1440, 900], ['/settings.html', 390, 844], ['/settings.html', 1440, 900]]) {
+for (const [path, width, height] of [['/', 390, 844], ['/', 1440, 900], ['/settings.html', 390, 844], ['/settings.html', 1440, 900], ['/recording.html?id=r0', 1440, 900], ['/recording.html?id=r0', 390, 844]]) {
   test(`${path} at ${width} px: no star lies near text or a control`, async () => {
     const { context, page } = await open(path, { viewport: { width, height } });
     const { max, boxes } = await brightest(page);
