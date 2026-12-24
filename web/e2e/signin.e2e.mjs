@@ -53,6 +53,15 @@ test('without a session only the sign-in view shows, and no request for recordin
   await context.close();
 });
 
+test('a light system theme keeps the paper ground away from the sign-in view', async () => {
+  const { context, page } = await open({ colorScheme: 'light' });
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
+  assert.deepEqual(await visible(page, '.backdrop'), []);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 12, 30)');
+  await context.close();
+});
+
 test('the phone sign-in view fits without a scroll', async () => {
   const { context, page } = await open({ viewport: { width: 390, height: 844 } });
   await page.goto(`${base}/`);

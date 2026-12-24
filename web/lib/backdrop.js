@@ -1,12 +1,14 @@
 // The ground under every page: a night sky with a few quiet stars, or warm paper with a fine grain.
 // One fixed canvas behind the page. It draws once, and again after a resize or a change of theme. It never moves.
-// No star comes within 24 px of text in the header.
+// No star comes within 24 px of the header.
 
 /** The gradient of the ground from top to bottom: [place, color]. tokens.test.js checks the contrast of the ink on it. */
 export const SKY = {
   dark: [[0, '#0A0918'], [0.38, '#110F28'], [0.72, '#1A1741'], [1, '#262160']],
   light: [[0, '#F7F0E2'], [0.5, '#F2EADA'], [1, '#EBE1CE']],
 };
+/** The warm shade at the bottom right of the paper, at its strongest: [r, g, b, alpha]. */
+export const SHADE = [176, 124, 62, 0.13];
 const CLEAR = 24;
 
 /** A small seeded random generator (mulberry32). */
@@ -91,7 +93,7 @@ function paint(canvas, w, h, ratio, dark, excluded) {
     }
   } else {
     glow(g, w * 0.1, -h * 0.05, big * 0.55, 0.62, ['rgba(255,226,158,.62)', 'rgba(255,232,180,.22)', 'rgba(255,236,190,0)']); // warm light from the top left
-    glow(g, w * 1.02, h * 1.02, big * 0.5, 0.7, ['rgba(176,124,62,.13)', 'rgba(176,124,62,.045)', 'rgba(176,124,62,0)']); // the shade is warm too
+    glow(g, w * 1.02, h * 1.02, big * 0.5, 0.7, [`rgba(${SHADE})`, 'rgba(176,124,62,.045)', 'rgba(176,124,62,0)']); // the shade is warm too
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = g.createPattern(grain(dark), 'repeat');
@@ -104,21 +106,16 @@ export function backdrop(host = document.body) {
   canvas.setAttribute('aria-hidden', 'true');
   host.append(canvas);
   const header = host.querySelector(':scope > .top');
-  const parts = header ? [...header.children].filter((e) => !e.classList.contains('spacer')) : [];
   const theme = matchMedia('(prefers-color-scheme: dark)');
   let drawn = '', draws = 0;
 
-  /** Where no star may be: around each part of the header that holds text, at the place it has before any scroll. */
-  function excluded() {
-    const scrolled = header && getComputedStyle(header).position !== 'fixed' ? scrollY : 0;
-    return parts.map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height)
-      .map((b) => [b.left - CLEAR, b.top + scrolled - CLEAR, b.right + CLEAR, b.bottom + scrolled + CLEAR].map(Math.round));
-  }
+  /** Where no star may be: the whole strip of the header. Its parts load late, so their places do not count. */
+  const excluded = (w) => (header?.offsetHeight ? [[0, 0, w, header.offsetHeight + CLEAR]] : []);
 
   function draw(force = true) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return; // the page is still hidden: the observer calls again when it shows
-    const ratio = Math.min(devicePixelRatio || 1, 2), boxes = theme.matches ? excluded() : [];
+    const ratio = Math.min(devicePixelRatio || 1, 2), boxes = theme.matches ? excluded(w) : [];
     const key = JSON.stringify([w, h, ratio, theme.matches, boxes]);
     if (!force && key === drawn) return;
     drawn = key;
@@ -128,7 +125,7 @@ export function backdrop(host = document.body) {
 
   const changed = () => draw(false);
   const sizes = new ResizeObserver(changed);
-  for (const e of [canvas, ...parts]) sizes.observe(e);
+  sizes.observe(canvas);
   theme.addEventListener('change', changed);
 
   // The sticky bars are clear at rest, so that they draw no box on the ground. They fill when something scrolls under them.

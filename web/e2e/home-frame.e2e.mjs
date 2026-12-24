@@ -127,9 +127,11 @@ test('the open recording is marked in the list; the list head has no box of its 
   const head = await page.locator('.list-head').evaluate((e) => { const c = getComputedStyle(e); return [c.marginLeft, c.marginRight, c.backgroundColor, getComputedStyle(document.body).backgroundColor]; });
   assert.deepEqual(head.slice(0, 2), ['0px', '0px']);
   assert.equal(head[2], 'rgba(0, 0, 0, 0)'); // at rest: clear, so the ground shows without a box
+  assert.equal(await bg('.day-head'), 'rgba(0, 0, 0, 0)');
   await page.locator('.home-list').evaluate((e) => { e.style.height = '200px'; e.scrollTop = 40; });
   await page.waitForFunction(() => document.querySelector('.home-list').hasAttribute('data-scrolled'));
   assert.equal(await bg('.list-head'), head[3]); // scrolled: opaque, the page color, nothing shows at the edge
+  assert.notEqual(await bg('.day-head'), 'rgba(0, 0, 0, 0)'); // and the day heads fill, so rows do not show through
   await context.close();
 });
 
