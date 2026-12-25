@@ -5,7 +5,7 @@ import { register } from 'node:module';
 // The page imports with root paths ("/lib/..."). The DOM helpers, the chip editors and the outbox are stubs.
 const stubs = {
   '/lib/recording/dom.js': 'export const html = () => globalThis.stubForm();',
-  '/lib/light-boot.js': 'export const light = new Promise(() => {});',
+  '/lib/light-boot.js': 'export const light = Promise.resolve({ seat: (spot) => globalThis.stubSeat?.(spot) });',
   '/lib/chip-editor.js': 'export const formEditors = (slots, load, prefix, onChange) => { const v = { attendees: [], tags: [] }; globalThis.stubPick = (name, list) => { v[name] = list; onChange(name); }; const get = () => ({ ...v }); return { set(form, names = []) { for (const n of names) v[n] = form[n] ?? []; }, get, peek: get }; };',
   '/lib/outbox.js': 'export const all = async () => []; export const get = async () => undefined; export const setMetadata = () => globalThis.stubWrite();',
 };
@@ -68,7 +68,7 @@ function filled() {
   form.querySelector('[type=submit]').parentElement = element();
   const title = view.el.querySelector('#title');
   return {
-    view, title,
+    view, title, ctx,
     fill: (r) => view.update(r, { fill: true }),
     type: (text) => { title.value = text; form.listeners.input({ target: { id: 'title' } }); },
     save: async (answer) => { saved = answer; await form.listeners.submit({ preventDefault() {} }); await new Promise((r) => setImmediate(r)); },
@@ -93,4 +93,29 @@ test('after a Save the next fill replaces the values', async () => {
   await fill(of('From another device'));
   assert.equal(title.value, 'From another device');
   assert.equal(view.dirty(), false);
+});
+
+test('while the details wait, she is seated only after the form has the values', async () => {
+  const { view, fill } = filled();
+  const seats = [];
+  globalThis.stubSeat = (spot) => seats.push(spot);
+  const title = view.el.querySelector('#title');
+  await fill({ ...of('Has a title'), state: 'AwaitingDetails' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(title.value, 'Has a title');
+  assert.deepEqual(seats.map((s) => s === view.el.querySelector('#peoplePerch')), [true]);
+});
+
+test('a start that failed keeps Save until the recording no longer waits', async () => {
+  const { view, ctx, fill, save } = filled();
+  ctx.api.confirm = async () => { throw new Error('the answer was lost'); };
+  const bar = view.el.querySelector('#saveRow'), says = view.el.querySelector('#saveSays');
+  const waiting = { ...of('Title'), state: 'AwaitingDetails' };
+  await fill(waiting);
+  await save(waiting);
+  assert.equal(says.textContent, 'Saved, but not started.');
+  view.update(waiting); // a poll that still waits
+  assert.equal(says.textContent, 'Saved, but not started.');
+  view.update({ ...waiting, state: 'Queued' }); // the start did reach the server
+  assert.equal(bar.hidden, true);
 });

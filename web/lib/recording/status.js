@@ -28,6 +28,7 @@ const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
   <p id="upload" class="wide" hidden><progress id="progress" class="vh" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
   <div id="startRow" class="wide" hidden>
     <div id="startTypes" class="type-rows" role="radiogroup" aria-labelledby="askTitle"></div>
+    <button id="typesAgain" class="tonal" type="button" hidden>Try again</button>
     <a class="btn quiet" href="/settings.html#types">Change the types</a>
     <div class="start-bar"><span id="startSays"></span><span class="start-seat" aria-hidden="true"><span id="goSeat" class="perch" data-perch></span></span><button id="start" class="tonal" type="button" disabled>Start</button></div>
   </div>
@@ -182,6 +183,21 @@ export const status = (ctx) => {
     $('haltNotes').replaceChildren(...(n.safe ? [Object.assign(document.createElement('li'), { textContent: 'Your recording is safe.' })] : []));
   };
 
+  // A failed load is null: an owner who has types is not told to make one.
+  const loadTypes = () => ctx.get('/api/types').then((res) => (res.ok ? res.json() : null)).catch(() => null).then((types) => {
+    const options = typeChoices(types ?? []).options.slice(1);
+    $('startTypes').replaceChildren(...options.map((o) => {
+      const row = html('<button type="button" class="type-row" role="radio" aria-checked="false"><span class="pick-tick" aria-hidden="true"></span><span class="type-text"><span class="type-name"></span><span class="type-first"></span></span></button>');
+      row.dataset.id = o.value;
+      row.querySelector('.type-name').textContent = o.text;
+      row.querySelector('.type-first').textContent = firstLine(types.find((t) => t.id === o.value).instructions);
+      return row;
+    }));
+    choose(options.length === 1 ? options[0].value : ''); // one type is chosen already
+    $('typesAgain').hidden = !!types;
+    if (!options.length) $('startSays').textContent = types ? 'There is no type yet. Make one first.' : 'I could not load the types.';
+  });
+
   const update = (r) => {
     const vm = viewModel(r);
     const stage = stageOf(r);
@@ -223,18 +239,7 @@ export const status = (ctx) => {
     // After sit(null): her home is what waits for the end of the moment.
     if (ready) showReady();
     if (!$('startRow').hidden && !$('startTypes').children.length) {
-      ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
-        const options = typeChoices(types).options.slice(1);
-        $('startTypes').replaceChildren(...options.map((o) => {
-          const row = html('<button type="button" class="type-row" role="radio" aria-checked="false"><span class="pick-tick" aria-hidden="true"></span><span class="type-text"><span class="type-name"></span><span class="type-first"></span></span></button>');
-          row.dataset.id = o.value;
-          row.querySelector('.type-name').textContent = o.text;
-          row.querySelector('.type-first').textContent = firstLine(types.find((t) => t.id === o.value).instructions);
-          return row;
-        }));
-        choose(options.length === 1 ? options[0].value : ''); // one type is chosen already
-        if (!options.length) $('startSays').textContent = 'There is no type yet. Make one first.';
-      });
+      loadTypes();
     }
   };
 
@@ -267,6 +272,11 @@ export const status = (ctx) => {
     $('startSays').textContent = typeId ? '' : 'Choose one first.';
     if (!$('startRow').hidden) sitAsking();
   };
+  $('typesAgain').addEventListener('click', async () => {
+    await loadTypes();
+    // The button goes with the failure: the focus goes on to the rows.
+    if ($('typesAgain').hidden) $('startTypes').querySelector('[tabindex="0"]')?.focus();
+  }, { signal });
   $('startTypes').addEventListener('click', (e) => { const row = e.target.closest('.type-row'); if (row) choose(row.dataset.id); }, { signal });
   $('startTypes').addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];

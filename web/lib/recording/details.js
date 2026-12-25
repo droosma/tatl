@@ -53,7 +53,8 @@ export const details = (ctx) => {
   // A pick or a removal of a chip. A fill by the page does not come here.
   const picked = (name) => { typed = true; changed.add(name); paint(); };
   let unsent = false; // the form shows kept values that are not on the server yet
-  let startFailed = false; // saved, but the start failed: Save stays, to try again
+  let startFailed = null; // saved, but the start failed: the state it failed in. Save stays there, to try again
+  let filled = false; // the form has the recording's values: before that she cannot tell which field is empty
   let recordedIso = '', recordedText = ''; // the field has no seconds: an untouched time keeps them
   let storedLocales, seated = null;
   const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions, '', picked);
@@ -66,13 +67,13 @@ export const details = (ctx) => {
   };
   const paint = () => {
     const shown = !$('form').hidden, waits = shown && state === 'AwaitingDetails';
-    const changes = typed || unsent || startFailed;
-    saveRow.hidden = !(shown && (waits || changes || saving));
-    says.textContent = changes ? 'Not saved yet' : waits ? 'I start when you save.' : '';
+    const changes = typed || unsent;
+    saveRow.hidden = !(shown && (waits || changes || startFailed || saving));
+    says.textContent = changes ? 'Not saved yet' : startFailed ? 'Saved, but not started.' : waits ? 'I start when you save.' : '';
     button.textContent = waits ? 'Save and start' : 'Save';
     $('localesHelp').textContent = state === 'Done' && storedLocales !== undefined && $('locales').value !== storedLocales
       ? 'After Save I ask if I should listen again in this language.' : 'Choose one when you know it. Else I find out by myself.';
-    seat(!waits ? null : !$('title').value.trim() ? $('titlePerch') : !chips.peek().attendees.length ? $('peoplePerch') : savePerch);
+    seat(!waits || !filled ? null : !$('title').value.trim() ? $('titlePerch') : !chips.peek().attendees.length ? $('peoplePerch') : savePerch);
   };
   const setLocales = (stored) => {
     const { options, value } = localeChoices(stored);
@@ -107,6 +108,7 @@ export const details = (ctx) => {
   // fill: the first show and a save put the recording's values into the form; a poll must not wipe what the owner types.
   const update = (r, { fill = false } = {}) => {
     state = r.state;
+    if (startFailed && r.state !== startFailed) startFailed = null; // the recording moved on
     $('form').hidden = viewModel(r).showQuestions;
     $('typeRow').hidden = r.state === 'AwaitingType'; // the status card already asks for the type
     if (!fill) return paint();
@@ -131,6 +133,7 @@ export const details = (ctx) => {
     typed = changed.size > 0;
     held = typed && (held || !!sent);
     sent = null;
+    filled = true;
     const free = (f) => !changed.has(f);
     const form = toForm(r);
     for (const f of ['recordedAt', 'title']) if (free(f)) $(f).value = form[f];
@@ -163,7 +166,7 @@ export const details = (ctx) => {
     if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
     await dropSent(ctx.id(), start, outbox).catch(() => {});
     sent = clicked;
-    startFailed = start === 'failed';
+    startFailed = start === 'failed' ? saved.state : null;
     ctx.apply(saved, { fill: true });
     if (start === 'failed') return ctx.toast(START_FAILED);
     if (waits) return ctx.toast('Saved. It starts when all files are uploaded.');
