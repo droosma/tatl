@@ -20,7 +20,7 @@ const RAW = { 2: LINES[1].replace('export', 'exsport'), 3: LINES[2].replace('Ver
 const DOUBTS = [['Tattle', 'Tatl', 4], ['Kees', '', 5], ['Munday', 'Monday', 5]];
 
 // A small copy of the host: the edits of each line, and the corrections and transcript that follow from them.
-async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null, own = false, lines = LINES, raw = RAW } = {}) {
+async function open(viewport, options = {}, { fail = false, hold = null, doubts = DOUBTS, retry = 202, retryHold = null, own = false, lines = LINES, raw = RAW, work = {} } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -34,13 +34,13 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
     return e.changed.includes(heard) ? 'changed' : 'kept';
   };
   const corrections = () => ({
-    canEdit: true, skipped: [],
+    canEdit: !work.busy, skipped: [],
     changes: Object.keys(raw).map(Number).map((line) => ({ line, before: raw[line], after: text(line), claudeAfter: LINES[line - 1], edit: edits[line]?.revert ? 'reverted' : edits[line]?.after ? 'edited' : null, changed: edits[line]?.correctionChanged === true })),
     doubts: doubts.map(([heard, likely, line]) => ({ heard, likely, lines: line == null ? [] : [{ line, before: lines[line - 1], after: edits[line]?.after ?? lines[line - 1], edit: edits[line]?.after ? 'edited' : null, state: state(heard, line) }] })),
   });
   // As the host: the output is outdated while a line differs, and a start queues the recording.
   const outdated = () => Object.keys(edits).some((line) => text(Number(line)) !== LINES[line - 1]);
-  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, state: queued ? 'Queued' : 'Done', outputOutdated: outdated(), outputEdited: own } }));
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...REC, state: work.busy ? 'Finalizing' : queued ? 'Queued' : 'Done', outputOutdated: outdated(), outputEdited: own } }));
   await context.route(/\/api\/recordings\/w1\/retry(\?.*)?$/, async (route) => {
     starts.push(route.request().method() + new URL(route.request().url()).search);
     await retryHold;
@@ -79,6 +79,7 @@ async function open(viewport, options = {}, { fail = false, hold = null, doubts 
   await page.route('**/api/recordings/w1/artifacts/**', (route) => route.fulfill({ body: lines.map((_, i) => text(i + 1)).join('\n'), contentType: 'text/plain' }));
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }] }));
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [REC] }));
+  if (work.busy) await page.clock.install(); // the test runs the poll itself
   await page.goto(`${base}/recording.html?id=w1`);
   await page.getByRole('tab', { name: 'Word for word' }).click();
   await page.locator('.witem').first().waitFor();
@@ -292,6 +293,26 @@ test('phone: the bar has the answers and the waiting update, and goes when nothi
   await noSideways(page);
   await chip(page, 'all').click();
   assert.equal(await page.locator('.rec-bar .wl-ans').count(), 0);
+  await context.close();
+});
+
+test('phone: no answers in the bar and no keys while the text is written; they return without a reload', async () => {
+  const work = { busy: true };
+  const { context, page, calls } = await open(PHONE, { hasTouch: true }, { work });
+  const answers = page.locator('.rec-bar .wl-ans');
+  await page.getByText('I am working on this recording. You can edit when I am done.').waitFor();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/writing-390.png` });
+  assert.equal(await answers.count(), 0);
+  assert.equal(await page.locator('.rec-bar').isVisible(), false);
+  for (const key of ['1', '2', '3']) await page.keyboard.press(key);
+  await page.waitForTimeout(200); // a request would have left by now
+  assert.equal(calls.length, 0);
+  assert.equal(await page.locator('.witem input').count(), 0, '3 opens no field');
+  work.busy = false;
+  await page.clock.fastForward(31000); // the next poll says so
+  await answers.first().waitFor();
+  assert.deepEqual(await answers.allTextContents(), ['Use it', 'Keep', 'Type']);
+  assert.equal(await answers.first().isEnabled(), true);
   await context.close();
 });
 

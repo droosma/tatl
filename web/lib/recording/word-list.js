@@ -196,9 +196,9 @@ const TYPING = 'input, textarea, select, [contenteditable]';
 /**
  * The segmented control and the list. One row is active at a time: it has the answers, on a phone in `bar`.
  * `save(line, method, body, { box, btn, done })` sends one request and calls done when it worked; `filtered(filter)` tells which
- * part to show; `drawn()` runs after buttons were built; `sit(el)` seats the fairy at the number of the active row, null sends her home.
+ * part to show; `drawn()` runs after buttons were built; `canEdit()` is false while the server takes no answers; `sit(el)` seats the fairy at the number of the active row, null sends her home.
  */
-export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}, sit = () => {} }) => {
+export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}, sit = () => {}, canEdit = () => true }) => {
   const el = html(MARKUP);
   const list = el.querySelector('ol.wl-list');
   const lost = el.querySelector('.wl-lost');
@@ -401,10 +401,11 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   };
 
   // The answers of the active row in the bar of a phone. They change with the row that holds its messages.
+  // While the server takes no answers, the bar has none: dead buttons would cover the page.
   function drawBar() {
     const li = phone.matches ? activeRow() : null;
     const item = li && shown().find((i) => keyOf(i) === present);
-    const row = item && !li.dataset.editing ? li : null;
+    const row = canEdit() && item && !li.dataset.editing ? li : null;
     if (row === barRow) return false;
     const had = bar.contains(document.activeElement);
     barRow = row;
@@ -520,6 +521,7 @@ export const wordList = (ctx, { save, bar, filtered = () => {}, drawn = () => {}
   return {
     el,
     seat,
+    drawBar, // for a change of canEdit, which changes no item
     // null: there are no corrections yet (no corrected transcript), so there is nothing to filter.
     update(next) {
       items = next;
