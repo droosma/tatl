@@ -1,4 +1,5 @@
 import { isoWeek, listDate } from './date-groups.js';
+import { formatWhen, formatSpan } from './status.js';
 
 const NEEDS = ['AwaitingAnswers', 'AwaitingType', 'AwaitingDetails', 'AwaitingSpeakers', 'BlockedAuth'];
 // 'open' (everything not processed) and 'all' are pills, not record groups. No status means open.
@@ -52,16 +53,14 @@ export function inPeriod(date, period) {
   return iso.year === +year && iso.week === +part.slice(1);
 }
 
-/** 'Week 50 · 7 to 13 Dec' | 'December 2026' | 'Thu 17 Dec' */
-export function periodLabel(period) {
+/** 'Week 50 · 7 to 13 Dec' | 'December' | 'Thu 17 Dec'. The year shows only when it is not this year. */
+export function periodLabel(period, now = new Date()) {
   const [year, part, dd] = period.value.split('-');
-  if (period.kind === 'day') return short(new Date(+year, +part - 1, +dd), { weekday: 'short', day: 'numeric', month: 'short' });
-  if (period.kind === 'month') return short(new Date(+year, +part.slice(1) - 1, 1), { month: 'long', year: 'numeric' });
+  if (period.kind === 'day') return formatWhen(new Date(+year, +part - 1, +dd), { time: false, now });
+  if (period.kind === 'month') return short(new Date(+year, +part.slice(1) - 1, 1), { month: 'long', ...(+year === now.getFullYear() ? {} : { year: 'numeric' }) });
   const from = mondayOfWeek(+year, +part.slice(1));
   const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6);
-  const m = (d) => short(d, { month: 'short' });
-  const span = from.getMonth() === to.getMonth() ? `${from.getDate()} to ${to.getDate()} ${m(to)}` : `${from.getDate()} ${m(from)} to ${to.getDate()} ${m(to)}`;
-  return `Week ${+part.slice(1)} · ${span}`;
+  return `Week ${+part.slice(1)} · ${formatSpan(from, to, { now })}`;
 }
 
 /** Native input value ('2026-W50', '2026-12', '2026-12-17') -> Period; a partial or typed value -> null. */

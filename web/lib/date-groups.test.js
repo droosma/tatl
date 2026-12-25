@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupKey, dateGroups, rowWhen, isoWeek, msToNextDay } from './date-groups.js';
+import { formatWhen, formatSpan } from './status.js';
 
 const now = new Date(2026, 11, 17, 12, 0);
 const D = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min);
@@ -30,7 +31,7 @@ test('Sat 5 Dec: weeks reach into November and there is no this-month', () => {
     { now: sat },
   );
   assert.deepEqual(groups.map((g) => g.key), ['today', 'this-week', 'last-week', 'last-month']);
-  assert.deepEqual(groups.map((g) => g.span).slice(1), ['30 Nov to 4 Dec', '23 to 29 Nov', '1 to 22 Nov']);
+  assert.deepEqual(groups.map((g) => g.span).slice(1), [formatSpan(D(2026, 11, 30), D(2026, 12, 4), { now: sat }), formatSpan(D(2026, 11, 23), D(2026, 11, 29), { now: sat }), formatSpan(D(2026, 11, 1), D(2026, 11, 22), { now: sat })]);
   assert.equal(groups[0].span, sat.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }));
 });
 
@@ -46,7 +47,7 @@ test('spans on Thu 17 Dec', () => {
   const groups = dateGroups(recs.map((d) => ({ recordedAt: d })), { now });
   assert.deepEqual(groups.map((g) => g.label), ['Today', 'This week', 'Last week', 'This month', 'Last month',
     D(2026, 10, 1).toLocaleDateString(undefined, { month: 'long' }), '2025']);
-  assert.deepEqual(groups.slice(1, 5).map((g) => g.span), ['14 to 16 Dec', '7 to 13 Dec', '1 to 6 Dec',
+  assert.deepEqual(groups.slice(1, 5).map((g) => g.span), [formatSpan(D(2026, 12, 14), D(2026, 12, 16), { now }), formatSpan(D(2026, 12, 7), D(2026, 12, 13), { now }), formatSpan(D(2026, 12, 1), D(2026, 12, 6), { now }),
     D(2026, 11, 1).toLocaleDateString(undefined, { month: 'long' })]);
   assert.equal(groups[5].span, '');
   assert.equal(groups[6].span, '');
@@ -55,7 +56,7 @@ test('spans on Thu 17 Dec', () => {
 test('last-week span on a Monday', () => {
   const [g] = dateGroups([{ recordedAt: D(2026, 12, 7, 0) }], { now: D(2026, 12, 14, 12) });
   assert.equal(g.key, 'last-week');
-  assert.equal(g.span, '7 to 13 Dec');
+  assert.equal(g.span, formatSpan(D(2026, 12, 7), D(2026, 12, 13), { now: D(2026, 12, 14) }));
 });
 
 test('dateGroups order, empty groups and by', () => {
@@ -74,12 +75,13 @@ test('dateGroups order, empty groups and by', () => {
 
 test('rowWhen formats', () => {
   const t = { hour: '2-digit', minute: '2-digit' };
-  const d = D(2026, 12, 16, 14, 8);
-  assert.equal(rowWhen(d, 'today'), d.toLocaleTimeString(undefined, t));
-  assert.equal(rowWhen(d, 'this-week'), d.toLocaleString(undefined, { weekday: 'short', ...t }));
-  assert.equal(rowWhen(d, 'month-2026-10'), d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }));
-  assert.equal(rowWhen(d, 'last-week'), d.toLocaleString(undefined, { weekday: 'short', ...t }));
-  assert.equal(rowWhen(d, 'year-2025'), d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+  const d = D(2026, 12, 15, 14, 8);
+  assert.equal(rowWhen(d, 'today', now), d.toLocaleTimeString(undefined, t));
+  assert.equal(rowWhen(d, 'this-week', now), d.toLocaleString(undefined, { weekday: 'short', ...t }));
+  assert.equal(rowWhen(d, 'month-2026-10', now), formatWhen(d, { time: false, now }));
+  assert.equal(rowWhen(d, 'last-week', now), d.toLocaleString(undefined, { weekday: 'short', ...t }));
+  assert.equal(rowWhen(D(2026, 12, 16, 14, 8), 'this-week', now), `Yesterday, ${d.toLocaleTimeString(undefined, t)}`);
+  assert.match(rowWhen(D(2025, 12, 10), 'year-2025', now), /2025/);
 });
 
 test('isoWeek', () => {

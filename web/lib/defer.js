@@ -2,7 +2,7 @@
 // a new one sends the one before it. send({ keepalive }) runs once, or never when undone.
 let current = null;
 
-export function defer({ apply, send, revert, ms = 6000, onEnd = () => {} }) {
+export function defer({ apply, send, revert, ms = 8000, onEnd = () => {} }) {
   current?.flush();
   apply();
   let open = true;

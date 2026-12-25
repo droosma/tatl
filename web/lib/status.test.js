@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REASONS, fileLinks, stateView, viewModel, reasonView, reasonSentence, loadError, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
+import { REASONS, fileLinks, stateView, viewModel, reasonView, reasonSentence, loadError, loadState, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, formatSpan, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'claude-not-configured', 'claude-auth', 'claude-quota',
@@ -63,10 +63,14 @@ test('the filled button is the one that helps, and a paused recording has none',
   assert.equal(viewModel({ state: 'Failed', failureReason: 'original-missing' }).showRetry, false);
 });
 
-test('loadError tells 401, 404 and other apart', () => {
-  assert.match(loadError(401), /not signed in/);
-  assert.match(loadError(404), /not found/);
-  assert.match(loadError(500), /HTTP 500/);
+test('a failed load gives one sentence and one button for its state, without an HTTP number', () => {
+  assert.deepEqual([401, 404, 500, undefined].map(loadState), ['signedOut', 'gone', 'failed', 'offline']);
+  for (const state of ['signedOut', 'gone', 'failed', 'offline']) {
+    const { text, action } = loadError(state);
+    assert.equal(text.split('.').length, 2, text);
+    assert.doesNotMatch(text, /\d/);
+    assert.ok(action);
+  }
 });
 
 test('speech-truncated shows the coverage, Accept anyway and Transcribe again with a confirm', () => {
@@ -183,8 +187,33 @@ test('viewModel carries busy and step', () => {
 
 test('formatWhen drops the time on request', () => {
   assert.match(formatWhen('2026-12-01T10:05:00Z'), /\d{2}:\d{2}/);
-  assert.doesNotMatch(formatWhen('2026-12-01T10:05:00Z', false), /\d{2}:\d{2}/);
+  assert.doesNotMatch(formatWhen('2026-12-01T10:05:00Z', { time: false }), /\d{2}:\d{2}/);
+  assert.equal(formatWhen(undefined), '');
+  assert.equal(formatSpan(new Date(NaN), new Date(NaN)), '');
 });
+
+// The locale of the browser is the default locale of the run, so each locale stands in for it.
+for (const locale of ['en-US', 'en-GB', 'nl-NL']) {
+  test(`one formatter for every date, ${locale}`, (t) => {
+    const Format = Intl.DateTimeFormat;
+    t.mock.method(Intl, 'DateTimeFormat', function (_, options) { return new Format(locale, options); });
+    const now = new Date(2026, 11, 24, 0, 30);
+    const at = (y, m, d, h = 14, min = 10) => new Date(y, m - 1, d, h, min);
+    const time = (d) => new Format(locale, { hour: '2-digit', minute: '2-digit' }).format(d);
+    const day = (d, more = {}) => new Format(locale, { weekday: 'short', day: 'numeric', month: 'short', ...more }).format(d);
+    assert.equal(formatWhen(at(2026, 12, 24, 0, 0), { now }), `Today, ${time(at(2026, 12, 24, 0, 0))}`);
+    assert.equal(formatWhen(at(2026, 12, 23, 23, 59), { now }), `Yesterday, ${time(at(2026, 12, 23, 23, 59))}`); // midnight of the local time zone
+    assert.equal(formatWhen(at(2026, 12, 23), { now, time: false }), 'Yesterday');
+    assert.equal(formatWhen(at(2026, 12, 22), { now, time: false }), day(at(2026, 12, 22)));
+    assert.equal(formatWhen(at(2025, 12, 22), { now, time: false }), day(at(2025, 12, 22), { year: 'numeric' }));
+    const dayFirst = locale !== 'en-US';
+    const span = formatSpan(at(2026, 11, 30), at(2026, 12, 4), { now });
+    assert.match(span, dayFirst ? /^30 nov.? to 4 dec.?$/i : /^Nov 30 to Dec 4$/);
+    assert.match(formatSpan(at(2026, 12, 21), at(2026, 12, 22), { now }), dayFirst ? /^21 to 22 dec.?$/i : /^Dec 21 to 22$/);
+    assert.match(formatSpan(at(2025, 12, 21), at(2025, 12, 22), { now }), /2025/);
+    assert.equal(recentWhen(at(2026, 12, 23), { now }), `yesterday, ${time(at(2026, 12, 23))}`);
+  });
+}
 
 test('AwaitingType has the fairy line and the you tone', () => {
   assert.equal(stateView('AwaitingType').tattle, 'Hey, listen!');
@@ -297,9 +326,9 @@ test('every state gives a stage, a step name and a tone', async () => {
 
 test('recentWhen says today and yesterday, and else the date of the pages', () => {
   const now = new Date(2026, 11, 24, 12);
-  assert.match(recentWhen(new Date(2026, 11, 24, 9), now), /^today, \d/);
-  assert.match(recentWhen(new Date(2026, 11, 23, 23), now), /^yesterday, \d/);
-  assert.equal(recentWhen(new Date(2026, 11, 22, 9), now), formatWhen(new Date(2026, 11, 22, 9)));
+  assert.match(recentWhen(new Date(2026, 11, 24, 9), { now }), /^today, \d/);
+  assert.match(recentWhen(new Date(2026, 11, 23, 23), { now }), /^yesterday, \d/);
+  assert.equal(recentWhen(new Date(2026, 11, 22, 9), { now }), formatWhen(new Date(2026, 11, 22, 9), { now }));
 });
 
 test('stageOf: a stage only while work runs, with its step, mood, line and percentage', async () => {

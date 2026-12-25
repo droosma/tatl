@@ -181,7 +181,7 @@ test('a failed load in the work area shows its message and no empty parts', asyn
   const { context, page } = await open({ width: 1440, height: 900 });
   await page.route(/\/api\/recordings\/d2$/, async (route) => { await sleep(300); await route.fulfill({ status: 500, json: {} }); });
   await watchSelection(page, /Budget call/);
-  await page.locator('#paneBody #recStatus', { hasText: 'did not load (HTTP 500)' }).waitFor();
+  await page.locator('#paneBody .load-fail', { hasText: 'The recording did not load.' }).waitFor();
   await sleep(100);
   assert.deepEqual(await page.evaluate(() => window.__frames.filter((f) => f.form || f.status)), []);
   await context.close();
@@ -189,8 +189,8 @@ test('a failed load in the work area shows its message and no empty parts', asyn
 
 // The first answer fails; the live push brings a later one.
 for (const [how, fail, message] of [
-  ['an HTTP 500', (route) => route.fulfill({ status: 500, json: {} }), 'did not load (HTTP 500)'],
-  ['a rejected request', (route) => route.abort(), 'The recording did not load. Try again later.'],
+  ['an HTTP 500', (route) => route.fulfill({ status: 500, json: {} }), 'The recording did not load.'],
+  ['a rejected request', (route) => route.abort(), 'No connection.'],
 ]) {
   test(`a later answer after ${how} shows the form and the text and clears the message`, async () => {
     const { context, page } = await open({ width: 1440, height: 900 });
@@ -199,7 +199,7 @@ for (const [how, fail, message] of [
     await page.route(/\/api\/recordings\/d2$/, (route) => (failing ? fail(route) : route.fallback()));
     await page.reload(); // the socket route applies to new connections
     await page.getByRole('link', { name: /Budget call/ }).click();
-    const status = page.locator('#paneBody #recStatus');
+    const status = page.locator('#paneBody .load-fail');
     await status.filter({ hasText: message }).waitFor();
     assert.equal(await page.locator('#paneBody #form').isVisible(), false);
     failing = false;
@@ -210,7 +210,7 @@ for (const [how, fail, message] of [
     assert.equal(await page.locator('#paneBody #pipeline').isVisible(), false); // finished: no status card
     assert.equal(await page.locator('#paneBody #title').isEnabled(), true);
     assert.equal(await page.locator('#paneBody #save').isEnabled(), true);
-    assert.equal(await status.textContent(), '');
+    assert.equal(await status.count(), 0);
     await context.close();
   });
 }

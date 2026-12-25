@@ -1,3 +1,4 @@
+import { formatSpan } from './status.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_QUERY, applyQuery, facets, fromInput, inPeriod, parsePeriod, periodLabel, toInputValue, needsOrder, calmLine, parseQuery, statusGroup, toSearch } from './list-filter.js';
@@ -123,8 +124,10 @@ test('applyQuery with a period uses uploadedAt when sorted by upload', () => {
 });
 
 test('periodLabel, fromInput and toInputValue', () => {
-  assert.equal(periodLabel(parsePeriod('2026-w50')), `Week 50 · 7 to 13 ${new Date(2026, 11, 7).toLocaleDateString(undefined, { month: 'short' })}`);
-  assert.match(periodLabel(parsePeriod('2026-m12')), /2026/);
+  const now = new Date(2026, 11, 17);
+  assert.equal(periodLabel(parsePeriod('2026-w50'), now), `Week 50 · ${formatSpan(new Date(2026, 11, 7), new Date(2026, 11, 13), { now })}`);
+  assert.doesNotMatch(periodLabel(parsePeriod('2026-m12'), now), /2026/);
+  assert.match(periodLabel(parsePeriod('2025-m12'), now), /2025/);
   assert.deepEqual(fromInput('week', '2026-W50'), { kind: 'week', value: '2026-w50' });
   assert.deepEqual(fromInput('month', '2026-12'), { kind: 'month', value: '2026-m12' });
   assert.equal(fromInput('week', '2026-W5'), null);

@@ -196,6 +196,7 @@ function endToast(owner) {
 // owner: a waiting change. link: an element after the text.
 function toast(text, undo, owner = null, link = null) {
   const box = $('status');
+  if (toastOwner !== owner) toastOwner?.resume(); // one toast at a time: a change that loses its toast is still sent
   box.textContent = text;
   if (link) box.append(' ', link);
   if (undo) {
@@ -206,6 +207,7 @@ function toast(text, undo, owner = null, link = null) {
   }
   clearTimeout(toastTimer);
   toastOwner = owner ?? toastClock(undo || link ? 8000 : 4000); // a waiting change ends the toast itself
+  if (box.matches(':hover')) toastOwner.pause(); // the pointer was on the toast before this one: no new pointerenter comes
 }
 
 // true when the recording is gone and the list is drawn again.
@@ -755,7 +757,8 @@ document.addEventListener('keydown', (e) => {
 });
 let firstList = true;
 let loaded = false; // true once the records are an answer of the server
-function showLoadError(failed) {
+function showLoadError(failed, offline = false) {
+  if (failed) $('loadError').querySelector('h2').textContent = offline ? 'No connection, I try again.' : 'The recordings did not load, and I try again.';
   $('loadError').hidden = !failed;
   // Made at the first failure: a page that loads has the markers of its rows only.
   if (failed && !$('loadError').querySelector('.marker')) $('loadError').prepend(markerSvg({ mood: 'trouble', shape: 'mark' }));
@@ -769,7 +772,7 @@ async function loadList() {
   if (next !== 'app') return false;
   // A body that breaks off or is not JSON is a failed load too: a throw here would end the retries.
   const body = list?.ok ? await list.json().catch(() => null) : null;
-  if (!body) { showLoadError(true); return false; }
+  if (!body) { showLoadError(true, !list); return false; }
   records = body;
   loaded = true;
   const retried = document.activeElement === $('tryNow'); // read it before the button hides

@@ -29,7 +29,8 @@ const passed = { status: 'passed', reason: null, finishedAt: FINISHED };
 const failed = (reason) => ({ status: 'failed', reason, finishedAt: FINISHED });
 const pending = { status: 'pending', reason: null, finishedAt: null };
 const RUNNING = { status: 'running', reason: null, finishedAt: null };
-const WORKS = `Works. Tested ${formatWhen(FINISHED)}.`;
+const CLOCK = new Date(0); // the mocked Date starts here, so each date of the card shows its year
+const WORKS = `Works. Tested ${formatWhen(FINISHED, { now: CLOCK })}.`;
 const text = (e) => e.textContent + e.children.map((k) => (k instanceof Element ? text(k) : k)).join('');
 
 // A card with a fake server. `server` holds what GET, PUT and POST /test answer; `posts` counts the tests asked for.
@@ -220,6 +221,6 @@ test('a saved connection shows the host and the last four characters only; the t
   assert.equal(text(c.root.querySelector('#current')), 'ears.example•••• 1234');
   t.mock.timers.reset();
   const claude = await setup(t, claudeCard);
-  assert.equal(text(claude.root.querySelector('#claude-current')), `•••• 9876Expires about ${formatWhen('2027-12-01T00:00:00Z', false, true)}`);
+  assert.equal(text(claude.root.querySelector('#claude-current')), `•••• 9876Expires about ${formatWhen('2027-12-01T00:00:00Z', { time: false, now: CLOCK })}`);
   assert.match(text(claude.root.querySelector('#claude-current')), /2027/);
 });

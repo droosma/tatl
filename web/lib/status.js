@@ -92,17 +92,30 @@ export function pose(vm) {
   return 'idle';
 }
 
-/** The one date format of the pages. withTime false gives the date only; withYear adds the year. */
-export function formatWhen(value, withTime = true, withYear = false) {
-  const time = withTime ? { hour: '2-digit', minute: '2-digit' } : {};
-  return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), ...time });
+const TIME = { hour: '2-digit', minute: '2-digit' };
+const dateFormat = (options) => new Intl.DateTimeFormat(undefined, options); // the locale of the browser
+const midnight = (d) => new Date(d).setHours(0, 0, 0, 0);
+const yearPart = (now, ...dates) => (dates.every((d) => d.getFullYear() === now.getFullYear()) ? {} : { year: 'numeric' });
+
+/** The one date format of the pages: "Today, 14:10", "Yesterday, 14:10", else weekday, day and month. The year shows only when it is not this year. */
+export function formatWhen(value, { time = true, now = new Date() } = {}) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return ''; // Intl throws on it; a page must still draw
+  const word = { 0: 'Today', 1: 'Yesterday' }[Math.round((midnight(now) - midnight(date)) / 864e5)];
+  if (word) return time ? `${word}, ${dateFormat(TIME).format(date)}` : word;
+  return dateFormat({ weekday: 'short', day: 'numeric', month: 'short', ...yearPart(now, date), ...(time ? TIME : {}) }).format(date);
 }
 
-/** A recent moment in words: "today, 09:00" or "yesterday, 09:00". Older: the date format of the pages. */
-export function recentWhen(value, now = new Date()) {
-  const day = (d) => new Date(d).setHours(0, 0, 0, 0);
-  const word = { 0: 'today', 1: 'yesterday' }[Math.round((day(now) - day(value)) / 864e5)];
-  return word ? `${word}, ${new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : formatWhen(value);
+/** A span of days in the same order of day and month: "21 to 22 Dec" or "Dec 21 to 22". */
+export function formatSpan(from, to, { now = new Date() } = {}) {
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return '';
+  const format = dateFormat({ day: 'numeric', month: 'short', ...yearPart(now, from, to) });
+  return format.formatRange(from, to).replace(/\s*–\s*/, ' to ').replace(/\s+/g, ' ');
+}
+
+/** The same date inside a sentence: "today" and "yesterday" without a capital. */
+export function recentWhen(value, { time = true, now = new Date() } = {}) {
+  return formatWhen(value, { time, now }).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
 }
 
 /** `title` names the problem and `text` the way out; `short` names it in a list row. */
@@ -128,12 +141,17 @@ function notice(recording, reason, truncated) {
   };
 }
 
-/** Text for a failed load of one recording: not signed in, not found or other. */
-export function loadError(status) {
-  if (status === 401) return 'You are not signed in. Sign in on the home page first.';
-  if (status === 404) return 'Recording not found.';
-  return `The recording did not load (HTTP ${status}). Try again later.`;
-}
+const LOAD_ERRORS = {
+  gone: { text: 'This recording is not here.', action: 'All recordings', href: '/' },
+  signedOut: { text: 'You are not signed in.', action: 'Sign in', href: '/' },
+  offline: { text: 'No connection.', action: 'Try again' },
+  failed: { text: 'The recording did not load.', action: 'Try again' },
+};
+/** The state of a failed load. No status: no answer came. */
+export const loadState = (status) => (status === undefined ? 'offline' : ({ 401: 'signedOut', 404: 'gone' })[status] ?? 'failed');
+/** One sentence and one button for a recording that did not load. Without href the button loads again. */
+export const loadError = (state) => LOAD_ERRORS[state];
+export const NOT_SAVED = 'Not saved. What you typed is still here.';
 
 export function viewModel(recording) {
   const failed = recording.state === 'Failed';

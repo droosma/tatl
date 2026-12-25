@@ -113,15 +113,25 @@ input[type=checkbox]:checked::after { content: ''; width: 16px; height: 16px; ba
 /* --- toast and the update bar --- */
 .update-bar { position: fixed; inset: auto var(--s3) var(--s3); display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--sh-float); }
 .toast:empty { display: none; }
-.toast:not(:empty) { position: fixed; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 10; max-width: 420px; margin: 0 auto; padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); font-size: var(--fs-body, inherit); box-shadow: var(--sh-float); text-align: center; animation: toast-in var(--t-move) var(--ease); }
+.toast:not(:empty) { position: fixed; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 10; max-width: 420px; margin: 0 auto; padding: var(--s2) var(--s3); border-radius: 14px; background: var(--toast-bg); color: var(--toast-ink); font-size: var(--fs-body, inherit); box-shadow: var(--sh-float); text-align: center; animation: toast-in var(--t-move) var(--ease); }
+/* With Undo or Open: one line, the action at the end. */
+.toast:has(button, a) { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: fit-content; min-height: 48px; padding-block: 2px; padding-right: var(--s1); text-align: left; }
+.toast :is(button, a.btn) { flex: none; min-width: var(--touch); min-height: var(--touch); color: var(--toast-link); }
+.toast :is(button, a.btn):where(:hover) { background-color: rgb(150 140 255 / .2); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--s2)); } }
 
-/* --- skeleton: it keeps the space. It shows 150 ms after the page, so a fast answer gives no flash. It does not loop. --- */
+/* --- skeleton: it keeps the space. It shows 200 ms after the page, so a fast answer gives no flash. It does not loop. --- */
 .skeleton { display: none; }
 body.booting .skeleton { display: block; min-height: 24rem; }
-body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: skel-in 0s linear 150ms forwards; }
+body.booting:not(.peeked) .skeleton, .skeleton .bar { opacity: 0; animation: skel-in 0s linear 200ms forwards; }
 .skeleton .bar { display: block; height: 1rem; margin: var(--s3) 0; border-radius: var(--r-control); background: var(--hairline); }
 .skeleton .bar.short { width: 60%; }
+.skeleton .sk-tabs { display: flex; gap: var(--s5); margin-bottom: var(--s4); box-shadow: inset 0 -1px var(--hairline); }
+.skeleton .sk-tabs .bar { width: 6rem; }
+
+/* --- a recording that did not load: one sentence, one button --- */
+.load-fail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s4) 0; padding: var(--s5); border-radius: var(--r-block); background: var(--trouble-tint); color: var(--ink); }
+.load-fail p { margin: 0; }
 @keyframes skel-in { to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {

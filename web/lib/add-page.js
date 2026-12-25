@@ -1,3 +1,4 @@
+import { formatWhen } from './status.js';
 import { toPayload, localeChoices } from './recording-form.js';
 import { sendJoin } from './sync.js';
 
@@ -28,7 +29,7 @@ export function cardModel(record, index, count, live = {}) {
   return {
     title: file?.name ?? 'Recording',
     size: file ? sizeText(file.size) : '',
-    recorded: file?.lastModified ? new Date(file.lastModified).toLocaleString() : '',
+    recorded: file?.lastModified ? formatWhen(file.lastModified) : '',
     badge: count > 1 ? `${index + 1} of ${count}` : '',
     state,
     percent: state === 'uploaded' ? 100 : live.percent ?? 0,

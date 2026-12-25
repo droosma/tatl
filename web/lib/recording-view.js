@@ -1,5 +1,5 @@
 // The recording as a view: mount it in any element for one recording id, unmount it completely.
-import { viewModel, htmlOutputView, loadError, contextTranscript, formatWhen } from '/lib/status.js';
+import { viewModel, htmlOutputView, loadError, loadState, NOT_SAVED, contextTranscript, formatWhen } from '/lib/status.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sendMetadata, recordingApi } from '/lib/sync.js';
@@ -121,12 +121,13 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   function apply(r, { fill = false } = {}) {
     if (wrapper.classList.contains('failed')) { // a later answer after a failed load
       wrapper.classList.remove('failed');
+      lost?.remove();
       sections.details.setEnabled(true);
       ctx.toast('');
       fill = true;
     }
     if (fill) onRecord(r);
-    if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].join(' · '));
+    if (fill) onTitle(r.title || 'Recording', [formatWhen(r.recordedAt ?? r.uploadedAt), ...(r.attendees?.length ? [r.attendees.join(', ')] : [])].filter(Boolean).join(' · '));
     const parts = order.map((k) => sections[k].update(r, { fill })).filter(Boolean); // a part that loads data returns a promise
     shownState = r.state;
     schedule(r);
@@ -147,7 +148,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
       apply(r);
       ctx.readyText = null; // only for the apply above
     }
-    else if (res.status === 401 || res.status === 404) { ctx.toast(loadError(res.status)); sections.details.setEnabled(false); }
+    else if (res.status === 401 || res.status === 404) failLoad(loadState(res.status));
     else timer = later(poll, pollDelay(liveConn.isOpen()));
   }
 
@@ -172,28 +173,41 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     await Promise.race([Promise.allSettled(bodies), wait(SLOW)]);
   }
 
-  // No record: the status card and the form have nothing to show, only the message does.
-  const failLoad = (text) => {
+  // No record: the status card and the form have nothing to show, only the sentence and its button do.
+  let lost = null;
+  const failLoad = (state) => {
+    const { text, action, href } = loadError(state);
+    const box = Object.assign(document.createElement('div'), { className: 'load-fail' });
+    box.setAttribute('role', 'alert');
+    const way = Object.assign(document.createElement(href ? 'a' : 'button'), { className: 'btn primary', textContent: action });
+    if (href) way.href = href;
+    else { way.type = 'button'; way.addEventListener('click', () => { way.disabled = true; load(); }, { signal }); }
+    box.append(Object.assign(document.createElement('p'), { textContent: text }), way);
+    lost?.remove();
+    lost = box;
     wrapper.classList.add('failed');
-    ctx.toast(text);
+    wrapper.prepend(box);
+    ctx.toast('');
     sections.details.setEnabled(false);
   };
 
   async function load() {
+    let answered = false;
     try {
       const mine = globalThis.tatlEarly?.id === recordingId ? globalThis.tatlEarly.response : null;
       delete globalThis.tatlEarly;
       const response = (await mine) ?? await request(url());
       if (signal.aborted) return;
+      answered = true;
       if (response.ok) {
         const r = await response.json();
         await firstPaint(r);
         const fills = apply(r, { fill: true });
         await Promise.race([Promise.allSettled(fills), wait(50)]); // the page shows with its data; a part still out keeps its space
-      } else failLoad(loadError(response.status));
+      } else failLoad(loadState(response.status));
     } catch (error) {
       console.error(error); // a render error after a good answer lands here too
-      if (!signal.aborted) failLoad('The recording did not load. Try again later.');
+      if (!signal.aborted) failLoad(answered ? 'failed' : loadState());
     } finally {
       if (!signal.aborted) { wrapper.classList.remove('loading'); onReady(); }
     }
@@ -211,7 +225,8 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     const failed = await sendMetadata(localId, newId, outbox, { ...api, confirm }).then(() => false, () => true);
     await load();
     // What did not go out stays in the outbox for the next sync.
-    if (failed) ctx.toast(startFailed ? START_FAILED : 'Save failed.');
+    if (failed && startFailed) ctx.toast(START_FAILED);
+    else if (failed) sections.details.notSaved();
     else if (record?.metadata && !record.join) ctx.toast('Saved.');
   }
 

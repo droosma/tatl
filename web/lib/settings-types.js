@@ -115,7 +115,7 @@ export function typesCard({ setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
     if (noneFinished) tryPart = h('p', { className: 'muted', textContent: 'You need one finished recording for this.' });
     else {
       const pick = h('select', { id: `${dom}-on` }, h('option', { value: '', textContent: 'The last finished recording' }),
-        ...finished.map((r) => h('option', { value: r.id, textContent: `${r.title || 'Untitled'} (${formatWhen(r.recordedAt ?? r.uploadedAt, false)})` })));
+        ...finished.map((r) => h('option', { value: r.id, textContent: `${r.title || 'Untitled'} (${formatWhen(r.recordedAt ?? r.uploadedAt, { time: false })})` })));
       pick.setAttribute('aria-label', 'Recording');
       self.tryBtn = btn('Try it', () => tryIt(self.key, instr.value, pick.value));
       self.tryBtn.disabled = working;
