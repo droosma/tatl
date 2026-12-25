@@ -26,7 +26,7 @@
 .type-row[aria-checked="true"] .pick-tick::after { content: ''; display: block; width: 100%; height: 100%; background: var(--surface); mask: url(/icons/glyph-check.svg) center / 18px no-repeat; }
 .start-bar #startSays { flex: 1; color: var(--muted); font: var(--meta); }
 .start-seat .perch { display: block; width: 40px; height: 40px; }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .start-bar #startSays { flex: 1 0 100%; padding-bottom: var(--s2); }
   .start-bar #startSays:empty { display: none; }
   .start-bar #start { flex: 1; min-height: 48px; }
