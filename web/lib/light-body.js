@@ -1,10 +1,12 @@
 /**
- * The Tatl fairy, the pure part: a small light with four wings. This module draws one state of her; her moods are in light-moods.js.
+ * The Tatl fairy, the pure part: a small light with four wings. This module draws one state of her and gives out her poses and light (light-moods.js).
  * No page access and no clock: the caller owns the canvases and the time. Ported from docs/design/one-light/js/fairy.js.
  * Lengths are in units of S, her size in pixels. Angles are in degrees.
  */
 import { css, mix } from './light-moods.js';
 import { WING, clamp, lay, lerp, makeView, restOn, small, smooth, stroke, wingNow } from './light-wing.js';
+
+export { POSE, lightAt, mixLight } from './light-moods.js';
 
 const { sin, cos, abs, max, min, exp, hypot, floor, PI } = Math;
 const TAU = PI * 2, DEG = PI / 180;
