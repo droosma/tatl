@@ -12,7 +12,7 @@ class Node_ {
   fire(t, e = {}) { const ev = { preventDefault() { ev.prevented = true; }, ...e }; (this.listeners[t] ?? []).forEach((f) => f(ev)); return ev; }
 }
 globalThis.document = { createElement: (t) => new Node_(t), createTextNode: (text) => ({ textContent: text }) };
-const { createChipEditor } = await import('./chip-editor.js');
+const { createChipEditor, formEditors } = await import('./chip-editor.js');
 
 const make = (o = {}) => createChipEditor({ id: 'tags', label: 'Tags', normalize: (s) => s.trim().toLowerCase(), max: 3, maxLength: 50, ...o });
 const parts = (ed) => ({ input: ed.element.children[2], chosen: ed.element.children[1], matches: ed.element.children[3], hint: ed.element.children[4] });
@@ -82,6 +82,19 @@ test('setValues replaces the chips and keeps the draft and the list of a person 
   const { input, chosen, matches } = parts(ed);
   type(input, 'an');
   ed.setValues(['bob']);
+  assert.deepEqual(chosen.children.map((c) => c.textContent), ['bob ×']);
+  assert.equal(input.value, 'an');
+  assert.equal(matches.children.length, 1);
+});
+
+test('a second form fill keeps the draft and the open list in the mounted editor and replaces its chips', async () => {
+  const slots = { attendees: new Node_('div'), tags: new Node_('div') };
+  const form = formEditors(slots, async () => [{ value: 'Ann', count: 1 }]);
+  form.set({ tags: ['old'] });
+  await new Promise(setImmediate); // the suggestions load
+  type(parts({ element: slots.tags.children[0] }).input, 'an');
+  form.set({ tags: ['bob'] });
+  const { input, chosen, matches } = parts({ element: slots.tags.children[0] }); // what the slot shows now
   assert.deepEqual(chosen.children.map((c) => c.textContent), ['bob ×']);
   assert.equal(input.value, 'an');
   assert.equal(matches.children.length, 1);
