@@ -115,6 +115,16 @@ test('a page that was scrolled past the card: the fold moves the scroll, and the
 
 test('a title that fills its line: she sits at the end of her own words, inside the window', async () => {
   const { context, page, finish } = await open({ viewport: SIZES[1], state: { title: 'Quarterly planning with the whole regional sales and support organisation' } });
+  // Fonts differ by machine: the title grows until a seat at its end does not fit in its line.
+  await page.locator('#heading').evaluate((h1) => {
+    const probe = document.createElement('span');
+    probe.className = 'told-perch';
+    probe.innerHTML = '<span class="perch"></span>';
+    h1.append(probe);
+    const fits = () => probe.firstChild.getBoundingClientRect().right <= h1.getBoundingClientRect().right;
+    for (let i = 0; i < 200 && fits(); i++) h1.firstChild.data += 'i';
+    probe.remove();
+  });
   finish('r1');
   await sheSitsAtTheTitle(page);
   assert.equal(await page.locator('.told-say .told-perch').count(), 1);
