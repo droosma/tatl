@@ -71,7 +71,7 @@ for (const scheme of ['light', 'dark']) {
         await page.route('**/api/settings/steps', (route) => route.fulfill({ json: STEPS }));
       }
       await page.goto(base + path);
-      const ready = { settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.conn-state.tone-muted', 'settings-care': '#steps .set-step', 'settings-types': '#types .type-row' }[name];
+      const ready = { add: '.add-none', settings: '#sections .set-value:not(:empty)', 'settings-connections': '#speechRow.conn-state.tone-muted', 'settings-care': '#steps .set-step', 'settings-types': '#types .type-row' }[name];
       if (ready) await page.locator(ready).first().waitFor();
       if (name === 'recording-confirm-delete') { await page.getByRole('tab', { name: 'Details' }).click(); await page.getByRole('button', { name: 'Delete recording' }).click(); }
       await page.waitForFunction(() => document.getElementById('current')?.textContent !== 'Loading…' && (!document.getElementById('types') || document.querySelector('#types .card, form')) && (!document.getElementById('recording') || !!document.getElementById('state')?.textContent) && (!document.getElementById('recordings') || document.querySelector('#recordings li, #empty:not([hidden])')));
@@ -92,7 +92,9 @@ for (const scheme of ['light', 'dark']) {
       const small = await page.$$eval('a, button', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() }))
         .filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));
       assert.deepEqual(small, [], 'touch targets under 44px');
-      const unlabeled = await page.$$eval('input', (els) => els.filter((e) => !document.querySelector(`label[for="${e.id}"]`)).map((e) => e.id));
+      // The add sheet names its file picker and its name field without a label element: one is hidden from all, one has aria-label.
+      const named = name === 'add' ? '[aria-hidden="true"], [aria-label]' : ':not(*)';
+      const unlabeled = await page.$$eval('input', (els, named) => els.filter((e) => !e.matches(named) && !document.querySelector(`label[for="${e.id}"]`)).map((e) => e.id), named);
       assert.deepEqual(unlabeled, [], 'inputs without label[for]');
 
       if (name === 'recording-failed') {

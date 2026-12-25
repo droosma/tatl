@@ -14,7 +14,7 @@ function run(fakes, args = []) {
   try {
     mkdirSync(join(dir, 'e2e'));
     copyFileSync(join(import.meta.dirname, 'run.mjs'), join(dir, 'e2e', 'run.mjs'));
-    for (const [name, code] of Object.entries(fakes)) writeFileSync(join(dir, 'e2e', name), `console.log('ran ${name}'); process.exit(${code});`);
+    for (const [name, code] of Object.entries(fakes)) writeFileSync(join(dir, 'e2e', name), `console.log('ran ${name}'); ${typeof code === 'number' ? `process.exit(${code});` : code}`);
     const { status, stdout, stderr } = spawnSync(process.execPath, [join(dir, 'e2e', 'run.mjs'), ...args], { encoding: 'utf8' });
     return { status, stderr, ran: [...stdout.matchAll(/^ran (\S+)$/gm)].map((m) => m[1]) };
   } finally {
@@ -40,10 +40,18 @@ test('the runner finds every e2e file, and the parts run each one once', () => {
   assert.deepEqual([1, 2, 3, 4].flatMap((part) => run(fakes, ['--shard', `${part}/4`]).ran).sort(), expected);
 });
 
-test('the runner stops with a failure when a file fails', () => {
-  const { status, ran } = run({ 'a.e2e.mjs': 0, 'b.e2e.mjs': 1, 'c.e2e.mjs': 0 });
+test('a failed file does not stop the run, and the end names it', () => {
+  const { status, stderr, ran } = run({ 'a.e2e.mjs': 0, 'b.e2e.mjs': 1, 'c.e2e.mjs': 0 });
   assert.equal(status, 1);
-  assert.deepEqual(ran, ['a.e2e.mjs', 'b.e2e.mjs']);
+  assert.deepEqual(ran, ['a.e2e.mjs', 'b.e2e.mjs', 'c.e2e.mjs']);
+  assert.equal(stderr, '# 1 of 3 test files failed\nfailed: b.e2e.mjs\n');
+});
+
+test('each failed file is in the list, also one that a signal ended', () => {
+  const { status, stderr, ran } = run({ 'a.e2e.mjs': "process.kill(process.pid, 'SIGKILL');", 'b.e2e.mjs': 0, 'c.e2e.mjs': 7 });
+  assert.equal(status, 1);
+  assert.deepEqual(ran, ['a.e2e.mjs', 'b.e2e.mjs', 'c.e2e.mjs']);
+  assert.equal(stderr, '# 2 of 3 test files failed\nfailed: a.e2e.mjs\nfailed: c.e2e.mjs\n');
 });
 
 test('a wrong --shard value stops with an error and runs nothing', () => {
