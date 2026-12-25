@@ -50,7 +50,7 @@
 body.own .q-write { position: fixed; left: 0; right: 0; padding-inline: max(var(--s4), calc(50% - 30rem)); }
 body.own:has(.q-write:not([hidden])) { padding-bottom: 112px; }
 html:has(body.own .q-write:not([hidden])) { scroll-padding-bottom: 96px; }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   #questions .keys { display: none; }
   .q-write { gap: 0 var(--s2); min-height: 0; padding: 10px var(--s4) calc(12px + env(safe-area-inset-bottom)); }
   .q-write #saveAnswers { flex: 1; min-height: 48px; padding: 0 14px; font-size: var(--fs-body); line-height: 1.2; }
