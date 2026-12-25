@@ -223,9 +223,16 @@ async function share(request) {
   return Response.redirect(`/add.html?local=${ids.join(',')}`, 303);
 }
 
-// A page removed a file, or changed how it must upload: stop it.
+// A page removed a file, or changed how it must upload: stop it. The run in progress read the records before that,
+// so one more run follows it.
 const stops = new Map(); // localId -> AbortController of the upload in flight
-channel.onmessage = ({ data }) => { if (data?.removed || data?.restart) stops.get(data.localId)?.abort(); };
+let running = null;
+let again = false;
+channel.onmessage = ({ data }) => {
+  if (!data?.removed && !data?.restart) return;
+  again = !!running;
+  stops.get(data.localId)?.abort();
+};
 
 const json = (method, path, body) => fetch(path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(check);
 const api = recordingApi(json);
@@ -251,13 +258,21 @@ const upload = ({ localId }) => withLock(localId, async () => {
   return sent;
 });
 
-let running = null;
-/** One run at a time; a call during a run joins it. */
-export const syncAll = () => (running ??= (async () => {
+async function syncOnce() {
   const result = await syncPending({ outbox, upload, api });
   if (result.retry) await self.registration.sync?.register('tatl-upload');
   for (const client of await self.clients.matchAll({ includeUncontrolled: true })) {
     client.postMessage({ type: 'sync-result', uploaded: result.uploaded, failed: result.failed, auth: result.auth });
   }
+  return result;
+}
+
+/** One run at a time; a call during a run joins it. */
+export const syncAll = () => (running ??= (async () => {
+  let result;
+  do {
+    again = false;
+    result = await syncOnce();
+  } while (again);
   return result;
 })().finally(() => { running = null; }));
