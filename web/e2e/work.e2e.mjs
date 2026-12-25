@@ -1,7 +1,10 @@
 // Run: node web/e2e/work.e2e.mjs. Every recording opens in the work area from 1024 px, and a save goes on to the next one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser, sleep } from './harness.mjs';
+
+const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
 const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), recordedAt: at(day), attendees: ['Mara', 'Bram'], tags: [], locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, ...(state === 'Done' ? { artifacts: { raw: true, corrected: true, output: true } } : {}), ...extra });
@@ -301,5 +304,35 @@ test('a person who types as the transcript arrives saves, and the finished notes
   change({ state: 'Done', artifacts: { raw: true, corrected: true, output: true } });
   await selected('said', true);
   await page.locator('#outputText h3').waitFor();
+  await context.close();
+});
+
+// A wash of light on the paper is lighter than the paper; a wash of ink, the tone of a sheet, is darker.
+const lighter = (el) => el.evaluate((e) => {
+  const rgba = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number);
+  return rgba.slice(0, 3).reduce((a, b) => a + b) / 3 > 200;
+});
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`the choice of a type on a phone, ${colorScheme}: rows on the paper, the bar over the whole window`, async () => {
+    const { context, page } = await wire({ list: list(), options: { viewport: { width: 390, height: 844 }, colorScheme } });
+    await page.goto(`${base}/recording.html?id=t`);
+    const type = page.locator('.type-row').first();
+    await type.waitFor();
+    if (colorScheme === 'light') assert.equal(await lighter(type), true);
+    const bar = await page.locator('.start-bar').boundingBox();
+    assert.deepEqual([bar.x, bar.width, Math.round(bar.y + bar.height)], [0, 390, 844]);
+    await sleep(500); // the page has come in
+    assert.deepEqual(await faults(page), []);
+    await context.close();
+  });
+}
+
+test('in the work area the rows of the types stand on a sheet and have its tone', async () => {
+  const { context, page } = await home({ width: 1440, height: 900, colorScheme: 'light' });
+  await row(page, 'Type wait').click();
+  const type = page.locator('#paneBody .type-row').first();
+  await type.waitFor();
+  assert.equal(await lighter(type), false);
   await context.close();
 });

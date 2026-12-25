@@ -56,6 +56,7 @@ html:has(body.own .q-write:not([hidden])) { scroll-padding-bottom: 96px; }
   .q-write #saveAnswers { flex: 1 0 auto; white-space: nowrap; min-height: 48px; padding: 0 var(--s2); font-size: var(--size-ui); line-height: 1.2; }
   .q-write #openText { flex: 1 0 100%; padding-bottom: var(--s2); text-align: right; }
   .q-write #openText:empty { display: none; }
+  .q-write:has(#saveAnswers:not(.primary)) .q-perch { display: none; } /* without answers the button has the whole bar */
   .q-item { gap: 0 var(--s2); }
   /* the open question's text sits beside her; its body takes the whole width */
   .q-item.open .q-main { display: contents; }
