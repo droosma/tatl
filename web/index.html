@@ -14,9 +14,12 @@
 </header>
 <p id="status" class="toast" role="status"></p>
 <p id="slow" class="calm">Still waiting for Tatl. A file you drop here stays on this device.</p>
-<p id="loadError" role="alert" hidden>I could not fetch your recordings. Reload the page.</p>
 <div class="home-grid">
 <div class="home-list">
+<section id="loadError" class="load-error" data-mood="trouble" role="alert" hidden>
+  <div><h2>The recordings did not load.</h2><p>I try again.</p></div>
+  <div class="load-error-acts"><button id="tryNow" class="primary" type="button">Try now</button><span id="errorSeat" class="error-seat" data-perch></span></div>
+</section>
 <section id="startCard" class="strip" data-mood="ask" aria-label="Recordings that need you" hidden><strong id="startText"></strong><span id="startSeat" class="strip-seat" data-perch></span><button id="startWalk" class="btn mood" type="button">Start</button></section>
 <p id="calmLine" class="strip-calm" hidden><span>Nothing to ask.</span> <a id="stuckLink" hidden></a></p>
 <div class="list-head"><h1 class="vh">Recordings</h1>
@@ -51,12 +54,14 @@
 <div id="filtersBackdrop"></div>
 <a id="skip" class="skip" href="#paneTitle" hidden>Skip to the recording</a>
 <div id="recordings" class="groups"></div>
-<p id="noMatch" hidden>No recordings match these filters. <a href="/" class="clear-link">Clear filters</a></p>
+<div id="noMatch" hidden><p id="noMatchText"></p><button type="button" class="quiet clear-link">Clear all</button></div>
 <p id="allTold" hidden>All told. Nothing left to read.</p>
-<section class="empty" id="empty" hidden>
-  <img src="/icons/fairy-trail.svg" alt="" width="168" height="168">
+<section class="nothing-yet" id="empty" data-mood="rest" hidden>
+  <div class="stage"><span id="emptySeat" class="empty-seat" data-perch></span></div>
   <p class="tattle">Nothing to tattle yet.</p>
-  <p>Bring me a recording. I listen, then I tell you who said what.</p>
+  <p class="lead">Bring me a recording. I listen, then I tell you who said what.</p>
+  <div id="emptyAdd" class="empty-add"></div>
+  <p class="types"><span class="wide-only">or drop audio files anywhere: m4a, mp3, wav, aac</span><span class="phone-only">m4a, mp3, wav or aac</span></p>
 </section>
 <section id="bulkBar" class="bulk-panel" aria-label="Selected recordings" hidden>
   <div id="bulkPart" class="bulk-part" hidden></div>

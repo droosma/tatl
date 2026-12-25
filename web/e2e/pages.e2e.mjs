@@ -94,7 +94,7 @@ test('touch swipe shows the trash at 44 px, and the proof shots', async () => {
   await context.close();
 });
 
-test('an empty list shows the empty state and the add card', async () => {
+test('an empty list shows the empty state and the add button', async () => {
   const { context, page } = await signedIn();
   await list(page, []);
   await page.goto(`${base}/`);
@@ -1105,7 +1105,7 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   assert.equal(await page.locator('#recordings li').count(), 0);
   assert.equal(await page.locator('#empty').isVisible(), false);
   await page.keyboard.press('Escape');
-  await page.locator('#noMatch').getByRole('link', { name: 'Clear filters' }).click();
+  await page.locator('#noMatch').getByRole('button', { name: 'Clear all' }).click();
   assert.equal(await page.locator('#recordings li').count(), 3);
   await context.close();
 });

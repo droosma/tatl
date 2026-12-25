@@ -544,15 +544,20 @@ function renderNeeds() {
   link.href = calm.stuck ? '/recording.html?id=' + encodeURIComponent(calm.stuck) : '/?status=failed';
   seatStrip();
 }
-// She sits at the left of Start while somebody needs the owner and the work area is empty. Else she is at home.
-let asked = false; // what the strip asked for last: only a change sends her home, a seat in the work area stays hers
+// She sits by a list that did not load, above the words of an empty list, or at the left of Start while somebody
+// needs the owner and the work area is empty. Else she is at home.
+let asked = false; // what this page asked for last: only a change sends her home, a seat in the work area stays hers
+const SEATS = { errorSeat: ['trouble'], emptySeat: ['rest', { size: 88 }], startSeat: ['ask'] };
 function seatStrip() {
   if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
-  const ask = !$('startCard').hidden && !busy && !selected.size; // while you select she is at home
-  if (!ask && asked === false) return;
-  asked = ask;
-  light.then(({ seat }) => (ask ? seat($('startSeat'), 'ask') : seat(null)));
+  let spot = null;
+  if (!busy && !$('loadError').hidden) spot = 'errorSeat';
+  else if (!sheet && !$('empty').hidden) spot = 'emptySeat';
+  else if (!busy && !selected.size && !$('startCard').hidden) spot = 'startSeat'; // while you select she is at home
+  if (!spot && !asked) return;
+  asked = !!spot;
+  light.then(({ seat }) => (spot ? seat($(spot), ...SEATS[spot]) : seat(null)));
 }
 matchMedia(WIDE).addEventListener('change', seatStrip);
 // The one stuck recording opens as its row does. Several show in the list.
@@ -589,11 +594,12 @@ function render() {
   rove();
   renderBar(shown);
   for (const [id, left] of swiped) $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .track`)?.scrollTo({ left, behavior: 'instant' });
-  $('empty').hidden = records.length > 0;
+  showEmpty(loaded && records.length === 0); // never while the list loads
   const none = records.length > 0 && shown.length === 0;
   const allTold = none && pillOf(query) === 'open' && !query.text && activeCount(query) === 0; // nothing left in Open, no search, no drawer filter
   $('noMatch').hidden = !none || allTold;
   $('allTold').hidden = !allTold;
+  $('noMatchText').textContent = query.text ? `Nothing with “${query.text}”.` : 'No recordings match these filters.';
   $('sort').value = query.sort;
   renderNeeds();
   renderPeriod();
@@ -607,6 +613,19 @@ function render() {
   renderStatus();
   $('clearFilters').hidden = active === 0;
   $('filtersDone').textContent = shown.length ? `Show ${plural(shown.length)}` : 'Nothing matches';
+}
+// An empty list has one button: the Add of the header moves into the block, so the page never has two.
+function showEmpty(none) {
+  $('empty').hidden = !none;
+  if (none === document.body.hasAttribute('data-none')) return;
+  document.body.toggleAttribute('data-none', none);
+  const add = $('add');
+  const focused = document.activeElement === $('pick');
+  if (none) {
+    closeDrawer({ keepFocus: true });
+    $('emptyAdd').append(add);
+  } else document.querySelector('header.top details.profile').before(add);
+  if (focused) $('pick').focus();
 }
 // The status chips count all recordings. A status that no recording has does not show, unless it filters the list.
 function renderStatus() {
@@ -635,7 +654,8 @@ $('q').addEventListener('input', (e) => setQuery({ ...query, text: e.target.valu
 // On a phone the field is folded into a button (css/index.css). It is open while it has the focus or holds text.
 const header = document.querySelector('header.top');
 function syncSearch() {
-  header.toggleAttribute('data-search', !!$('q').value.trim() || document.activeElement === $('q'));
+  const open = !!$('q').value.trim() || document.activeElement === $('q');
+  header.toggleAttribute('data-search', open && !document.body.hasAttribute('data-none')); // an empty list has no search
 }
 $('searchButton').addEventListener('click', () => { header.setAttribute('data-search', ''); $('q').focus(); });
 $('q').addEventListener('focusout', syncSearch);
@@ -670,7 +690,10 @@ $('filters').addEventListener('change', (e) => {
   if (e.target.name !== 'status') return;
   setQuery({ ...query, status: [...document.querySelectorAll('#filters input[name=status]:checked')].map((b) => b.value) });
 });
-document.querySelector('.clear-link').addEventListener('click', (e) => { e.preventDefault(); setQuery(parseQuery('')); });
+document.querySelector('.clear-link').addEventListener('click', () => {
+  setQuery(parseQuery(''));
+  $('pills').querySelector('[aria-pressed=true]')?.focus(); // the button is gone now
+});
 // Clear all empties the panel. The search and the pill stay.
 $('clearFilters').addEventListener('click', () => {
   pickedKind = false;
@@ -724,15 +747,21 @@ document.addEventListener('keydown', (e) => {
   if (mode) { const open = PARTS[mode]; openPart(''); $(open).focus(); } else if (selected.size) clearSelection(); // the open part closes first
 });
 let firstList = true;
+let loaded = false; // true once the records are an answer of the server
+function showLoadError(failed) {
+  $('loadError').hidden = !failed;
+  seatStrip();
+}
 // Draws the list. false when it did not load.
 async function loadList() {
   const list = await fetch('/api/recordings').catch(() => null); // a network error is a failed load, like a 5xx
   const next = viewForList(list?.status);
   enter(next);
   if (next !== 'app') return false;
-  if (!list?.ok) { $('loadError').hidden = false; return false; }
-  $('loadError').hidden = true;
+  if (!list?.ok) { showLoadError(true); return false; }
   records = await list.json();
+  loaded = true;
+  showLoadError(false);
   held(); // a waiting change stays on the screen
   if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
@@ -744,17 +773,21 @@ async function loadList() {
 // A message sent before the socket opens is lost, so every open reloads the list too.
 // A request that comes while one runs makes one more run, because the running fetch may predate it.
 let again = false;
+let retry; // one waiting retry at most, also after presses on Try now
 async function reload() {
   if (!mayLoad) return; // no request for recordings without a session
   if (reloading) { again = true; return; }
   reloading = true;
+  clearTimeout(retry);
   let ok;
   try {
     do { again = false; ok = await loadList(); } while (again);
   } finally { reloading = false; }
   // A failed load heals itself: without this the list stays empty until the owner reloads the page.
-  if (!ok && mayLoad) setTimeout(reload, 2000);
+  if (!ok && mayLoad) retry = setTimeout(reload, 9000);
 }
+$('loadError').prepend(markerSvg({ mood: 'trouble', shape: 'mark' }));
+$('tryNow').addEventListener('click', reload);
 
 addEventListener('tatl-uploaded', reload);
 navigator.serviceWorker?.addEventListener('message', (event) => { if (event.data?.type === 'sync-result' && event.data.uploaded) reload(); });
@@ -1111,6 +1144,6 @@ function restoreKept() {
   try {
     const kept = JSON.parse(sessionStorage.getItem('tatl.list'));
     sessionStorage.removeItem('tatl.list');
-    if (kept?.user === who && Array.isArray(kept.records)) { enter('app'); records = kept.records; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); document.querySelector('.home-list').scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
+    if (kept?.user === who && Array.isArray(kept.records)) { enter('app'); records = kept.records; loaded = true; render(); scrollTo({ top: kept.y || 0, behavior: 'instant' }); document.querySelector('.home-list').scrollTo({ top: kept.y || 0, behavior: 'instant' }); }
   } catch { /* no kept list */ }
 }

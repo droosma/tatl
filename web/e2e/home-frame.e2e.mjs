@@ -102,7 +102,7 @@ test('everything processed: the work area says All told', async () => {
     assert.equal(await done.page.locator('#noMatch').isVisible(), false);
     if (width < 700) await done.page.locator('#searchButton').click();
     await done.page.getByPlaceholder('Find a title, a person or a tag').fill('zzz');
-    assert.equal(await done.page.locator('#noMatch').isVisible(), true); // a search brings the Clear filters link back
+    assert.equal(await done.page.locator('#noMatch').isVisible(), true); // a search brings the Clear all button back
     await done.context.close();
   }
 });

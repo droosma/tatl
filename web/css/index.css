@@ -26,6 +26,35 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 /* The search button and the words "Add" alone are for a phone. */
 .top #searchButton, .top #add .glyph { display: none; }
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
+#noMatch { text-align: center; overflow-wrap: anywhere; }
+#noMatch[hidden] { display: none; }
+
+/* No recordings yet (docs/design/one-light/js/empty.js): one block in the middle, with no search, no filters and no work area. */
+body[data-none] .top :is(.search, #searchButton), body[data-none] .list-head :is(.pills, #filterButton), body[data-none] .period { display: none; }
+body[data-none] .list-head { padding: 0; }
+.nothing-yet { display: grid; justify-items: center; gap: var(--s2); max-width: 460px; margin: 0 auto; padding-top: max(24px, 13vh); text-align: center; }
+.nothing-yet[hidden] { display: none; }
+.nothing-yet > p { margin: 0; text-wrap: balance; }
+.nothing-yet .tattle { font: var(--voice-l); font-size: 32px; line-height: 42px; }
+.nothing-yet .lead { max-width: 340px; font: var(--read); color: var(--muted); }
+.nothing-yet .types { font: var(--meta); color: var(--muted); }
+.nothing-yet .stage { position: relative; display: grid; place-items: end center; width: 260px; height: 168px; }
+.nothing-yet .stage::before { content: ""; position: absolute; left: 50%; bottom: 6px; width: 176px; height: 20px; translate: -50% 40%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--m-light) 42%, transparent), transparent); }
+.empty-seat { width: 88px; height: 88px; }
+.empty-add { margin: 20px 0 6px; }
+.empty-add .btn { justify-content: center; min-width: 240px; min-height: 52px; margin: 0; }
+.nothing-yet .phone-only { display: none; }
+
+/* The list did not load. */
+.load-error { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s3); margin: var(--s3) 0; padding: var(--s5); border-radius: var(--r-block); background: var(--m-tint); color: var(--ink); }
+.load-error[hidden] { display: none; }
+.load-error .marker { flex: none; }
+.load-error .marker-ground { fill: color-mix(in srgb, var(--m-light) 34%, var(--m-tint)); }
+.load-error > div:not(.load-error-acts) { flex: 1 1 200px; }
+.load-error h2 { margin: 0 0 var(--s1); font: var(--h3); color: var(--ink); }
+.load-error p { margin: 0; color: var(--ink); }
+.load-error-acts { display: flex; flex: 1 1 100%; align-items: center; gap: var(--s3); padding-left: 44px; }
+.error-seat { width: 40px; height: 40px; }
 
 /* The filters. Below 1024 px a sheet from the bottom over a scrim; from 1024 px a panel beside the list, so that the list stays readable while it changes. */
 #filters { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 85vh; height: 85dvh; border-radius: 24px 24px 0 0; background: var(--float); box-shadow: var(--sh-float); transform: translateY(100%); visibility: hidden; transition: transform var(--t-move) var(--ease), visibility 0s linear var(--t-move); }
@@ -76,8 +105,14 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   body.home:not([data-view]) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .top #add { position: fixed; z-index: 8; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 56px; padding: 0 var(--s5) 0 var(--s4); border-radius: 18px; font-size: var(--fs-body); }
   .top #add .glyph { display: inline-block; }
-  .add-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the control keeps its name */
+  .top .add-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the control keeps its name */
   body.selecting .top :is(#add, #pick) { display: none; }
+  /* With no recordings the one button lies across the bottom. */
+  .empty-add #add { position: fixed; z-index: 8; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 56px; }
+  .nothing-yet { padding-top: 11vh; }
+  .nothing-yet .tattle { font-size: 29px; line-height: 38px; }
+  .nothing-yet .wide-only { display: none; }
+  .nothing-yet .phone-only { display: inline; }
   body.home:not(.selecting) :is(.toast:not(:empty), .update-bar) { bottom: calc(80px + env(safe-area-inset-bottom)); } /* above Add */
   /* The strip, the tabs and the first date sit close under the header. She sits at the left end of the strip. */
   .home-list :is(.strip, .strip-calm) { margin: 0 0 var(--s1); }
@@ -99,6 +134,9 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   /* #480 stopped the RIGHT bleed, #487 the left one. */
   .home-list .day-head { margin: 0; padding-right: 0; padding-left: var(--s3); }
   .home-list .rows { margin: 0; } /* no 8 px bleed of .rows on either side */
+  /* No recordings: the block has the whole width, until the sheet of an upload needs the work area. */
+  body[data-none]:not(:has(.pane.sheet-open)) .home-grid { grid-template-columns: minmax(0, 1fr); }
+  body.home[data-none] .pane:not(.sheet-open) { display: none; }
   .pane { display: block; min-height: 0; overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
   .pane-head, .pane-body { display: none; }
   .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
