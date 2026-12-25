@@ -221,6 +221,7 @@ test('every page with one seat: she loads after the first paint and sits at the 
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  await withRow(page);
   // Connections is not in the list: there she sits at a connection that needs you (settings.e2e.mjs).
   for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
     await page.goto(base + path);
@@ -296,6 +297,9 @@ const letterTop = (page) => page.evaluate(() => {
   return range.getBoundingClientRect().top + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
 });
 
+// With no recordings she sits in the middle of the home page (empty.e2e.mjs). One processed row keeps her at the wordmark.
+const withRow = (page) => page.route('**/api/recordings', (route) => route.fulfill({ json: [{ id: 'p1', title: 'Processed', state: 'Done', processedAt: '2026-12-02T10:00:00Z', uploadedAt: '2026-12-01T10:00:00Z' }] }));
+
 const PAGES = ['/', '/recording.html?id=r1', '/settings.html', '/settings.html#tags', '/users.html', '/add.html'];
 const TITLE = 'Weekly planning with the platform team and friends'; // two lines and more on a phone
 
@@ -303,6 +307,7 @@ async function openApp(options) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await withRow(page);
   // AwaitingDetails: no work runs, so no stage takes her from the wordmark or the title.
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
   const go = async (path) => {
