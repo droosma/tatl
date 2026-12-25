@@ -87,7 +87,7 @@ for (const [name, c] of Object.entries(STILL)) {
       assert.deepEqual(await page.locator('#pipeline :is(button, a):visible').allTextContents(), c.buttons);
       assert.deepEqual(await page.locator('#pipeline :is(button, a).primary:visible').allTextContents(), c.filled);
       for (const b of await page.locator('#pipeline :is(button, a):visible').all()) assert.ok((await b.boundingBox()).height >= 44);
-      for (const gone of ['#state', '#steps', '#fairyHost', '#tattle']) assert.equal(await page.locator(gone).isVisible(), false, gone);
+      for (const gone of ['#state', '#steps', '#leave', '#tattle']) assert.equal(await page.locator(gone).isVisible(), false, gone);
       // She sits in the notice.
       await until(async () => assert.deepEqual(await page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.id]; }), [c.mood, 'haltSeat']));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -119,7 +119,7 @@ test('a live change with the same state says nothing again; a new state replaces
   await change({ state: 'Correcting', failureReason: null });
   assert.equal(await page.locator('#notice').isHidden(), true);
   assert.equal(await page.locator('#state').textContent(), 'Correcting');
-  assert.equal(await page.locator('#fairyHost').isVisible(), true);
+  assert.equal(await page.locator('#steps').isVisible(), true);
   await context.close();
 });
 
