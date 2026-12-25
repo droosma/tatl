@@ -363,12 +363,8 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .status { position: relative; display: flex; flex-direction: column; gap: var(--s2); border-color: var(--state, var(--hairline)); }
 .status-label { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: var(--lh-tight); color: var(--state, var(--text)); }
 .status > .wide { margin: 0; }
-/* The wings beat about the orb. The lower pair follows a quarter cycle later. */
-.fairy .wing-up, .fairy .wing-down { transform-box: view-box; transform-origin: 256px 262px; animation: beat .55s ease-in-out infinite; }
-.fairy .wing-down { animation-delay: .1375s; }
 /* In flight the script moves her: the wings beat fast (--flap) and a faint copy blurs behind. */
 .fairy.flying { animation: none !important; }
-.fairy.flying .wing-up, .fairy.flying .wing-down { animation-duration: var(--flap, .1s); }
 .fairy .ghost { opacity: .3; filter: blur(2px); }
 .fairy [data-pose] { display: none; }
 .fairy [data-pose].on { display: inline; }
@@ -380,9 +376,7 @@ button.celebrate-saved { position: relative; overflow: hidden; animation: celebr
 button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--glow); box-shadow: -10px 0 8px -2px rgb(255 214 107 / .8), -22px 0 10px -4px rgb(255 214 107 / .4); animation: zip .8s ease-in-out 1 both; }
 @keyframes zip { from { left: -14px; } to { left: 100%; } }
 @keyframes celebrate-saved { 0%, 100% { filter: none; } }
-@keyframes beat { 50% { transform: scaleX(.74); } }
 @media (prefers-reduced-motion: reduce) {
-  .fairy .wing-up, .fairy .wing-down { animation: none; }
   button.celebrate-saved { animation: none; }
   button.celebrate-saved::before { display: none; }
 }

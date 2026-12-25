@@ -102,7 +102,8 @@ test('Retry asks first where it asks today', async () => {
 
 test('the writing line of a type shows while Tatl writes', async () => {
   const { context, page } = await open({ state: 'Writing', writingLine: 'Weighing the decisions…' });
-  assert.equal(await page.textContent('#state'), 'Weighing the decisions…');
+  assert.equal(await page.textContent('#tattle'), 'Weighing the decisions…');
+  assert.equal(await page.textContent('#state'), 'Writing', 'the card says the line once');
   await context.close();
 });
 
@@ -224,25 +225,61 @@ test('Word for word stands under the stage once there is a transcript, Details b
   await context.close();
 });
 
-test('an upload fills the first step with the percentage', async () => {
+// An upload of this device on a phone. Three chunks: the first two arrive, the third stays on its way until send().
+const upload = async ({ sync = true } = {}) => {
   const context = await browser.newContext({ viewport: SIZES[1], serviceWorkers: 'block' });
+  if (!sync) await context.addInitScript(() => { delete window.SyncManager; });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.goto(`${base}/`);
-  // Three chunks: the first two arrive, the third stays on its way.
-  let chunks = 0;
-  await page.route('**/api/uploads/*', async (route) => { if (route.request().method() !== 'PATCH' || ++chunks < 3) await route.continue(); });
+  assert.equal(await page.evaluate(() => 'SyncManager' in window), sync);
+  let chunks = 0, send;
+  const sent = new Promise((resolve) => { send = resolve; });
+  await page.route('**/api/uploads/*', async (route) => {
+    if (route.request().method() === 'PATCH' && ++chunks >= 3) await sent;
+    await route.continue();
+  });
   const localId = await page.evaluate(async () => (await import('/lib/outbox.js')).addToOutbox(new File([new Uint8Array(12 * 1024 * 1024)], 'a.m4a', { type: 'audio/mp4' })));
   await page.goto(`${base}/recording.html?local=${localId}`);
   await page.locator('#uploadText', { hasText: /Uploading [1-9]\d?%/ }).waitFor();
+  return { context, page, send };
+};
+
+test('an upload fills the first step with the percentage', async () => {
+  const { context, page } = await upload();
   const { part, value, text } = await page.evaluate(() => ({ part: Number(document.querySelector('#steps li.now').style.getPropertyValue('--part')), value: document.getElementById('progress').value, text: document.getElementById('uploadText').textContent }));
   assert.equal(text, `Uploading ${value}%`);
   assert.equal(Math.round(part * 100), value);
   assert.equal(await page.locator('#steps li').first().getAttribute('class'), 'now');
   assert.equal(await page.textContent('#stageSay'), 'Step 1 of 5: Listen', 'the percentage is not announced');
+  assert.equal(await page.textContent('#leave'), 'You can leave. I keep working.');
   assert.equal((await her(page)).step, 1);
   await context.close();
 });
+
+test('without background sync an upload asks to keep Tatl open', async () => {
+  const { context, page } = await upload({ sync: false });
+  assert.equal(await page.locator('#leave').isVisible(), true);
+  assert.equal(await page.textContent('#leave'), 'Keep Tatl open until the upload is done.');
+  await context.close();
+});
+
+for (const [state, label] of [['AwaitingDetails', 'Waiting for details'], ['AwaitingType', 'Waiting for a type']]) {
+  test(`an upload that ends in ${state} says so`, async () => {
+    const { context, page, send } = await upload();
+    await page.route(/\/api\/recordings\/[^/]+$/, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), state } });
+    });
+    await listen(page);
+    send();
+    await page.locator('#stageSay', { hasText: label }).waitFor({ state: 'attached' });
+    assert.deepEqual(await page.evaluate(() => window.__heard), ['Step 1 of 5: Listen', label]);
+    assert.equal(await page.locator('#line').isVisible(), false);
+    await context.close();
+  });
+}
 
 test('reduced motion: nothing moves', async () => {
   const { context, page } = await open({ state: 'Transcribing' }, { reduced: true });
