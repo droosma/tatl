@@ -9,6 +9,8 @@ import { postRun, REPLACE } from '/lib/recording/edit-output.js';
 import { writing } from '/lib/recording/writing.js';
 
 const REST_MS = 20000; // without news for this long, her light rests
+// The answers belong to one final version. A retry of it goes from a halt through Queued back to Finalizing.
+const KEEPS_ANSWERS = ['AwaitingAnswers', 'Finalizing', 'Queued', 'Failed', 'BlockedAuth', 'BlockedQuota'];
 
 const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
   <span class="ask-seat" aria-hidden="true" hidden><span id="askSeat" class="perch" data-perch></span></span>
@@ -140,7 +142,7 @@ export const status = (ctx) => {
     if (!stage) tell(halted ? '' : prevState && prevState !== r.state ? vm.label : say.textContent);
     prevState = r.state;
     drawStage(stage, r.state);
-    if (!['AwaitingAnswers', 'Finalizing'].includes(r.state)) ctx.answers = []; // they belong to one final version
+    if (!KEEPS_ANSWERS.includes(r.state)) ctx.answers = [];
     under.update(r, ctx.answers);
     retry.hidden = !vm.showRetry;
     if (retry.textContent !== vm.retryLabel) retry.textContent = vm.retryLabel; // it can stand in the live region
