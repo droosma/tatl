@@ -60,7 +60,7 @@ export const speakers = (ctx) => {
     if (!speakerData) return;
     const l = speakerData.labels[active];
     if (speakerData.asking === l.label) seat(cards[active].perch, 'think');
-    else seat(allNamed() ? perchBar : cards[active].perch, 'ask');
+    else seat(allNamed() && !phone.matches ? perchBar : cards[active].perch, 'ask'); // a phone: the one row of the bar has no room for her
   };
 
   /* --- the sound --- */
@@ -166,7 +166,10 @@ export const speakers = (ctx) => {
     });
     $('labelDots').setAttribute('aria-label', `Voice ${active + 1} of ${total}`);
     $('backLabel').disabled = active === 0;
-    el.classList.toggle('end', active === total - 1); // a phone: no Next voice at the last voice
+    // A phone: no Next voice at the last voice, and Save has its place there. The classes say where Save stands (css/who.css).
+    el.classList.toggle('end', active === total - 1);
+    el.classList.toggle('guessing', !any && sure > 0);
+    el.classList.toggle('nothing', !any && !sure);
     const save = $('saveNames');
     save.textContent = any ? (count ? `Save ${count} ${count === 1 ? 'name' : 'names'}` : 'Save') : sure === 0 ? 'Save names' : sure === 1 ? 'Use the guess' : sure === 2 ? 'Use both guesses' : `Use ${sure} guesses`;
     save.disabled = sending || (!any && !sure);

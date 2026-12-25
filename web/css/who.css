@@ -89,10 +89,14 @@
   .who-bar button { min-height: 48px; padding: 0 10px; white-space: nowrap; }
   .who-bar .who-perch:not(.taken) { display: none; }
   #backLabel, #nextLabel { display: inline-flex; }
-  /* Two rows: Back and No names, then Next voice and Save. */
-  .who-bar::after { content: ''; flex-basis: 100%; }
-  #nextLabel, .who-bar #saveNames { order: 1; flex: 1 0 40%; }
-  #speakers.end #nextLabel { display: none; }
-  body:has(#speakers:not([hidden])) { padding-bottom: 148px; }
-  html:has(#speakers:not([hidden])) { scroll-padding-bottom: 148px; }
+  /* One row: Back, No names, Next voice. At the last voice Save takes the place of Next voice; before it, Save stands above the row. */
+  #nextLabel, .who-bar #saveNames { flex: 1 1 auto; }
+  #speakers.end #nextLabel, #speakers:not(.end).nothing #saveNames { display: none; }
+  #speakers:not(.end) #saveNames, #speakers.guessing #saveNames { order: -1; flex: 1 0 100%; }
+  #speakers.guessing #saveNames { color: var(--link); background: none; box-shadow: none; }
+  body:has(#speakers:not([hidden])) { padding-bottom: 80px; }
+  html:has(#speakers:not([hidden])) { scroll-padding-bottom: 80px; }
+  /* with Save above the row */
+  body:has(#speakers:not([hidden]):is(.guessing, :not(.end, .nothing))) { padding-bottom: 132px; }
+  html:has(#speakers:not([hidden]):is(.guessing, :not(.end, .nothing))) { scroll-padding-bottom: 132px; }
 }

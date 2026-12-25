@@ -948,3 +948,15 @@ test('pictures of the bar', { skip: !process.env.E2E_SHOTS }, async () => {
     await context.close();
   }
 });
+
+test('360 px: the chosen filter is a sheet with a check and no line, and no filter text is cut off', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const { context, page } = await open({ width: 360, height: 740 }, { colorScheme });
+    const filters = await page.locator('.wl-filters button').evaluateAll((list) => list.map((b) => ({ on: b.getAttribute('aria-pressed') === 'true', clipped: b.scrollWidth > b.clientWidth, h: b.getBoundingClientRect().height, check: getComputedStyle(b, '::before').maskImage !== 'none', line: getComputedStyle(b).boxShadow.includes('inset') })));
+    for (const f of filters) assert.deepEqual([f.clipped, f.h >= 44, f.check, f.line], [false, true, f.on, false], JSON.stringify(filters));
+    const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+    assert.deepEqual(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), []);
+    await noSideways(page);
+    await context.close();
+  }
+});

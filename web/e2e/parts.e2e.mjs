@@ -179,3 +179,22 @@ for (const [name, path, ready] of PAGES) {
     await context.close();
   });
 }
+
+for (const scheme of ['light', 'dark']) {
+  test(`the filters and Details pass axe, and a chip in a field has a ground, ${scheme}`, async () => {
+    const axe = async (page) => assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), []);
+    const home = await open('/', '#recordings li', { scheme });
+    await home.page.locator('#filterButton').click();
+    await axe(home.page);
+    await home.context.close();
+
+    const done = await open('/recording.html?id=d1', '#outputText h3', { scheme });
+    await done.page.getByRole('tab', { name: 'Details' }).click();
+    const chip = done.page.locator('.chip-editor .chip-btn').first();
+    await chip.waitFor();
+    // On paper the tone is a wash of ink: the lighter paper of the ground does not show in a field.
+    assert.equal(await fill(chip), scheme === 'light' ? 'rgba(66, 50, 170, 0.07)' : 'rgba(190, 182, 255, 0.1)');
+    await axe(done.page);
+    await done.context.close();
+  });
+}

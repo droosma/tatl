@@ -83,7 +83,7 @@
 
 /* On a sheet a tonal thing is a wash of ink: ink on cream would look dirty. Night washes work everywhere. */
 @media (prefers-color-scheme: light) {
-  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters, .set-sheet, .view-bar, .rec-bar, .who-bar { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
+  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters, .set-sheet, .view-bar, .rec-bar, .who-bar, .chip-editor { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -310,9 +310,6 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .period { display: flex; align-items: center; gap: var(--s1); margin: var(--s2) 0; padding-left: var(--s3); width: fit-content; border-radius: var(--r-round); background: var(--think-tint); color: var(--think-ink); font-size: var(--size-meta); font-weight: 600; }
 .period[hidden] { display: none; }
 .period button { min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--r-round); background: none; color: inherit; }
-.seg { display: flex; padding: 3px; border-radius: var(--r-control); background: var(--pick); }
-.seg button { flex: 1; min-width: 0; min-height: 44px; padding: 0 var(--s1); white-space: nowrap; border: 0; background: none; color: var(--muted); }
-.seg button[aria-pressed=true] { background: var(--pick); color: var(--ink); box-shadow: inset 0 -3px var(--pick-line); }
 #filters #periodSet input { width: 100%; margin-top: var(--s2); }
 #filters #periodSet [hidden] { display: none; }
 

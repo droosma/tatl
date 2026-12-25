@@ -105,17 +105,16 @@
   .edit-toast:not(:empty) { bottom: calc(var(--bar-h, 0px) + var(--s3) + env(safe-area-inset-bottom)); }
   .read:not(.flat), .read.editing { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
   /* The bar at the bottom holds the actions of the tab that shows. */
-  .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--sheet); }
+  .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 10px var(--s4) calc(var(--s3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--sheet); }
   .read-actions { display: none; }
   .rec-bar .read-actions { display: flex; flex-wrap: nowrap; }
   .rec-bar .actions { margin: 0; }
-  .rec-bar button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--size-read); }
+  .rec-bar button { height: 48px; padding: 0 var(--s3); white-space: nowrap; border-radius: var(--r-control); }
   .rec-bar .actions button, .rec-bar .details-save .primary { flex: 1; }
   .rec-bar .details-save { position: static; max-width: none; margin: 0; padding: 0; border: 0; background: none; backdrop-filter: none; }
   .rec-bar .retext { position: static; margin: 0; padding: 0; background: none; color: inherit; box-shadow: none; }
   .rec-bar .retext button { flex: 1 0 100%; }
-  .read-actions .glyph { display: none; }
-  #copyOutput, #editOutput { flex: 1; }
+  #copyOutput, #editOutput { flex: 1 1 auto; }
   .rec-bar .edit-acts, .rec-bar .edit-buttons { flex-wrap: nowrap; }
   .rec-bar .edit-acts { flex-direction: column; align-items: stretch; }
   .rec-bar .edit-acts > p { flex: none; max-width: none; text-align: center; }
@@ -124,9 +123,10 @@
   .rec-bar .edit-confirm > span { flex: 1 0 100%; text-align: center; }
   .rec-bar .edit-confirm button { flex: 1; }
   .rec-bar .edit-confirm:not([hidden]) ~ * { display: none; }
-  #processed { flex: 2; }
+  #processed { flex: 2 1 auto; }
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }
+  @media (max-width: 380px) { .tabs { gap: var(--s2); } } /* 360 px: Details stays in the window, also with a count */
   .tab { font-size: var(--size-meta); }
   #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--sheet); }
 }

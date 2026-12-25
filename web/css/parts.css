@@ -41,14 +41,24 @@ button:disabled, button[aria-disabled="true"], input[type=checkbox]:disabled { o
 :is(.chip-btn, .set-chip, .q-chip)[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); color: var(--ink); }
 :is(.chip-btn, .set-chip, .q-chip)[aria-pressed="true"]::before { content: ''; flex: none; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
 
-/* --- tabs: a line, or a segment. Selected has a 3 px line. --- */
+/* --- tabs: a line. Selected has a 3 px line. --- */
 .tabs { display: flex; gap: var(--s5); box-shadow: inset 0 -1px var(--hairline); }
 .tab { flex: none; padding: 0 2px; border-radius: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); white-space: nowrap; }
 .tab:where(:hover) { color: var(--ink); background: none; }
 .tab[aria-selected="true"] { border-bottom-color: var(--pick-line); color: var(--ink); }
-.tabs.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-block); background: var(--tone); box-shadow: none; }
-.tabs.segment .tab { padding: 0 var(--s3); border: 0; border-radius: var(--r-control); }
-.tabs.segment .tab[aria-selected="true"] { background: var(--pick); box-shadow: inset 0 -3px var(--pick-line); }
+/* --- segment: a ground of tone, the chosen part a sheet with a soft shadow (light violet at night) and a check --- */
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--tone); }
+.seg button { flex: 1 1 auto; gap: var(--s1); min-width: 0; min-height: var(--touch); padding: 0 var(--s1); border: 0; border-radius: 11px; background: none; color: var(--muted); font: var(--meta-strong); white-space: nowrap; }
+.seg button:where(:hover) { color: var(--ink); background: var(--tone); }
+.seg button[aria-pressed="true"] { color: var(--ink); background: var(--sheet); box-shadow: 0 1px 3px rgb(40 30 80 / .18); }
+.seg button[aria-pressed="true"]::before { content: ''; flex: none; width: 14px; height: 14px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+@media (prefers-color-scheme: dark) {
+  .seg button[aria-pressed="true"] { background: rgb(190 182 255 / .26); box-shadow: none; }
+}
+@media (forced-colors: active) {
+  .seg button[aria-pressed="true"] { border: 2px solid CanvasText; }
+  .seg button[aria-pressed="true"]::before { forced-color-adjust: none; background: CanvasText; }
+}
 
 /* --- field and select --- */
 label { display: block; margin: var(--s3) 0 var(--s1); font-size: var(--size-meta); font-weight: 600; }
