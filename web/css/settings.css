@@ -1,6 +1,5 @@
 /* Settings: the section list on the desk, one section on a sheet. Under 700 px the list is the page. */
 body { max-width: 70rem; }
-.set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: var(--s5); align-items: start; margin-top: var(--s4); }
 .set-frame { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); align-items: start; margin-top: var(--s4); }
 .set-nav { position: sticky; top: calc(var(--top-h) + var(--s1)); display: grid; gap: 2px; padding-top: var(--s5); }
 .set-name { margin: 0; padding: 0 var(--s3) var(--s2); font: var(--h2); }
@@ -21,7 +20,6 @@ body { max-width: 70rem; }
 /* On the sheet a card is a part of the page, not a box. The title of the section is above it already. */
 .set-sheet .set-card { padding: var(--s4) 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .set-sheet .set-card + .set-card { border-top: 1px solid var(--hairline); }
-.set-sheet .set-grid { display: block; margin: 0; }
 .set-sheet :is(#steps-card, #types, #people, #tags) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 699px) {
@@ -67,6 +65,9 @@ body { max-width: 70rem; }
 .set-card .conn-warning { flex-wrap: nowrap; margin-bottom: 0; padding-block: var(--s2); }
 .set-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: 58px; }
 .set-test[hidden] { display: none; }
+/* Two connections that are not set have two open forms: only the first Save is the filled button. */
+.conn:has(form:not([hidden])) ~ .conn form .primary { color: var(--ink); background: var(--tone); box-shadow: none; }
+.conn:has(form:not([hidden])) ~ .conn form .primary:hover { background: var(--tone-2); }
 .set-help { display: block; margin-top: var(--s1); color: var(--muted); font: var(--meta); }
 @media (min-width: 700px) {
   .set-card.conn { grid-template-columns: minmax(0, 1fr) auto; }

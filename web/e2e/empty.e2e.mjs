@@ -138,6 +138,9 @@ test('the first upload of an empty list opens its sheet, and the header gets Add
   await page.locator('#pick').setInputFiles({ name: 'First.m4a', mimeType: 'audio/mp4', buffer: Buffer.from('x') });
   await page.locator('.sheet-row').waitFor();
   assert.equal(await page.locator('#pane').isVisible(), true);
+  const filled = (selector) => page.locator(selector).evaluate((e) => getComputedStyle(e).backgroundImage !== 'none');
+  assert.equal(await filled('#pane .sheet-actions .start'), true);
+  assert.equal(await filled('.empty-add #add'), false, 'Start is the one filled button');
   records = RECORDS;
   await page.evaluate(() => dispatchEvent(new Event('tatl-uploaded')));
   await page.locator('#recordings li').first().waitFor();

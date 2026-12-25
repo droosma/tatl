@@ -28,3 +28,6 @@
 @media (max-width: 699px) {
   .user.removed .user-actions { flex: 1 1 100%; margin-left: 42px; }
 }
+/* With more requests only the first Add is the filled button: it is the next step. */
+#ask-list > * ~ * .primary { color: var(--ink); background: var(--tone); box-shadow: none; }
+#ask-list > * ~ * .primary:hover { background: var(--tone-2); }
