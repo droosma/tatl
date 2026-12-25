@@ -119,6 +119,8 @@ for (const [name, breakStorage] of [
       await outbox.setMetadata(localId, { title: 'Old' });
     });
     await page.evaluate(breakStorage);
+    // The upload bar of the header reads the outbox too. On a busy machine it starts only now.
+    await page.evaluate(async () => (await import('/lib/upload-bar.js')).startUploadBar());
     await page.evaluate(() => window.__mount('rd'));
     await page.waitForFunction(() => document.querySelector('#host #title')?.value === 'Old');
     await page.locator('#host').getByRole('tab', { name: 'Details' }).click();

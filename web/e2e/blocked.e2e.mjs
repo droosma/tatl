@@ -397,11 +397,12 @@ test('Find marks and counts the matches, and Next match moves to the next one', 
   await context.close();
 });
 
-test('3000 lines open in under 300 ms and Find reaches the last line', async () => {
+// Opens the tab of a transcript of `count` lines. `open` is the time of the page to show it, `draw` the time to build the lines.
+const openLines = async (count) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  const text = Array.from({ length: 3000 }, (_, i) => `Guest-${(i % 2) + 1}: this is invented line number ${i + 1} of the long talk${i === 2999 ? ' with the needle' : ''}`).join('\n');
+  const text = Array.from({ length: count }, (_, i) => `Guest-${(i % 2) + 1}: this is invented line number ${i + 1} of the long talk${i === count - 1 ? ' with the needle' : ''}`).join('\n');
   await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: DONE }));
   await page.route('**/api/recordings/t1/corrections', (route) => route.fulfill({ json: { changes: [{ line: 10, before: 'Guest-1: Tatle', after: 'Guest-1: Tatl', claudeAfter: 'Guest-1: Tatl', edit: null }], skipped: [] } }));
   await page.route('**/api/recordings/t1/artifacts/transcript.corrected.txt', (route) => route.fulfill({ body: text, contentType: 'text/plain' }));
@@ -414,11 +415,28 @@ test('3000 lines open in under 300 ms and Find reaches the last line', async () 
     const t0 = performance.now();
     tab.click();
     document.querySelector('[data-filter="all"]').click();
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    return performance.now() - t0 + performance.getEntriesByName('words-draw')[0].duration;
+    void document.body.offsetHeight; // the layout now: a wait for a frame would measure the load of the machine
+    return { open: performance.now() - t0, draw: performance.getEntriesByName('words-draw')[0].duration };
   });
-  assert.equal(await page.locator('#lines .wline').count(), 3000);
-  assert.ok(ms < 300, `the tab opened in ${ms} ms`);
+  assert.equal(await page.locator('#lines .wline').count(), count);
+  return { context, page, ms };
+};
+
+test('3000 lines cost little more to open than 100 lines, and Find reaches the last line', async () => {
+  // A time in milliseconds tests the machine. So the long list is compared with a short one, in turns, and the best time of each counts.
+  const best = { 100: { open: Infinity, draw: Infinity }, 3000: { open: Infinity, draw: Infinity } };
+  let last;
+  for (const count of [100, 3000, 100, 3000, 100, 3000]) {
+    await last?.context.close();
+    last = await openLines(count);
+    for (const key of ['open', 'draw']) best[count][key] = Math.min(best[count][key], last.ms[key]);
+  }
+  const { 100: short, 3000: long } = best;
+  // The lines off the screen are not laid out: about 4 times, and over 10 times when each line is.
+  assert.ok(long.open < 7 * short.open, `the tab opened in ${long.open} ms, with 100 lines in ${short.open} ms`);
+  // 30 times the lines: building them must not grow faster than their number.
+  assert.ok(long.draw < 90 * short.draw, `3000 lines were built in ${long.draw} ms, 100 lines in ${short.draw} ms`);
+  const { context, page } = last;
   await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('needle');
   await page.getByText('1 match').waitFor();
   await page.getByRole('button', { name: 'Next match' }).click();
