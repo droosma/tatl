@@ -15,5 +15,5 @@ test('outline: the headings of the type, from its output format when it has one'
 
 test('outline: one heading when unknown', () => {
   assert.deepEqual(outline({ name: 'Interview', instructions: 'Write the questions and the answers.' }), ['Interview']);
-  assert.deepEqual(outline(undefined), ['Summary']);
+  assert.deepEqual(outline(undefined), ['Your text']);
 });

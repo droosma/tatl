@@ -13,7 +13,7 @@ export const outline = (type) => {
   const found = [...String(type?.instructions ?? '').matchAll(/^##[ \t]+(.+?)[ \t#]*$/gm)].map((m) => m[1].replace(/\*/g, ''));
   const format = found.findLastIndex((h) => /output format/i.test(h));
   const headings = found.slice(format + 1).filter((h) => !/^(\[.*\]|instructions)$/i.test(h));
-  return headings.length ? headings : [type?.name || 'Summary'];
+  return headings.length ? headings : [type?.name || 'Your text'];
 };
 
 const node = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? '' });
