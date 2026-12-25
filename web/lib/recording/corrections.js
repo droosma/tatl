@@ -9,7 +9,7 @@ import { light, saved } from '/lib/light-boot.js';
 
 const MARKUP = `<section id="corrections" class="words" hidden>
   <p id="gaps" class="meta" role="status" hidden></p>
-  <p id="correctionNote" class="meta" role="status" hidden><span id="correctionNoteText"></span> <button id="rewrite" type="button" hidden>Write output again</button></p>
+  <p id="correctionNote" class="meta" role="status" hidden><span id="correctionNoteText"></span> <button id="rewrite" type="button" hidden>Write it again</button></p>
   <p id="clipError" class="meta" role="alert"></p>
   <div id="allView">
     <div class="words-bar">
@@ -393,7 +393,7 @@ export const corrections = (ctx) => {
     canEditNow = file?.canEdit !== false;
     const outdated = rec?.state === 'Done' && rec.outputOutdated === true;
     $('correctionNote').hidden = canEditNow && !outdated;
-    $('correctionNoteText').textContent = !canEditNow ? 'I am working on this recording. You can edit when I am done.' : outdated ? 'The transcript is updated. The output still has the old text.' : '';
+    $('correctionNoteText').textContent = !canEditNow ? 'I am working on this recording. You can edit when I am done.' : outdated ? 'The text is older than your last change.' : '';
     $('rewrite').hidden = !(canEditNow && outdated);
     list.drawBar();
     setEditable();

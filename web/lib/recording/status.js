@@ -39,7 +39,7 @@ const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
       <ul id="haltNotes" class="halt-notes"></ul>
     </div>
   </div>
-  <div id="cardActions" class="wide actions"><button id="retry" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept it as it is</button></div>
+  <div id="cardActions" class="wide actions"><button id="retry" type="button" hidden>Try again</button><button id="accept" type="button" hidden>Accept it as it is</button></div>
 </section>`;
 
 // The bar of the choice stands apart: the view puts it at its end, so it stays in sight.
@@ -322,11 +322,11 @@ export const status = (ctx) => {
     no.addEventListener('click', back);
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); back(); } });
     // The button is disabled while it posts and can go with the notice: the focus goes to the card, which stays.
-    yes.addEventListener('click', () => { box.replaceWith(retry); el.focus(); post(retry, '/retry', 'Retry failed.'); });
+    yes.addEventListener('click', () => { box.replaceWith(retry); el.focus(); post(retry, '/retry', 'I could not start. Try again.'); });
     retry.replaceWith(box);
     no.focus();
   };
-  retry.addEventListener('click', () => (retryConfirm ? ask(retryConfirm) : post(retry, '/retry', 'Retry failed.')), { signal });
+  retry.addEventListener('click', () => (retryConfirm ? ask(retryConfirm) : post(retry, '/retry', 'I could not start. Try again.')), { signal });
 
   // The file is still on its way from this device: there is no record yet.
   const uploading = (percent) => {

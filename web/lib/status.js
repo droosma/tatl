@@ -50,12 +50,12 @@ const STATES = {
   Transcribing: row('Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2, 2),
   Correcting: row('Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3, 3),
   AwaitingSpeakers: row('Waiting for speaker names', 'Needs you', 'Who is who? Tell me the names.', 'waiting', 'you', 3, 4),
-  Writing: row('Writing', 'Tattling', 'Turning the transcript into your output.', 'tattling', 'work', 4, 5),
+  Writing: row('Writing', 'Tattling', 'Turning the transcript into your text.', 'tattling', 'work', 4, 5),
   AwaitingAnswers: row('Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4, 5),
   AwaitingType: row('Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4, 5),
   AwaitingDetails: row('Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1, 1),
   Finalizing: row('Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4, 5),
-  Done: row('Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5, 5),
+  Done: row('Done', 'Done', 'All told.', 'done', 'ok', 5, 5),
   Failed: row('Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null),
   BlockedAuth: row('Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null),
   BlockedQuota: row('Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null),
@@ -171,7 +171,7 @@ export function viewModel(recording) {
     notice: reason && notice(recording, reason, truncated),
     // A lost file cannot run again: the way out is a new upload.
     showRetry: (failed && !reason.lost) || blocked || recording.transcriptOutdated === true || noOutput || outdated,
-    retryLabel: truncated ? 'Transcribe again (this calls Azure again)' : recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write output again' : noOutput ? 'Write output' : recording.state === 'BlockedQuota' ? 'Try now' : failed || blocked ? 'Try again' : 'Retry',
+    retryLabel: truncated ? 'Transcribe again (this calls Azure again)' : recording.transcriptOutdated === true ? 'Transcribe again' : outdated ? 'Write it again' : noOutput ? 'Write it' : recording.state === 'BlockedQuota' ? 'Try now' : 'Try again',
     // The Speech response is stored, so a retry pays Azure again.
     retryConfirm: truncated ? 'This calls Azure again and costs money. Go on?' : null,
     showAccept: truncated,

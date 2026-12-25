@@ -341,7 +341,7 @@ test('the Questions help sits in an info popover that opens on click and closes 
   await context.close();
 });
 
-test('Done with an output offers the download and Copy; without one it offers Write output', async () => {
+test('Done with an output offers the download and Copy; without one it offers Write it', async () => {
   const { context, page } = await signedIn();
   await page.setViewportSize({ width: 390, height: 800 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
@@ -351,13 +351,13 @@ test('Done with an output offers the download and Copy; without one it offers Wr
   await page.route('**/api/recordings/q1/corrections', (route) => route.fulfill({ json: { changes: [], skipped: [] } }));
   await page.goto(`${base}/recording.html?id=q1`);
   assert.match(await page.getByRole('link', { name: 'Markdown' }).getAttribute('href'), /output\.md$/);
-  assert.equal(await page.getByRole('button', { name: 'Write output' }).isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Write it', exact: true }).isVisible(), false);
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   await page.getByText('Copied.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-2-output.png`, fullPage: true });
   current = { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: false } };
   await page.goto(`${base}/recording.html?id=q1`);
-  await page.getByRole('button', { name: 'Write output' }).waitFor();
+  await page.getByRole('button', { name: 'Write it', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Markdown' }).isVisible(), false);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/q-3-write.png`, fullPage: true });
   await context.close();
@@ -427,7 +427,7 @@ test('status card: Done with all artifacts, then without an output', async () =>
   await page.unroute('**/api/recordings/q1');
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: { ...ASKED, state: 'Done', artifacts: { raw: true, corrected: false, output: false } } }));
   await page.reload();
-  await page.getByRole('button', { name: 'Write output' }).waitFor();
+  await page.getByRole('button', { name: 'Write it', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Markdown' }).isVisible(), false);
   await context.close();
 });
@@ -1357,7 +1357,7 @@ test('Download: two Done rows and a Queued row give one zip, and the toast names
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
   assert.equal(download.suggestedFilename(), 'Tatl outputs 2026-12-17.zip');
   assert.deepEqual(new URL(download.url()).searchParams.getAll('id').sort(), ['a', 'b']);
-  await page.getByText('Downloading 2 outputs. 1 has no output yet.').waitFor();
+  await page.getByText('Downloading 2 texts. 1 has no text yet.').waitFor();
   assert.equal(await page.locator('#bulkCount').innerText(), '3 selected', 'the selection stays');
   await shot(page, 'download-1280');
   await context.close();
@@ -1374,7 +1374,7 @@ test('Download: one Done row gives the .md file; only a Queued row disables the 
   await page.getByRole('button', { name: 'Select Alpha' }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#bulkDownload').click()]);
   assert.equal(download.suggestedFilename(), 'x.md');
-  await page.getByText('Downloading 1 output.').waitFor();
+  await page.getByText('Downloading 1 text.').waitFor();
   const boxes = await page.locator('#bulkBar button').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { top: Math.round(r.top), w: r.width, h: r.height, right: r.right }; }));
   for (const b of boxes) { assert.ok(b.h >= 44 && b.w >= 44, 'touch target'); assert.ok(b.right <= 360); }
   await shot(page, 'download-360-dark');

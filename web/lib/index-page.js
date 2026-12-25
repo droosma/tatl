@@ -909,7 +909,7 @@ function renderActions() {
     else $(id).removeAttribute('aria-label');
   }
   $('bulkDownload').disabled = counts.bulkDownload === 0;
-  $('bulkDownload').title = counts.bulkDownload ? '' : 'None of these has an output yet';
+  $('bulkDownload').title = counts.bulkDownload ? '' : 'None of these has a text yet';
   $('bulkProcessed').disabled = counts.bulkProcessed === 0;
   $('bulkProcessed').title = counts.bulkProcessed ? '' : 'None of these is finished and still to be processed';
 }
@@ -990,7 +990,7 @@ $('bulkDownload').addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = ids.length === 1 ? `/api/recordings/${encodeURIComponent(ids[0])}/artifacts/output.md` : '/api/recordings/outputs.zip?' + ids.map((id) => 'id=' + encodeURIComponent(id)).join('&');
   a.click(); // a plain GET: the browser streams the file to disk. The selection stays.
-  toast(`Downloading ${ids.length} output${ids.length === 1 ? '' : 's'}.` + (left ? ` ${left} ${left === 1 ? 'has' : 'have'} no output yet.` : ''));
+  toast(`Downloading ${ids.length} text${ids.length === 1 ? '' : 's'}.` + (left ? ` ${left} ${left === 1 ? 'has' : 'have'} no text yet.` : ''));
 });
 
 // People, Tag and Delete wait for the toast and send after it: Undo has nothing to take back.

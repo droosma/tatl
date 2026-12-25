@@ -299,7 +299,7 @@ export const editOutput = (ctx, { editButton, drawn, reload, shown, marked }) =>
       field.setSelectionRange(caret, caret);
       field.focus({ preventScroll: true });
     } catch {
-      say('I could not read this output. Try again.');
+      say('I could not read this text. Try again.');
     } finally {
       editButton.disabled = false;
     }
