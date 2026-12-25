@@ -537,13 +537,21 @@ test('Chip editor: type to search, keyboard and click pick a match (Attendees an
   await page.goto(`${base}/recording.html?id=r1`);
   const chips = async (id) => (await page.locator(`#${id}`).locator('xpath=..').locator('.chip-btn').allInnerTexts());
   const input = page.locator('#attendees');
+  // The form fill that comes after the first paint replaces the chips: an earlier pick would be lost.
+  await page.waitForFunction(() => document.querySelector('#title')?.value === 't');
   await input.fill('roo');
-  const first = page.locator('.suggest-list [role=option]').first();
-  await first.waitFor();
-  assert.equal(await first.getAttribute('aria-selected'), 'true');
-  assert.equal(await first.locator('b').textContent(), 'Roo');
-  assert.equal(await input.getAttribute('aria-activedescendant'), await first.getAttribute('id'));
-  assert.ok((await first.boundingBox()).height >= 44);
+  // One read in the step that waits: a second read can find a list that is drawn again.
+  const first = await (await page.waitForFunction(() => {
+    const option = document.querySelector('#attendees-list [role=option]');
+    return option && {
+      id: option.id, selected: option.getAttribute('aria-selected'), bold: option.querySelector('b')?.textContent,
+      height: option.getBoundingClientRect().height, active: document.querySelector('#attendees').getAttribute('aria-activedescendant'),
+    };
+  })).jsonValue();
+  assert.equal(first.selected, 'true');
+  assert.equal(first.bold, 'Roo');
+  assert.equal(first.active, first.id);
+  assert.ok(first.height >= 44);
   await input.press('Enter');
   assert.deepEqual(await chips('attendees'), ['Duncan Roosma ×']);
   await input.fill('ro');

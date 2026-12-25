@@ -16,7 +16,8 @@ const button = (text, label, className, onClick) => {
 
 /**
  * Chip editor for a list of short strings. All text is set with textContent.
- * Returns { element, getValues(), setSuggestions(list) }. getValues() commits a pending draft.
+ * Returns { element, getValues(), setValues(list), setSuggestions(list) }. getValues() commits a pending draft.
+ * setValues() replaces the chips and leaves the draft, the focus and the open list: a person may be typing.
  * noun: the plural for the limit text, "At most 20 tags".
  */
 export function createChipEditor({ id, label, noun = label.toLowerCase(), values = [], suggestions = [], normalize, max, maxLength, onChange = () => {} }) {
@@ -132,6 +133,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
     getValues() { commit(); return [...chosen]; },
     peek: () => [...chosen], // the chips so far, without a half-typed draft
     draft: () => input.value.trim(),
+    setValues(list) { chosen.splice(0, chosen.length, ...list); render(); },
     setSuggestions(list) { known = list; render(); },
   };
 }
@@ -153,7 +155,9 @@ export function formEditors(slots, load, prefix = '') {
     load(name).then((list) => { cache[name] = list; editors[name]?.setSuggestions(list); });
   }
   return {
-    set: (v, names = Object.keys(SPECS)) => { for (const name of names) mount(name, v[name] ?? []); },
+    set: (v, names = Object.keys(SPECS)) => {
+      for (const name of names) editors[name] ? editors[name].setValues(v[name] ?? []) : mount(name, v[name] ?? []);
+    },
     // Like get(), but a half-typed draft counts as a value and stays in its input.
     peek: () => Object.fromEntries(Object.keys(SPECS).map((n) => [n, [...editors[n].peek(), ...[editors[n].draft()].filter(Boolean)]])),
     get: () => Object.fromEntries(Object.keys(SPECS).map((n) => [n, editors[n].getValues()])),

@@ -76,3 +76,13 @@ test('Esc closes the list and Enter then adds the typed text', () => {
   input.fire('keydown', { key: 'Enter' });
   assert.deepEqual(ed.getValues(), ['an']);
 });
+
+test('setValues replaces the chips and keeps the draft and the list of a person who types', () => {
+  const ed = make({ suggestions: [{ value: 'Ann', count: 1 }] });
+  const { input, chosen, matches } = parts(ed);
+  type(input, 'an');
+  ed.setValues(['bob']);
+  assert.deepEqual(chosen.children.map((c) => c.textContent), ['bob ×']);
+  assert.equal(input.value, 'an');
+  assert.equal(matches.children.length, 1);
+});
