@@ -397,7 +397,8 @@ test('Find marks and counts the matches, and Next match moves to the next one', 
   await context.close();
 });
 
-// Opens the tab of a transcript of `count` lines. `open` is the time of the page to show it, `draw` the time to build the lines.
+// Opens the tab of a transcript of `count` lines. `open` is the time of the page to show it, `draw` the time to build the lines,
+// `plain` the time to build as many bare rows.
 const openLines = async (count) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
@@ -416,7 +417,17 @@ const openLines = async (count) => {
     tab.click();
     document.querySelector('[data-filter="all"]').click();
     void document.body.offsetHeight; // the layout now: a wait for a frame would measure the load of the machine
-    return { open: performance.now() - t0, draw: performance.getEntriesByName('words-draw')[0].duration };
+    const open = performance.now() - t0;
+    // A yardstick that shares no code with the page: as many bare rows, each with a few parts.
+    const t1 = performance.now();
+    const rows = document.createDocumentFragment();
+    for (let i = document.querySelectorAll('#lines .wline').length; i > 0; i--) {
+      const row = document.createElement('div');
+      for (const tag of ['button', 'strong', 'div', 'div', 'div']) row.appendChild(document.createElement(tag)).textContent = `part ${i}`;
+      rows.append(row);
+    }
+    document.createElement('div').append(rows);
+    return { open, draw: performance.getEntriesByName('words-draw')[0].duration, plain: performance.now() - t1 };
   });
   assert.equal(await page.locator('#lines .wline').count(), count);
   return { context, page, ms };
@@ -424,18 +435,20 @@ const openLines = async (count) => {
 
 test('3000 lines cost little more to open than 100 lines, and Find reaches the last line', async () => {
   // A time in milliseconds tests the machine. So the long list is compared with a short one, in turns, and the best time of each counts.
-  const best = { 100: { open: Infinity, draw: Infinity }, 3000: { open: Infinity, draw: Infinity } };
+  const best = { 100: { open: Infinity, draw: Infinity, plain: Infinity }, 3000: { open: Infinity, draw: Infinity, plain: Infinity } };
   let last;
   for (const count of [100, 3000, 100, 3000, 100, 3000]) {
     await last?.context.close();
     last = await openLines(count);
-    for (const key of ['open', 'draw']) best[count][key] = Math.min(best[count][key], last.ms[key]);
+    for (const key of ['open', 'draw', 'plain']) best[count][key] = Math.min(best[count][key], last.ms[key]);
   }
   const { 100: short, 3000: long } = best;
   // The lines off the screen are not laid out: about 4 times, and over 10 times when each line is.
   assert.ok(long.open < 7 * short.open, `the tab opened in ${long.open} ms, with 100 lines in ${short.open} ms`);
   // 30 times the lines: building them must not grow faster than their number.
   assert.ok(long.draw < 90 * short.draw, `3000 lines were built in ${long.draw} ms, 100 lines in ${short.draw} ms`);
+  // The ratio above misses a line that is slow at any length. A line of the page costs about 5 bare rows; 25 leaves room for noise.
+  assert.ok(long.draw < 25 * long.plain, `3000 lines were built in ${long.draw} ms, as many bare rows in ${long.plain} ms`);
   const { context, page } = last;
   await page.getByRole('searchbox', { name: 'Find in this transcript' }).fill('needle');
   await page.getByText('1 match').waitFor();
