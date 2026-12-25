@@ -9,7 +9,7 @@ const at = (d) => `2026-12-${d}T10:00:00Z`;
 const RECORDS = ['Weekly sync', 'Roadmap review', 'Supplier call'].map((title, i) => ({ id: `r${i}`, title, state: i === 2 ? 'AwaitingAnswers' : 'Done', uploadedAt: at(`0${3 - i}`), recordedAt: at(`0${3 - i}`), attendees: ['Ann', 'Bob'], tags: ['planning'] }));
 const OUTPUT = `<h2>Summary</h2>${'<p>The team moved the release to Thursday. Ann sends the test data first, and Bob tells the team about it.</p>'.repeat(4)}`;
 
-async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme = 'dark', serviceWorkers = 'allow' } = {}) {
+async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme = 'dark', serviceWorkers = 'allow', delay = 0 } = {}) {
   const context = await browser.newContext({ viewport, colorScheme, serviceWorkers });
   const page = await context.newPage();
   // Count the animation frames that the module asks for, and the layout shifts that name the canvas.
@@ -23,6 +23,7 @@ async function open(path, { viewport = { width: 1440, height: 900 }, colorScheme
     }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  if (delay) await page.route('**/api/**', async (route) => { await sleep(delay); await route.continue(); });
   await page.route(/api\/avatars/, (route) => route.abort()); // no photo of a real person in the shots
   await page.route('**/api/recordings', (route) => route.fulfill({ json: RECORDS }));
   await page.route('**/api/recordings/r0', (route) => route.fulfill({ json: { ...RECORDS[0], artifacts: { output: true } } }));
@@ -38,13 +39,15 @@ const draws = (page) => page.evaluate(() => Number(document.querySelector('canva
 const corner = (page) => page.evaluate(() => [...document.querySelector('canvas.backdrop').getContext('2d').getImageData(2, 2, 1, 1).data]);
 const boxes = (page) => page.evaluate(() => [...document.querySelectorAll('body > :not(.backdrop)')].map((e) => JSON.stringify(e.getBoundingClientRect())));
 
-for (const path of ['/', '/settings.html']) {
+// Settings reads its values after the first paint and draws again for them (#695), so its answers come late here.
+for (const [path, delay, most] of [['/', 0, 2], ['/settings.html', 500, 4]]) {
   test(`${path}: the ground is behind the page, draws at rest without a frame and moves nothing`, async () => {
-    const { context, page } = await open(path);
+    const { context, page } = await open(path, { delay });
+    await page.waitForLoadState('networkidle'); // the content is there: no request for 500 ms, and a draw follows one in 100 ms
     const look = await page.$eval('canvas.backdrop', (c) => [c.getAttribute('aria-hidden'), getComputedStyle(c).position, getComputedStyle(c).zIndex, c.width, c.height]);
     assert.deepEqual(look, ['true', 'fixed', '-1', await page.$eval('canvas.backdrop', (c) => c.clientWidth), 900]);
-    const drawn = await draws(page); // once at the start, and once more when the content is there
-    assert.ok(drawn <= 2, `draws ${drawn}`);
+    const drawn = await draws(page); // once at the start, and again when content arrives
+    assert.ok(drawn <= most, `draws ${drawn}`);
     await sleep(500);
     assert.equal(await draws(page), drawn);
     assert.deepEqual(await page.evaluate(() => [frames_, shifts]), [0, 0]);
