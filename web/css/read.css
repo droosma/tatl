@@ -183,3 +183,10 @@ body.own > .skeleton { max-width: 40rem; }
   /* The empty text after the slash: a screen reader hears the column from the table. The first line is for a browser without it. */
   .output-text .stacks [data-label]::before { content: attr(data-label) ": "; content: attr(data-label) ": " / ""; font-weight: 400; color: var(--muted); }
 }
+/* While Tatl listens (lib/recording/details.js): the heading, and tags beside the type where there is room. */
+#meanwhile { margin: var(--s3) 0; font: var(--h2); }
+@media (min-width: 701px) {
+  .rec-details.listening > form:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
+  .rec-details.listening > form > * { grid-column: 1 / -1; }
+  .rec-details.listening > form > :is(#tagsField, #typeRow) { grid-column: auto; }
+}

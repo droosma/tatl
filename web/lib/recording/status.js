@@ -30,7 +30,6 @@ const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
     <div id="startTypes" class="type-rows" role="radiogroup" aria-labelledby="askTitle"></div>
     <button id="typesAgain" class="tonal" type="button" hidden>Try again</button>
     <a class="btn quiet" href="/settings.html#types">Change the types</a>
-    <div class="start-bar"><span id="startSays"></span><span class="start-seat" aria-hidden="true"><span id="goSeat" class="perch" data-perch></span></span><button id="start" class="tonal" type="button" disabled>Start</button></div>
   </div>
   <div id="notice" class="wide halt" role="status" hidden>
     <span class="halt-seat" aria-hidden="true"><span id="haltSeat" class="perch" data-perch></span></span>
@@ -43,9 +42,12 @@ const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
   <div id="cardActions" class="wide actions"><button id="retry" type="button" hidden>Retry</button><button id="accept" type="button" hidden>Accept it as it is</button></div>
 </section>`;
 
+// The bar of the choice stands apart: the view puts it at its end, so it stays in sight.
+const BAR = `<div class="view-bar start-bar" hidden><span id="startSays"></span><span class="start-seat" aria-hidden="true"><span id="goSeat" class="perch" data-perch></span></span><button id="start" class="tonal" type="button" disabled>Start</button></div>`;
+
 export const status = (ctx) => {
-  const el = html(MARKUP);
-  const $ = (id) => el.querySelector('#' + id);
+  const el = html(MARKUP), bar = html(BAR);
+  const $ = (id) => el.querySelector('#' + id) ?? bar.querySelector('#' + id);
   // Held by reference: a button moves between the card and the notice.
   const retry = $('retry'), accept = $('accept');
   const way = (id, href, text) => Object.assign(document.createElement('a'), { id, className: 'btn', href, textContent: text });
@@ -230,7 +232,7 @@ export const status = (ctx) => {
     accept.hidden = !vm.showAccept;
     $('notice').hidden = !halted;
     drawNotice(vm, r);
-    $('startRow').hidden = r.state !== 'AwaitingType';
+    $('startRow').hidden = bar.hidden = r.state !== 'AwaitingType';
     const asks = r.state === 'AwaitingType';
     el.querySelector('.ask-seat').hidden = $('askTitle').hidden = !asks;
     if (halted) sit($('haltSeat'), vm.notice.mood, 56);
@@ -350,5 +352,5 @@ export const status = (ctx) => {
     under.destroy();
     sit(null);
   };
-  return { el, under: under.el, say, update, uploading, destroy };
+  return { el, bar, under: under.el, say, update, uploading, destroy };
 };

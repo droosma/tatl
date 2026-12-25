@@ -114,7 +114,7 @@
 
 /* On a sheet a tonal thing is a wash of ink: ink on cream would look dirty. Night washes work everywhere. */
 @media (prefers-color-scheme: light) {
-  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters, .set-sheet, .q-write, .rec-bar, .who-bar { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
+  .card, .menu, .tip, .dialog, .confirm-remove, .pane, .bulk-panel, #filters, .set-sheet, .view-bar, .rec-bar, .who-bar { --tone: rgb(66 50 170 / .072); --tone-2: rgb(66 50 170 / .13); --tone-3: rgb(66 50 170 / .19); --pick: rgb(80 62 200 / .105); }
 }
 
 @media (prefers-color-scheme: dark) {

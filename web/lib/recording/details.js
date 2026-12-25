@@ -1,6 +1,6 @@
 // The details form (title, type, people, tags, recorded, language), the status line, the delete button and the Save bar.
 // Save shows when something changed. A recording that waits for details shows it always and seats her at the first empty field.
-import { viewModel, NOT_SAVED } from '/lib/status.js';
+import { viewModel, stageOf, NOT_SAVED } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -12,12 +12,13 @@ import { light } from '/lib/light-boot.js';
 const PERCH = (id) => `<span class="field-perch" aria-hidden="true"><span id="${id}" class="perch" data-perch></span></span>`;
 
 const MARKUP = `<div class="rec-details">
+<h2 id="meanwhile" hidden>While I listen, tell me who was there</h2>
 <form id="form">
-  <div class="field">${PERCH('titlePerch')}<label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></div>
+  <div id="titleField" class="field">${PERCH('titlePerch')}<label for="title">Title</label><input id="title"> <span id="e-title" role="alert"></span></div>
   <p id="typeRow"><label for="type">Type</label><select id="type"></select> <span id="e-typeid" role="alert"></span></p>
-  <div class="field">${PERCH('peoplePerch')}<div id="attendees-slot"></div><span id="e-attendees" role="alert"></span></div>
-  <div class="field"><div id="tags-slot"></div><span id="e-tags" role="alert"></span></div>
-  <div class="details-two">
+  <div id="peopleField" class="field">${PERCH('peoplePerch')}<div id="attendees-slot"></div><span id="e-attendees" role="alert"></span></div>
+  <div id="tagsField" class="field"><div id="tags-slot"></div><span id="e-tags" role="alert"></span></div>
+  <div id="whenFields" class="details-two">
     <div><label for="recordedAt">Recorded</label><input id="recordedAt" type="datetime-local"></div>
     <div><label for="locales">Language</label><select id="locales"></select> <span id="e-locales" role="alert"></span><p id="localesHelp" class="meta"></p></div>
   </div>
@@ -37,6 +38,9 @@ const MARKUP = `<div class="rec-details">
 </div>`;
 
 export const START_FAILED = 'The start failed. Press Save again.';
+
+// While Tatl listens, who was there comes first. Else the title does.
+const ORDER = { listens: ['peopleField', 'tagsField', 'typeRow', 'titleField', 'whenFields'], rests: ['titleField', 'typeRow', 'peopleField', 'tagsField', 'whenFields'] };
 
 const FIELDS = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
 const PLAIN = ['recordedAt', 'title', 'type', 'locales']; // the chips tell their own changes: typing a name picks nothing
@@ -65,6 +69,15 @@ export const details = (ctx) => {
     if (spot === seated) return;
     seated = spot;
     light.then((l) => { if (seated === spot && (!spot || !signal.aborted)) l.seat(spot, 'ask', { size: 36 }); });
+  };
+  // Tatl works and has no transcript yet: the heading asks who was there. A field with the focus is not moved.
+  let asksFirst = false; // the order of the fields
+  const listen = (on) => {
+    $('meanwhile').hidden = !on || $('form').hidden;
+    if (on === asksFirst || $('form').contains(document.activeElement)) return;
+    asksFirst = on;
+    el.classList.toggle('listening', on);
+    $('form').append(...ORDER[on ? 'listens' : 'rests'].map($));
   };
   const paint = () => {
     const shown = !$('form').hidden, waits = shown && state === 'AwaitingDetails';
@@ -112,6 +125,7 @@ export const details = (ctx) => {
     if (startFailed && r.state !== startFailed) startFailed = null; // the recording moved on
     $('form').hidden = viewModel(r).showQuestions;
     $('typeRow').hidden = r.state === 'AwaitingType'; // the status card already asks for the type
+    listen(stageOf(r) !== null && r.artifacts?.raw !== true);
     if (!fill) return paint();
     recordingTitle = r.title;
     $('remove').hidden = false;
@@ -184,6 +198,8 @@ export const details = (ctx) => {
     (typed ? ctx.toast : done)(was === 'Done' && saved.state === 'Queued' ? 'Saved. I look who is who, then I ask you.' : 'Saved.');
   };
 
+  if (ctx.localId) listen(true); // the file is on its way from this device: there is no record yet
+
   button.addEventListener('click', (e) => { e.preventDefault(); $('form').requestSubmit(); }, { signal });
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -241,6 +257,7 @@ export const details = (ctx) => {
     el, update, destroy() { seat(null); },
     barNode: () => ($('form').hidden ? null : saveRow),
     dirty: () => (typed || writing) && !$('form').hidden,
+    busy: () => typed || $('form').contains(document.activeElement),
     focusAttendees: () => $('attendees').focus(),
     notSaved: () => { unsaved = true; ctx.toast(NOT_SAVED); paint(); },
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },

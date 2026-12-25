@@ -14,7 +14,7 @@ const MARKUP = `<section id="questions" class="card q-card" hidden>
   <div id="questionList" class="q-list"></div>
   <p class="keys"><kbd>Ctrl+Enter</kbd> next question, writes on the last one</p>
 </section>`;
-const BAR = `<div class="q-write" hidden><p id="answersStatus" role="alert"></p><span id="openText" class="muted"></span><span id="writeSeat" class="q-perch" data-perch aria-hidden="true"></span><button type="button" id="saveAnswers">Write it without answers</button></div>`;
+const BAR = `<div class="q-write view-bar" hidden><p id="answersStatus" role="alert"></p><span id="openText" class="muted"></span><span id="writeSeat" class="q-perch" data-perch aria-hidden="true"></span><button type="button" id="saveAnswers">Write it without answers</button></div>`;
 
 const UNKNOWN = 'unknown';
 const title = (left) => (left === 0 ? 'That is all I wanted to know' : left === 1 ? 'One question left' : left + ' questions for you');

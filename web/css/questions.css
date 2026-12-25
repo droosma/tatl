@@ -36,8 +36,8 @@
 .q-own input:not(:placeholder-shown) { padding-right: 104px; }
 .q-own button { position: absolute; right: var(--s1); min-height: var(--touch); padding: 0 var(--s4); }
 /* The bar (docs/design/one-light/css/kit.css, .action-bar): the last part of the view, it stays in sight. */
-.q-write { position: sticky; bottom: 0; z-index: 4; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s3); min-height: 72px; padding: 12px var(--s5); border-top: 1px solid var(--hairline); background: var(--surface); }
-.q-write[hidden] { display: none; }
+.view-bar { position: sticky; bottom: 0; z-index: 4; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s3); min-height: 72px; padding: 12px var(--s5); border-top: 1px solid var(--hairline); background: var(--surface); }
+.view-bar[hidden] { display: none; }
 .q-write #answersStatus { flex: 1 0 100%; margin: 0; }
 .q-write #answersStatus:empty { position: absolute; }
 .q-write #openText { flex: 1; font: var(--meta); }
@@ -52,7 +52,7 @@ body.own:has(.q-write:not([hidden])) { padding-bottom: 112px; }
 html:has(body.own .q-write:not([hidden])) { scroll-padding-bottom: 96px; }
 @media (max-width: 700px) {
   #questions .keys { display: none; }
-  .q-write { gap: 0 var(--s2); min-height: 0; padding: 10px var(--s4) calc(12px + env(safe-area-inset-bottom)); }
+  .view-bar { gap: 0 var(--s2); min-height: 0; padding: 10px var(--s4) calc(12px + env(safe-area-inset-bottom)); }
   .q-write #saveAnswers { flex: 1; min-height: 48px; padding: 0 14px; font-size: var(--fs-body); line-height: 1.2; }
   .q-write #openText { flex: 1 0 100%; padding-bottom: var(--s2); text-align: right; }
   .q-write #openText:empty { display: none; }
