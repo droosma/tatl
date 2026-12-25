@@ -16,7 +16,7 @@ const SECONDS = {
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
-  'flight.e2e.mjs': 10, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7,
+  'flight.e2e.mjs': 10, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
 };
 // A file that is not in the table yet.
 const OTHER_SECONDS = 15;
@@ -103,7 +103,7 @@ export const TESTS = {
   'lib/recording-save.js': ['pages', 'work'],
   'lib/recording-view.js': ['pages', 'read', 'recording-view'],
   'lib/recording/corrections.js': ['blocked', 'read', 'words'],
-  'lib/recording/details.js': ['pages', 'read'],
+  'lib/recording/details.js': ['details', 'pages', 'read'],
   'lib/recording/dom.js': ['questions', 'read', 'who'],
   'lib/recording/edit-output.js': ['read'],
   'lib/recording/files.js': ['read'],
@@ -112,7 +112,7 @@ export const TESTS = {
   'lib/recording/questions.js': ['questions'],
   'lib/recording/read.js': ['read'],
   'lib/recording/speakers.js': ['who'],
-  'lib/recording/status.js': ['blocked', 'flight', 'progress', 'reactions'],
+  'lib/recording/status.js': ['blocked', 'details', 'flight', 'progress', 'reactions'],
   'lib/recording/word-list.js': ['words'],
   'lib/recording/writing.js': ['progress'],
   'lib/reporter.js': ['pages'],

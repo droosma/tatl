@@ -38,8 +38,8 @@ button:disabled, button[aria-disabled="true"], input[type=checkbox]:disabled { o
 .chips:empty { display: none; }
 .chip-btn { padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600; color: var(--text); background: var(--tone); }
 .chip-btn.suggested { background: none; border: 1.5px dashed var(--edge); }  /* a border: the outline is the focus ring */
-:is(.chip-btn, .set-chip, .q-chip, .type-chip)[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); color: var(--text); }
-:is(.chip-btn, .set-chip, .q-chip, .type-chip)[aria-pressed="true"]::before { content: ''; flex: none; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+:is(.chip-btn, .set-chip, .q-chip)[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); color: var(--text); }
+:is(.chip-btn, .set-chip, .q-chip)[aria-pressed="true"]::before { content: ''; flex: none; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
 
 /* --- tabs: a line, or a segment. Selected has a 3 px line. --- */
 .tabs { display: flex; gap: var(--s5); box-shadow: inset 0 -1px var(--hairline); }

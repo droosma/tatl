@@ -47,11 +47,11 @@ export async function fillTypes(select, current, selectOnly = false) {
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Recording from the API -> form values. recordedAt becomes the local "yyyy-MM-ddTHH:mm:ss" of a datetime-local input. */
+/** Recording from the API -> form values. recordedAt becomes the local "yyyy-MM-ddTHH:mm" of a datetime-local input. */
 export function toForm(recording) {
   const d = recording.recordedAt ? new Date(recording.recordedAt) : null;
   return {
-    recordedAt: d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '',
+    recordedAt: d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '',
     title: recording.title,
     attendees: recording.attendees,
     tags: recording.tags,

@@ -15,7 +15,7 @@ globalThis.document = { createElement: (t) => new Node_(t), createTextNode: (tex
 const { createChipEditor, formEditors } = await import('./chip-editor.js');
 
 const make = (o = {}) => createChipEditor({ id: 'tags', label: 'Tags', normalize: (s) => s.trim().toLowerCase(), max: 3, maxLength: 50, ...o });
-const parts = (ed) => ({ input: ed.element.children[2], chosen: ed.element.children[1], matches: ed.element.children[3], hint: ed.element.children[4] });
+const parts = (ed) => { const [chosen, input] = ed.element.children[1].children; return { input, chosen, matches: ed.element.children[2], hint: ed.element.children[3] }; };
 const type = (input, text) => { input.value = text; input.fire('input'); };
 
 test('Enter adds a chip and does not submit', () => {

@@ -5,6 +5,7 @@ import { register } from 'node:module';
 // The page imports with root paths ("/lib/..."). The DOM helpers, the chip editors and the outbox are stubs.
 const stubs = {
   '/lib/recording/dom.js': 'export const html = () => globalThis.stubForm();',
+  '/lib/light-boot.js': 'export const light = new Promise(() => {});',
   '/lib/chip-editor.js': 'export const formEditors = (slots, load, prefix, onChange) => { const v = { attendees: [], tags: [] }; globalThis.stubPick = (name, list) => { v[name] = list; onChange(name); }; const get = () => ({ ...v }); return { set(form, names = []) { for (const n of names) v[n] = form[n] ?? []; }, get, peek: get }; };',
   '/lib/outbox.js': 'export const all = async () => []; export const get = async () => undefined; export const setMetadata = () => globalThis.stubWrite();',
 };

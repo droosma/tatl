@@ -40,7 +40,7 @@ test('a needs-you recording seats her at the type picker; the questions take her
   const a = await open('AwaitingType');
   assert.equal(await a.page.locator('#pipeline.needs-you').count(), 1);
   assert.equal(await a.page.locator('#pipeline').evaluate((e) => getComputedStyle(e).borderRadius), await a.page.locator('#questions').evaluate((e) => getComputedStyle(e).borderRadius), 'the status card keeps the card radius');
-  await holds(a.page, async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
+  await holds(a.page, async () => (await import('/lib/light.js')).state().seat?.id === 'goSeat');
   await a.context.close();
   const b = await open('Writing');
   await moodIs(b.page, 'think');
@@ -75,7 +75,7 @@ test('presses go through the fairy to Start and the type select', async () => {
   const { context, page } = await open('AwaitingType');
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/recordings/r1'));
   await page.route('**/api/recordings/r1', (route) => route.request().method() === 'PATCH' ? route.fulfill({ json: { ...REC, state: 'AwaitingType' } }) : route.fallback());
-  await holds(page, async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
+  await holds(page, async () => (await import('/lib/light.js')).state().seat?.id === 'goSeat');
   assert.equal(await page.evaluate(() => {
     const el = document.getElementById('start'), r = el.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el && [...document.querySelectorAll('canvas[class^="light-"]')].every((c) => getComputedStyle(c).pointerEvents === 'none');
