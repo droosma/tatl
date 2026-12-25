@@ -115,7 +115,7 @@ input[type=checkbox]:checked::after { content: ''; width: 16px; height: 16px; ba
 .toast:empty { display: none; }
 .toast:not(:empty) { position: fixed; inset: auto var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 10; max-width: 420px; margin: 0 auto; padding: var(--s2) var(--s3); border-radius: 14px; background: var(--toast-bg); color: var(--toast-ink); font-size: var(--fs-body, inherit); box-shadow: var(--sh-float); text-align: center; animation: toast-in var(--t-move) var(--ease); }
 /* With Undo or Open: one line, the action at the end. */
-.toast:has(button, a) { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: fit-content; min-height: 48px; padding-block: 2px; padding-right: var(--s1); text-align: left; }
+.toast:not(:empty):has(button, a) { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: fit-content; min-height: 48px; padding-block: 2px; padding-right: var(--s1); text-align: left; }
 .toast :is(button, a.btn) { flex: none; min-width: var(--touch); min-height: var(--touch); color: var(--toast-link); }
 .toast :is(button, a.btn):where(:hover) { background-color: rgb(150 140 255 / .2); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--s2)); } }

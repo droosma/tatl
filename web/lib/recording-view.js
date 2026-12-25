@@ -1,5 +1,5 @@
 // The recording as a view: mount it in any element for one recording id, unmount it completely.
-import { viewModel, htmlOutputView, loadError, loadState, NOT_SAVED, contextTranscript, formatWhen } from '/lib/status.js';
+import { viewModel, htmlOutputView, loadError, loadState, contextTranscript, formatWhen } from '/lib/status.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sendMetadata, recordingApi } from '/lib/sync.js';
@@ -119,9 +119,10 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   };
   // fill: put the recording's values into the form too (the first show and a save). A poll leaves the form alone.
   function apply(r, { fill = false } = {}) {
-    if (wrapper.classList.contains('failed')) { // a later answer after a failed load
+    if (lost) { // a later answer after a failed load
       wrapper.classList.remove('failed');
-      lost?.remove();
+      lost.remove();
+      lost = null;
       sections.details.setEnabled(true);
       ctx.toast('');
       fill = true;
@@ -173,7 +174,8 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     await Promise.race([Promise.allSettled(bodies), wait(SLOW)]);
   }
 
-  // No record: the status card and the form have nothing to show, only the sentence and its button do.
+  // The sentence and its button. With no record on screen the status card and the form have nothing to show;
+  // a shown record stays, with the form disabled, so typed text can still be read.
   let lost = null;
   const failLoad = (state) => {
     const { text, action, href } = loadError(state);
@@ -181,15 +183,25 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     box.setAttribute('role', 'alert');
     const way = Object.assign(document.createElement(href ? 'a' : 'button'), { className: 'btn primary', textContent: action });
     if (href) way.href = href;
-    else { way.type = 'button'; way.addEventListener('click', () => { way.disabled = true; load(); }, { signal }); }
+    else { way.type = 'button'; way.addEventListener('click', () => retry(way), { signal }); }
     box.append(Object.assign(document.createElement('p'), { textContent: text }), way);
     lost?.remove();
     lost = box;
-    wrapper.classList.add('failed');
+    wrapper.classList.toggle('failed', !shownState);
     wrapper.prepend(box);
     ctx.toast('');
     sections.details.setEnabled(false);
   };
+
+  // The button goes away or is replaced: the focus moves on with it, unless the person took it elsewhere.
+  async function retry(way) {
+    way.disabled = true;
+    await load();
+    if (signal.aborted || ![way, document.body].includes(document.activeElement)) return;
+    let next = lost?.querySelector('.btn');
+    if (!next) { next = head?.title ?? root; next.tabIndex = -1; } // the view itself has no box to focus
+    next.focus();
+  }
 
   async function load() {
     let answered = false;
