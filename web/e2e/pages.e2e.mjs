@@ -1942,15 +1942,56 @@ for (const [name, answer, sentence, button] of [
     assert.equal(await box.locator('p').textContent(), sentence);
     assert.deepEqual(await box.locator('a, button').allTextContents(), [button]);
     await shot(page, `load-fail-${name.replaceAll(' ', '-')}`);
-    down = false;
     if (button === 'Try again') {
-      await box.getByRole('button').click();
+      await box.getByRole('button').press('Enter'); // still down: the focus goes to the new button
+      await page.waitForFunction(() => document.activeElement.matches('.load-fail button:enabled'));
+      down = false;
+      await page.keyboard.press('Enter');
       await page.getByRole('heading', { name: 'Back again' }).waitFor();
+      await page.waitForFunction(() => document.activeElement.id === 'heading');
       assert.equal(await box.count(), 0);
     } else {
+      down = false;
       await box.getByRole('link').click();
       await page.waitForURL(`${base}/`);
     }
     await context.close();
   });
 }
+
+test('a poll that gets 401 keeps the typed text on screen, disabled, under the sentence and its button', async () => {
+  const { context, page } = await signedIn({ serviceWorkers: 'block' });
+  let expired = false;
+  await page.route('**/api/recordings/r1', (route) => (expired ? route.fulfill({ status: 401 }) : route.fulfill({ json: { id: 'r1', title: 'Weekly sync', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' } })));
+  await page.clock.install();
+  await page.goto(`${base}/recording.html?id=r1`);
+  await page.locator('#title').fill('Typed, not saved');
+  expired = true;
+  await page.clock.fastForward(31000); // the next poll, with or without the live socket
+  await page.locator('.load-fail').waitFor();
+  assert.equal(await page.locator('#title').isVisible(), true);
+  assert.equal(await page.inputValue('#title'), 'Typed, not saved');
+  assert.equal(await page.locator('#title').isDisabled(), true);
+  assert.equal(await page.locator('.load-fail a').count(), 1);
+  await context.close();
+});
+
+test('a toast that replaces the one under the pointer keeps its Undo until the pointer leaves', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1000, height: 800 } });
+  const rows = ['Alpha', 'Beta'].map((title, i) => ({ id: `u${i}`, title, state: 'Done', uploadedAt: '2026-12-01T10:05:00Z', processedAt: null }));
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: rows }));
+  await page.route('**/api/recordings/u*', (route) => route.fulfill({ json: {} }));
+  await page.clock.install();
+  await page.goto(`${base}/`);
+  await page.getByRole('button', { name: 'Mark Alpha as processed' }).click();
+  await page.locator('#status').hover();
+  // A click from the page: the pointer stays on the toast.
+  await page.getByRole('button', { name: 'Mark Beta as processed' }).evaluate((b) => b.click());
+  await page.locator('#status', { hasText: 'Beta is processed.' }).waitFor();
+  await page.clock.fastForward(10000);
+  assert.equal(await page.locator('#status').getByRole('button', { name: 'Undo' }).count(), 1);
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(10000);
+  assert.equal(await page.locator('#status').textContent(), '');
+  await context.close();
+});

@@ -452,3 +452,33 @@ test('Delete open: one more selected row does not move the list back to the firs
   assert.ok(after.rows[1].top >= after.head - 1 && after.rows[1].bottom <= after.panel + 1, 'the row just selected is in sight');
   await context.close();
 });
+
+for (const [name, hold] of [
+  ['the pointer', (page) => page.locator('#status').hover()],
+  ['the focus', (page) => page.locator('#status').getByRole('button', { name: 'Undo' }).focus()],
+]) {
+  test(`a waiting change that loses its toast while it has ${name} is still sent`, async () => {
+    const { context, page, calls } = await open({ width: 1440, height: 900 });
+    let fail;
+    const failed = new Promise((resolve) => { fail = resolve; });
+    await page.route('**/api/recordings/a', async (route) => {
+      if (route.request().method() !== 'PATCH' || !('processed' in route.request().postDataJSON())) return route.fallback();
+      await failed; // the answer comes when another toast shows
+      return route.fulfill({ status: 500 });
+    });
+    await page.clock.install();
+    await page.getByRole('button', { name: 'Mark Alpha as processed' }).click();
+    await select(page, 'Beta', 'Gamma');
+    await page.locator('#bulkTag').click();
+    await page.getByRole('button', { name: 'plan' }).click();
+    await page.getByRole('button', { name: 'Tag 2 recordings with plan' }).click();
+    await hold(page);
+    await page.clock.fastForward(10000);
+    assert.equal(calls.length, 0, 'the toast is held: nothing is sent');
+    fail();
+    await page.locator('#status', { hasText: 'Update failed.' }).waitFor();
+    await page.clock.fastForward(10000);
+    await until(() => patches(calls).length === 2);
+    await context.close();
+  });
+}
