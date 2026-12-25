@@ -50,6 +50,9 @@ for (const size of SIZES) {
       await seated(page, 'emptySeat');
       assert.deepEqual(await serious(page), []);
       await shot(page, `empty-${width}-${scheme}`);
+      // The keyboard stops on the file field, and the button shows the ring.
+      for (let i = 0; i < 8 && await page.evaluate(() => document.activeElement.id) !== 'pick'; i++) await page.keyboard.press('Tab');
+      assert.equal(await page.locator('#add').evaluate((e) => getComputedStyle(e).outlineStyle), 'solid');
       // The one button opens the file picker.
       const chooser = page.waitForEvent('filechooser');
       await page.locator('#add').click();

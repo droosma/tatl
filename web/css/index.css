@@ -39,6 +39,7 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
   .top #add { color: var(--ink); background: var(--tone); box-shadow: none; }
   .top #add:hover { background: var(--tone-2); }
 }
+body:has(#pick:focus-visible) #add { outline: 3px solid var(--focus); outline-offset: 2px; }
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
 #noMatch { text-align: center; overflow-wrap: anywhere; }
 #noMatch[hidden] { display: none; }
