@@ -1,6 +1,6 @@
 // The status card. While the work runs it is a stage without a frame: the five steps as one line, the fairy on the present one and
 // her line. AwaitingType has the type picker. A failed or paused recording shows one notice: what is wrong, what is safe and the
-// button that helps.
+// button that helps. When the recording gets ready while it is open, the card ends the work with a short show (showReady).
 import { viewModel, stageOf, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
 import { typeChoices } from '/lib/recording-form.js';
 import { light } from '/lib/light-boot.js';
@@ -9,6 +9,8 @@ import { postRun, REPLACE } from '/lib/recording/edit-output.js';
 import { writing } from '/lib/recording/writing.js';
 
 const REST_MS = 20000; // without news for this long, her light rests
+const TOLD_MS = 4000, FOLD_MS = 700; // how long she stays at the title, and how long the stage takes to fold
+const SKIPS = ['pointerdown', 'keydown', 'wheel', 'touchmove']; // and a scroll: see showReady
 // The answers belong to one final version. A retry of it goes from a halt through Queued back to Finalizing.
 const KEEPS_ANSWERS = ['AwaitingAnswers', 'Finalizing', 'Queued', 'Failed', 'BlockedAuth', 'BlockedQuota'];
 
@@ -70,6 +72,55 @@ export const status = (ctx) => {
   const under = writing(ctx, (spot) => { pen = spot; onStage(); });
 
   const tell = (text) => { if (say.textContent !== text) say.textContent = text; };
+
+  // The recording got ready while it is open: the five steps turn mint and fold away, so the text comes up to its place, and she
+  // says "All told." beside the title. Any input of the owner ends it at once. ctx.head: the title and the line under it, of the host.
+  let endShow = null;
+  const showReady = () => {
+    const { title, meta } = ctx.head ?? {};
+    const input = new AbortController(), timers = [];
+    let spot, line, frame;
+    const end = () => {
+      if (endShow !== end) return;
+      endShow = null;
+      input.abort();
+      cancelAnimationFrame(frame);
+      timers.forEach((t) => clearTimeout(t));
+      spot?.remove(); // without her seat the moment ends: she goes home
+      line?.remove();
+      meta?.classList.remove('telling');
+      el.classList.remove('told');
+      el.hidden = true;
+    };
+    endShow = end;
+    const on = { capture: true, passive: true, signal: input.signal };
+    for (const type of SKIPS) addEventListener(type, end, on);
+    // The new layout can move the scroll position by itself: a scroll counts after it is drawn.
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => addEventListener('scroll', end, on)); });
+
+    const folds = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (folds) {
+      $('line').hidden = false;
+      el.dataset.mood = 'done';
+      el.classList.add('told');
+      el.hidden = false;
+      for (const li of $('steps').children) li.className = 'past';
+      timers.push(ctx.later(() => { el.hidden = true; }, FOLD_MS));
+    }
+    timers.push(ctx.later(end, TOLD_MS));
+    if (!title || !meta) return;
+
+    line = Object.assign(document.createElement('span'), { className: 'told-say', textContent: 'All told.' });
+    line.setAttribute('aria-hidden', 'true'); // the live region says it
+    meta.classList.add('telling');
+    meta.append(line);
+    spot = html('<span class="told-perch" aria-hidden="true"><span class="perch" data-perch></span></span>');
+    title.append(spot);
+    const seat = spot.firstElementChild;
+    // A title that fills its line leaves her no room: then she sits at the end of her own words.
+    if (seat.getBoundingClientRect().right > title.getBoundingClientRect().right) line.append(spot);
+    light.then(({ moment }) => { if (endShow === end) moment(seat, 'done', TOLD_MS, { size: 40 }); });
+  };
 
   const drawStage = (stage, state) => {
     $('line').hidden = !stage;
@@ -138,8 +189,11 @@ export const status = (ctx) => {
     $('leave').textContent = LEAVE;
     $('leave').hidden = !stage;
     $('upload').hidden = true; // only an upload of this device has a number: uploading()
+    // Ready while it is open: a first look at a finished recording is a still page.
+    const ready = r.state === 'Done' && !!prevState && prevState !== 'Done' && r.artifacts?.output !== false;
+    if (r.state !== 'Done') endShow?.();
     // The end, and each later change. The notice speaks for itself.
-    if (!stage) tell(halted ? '' : prevState && prevState !== r.state ? vm.label : say.textContent);
+    if (!stage) tell(halted ? '' : ready ? 'Done. The text is ready.' : prevState && prevState !== r.state ? vm.label : say.textContent);
     prevState = r.state;
     drawStage(stage, r.state);
     if (!KEEPS_ANSWERS.includes(r.state)) ctx.answers = [];
@@ -157,6 +211,8 @@ export const status = (ctx) => {
     if (halted) sit($('haltSeat'), vm.notice.mood, 56);
     else if (asks) sit($('askSeat'), 'ask', 56);
     else if (!stage) sit(null);
+    // After sit(null): her home is what waits for the end of the moment.
+    if (ready) showReady();
     if (!$('startRow').hidden && !$('startTypes').children.length) {
       ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
         const options = typeChoices(types).options.slice(1);
@@ -246,6 +302,7 @@ export const status = (ctx) => {
   const destroy = () => {
     clearTimeout(quiet);
     stand = null;
+    endShow?.();
     under.destroy();
     sit(null);
   };

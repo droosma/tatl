@@ -30,6 +30,7 @@ if (await guard()) {
   const view = mountRecording(document.getElementById('recording'), {
     id,
     actionsHost: document.getElementById('titleActions'),
+    head: { title: document.getElementById('heading'), meta: document.getElementById('when') },
     localId: new URLSearchParams(location.search).get('local'),
     onTitle(title, when) {
       recordingTitle = title;

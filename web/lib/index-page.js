@@ -255,6 +255,7 @@ function openInPane(record, focus, { force = false } = {}) {
     id: record.id,
     live: liveHost,
     actionsHost: $('paneActions'),
+    head: { title: $('paneTitle'), meta: $('paneDate') },
     onRecord: (r) => {
       const known = records.find((x) => x.id === r.id);
       const next = { title: r.title, recordedAt: r.recordedAt, attendees: r.attendees, tags: r.tags };

@@ -184,7 +184,7 @@ test('each step by live events: the step, her seat and her color change together
   await page.locator('#pipeline').waitFor({ state: 'hidden' });
   await holds(page, async () => !(await import('/lib/light.js')).state().seat?.closest('#pipeline'));
   assert.equal(await page.locator('#line').isVisible(), false, 'the stage is gone at Done');
-  assert.deepEqual(await page.evaluate(() => window.__heard), ['Step 1 of 5: Listen', 'Step 2 of 5: Write it down', 'Step 3 of 5: Correct', 'Step 5 of 5: Write it up', 'Done']);
+  assert.deepEqual(await page.evaluate(() => window.__heard), ['Step 1 of 5: Listen', 'Step 2 of 5: Write it down', 'Step 3 of 5: Correct', 'Step 5 of 5: Write it up', 'Done. The text is ready.']);
   assert.equal(await page.getAttribute('#pipeline', 'aria-live'), null, 'the card itself says nothing');
   await context.close();
 });

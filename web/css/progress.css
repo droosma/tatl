@@ -38,6 +38,24 @@
   .step-now { display: block; margin: var(--s2) 0 0; font: var(--meta-strong); color: var(--m-ink); }
 }
 
+/* The recording got ready while you watched: of the stage only the five mint bars are left, 20 px high, and they fold away. The
+   text under them is readable all the time and comes up those 20 px. */
+.card.status.told:not([hidden]) { display: block; box-sizing: border-box; height: 20px; min-height: 0; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; box-shadow: none; }
+.status.told > :not(.line), .status.told .line-room, .status.told .step-now, .status.told .label { display: none; }
+.status.told .line { padding-top: 7px; }
+.status.told .steps .bar i { transform: none; opacity: 1; }
+/* Her line in the place of the line under the title, and her seat at the end of the title. */
+.telling { position: relative; color: transparent; }
+.told-say { position: absolute; left: 0; top: 50%; translate: 0 -50%; font: var(--voice); color: var(--done-ink); white-space: nowrap; }
+.told-perch { position: relative; display: inline-block; width: 0; height: 1px; }
+.told-perch > .perch { position: absolute; left: 14px; bottom: -4px; width: 40px; height: 40px; }
+@media (prefers-reduced-motion: no-preference) {
+  .card.status.told:not([hidden]) { animation: fold 700ms var(--ease) both; }
+  .told-say { animation: told-in 320ms var(--ease) both; }
+}
+@keyframes fold { 0%, 50% { height: 20px; } to { height: 0; } }
+@keyframes told-in { from { opacity: 0; transform: translateY(5px); } }
+
 /* Failed, paused, no token: one notice in place of the card (docs/design/one-light/css/work.css, .halt). She sits at its left. */
 .status.halted { display: block; padding: 0; border: 0; background: none; box-shadow: none; }
 .status.halted > :not(.halt), .status .halt[hidden], .status .halt [hidden] { display: none; }
