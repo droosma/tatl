@@ -62,6 +62,9 @@ export function askModel(list) {
   }));
 }
 
+// A title with its count at the right edge.
+const heading = (title, count) => h('h2', {}, `${title} `, count);
+
 /** The parts of the section, inside an element with the id "users". startUsersPage fills them. */
 export function usersCards() {
   const input = h('input', { id: 'login', required: true, maxLength: 40, autocomplete: 'off', spellcheck: false, placeholder: 'GitHub user name' });
@@ -69,7 +72,7 @@ export function usersCards() {
   const status = h('p', { className: 'toast', id: 'users-status' });
   status.setAttribute('role', 'status');
   return h('div', { className: 'users' },
-    h('section', { className: 'user-part', id: 'asks', hidden: true }, h('h2', { textContent: 'Asks for access' }), h('ul', { id: 'ask-list' })),
+    h('section', { className: 'user-part', id: 'asks', hidden: true }, heading('Asks for access', h('span', { className: 'muted', id: 'ask-count' })), h('ul', { id: 'ask-list' })),
     h('section', { className: 'user-part' },
       h('form', { id: 'add-form' }, h('label', { htmlFor: 'login', textContent: 'Add a person' }),
         h('div', { className: 'add-box' }, input, h('button', { type: 'submit', id: 'add', textContent: 'Add' }))),
@@ -220,7 +223,7 @@ export function startUsersPage(doc = document, loc = location) {
   }
 
   function part(title, list) {
-    return h('section', { className: 'user-part' }, h('h2', {}, `${title} `, h('span', { className: 'muted', textContent: list.length })), h('ul', {}, ...list.map(item)));
+    return h('section', { className: 'user-part' }, heading(title, h('span', { className: 'muted', textContent: list.length })), h('ul', {}, ...list.map(item)));
   }
 
   const rowAt = (key) => [...main.querySelectorAll('li')].find((e) => e.dataset.key === key);
@@ -239,6 +242,7 @@ export function startUsersPage(doc = document, loc = location) {
     const held = heldPlace();
     const inMenu = held && menu === held.key && IN_MENU.includes(held.action);
     asksPart.hidden = asks.length === 0;
+    $('ask-count').textContent = asks.length;
     askList.replaceChildren(...asks.map((a, i) => request(a, i === 0)));
     const removed = rows.filter((r) => r.removed);
     const active = rows.filter((r) => !r.removed);

@@ -374,3 +374,24 @@ test('Try again during the flight with the note removes the note, and the title 
   assert.equal(await page.locator('.gate-note').count(), 0);
   await context.close();
 });
+
+for (const [width, height] of [[390, 844], [320, 700]]) {
+  test(`the sign-in title has the size of the prototype and breaks between words at ${width} px`, async () => {
+    const { context, page } = await open({ viewport: { width, height } });
+    await page.goto(`${base}/`);
+    await page.getByRole('link', { name: 'Sign in with GitHub' }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const title = await page.locator('#signin h1').evaluate((h) => {
+      const text = h.firstChild, range = document.createRange(), broken = [];
+      for (const word of text.data.matchAll(/\S+/g)) {
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1 || range.getBoundingClientRect().right > innerWidth) broken.push(word[0]);
+      }
+      const style = getComputedStyle(h);
+      return { size: style.fontSize, line: style.lineHeight, serif: /serif|Palatino/.test(style.fontFamily), broken, wide: document.documentElement.scrollWidth > innerWidth };
+    });
+    assert.deepEqual(title, { size: '46px', line: '49px', serif: true, broken: [], wide: false });
+    await context.close();
+  });
+}

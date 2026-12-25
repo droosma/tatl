@@ -1,6 +1,6 @@
 /* Users, inside the Settings frame. A row is picture, person, then what you can do (docs/design/one-light/css/account.css). */
 .user-part + .user-part, #user-list > .user-part { margin-top: var(--s5); }
-.user-part h2 { margin: 0; font: var(--ui-strong); }
+.user-part h2 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); margin: 0; }
 .user-part form, .user-part form label { margin-top: 0; }
 .user-part ul { margin: 0; padding: 0; list-style: none; }
 .ask, .user { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-height: 68px; padding: var(--s2) 0; }

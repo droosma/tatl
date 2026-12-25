@@ -424,3 +424,15 @@ test('the menu gives the last admin no Remove: a second admin ends that', async 
   await offers(page, 'Ada Admin', 'Remove');
   await context.close();
 });
+
+test('the titles of the parts are serif titles with their count at the right edge', async () => {
+  const { context, page } = await open({ width: 390, requests: [ASK('4', 'nia', 'Nia New')] });
+  const titles = page.locator('#users .user-part h2');
+  await titles.nth(2).waitFor();
+  const got = await titles.evaluateAll((els) => els.map((h) => {
+    const style = getComputedStyle(h), count = h.lastElementChild.getBoundingClientRect();
+    return [h.textContent, /serif|Palatino/.test(style.fontFamily), style.fontSize, Math.abs(h.getBoundingClientRect().right - count.right) < 1];
+  }));
+  assert.deepEqual(got, [['Asks for access 1', true, '21px', true], ['Can come in 2', true, '21px', true], ['Removed 1', true, '21px', true]]);
+  await context.close();
+});

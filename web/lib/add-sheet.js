@@ -15,6 +15,7 @@ const ACCEPT = '.m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,aud
 const STATE_TEXT = { waiting: 'Waiting', uploaded: 'Uploaded', failed: 'Upload failed' };
 const MOOD = { uploaded: ['done', 'g-check'], failed: ['trouble', 'g-failed'] }; // else listen, with sound bars
 const light = () => import('./light.js'); // on demand: the fairy is no part of the first paint
+const MOST_CHIPS = 6; // more types than this are a select
 const json = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
   .then((r) => { if (!r.ok) throw new Error(String(r.status)); });
 
@@ -158,12 +159,30 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   let tagsEditor;
   const typeSelect = h('select', { id: `sheet-type-${n}` });
   typeSelect.addEventListener('change', () => { state.shared.typeId = typeSelect.value; persistAll(); });
+  const typeField = h('div', { className: 'type-field' });
+  // One press per type, up to six. With two types or more, "Choose later" is a chip of its own and the start choice.
+  function mountType() {
+    typeSelect.replaceChildren(new Option('Choose later', ''), ...types.map((t) => new Option(t.name, t.id)));
+    typeSelect.value = state.shared.typeId;
+    if (types.length > MOST_CHIPS) return typeField.replaceChildren(h('p', {}, h('label', { htmlFor: typeSelect.id, textContent: 'Type' }), typeSelect));
+    const chips = [...(types.length === 1 ? [] : [{ id: '', name: 'Choose later' }]), ...types].map(({ id, name }) => {
+      const chip = button(name, () => { state.shared.typeId = id; paintType(); persistAll(); }, { className: 'chip-btn' });
+      chip.dataset.type = id;
+      return chip;
+    });
+    typeField.replaceChildren(h('div', { className: 'type-block', role: 'group', ariaLabel: 'Type' }, h('h3', { textContent: 'Type' }), h('div', { className: 'chips' }, ...chips)));
+    paintType();
+  }
+  function paintType() {
+    typeSelect.value = state.shared.typeId;
+    for (const chip of typeField.querySelectorAll('[data-type]')) chip.ariaPressed = String(chip.dataset.type === state.shared.typeId);
+  }
   const allTitle = h('h2');
   const later = h('p', { className: 'meta', textContent: 'You can also do this later.' });
   const forAll = h('section', { className: 'for-all' }, allTitle,
     h('div', { className: 'people-block', role: 'group', ariaLabel: 'Who was there?' }, h('h3', { textContent: 'Who was there?' }), peopleChips, peopleInput),
     h('div', { className: 'tags-slot' }),
-    h('p', {}, h('label', { htmlFor: typeSelect.id, textContent: 'Type' }), typeSelect),
+    typeField,
     later);
 
   function mountTags() { // again after a draft is read
@@ -178,7 +197,13 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   const startNote = h('span', { className: 'meta sheet-note' });
   const status = h('p', { role: 'status', className: 'sheet-status' });
   const body = h('div', { className: 'sheet-body' }, list, joined, joinRow, oneTitle, forAll, oneExtra);
-  const foot = h('div', { className: 'sheet-foot' }, h('div', { className: 'sheet-actions' }, startNote, perch, startButton, doneLink), status); // stays in view
+  const actions = h('div', { className: 'sheet-actions' }, perch, startButton, doneLink);
+  const foot = h('div', { className: 'sheet-foot' }, actions, status); // stays in view
+  // Under 700 px the bar has only her seat and the buttons: the sentence stands above it, in the page.
+  const phone = matchMedia('(max-width: 699px)');
+  const placeNote = () => { if (phone.matches) body.append(startNote); else actions.prepend(startNote); };
+  placeNote();
+  phone.addEventListener('change', placeNote);
   mountTags();
   root.append(head, refused, body, foot);
   host.replaceChildren(root);
@@ -359,7 +384,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   function foldOwn({ own }) {
     if (own.attendees) state.shared.attendees = peopleOf(state.shared, own);
     if (own.tags) { state.shared.tags = own.tags; mountTags(); }
-    if (own.typeId !== undefined) { state.shared.typeId = own.typeId; typeSelect.value = own.typeId; }
+    if (own.typeId !== undefined) { state.shared.typeId = own.typeId; paintType(); }
     delete own.attendees;
     delete own.tags;
     delete own.typeId;
@@ -543,9 +568,8 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     if (!alive) return;
     types = typeRes;
     top = [...names].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, 6).map((s) => s.value);
-    typeSelect.replaceChildren(new Option('Choose later', ''), ...types.map((t) => new Option(t.name, t.id)));
     if (!state.shared.typeId && types.length === 1) state.shared.typeId = types[0].id;
-    typeSelect.value = state.shared.typeId;
+    mountType();
     mountTags();
     const recs = (await records()).filter(Boolean);
     // One part of a larger join is no join: the sheet would send an order with only that part.
@@ -570,6 +594,6 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     addFiles,
     ids,
     get started() { return state.started; },
-    unmount: () => { alive = false; channel.close(); clearInterval(tick); host.replaceChildren(); },
+    unmount: () => { alive = false; phone.removeEventListener('change', placeNote); channel.close(); clearInterval(tick); host.replaceChildren(); },
   };
 }

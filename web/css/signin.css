@@ -76,7 +76,7 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
   .signin { grid-template: "text" auto "example" 1fr "go" auto / minmax(0, 1fr); align-content: stretch; row-gap: 0; padding: 24px 24px calc(24px + env(safe-area-inset-bottom)); }
   .signin .gate-text { gap: 12px; align-content: start; }
   .signin .gate-brand { margin-bottom: 14px; font-size: 26px; }
-  .gate h1 { font-size: 34px; line-height: 40px; }
+  .gate h1 { font-size: 46px; line-height: 49px; overflow-wrap: normal; } /* the size of the prototype */
   .gate-voice { font-size: 19px; line-height: 26px; }
   .example { gap: 14px; padding-top: var(--s4); }
   .example-said { font-size: 19px; line-height: 27px; }
