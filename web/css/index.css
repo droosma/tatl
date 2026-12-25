@@ -1,14 +1,14 @@
 /* Home page: top bar, list column, work area, filters. Shared shapes live in app.css. */
-body.home { max-width: none; --home-pad: var(--s4); padding-inline: var(--home-pad); background: var(--bg); } /* flat: the sticky list head can be opaque without a visible box */
+body.home { max-width: none; --home-pad: var(--s4); padding-inline: var(--home-pad); background: var(--ground); } /* flat: the sticky list head can be opaque without a visible box */
 /* The home bar scrolls with the page and wraps (search, upload). It bleeds over the body padding, so its edges are those of the other pages. */
 .top { flex-wrap: wrap; row-gap: var(--s2); }
 body.home > .top { margin-inline: calc(-1 * var(--home-pad)); padding-inline: max(var(--gutter), (100% + 2 * var(--home-pad) - 1440px) / 2 + var(--gutter)); }
 @media (max-width: 699px) { body.home > .top { padding-inline: 16px 10px; } }
 .top .brand, .top .btn { flex: none; white-space: nowrap; }
-.list-head { justify-content: space-between; margin: 0; padding: var(--s2) 0; background: var(--bg); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
+.list-head { justify-content: space-between; margin: 0; padding: var(--s2) 0; background: var(--ground); backdrop-filter: none; } /* opaque and edge to edge: rows scroll under it unseen */
 body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .day-head) { background: transparent; backdrop-filter: none; } /* nothing under them: no box */
 .top label.btn { margin: 0; }
-.top .search { flex: 1 1 10rem; max-width: 32.5rem; display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); margin: 0; padding: 0 var(--s4); background: var(--surface); border: 1px solid var(--border); border-radius: 22px; font-weight: 400; }
+.top .search { flex: 1 1 10rem; max-width: 32.5rem; display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); margin: 0; padding: 0 var(--s4); background: var(--sheet); border: 1px solid var(--edge); border-radius: 22px; font-weight: 400; }
 .top .search:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .top .search svg { flex: none; width: 18px; height: 18px; }
 .top .search input { flex: 1; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
@@ -19,16 +19,16 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 .home-list { min-width: 0; }
 /* The four filters are text tabs; the filter icon stands at the right. */
 .pills { display: flex; gap: var(--s4); min-width: 0; }
-.pills .tab { font-size: var(--fs-small); }
-.pills .tab[aria-pressed=true] { border-bottom-color: var(--pick-line); color: var(--text); }
+.pills .tab { font-size: var(--size-meta); }
+.pills .tab[aria-pressed=true] { border-bottom-color: var(--pick-line); color: var(--ink); }
 #filterButton { position: relative; }
-#filterButton .badge { position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 18px; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--primary); color: var(--on-primary); font-size: var(--fs-xs); line-height: 18px; text-align: center; }
+#filterButton .badge { position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 18px; padding: 0 var(--s1); border-radius: var(--r-round); background: var(--primary); color: var(--on-primary); font-size: var(--size-caption); line-height: 18px; text-align: center; }
 /* The search button is for a phone. */
 .top #searchButton { display: none; }
 /* From 700 px the list has a recording to read, whose next step is the one filled button: Add is tonal. In the block of an empty list
    (not in .top) and as the round Add of a phone it stays filled. */
 @media (min-width: 700px) {
-  .top #add { color: var(--text); background: var(--tone); box-shadow: none; }
+  .top #add { color: var(--ink); background: var(--tone); box-shadow: none; }
   .top #add:hover { background: var(--tone-2); }
 }
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
@@ -109,7 +109,7 @@ body[data-none] .list-head { padding: 0; }
   .top[data-search] .search { display: flex; order: 0; flex: 1 1 0; }
   /* Add floats at the bottom right. The room under the last row keeps that row free of it. */
   body.home:not([data-view]) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  .top #add { position: fixed; z-index: 8; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 56px; padding: 0 var(--s5) 0 var(--s4); border-radius: 18px; font-size: var(--fs-body); }
+  .top #add { position: fixed; z-index: 8; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 56px; padding: 0 var(--s5) 0 var(--s4); border-radius: 18px; font-size: var(--size-ui); }
   .top .add-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the control keeps its name */
   body.selecting .top :is(#add, #pick) { display: none; }
   /* With no recordings the one button lies across the bottom. */
@@ -146,7 +146,7 @@ body[data-none] .list-head { padding: 0; }
   /* No recordings: the block has the whole width, until the sheet of an upload needs the work area. */
   body[data-none]:not(:has(.pane.sheet-open)) .home-grid { grid-template-columns: minmax(0, 1fr); }
   body.home[data-none] .pane:not(.sheet-open) { display: none; }
-  .pane { display: block; min-height: 0; overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); }
+  .pane { display: block; min-height: 0; overflow-y: auto; padding: var(--s6) 40px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--sheet); }
   .pane-head, .pane-body { display: none; }
   .pane[data-open] .pane-head, .pane[data-open] .pane-body { display: block; }
   .pane[data-open] .pane-empty { display: none; }
@@ -193,7 +193,7 @@ body.selecting .swipe:not(.picked) .rowx:has(.row[aria-current="true"]) { backgr
 
 .tick { flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; color: var(--muted); background: var(--tone); cursor: pointer; }
 .tick .glyph { width: 20px; height: 20px; }
-.tick[aria-pressed="true"] { color: var(--surface); background: var(--ok); }
+.tick[aria-pressed="true"] { color: var(--sheet); background: var(--done-ink); }
 .tick:focus-visible, .pick:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .row.asking { min-height: 60px; padding: 0 var(--s2) 0 var(--s4); border-radius: 14px; background: var(--trouble-tint); color: var(--trouble-ink); }
@@ -214,7 +214,7 @@ body.selecting .swipe:not(.picked) .rowx:has(.row[aria-current="true"]) { backgr
   .strip .btn.mood { color: color-mix(in srgb, var(--m-ink) 72%, #FFFFFF); background: color-mix(in srgb, var(--m-light) 11%, transparent); }
   .strip .btn.mood:hover { background: color-mix(in srgb, var(--m-light) 15%, transparent); }
 }
-.strip-calm { display: flex; flex-direction: column; justify-content: center; height: 56px; margin: var(--s2) 0; padding: 0 10px; font: italic 18px/22px var(--font-voice); }
+.strip-calm { display: flex; flex-direction: column; justify-content: center; height: 56px; margin: var(--s2) 0; padding: 0 10px; font: italic 18px/22px var(--serif); }
 .strip-calm a { align-self: flex-start; color: var(--trouble-ink); }
 .calm { margin: 0; padding: var(--s3) var(--s1); font: italic 18px/1.4 ui-serif, Georgia, serif; }
 .strip[hidden], .strip-calm[hidden], .strip-calm a[hidden], .calm[hidden] { display: none; }

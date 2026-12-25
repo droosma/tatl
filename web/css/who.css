@@ -4,7 +4,7 @@
 #speakers.pending > * { visibility: hidden; }
 .who-head { display: flex; align-items: center; gap: var(--s3); }
 .who-head h2 { flex: 1; margin: 0; font: var(--h2); }
-.who-head a { font-size: var(--fs-small); }
+.who-head a { font-size: var(--size-meta); }
 .who-lead { margin: 0; color: var(--muted); font: var(--voice); }
 .who-dots { display: none; align-items: center; gap: 8px; height: 24px; }
 .who-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--edge); opacity: .5; }
@@ -16,12 +16,12 @@
 .who-card + .who-card { border-top: 1px solid var(--hairline); }
 .who-card.active { align-items: start; padding: 18px 0 16px; }
 .who-sound { display: grid; grid-template-columns: 56px minmax(0, 1fr) 40px; align-items: center; gap: var(--s3); }
-.who-card .play.voice { float: none; justify-self: center; width: var(--touch); height: var(--touch); margin: 0; border: 0; border-radius: 50%; background: var(--tone); color: var(--text); }
+.who-card .play.voice { float: none; justify-self: center; width: var(--touch); height: var(--touch); margin: 0; border: 0; border-radius: 50%; background: var(--tone); color: var(--ink); }
 .who-card.active .play.voice { width: 56px; height: 56px; background: var(--ask-tint); color: var(--ask-ink); }
 .who-card .play.voice[data-on] { background: var(--listen-tint); color: var(--listen-ink); box-shadow: 0 0 0 3px var(--listen-light); }
 .who-card .play.voice[aria-busy="true"] .glyph { width: 24px; height: 24px; }
 .wave { display: flex; align-items: center; gap: 2px; min-width: 0; height: 32px; }
-.wave span { flex: 1; height: 3px; border-radius: 2px; background: var(--text); opacity: .3; }
+.wave span { flex: 1; height: 3px; border-radius: 2px; background: var(--ink); opacity: .3; }
 .wave span.past { background: var(--listen-light); opacity: 1; }
 .who-card:not(.active) .wave { opacity: .75; }
 .who-perch { width: 40px; height: 40px; }
@@ -29,13 +29,13 @@
 .who-card.active .who-line, .who-card:not(.active) .who-main { display: none; }
 .who-line-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-is { flex: none; font: var(--meta); }
-.who-card.named .who-is { color: var(--text); font: var(--ui-strong); }
+.who-card.named .who-is { color: var(--ink); font: var(--ui-strong); }
 .who-card.named .who-is::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: var(--s1); vertical-align: -3px; background: var(--done-ink); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
 .who-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
 .who-label { margin: 0 0 calc(-1 * var(--s2)); color: var(--muted); font: var(--caption); }
 .who-quote { margin: 0; font: var(--read); }
 .who-names { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.who-name { gap: var(--s1); min-height: var(--touch); padding: 0 var(--s4); border: 2px solid transparent; border-radius: var(--r-pill); font: var(--ui); }
+.who-name { gap: var(--s1); min-height: var(--touch); padding: 0 var(--s4); border: 2px solid transparent; border-radius: var(--r-round); font: var(--ui); }
 .who-name[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); font-weight: 600; }
 .who-name[aria-pressed="true"]::before { content: ''; flex: none; width: 16px; height: 16px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
 .who-name.guess { border: 2px dashed var(--ask-light); background: none; }
@@ -46,7 +46,7 @@
 .who-parts { margin: 0; padding-top: var(--s2); border-top: 1px solid var(--hairline); }
 
 /* The bar: what you can do with all voices. It stays in view under a long list. */
-.who-bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin: 0 calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(8px); }
+.who-bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin: 0 calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); background: color-mix(in srgb, var(--ground) 60%, transparent); backdrop-filter: blur(8px); }
 .who-change { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; margin: 0; color: var(--muted); font: var(--meta); }
 .who-change .btn { padding: 0 var(--s1); font: var(--meta-strong); }
 .who-bar #saveNames { min-height: 48px; }

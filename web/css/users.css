@@ -15,10 +15,10 @@
 .user-more { position: relative; margin-right: -10px; }
 .user-more .menu button { display: flex; width: 100%; align-items: center; justify-content: flex-start; background: none; font-weight: 400; }
 .user-more .menu button:where(:hover) { background: var(--tone); }
-.user-more .menu .menu-danger { color: var(--danger); }
+.user-more .menu .menu-danger { color: var(--trouble-ink); }
 .user-actions { display: flex; flex-wrap: wrap; align-items: center; margin-right: -10px; }
 .user .quiet-danger { color: var(--muted); }
-.user .quiet-danger:is(:hover, :focus-visible) { color: var(--danger); background: var(--danger-bg); }
+.user .quiet-danger:is(:hover, :focus-visible) { color: var(--trouble-ink); background: var(--trouble-tint); }
 .user-question { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
 .user-question p { flex: 1 1 100%; margin: var(--s2) 0 0; }
 .ask .user-note, .user .user-note { flex: 1 1 100%; margin: var(--s1) 0 0; }

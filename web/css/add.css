@@ -4,7 +4,7 @@
 .sheet-head h1 { margin: 0; min-width: 0; }
 .add-more { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--touch); }
 .add-more[hidden] { display: none; }
-.sheet .refused:not(:empty) { margin: 0; color: var(--danger); }
+.sheet .refused:not(:empty) { margin: 0; color: var(--trouble-ink); }
 .sheet .refused:empty { display: none; }
 .sheet .chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
@@ -16,12 +16,12 @@
 .ring { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--m-ink); }
 .ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--m-light) calc(var(--p, 0) * 1%), var(--m-tint) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
 .row-name { min-width: 0; display: flex; flex-direction: column; }
-.row-name input { margin: 0 0 0 -15px; border-color: transparent; background: none; font-size: var(--fs-lead); font-weight: 600; }
-.row-name input:hover, .row-name input:focus { border-color: var(--border); background: var(--surface); }
+.row-name input { margin: 0 0 0 -15px; border-color: transparent; background: none; font-size: var(--size-read); font-weight: 600; }
+.row-name input:hover, .row-name input:focus { border-color: var(--edge); background: var(--sheet); }
 .row-name .meta { overflow-wrap: anywhere; }
 .file-name { font-weight: 600; overflow-wrap: anywhere; }
 .row-state { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
-.row-state .state { font-size: var(--fs-small); font-weight: 600; color: var(--m-ink); }
+.row-state .state { font-size: var(--size-meta); font-weight: 600; color: var(--m-ink); }
 .row-ends { display: flex; }
 .sheet .icon-btn[hidden] { display: none; } /* in a row and in a joined part */
 .more .glyph { transform: rotate(90deg); }
@@ -31,7 +31,7 @@
 .row-people:has(> .chips:empty) { display: none; } /* nobody chosen yet: the field below adds a name */
 .more-fields p, .sheet-extra p, .sheet-one, .for-all p { margin: 0; }
 .sheet label, .more-fields .field-label { margin: 0 0 var(--s1); }
-.field-label { font-size: var(--fs-small); font-weight: 600; }
+.field-label { font-size: var(--size-meta); font-weight: 600; }
 .sheet-one, .sheet-extra { max-width: 35rem; }
 .sheet-one input { font-weight: 600; }
 .for-all { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; margin-top: var(--s3); }

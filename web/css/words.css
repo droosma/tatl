@@ -8,18 +8,18 @@
 .words.pending .wlines { min-height: 12rem; visibility: hidden; }
 .wlines { display: flex; flex-direction: column; gap: 4px; }
 .wline { display: grid; grid-template-columns: 44px 64px minmax(0, 1fr); gap: 8px; align-items: start; border-radius: 12px; content-visibility: auto; contain-intrinsic-size: auto 64px; }
-.wline.playing { background: var(--attn-bg); }
+.wline.playing { background: var(--ask-tint); }
 .wline .play { float: none; margin: 0; border: 0; background: none; color: var(--link); }
-.wline .spk { padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
+.wline .spk { padding-top: 10px; overflow-wrap: anywhere; font-size: var(--size-meta); }
 .wbody { min-width: 0; padding: 10px 10px 10px 0; overflow-wrap: anywhere; }
 .wtext { max-width: 40rem; line-height: 2; }
 .wtext .fix { display: inline; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-align: left; }
-.wnum { margin-right: 2px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; line-height: 0; }
+.wnum { margin-right: 2px; color: var(--muted); font-size: var(--size-meta); font-variant-numeric: tabular-nums; line-height: 0; }
 .wbox .wl-actions { justify-content: flex-start; margin-top: var(--s2); }
 .wbox .edit-form { margin-top: 8px; }
 /* The buttons under a line follow the width of the line, as in a narrow list. */
 .wbox:not(:empty) { container-type: inline-size; }
-mark.hit { background: var(--glow); color: #1B1A33; border-radius: 3px; }
+mark.hit { background: var(--rest-light); color: #1B1A33; border-radius: 3px; }
 mark.hit.now { outline: 2px solid var(--link); }
 @media (max-width: 700px) { .wline { grid-template-columns: 44px minmax(0, 1fr); } .wline .spk { grid-column: 2; padding-bottom: 0; } .wline .wbody { grid-column: 2; padding-top: 0; } .wline .play { grid-row: 1 / span 2; } .wline .spk:empty { display: none; } }
 
@@ -31,27 +31,27 @@ mark.hit.now { outline: 2px solid var(--link); }
 .wl-short { display: none; }
 .wl-says { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-bottom: var(--s3); }
 .wl-says p { margin: 0; }
-.wl-keys { display: flex; align-items: center; gap: var(--s1); color: var(--muted); font-size: var(--fs-small); }
+.wl-keys { display: flex; align-items: center; gap: var(--s1); color: var(--muted); font-size: var(--size-meta); }
 .wl-keys[hidden] { display: none; }
 .wl-list { list-style: none; margin: 0; padding: 0; }
 .witem { display: grid; grid-template-columns: 28px 44px 64px minmax(0, 1fr) auto; gap: 0 var(--s2); align-items: start; padding: var(--s2) 0; border-top: 1px solid var(--hairline); scroll-margin-bottom: calc(var(--touch) + 5 * var(--s2)); /* the update bar at the bottom of the tab */ }
-.wl-num { position: relative; grid-column: 1; grid-row: 1; padding-top: 10px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.wl-num { position: relative; grid-column: 1; grid-row: 1; padding-top: 10px; color: var(--muted); font-size: var(--size-meta); font-variant-numeric: tabular-nums; }
 /* She sits where the number of the active row stands. */
 .witem.on .wl-num { color: transparent; }
 .wl-perch { position: absolute; top: 4px; left: -4px; width: 36px; height: 36px; }
 .witem .play { grid-column: 2; grid-row: 1; float: none; margin: 0; border: 0; background: none; color: var(--link); }
-.witem .spk { grid-column: 3; grid-row: 1; padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
+.witem .spk { grid-column: 3; grid-row: 1; padding-top: 10px; overflow-wrap: anywhere; font-size: var(--size-meta); }
 .wl-text { grid-column: 4; grid-row: 1; max-width: 40rem; margin: 0; padding-top: 10px; line-height: 2; overflow-wrap: anywhere; }
 .witem.answered .wl-text { color: var(--muted); }
 .witem[data-line=""] .wl-text { grid-column: 2 / -1; }
 .wl-lost > p { margin: var(--s3) 0; color: var(--muted); }
-.wl-heard { background: var(--attn-bg); color: inherit; text-decoration: underline wavy var(--attn); text-underline-offset: 4px; }
+.wl-heard { background: var(--ask-tint); color: inherit; text-decoration: underline wavy var(--ask-ink); text-underline-offset: 4px; }
 .wl-old { color: var(--muted); }
-.wl-now { border: 1px solid var(--ok); border-radius: 6px; padding: 1px 6px; background: var(--ok-bg); color: var(--ok); text-decoration: none; }
+.wl-now { border: 1px solid var(--done-ink); border-radius: 6px; padding: 1px 6px; background: var(--done-tint); color: var(--done-ink); text-decoration: none; }
 /* The suggestion of a closed row: a small mint label in a full touch target. */
-.wl-text .wl-likely { display: inline-flex; min-width: var(--touch); min-height: var(--touch); margin: -8px 0; padding: 0; border: 0; background: none; color: var(--ok); font: inherit; font-weight: 600; vertical-align: middle; }
-.wl-text .wl-likely span { padding: 0 10px; border-radius: 9px; background: var(--ok-bg); font-size: var(--fs-small); line-height: 26px; }
-.wtext .wl-likely { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--touch); padding: 0 var(--s2); border: 2px dashed var(--ok); border-radius: var(--r-control); background: var(--ok-bg); color: var(--ok); font: inherit; font-weight: 600; line-height: 1.4; vertical-align: middle; }
+.wl-text .wl-likely { display: inline-flex; min-width: var(--touch); min-height: var(--touch); margin: -8px 0; padding: 0; border: 0; background: none; color: var(--done-ink); font: inherit; font-weight: 600; vertical-align: middle; }
+.wl-text .wl-likely span { padding: 0 10px; border-radius: 9px; background: var(--done-tint); font-size: var(--size-meta); line-height: 26px; }
+.wtext .wl-likely { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--touch); padding: 0 var(--s2); border: 2px dashed var(--done-ink); border-radius: var(--r-control); background: var(--done-tint); color: var(--done-ink); font: inherit; font-weight: 600; line-height: 1.4; vertical-align: middle; }
 .wl-msg { grid-column: 4 / -1; grid-row: 2; }
 .witem .edit-form { grid-column: 4 / -1; margin-top: var(--s2); }
 .wl-actions { grid-column: 4 / -1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -59,8 +59,8 @@ mark.hit.now { outline: 2px solid var(--link); }
 .witem.answered .wl-actions { grid-column: 5; grid-row: 1; justify-content: flex-end; }
 .wl-actions button { min-height: var(--touch); }
 .wl-ans kbd { margin-left: var(--s2); border: 0; background: color-mix(in srgb, currentColor 13%, transparent); color: inherit; }
-.wl-ans.how-use { background: var(--ok-bg); color: var(--ok); }
-.wl-done { font-size: var(--fs-small); font-weight: 600; color: var(--ok); white-space: nowrap; }
+.wl-ans.how-use { background: var(--done-tint); color: var(--done-ink); }
+.wl-done { font-size: var(--size-meta); font-weight: 600; color: var(--done-ink); white-space: nowrap; }
 .witem .wl-open { grid-column: 5; grid-row: 1; min-height: var(--touch); }
 .wbar { display: contents; }
 .wl-answers:empty { display: none; }
@@ -74,27 +74,28 @@ mark.hit.now { outline: 2px solid var(--link); }
   .rec-bar:has(> .wbar):not(:has(.retext:not([hidden]), .wl-answers > *)) { display: none; }
   /* With answers under it, what waits for the text is one small line. */
   .rec-bar .wbar:has(.wl-answers > *) .retext { flex-wrap: nowrap; }
-  .rec-bar .wbar:has(.wl-answers > *) .retext p { flex-basis: 0; font-size: var(--fs-small); }
-  .rec-bar .wbar:has(.wl-answers > *) .retext button { flex: 0 1 auto; height: auto; min-height: var(--touch); padding: 0 var(--s2); border: 0; background: none; box-shadow: none; color: var(--link); font-size: var(--fs-small); white-space: normal; }
+  .rec-bar .wbar:has(.wl-answers > *) .retext p { flex-basis: 0; font-size: var(--size-meta); }
+  .rec-bar .wbar:has(.wl-answers > *) .retext button { flex: 0 1 auto; height: auto; min-height: var(--touch); padding: 0 var(--s2); border: 0; background: none; box-shadow: none; color: var(--link); font-size: var(--size-meta); white-space: normal; }
   .rec-bar .wl-actions { flex-wrap: nowrap; }
   .rec-bar .wl-actions button { flex: 1 1 0; min-width: 0; padding: 0 var(--s1); background: var(--pick); }
-  .rec-bar .wl-actions button.how-use { background: var(--ok-bg); }
+  .rec-bar .wl-actions button.how-use { background: var(--done-tint); }
 }
 @container (max-width: 520px) {
   .witem { grid-template-columns: 28px auto 44px minmax(0, 1fr); }
   .witem .spk { grid-column: 2; }
   .witem .play { grid-column: 3; }
-  .wl-text { grid-column: 1 / -1; grid-row: 2; font-size: var(--fs-lead); }
+  .wl-text { grid-column: 1 / -1; grid-row: 2; font-size: var(--size-read); }
   .witem[data-line=""] .wl-text { grid-column: 2 / -1; grid-row: 1; }
   .wl-msg { grid-column: 1 / -1; grid-row: auto; }
   .witem .edit-form, .witem .wl-actions { grid-column: 1 / -1; }
   .witem.answered .wl-actions, .witem .wl-open { grid-column: 4; grid-row: 1; justify-self: end; }
-  .witem.on:not(.answered) { box-shadow: inset 3px 0 var(--attn); }
+  .witem.on:not(.answered) { box-shadow: inset 3px 0 var(--ask-ink); }
 }
 
 /* The bar of the owner's changes. It stays at the bottom of the tab; on a phone it is in the bar of the tab (css/read.css). */
-.retext { position: sticky; bottom: var(--s2); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--info-bg); color: var(--info); box-shadow: var(--shadow); }
+.retext { position: sticky; bottom: var(--s2); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-control); background: var(--think-tint); color: var(--think-ink); box-shadow: var(--sh-sheet); }
 .retext[hidden] { display: none; }
+.update-seat { flex: none; width: var(--touch); height: var(--touch); } /* she sits here while the update starts */
 .retext p { flex: 1 1 14rem; margin: 0; color: inherit; }
 .retext button { min-height: var(--touch); }
 /* On a phone the active row has the tint over the full width and the bar at the edge of the window: the gutter is the room before its text. */

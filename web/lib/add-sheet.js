@@ -9,7 +9,7 @@ import { loadSuggestions, normalizeAttendee, normalizeTag } from './chips.js';
 import { localeChoices } from './recording-form.js';
 import { savePayload, saveJoin, defaultTitle, joinOrder, move, joinBlock, cardModel, fileLine, sizeText, countWord, acceptFiles } from './add-page.js';
 import { resolve, peopleOf, togglePerson } from './add-resolve.js';
-import { celebrate } from './fairy.js';
+import { saved } from './light-boot.js';
 
 const ACCEPT = '.m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm';
 const STATE_TEXT = { waiting: 'Waiting', uploaded: 'Uploaded', failed: 'Upload failed' };
@@ -516,7 +516,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       await relayout();
       if (!single()) startNote.textContent = 'SyncManager' in window ? 'Started. You can leave this page. The progress stays in the top bar.' : `Started. ${KEEP_OPEN}`;
       if (single()) status.textContent = 'Saved on this device. Tatl sends it when the upload is done.';
-      celebrate('saved', startButton);
+      saved(startButton);
     } catch {
       startButton.disabled = false;
       status.textContent = 'Start failed. The details are kept on this device. Try again.';

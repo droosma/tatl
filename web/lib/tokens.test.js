@@ -45,8 +45,8 @@ function check(tokens, ink, grounds, least) {
 
 for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
   test(`ink, muted and link are at least 4.5:1 on every ground, ${theme}`, () => {
-    for (const ink of ['--ink', '--muted', '--link', '--text']) {
-      for (const under of [['--ground'], ['--sheet'], ['--float'], ['--ground', '--surface-2'], ['--sheet', '--surface-2'], ['--ground', '--tone']]) {
+    for (const ink of ['--ink', '--muted', '--link']) {
+      for (const under of [['--ground'], ['--sheet'], ['--float'], ['--ground', '--pick'], ['--sheet', '--pick'], ['--ground', '--tone']]) {
         check(tokens, ink, under, 4.5);
       }
       for (const wash of ['--tone', '--tone-2', '--pick']) check(onSheet[theme], ink, ['--sheet', wash], 4.5);
@@ -59,15 +59,12 @@ for (const [theme, tokens] of [['light', light], ['dark', dark]]) {
     }
   });
 
-  test(`the old state colors and the primary button text are at least 4.5:1, ${theme}`, () => {
-    for (const state of ['--info', '--attn', '--ok', '--danger']) {
-      for (const under of ['--bg', '--surface', `${state}-bg`]) check(tokens, state, [under], 4.5);
-    }
+  test(`the primary button text is at least 4.5:1, ${theme}`, () => {
     for (const fill of ['--primary', '--primary-2']) check(tokens, '--on-primary', [fill], 4.5);
   });
 
   test(`the field edge is at least 3:1, ${theme}`, () => {
-    for (const under of [['--ground'], ['--sheet'], ['--ground', '--surface-2'], ['--sheet', '--surface-2']]) {
+    for (const under of [['--ground'], ['--sheet'], ['--ground', '--pick'], ['--sheet', '--pick']]) {
       check(tokens, '--edge', under, 3);
     }
   });

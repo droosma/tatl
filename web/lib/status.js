@@ -39,7 +39,7 @@ const UNKNOWN = { title: 'The work stopped', text: 'Try again.', short: 'That di
 export const STEP_NAMES = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'];
 /** Said once while Tatl works alone. */
 export const LEAVE = 'You can leave. I keep working.';
-// step (1..5) drives the fairy pose and stays equal to RecordingSteps.Of. stage (1..5) is the place in STEP_NAMES; null when failed or blocked.
+// step (1..5) stays equal to RecordingSteps.Of. stage (1..5) is the place in STEP_NAMES; null when failed or blocked.
 const row = (label, chip, tattle, glyph, tone, step, stage = null) => ({ label, chip, tattle, glyph, tone, step, stage, name: STEP_NAMES[stage - 1] ?? null });
 const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1, 1);
 const STATES = {
@@ -80,16 +80,6 @@ export const stageOf = (record) => {
 /** How a state looks and sounds. tone: 'work' | 'attn' | 'ok' | 'bad'. step: 1..5 or null. */
 export function stateView(state) {
   return STATES[state] ?? row(state, state, '', 'listening', 'work', null);
-}
-
-/** The fairy pose of a view model. AwaitingAnswers (step 4, not busy, needs you) waves like tone 'you'. */
-export function pose(vm) {
-  if (vm.tone === 'you' || (vm.tone === 'attn' && vm.step === 4)) return 'wave';
-  if (vm.step === 2) return 'listen';
-  if (vm.step === 3) return 'scribble';
-  if (vm.step === 4 && vm.busy) return 'scroll';
-  if (vm.step === 5) return 'loop';
-  return 'idle';
 }
 
 const TIME = { hour: '2-digit', minute: '2-digit' };

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser } from './harness.mjs';
+import { base, browser, holds } from './harness.mjs';
 
 const REC = {
   id: 'w1', state: 'Done', title: 'Weekly sync', recordedAt: '2026-12-17T09:00:00Z', uploadedAt: '2026-12-17T09:00:00Z', attendees: ['Mara', 'Bram'], tags: [],
@@ -726,7 +726,7 @@ for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     assert.equal(starts.length, 0);
     await answer(page, 3, 'Use “Monday”'); // its mint label, or its answer
     await bar(page).getByText('I am updating the text with your 2 changes.').waitFor();
-    assert.equal(await bar(page).locator('img[src$="fairy-scribble.svg"]').isVisible(), true);
+    await holds(page, async () => (await import('/lib/light.js')).state().seat?.id === 'updateSeat');
     release();
     await bar(page).waitFor({ state: 'hidden' });
     await waitForStarts(page, starts, 1);

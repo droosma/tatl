@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REASONS, fileLinks, stateView, viewModel, reasonView, reasonSentence, loadError, loadState, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, formatSpan, recentWhen, pose, contextTranscript, reaction, htmlOutputView } from './status.js';
+import { REASONS, fileLinks, stateView, viewModel, reasonView, reasonSentence, loadError, loadState, correctionRows, doubtRows, correctionSummary, splitLine, joinLine, formatWhen, formatSpan, recentWhen, contextTranscript, reaction, htmlOutputView } from './status.js';
 
 const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'speech-truncated', 'speech-empty',
   'ffmpeg-missing', 'ffmpeg-failed', 'original-missing', 'audio-too-long', 'claude-not-configured', 'claude-auth', 'claude-quota',
@@ -224,12 +224,6 @@ test('Done with an outdated output offers Write output again', () => {
   const vm = viewModel({ state: 'Done', outputOutdated: true, artifacts: { output: true } });
   assert.equal(vm.showRetry, true);
   assert.equal(vm.retryLabel, 'Write output again');
-});
-
-test('pose follows the step, and tone you waves', () => {
-  const table = { Transcribing: 'listen', Correcting: 'scribble', Writing: 'scroll', AwaitingAnswers: 'wave', AwaitingType: 'wave', Done: 'loop', Failed: 'idle', Queued: 'idle' };
-  for (const [state, expected] of Object.entries(table)) assert.equal(pose(viewModel({ state })), expected, state);
-  assert.equal(pose({ tone: 'you', step: 1, busy: true }), 'wave');
 });
 
 test('fileLinks numbers the visible files, oldest first, and lists the most refined first', () => {

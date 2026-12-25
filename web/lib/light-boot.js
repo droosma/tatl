@@ -6,3 +6,15 @@ export const light = new Promise((resolve) => {
     resolve(import('/lib/light.js'));
   }).observe({ type: 'paint', buffered: true });
 });
+
+/** The button of a save that worked reads "Saved" for a moment, and she cheers. */
+export function saved(button) {
+  button.dataset.label ??= button.textContent;
+  button.textContent = '\u2713 Saved';
+  setTimeout(() => {
+    if (button.dataset.label === undefined) return; // an earlier save of this button put it back
+    button.textContent = button.dataset.label;
+    delete button.dataset.label;
+  }, 2500);
+  light.then(({ act }) => act('celebrate'));
+}
