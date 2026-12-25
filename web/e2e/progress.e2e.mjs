@@ -167,7 +167,9 @@ test('each step by live events: the step, her seat and her color change together
     await holds(page, async ([step, mood]) => {
       const s = (await import('/lib/light.js')).state();
       const li = [...document.querySelectorAll('#steps li')].findIndex((l) => l.className === 'now');
-      return li === step - 1 && s.mood === mood && s.seat === document.querySelectorAll('.step-seat .perch')[step - 1] && document.getElementById('pipeline').dataset.mood === mood;
+      const writes = ['Writing', 'Writing it up'].includes(document.getElementById('state').textContent); // she is in the picture of the text then
+      const there = writes ? !!s.seat?.closest('.coming') : s.seat === document.querySelectorAll('.step-seat .perch')[step - 1];
+      return li === step - 1 && s.mood === mood && there && document.getElementById('pipeline').dataset.mood === mood;
     }, [step, mood]);
     assert.deepEqual(await endless(page), [], state);
   };
@@ -289,6 +291,110 @@ test('reduced motion: nothing moves', async () => {
   await context.close();
 });
 
+// The picture of the text under the stage.
+const MEETING = { id: 't1', name: 'Meeting', instructions: '## Expected Output Format\n## Summary\n## Decisions\n## Action items\n' };
+const QUESTIONS = [['Who runs the regression test?', 'Hendriks'], ['Which budget is meant?', 'The design budget'], ['What ships first?', 'The phone screen']]
+  .map(([text, option], i) => ({ id: `q${i + 1}`, text, options: [option], lines: [] }));
+const ANSWERS = QUESTIONS.map((q) => q.options[0]);
+
+// Opens a recording with three questions, answers them all and asks for the final version.
+const answerAll = async (options) => {
+  const view = await open({ state: 'AwaitingAnswers', typeId: 't1' }, { types: [MEETING], ...options });
+  const { page, change } = view;
+  await page.route('**/api/recordings/p1/questions', (route) => route.fulfill({ json: { questions: QUESTIONS } }));
+  await page.route('**/api/recordings/p1/answers', (route) => { change({ state: 'Finalizing' }); route.fulfill({ status: 200, body: '' }); });
+  await page.reload();
+  for (const answer of ANSWERS) await page.getByRole('button', { name: answer, exact: true }).click();
+  await page.getByRole('button', { name: 'Write the final version' }).click();
+  await page.locator('.coming-head').first().waitFor();
+  return view;
+};
+const strokeText = (page) => page.locator('.coming .w').allTextContents().then((all) => all.join(''));
+const inPicture = async () => !!(await import('/lib/light.js')).state().seat?.closest('.coming');
+const onStep = async () => !!(await import('/lib/light.js')).state().seat?.closest('.step-seat');
+
+test('three answers show as labels while the text is written, and she carries each one to a line', async () => {
+  const { context, page } = await answerAll();
+  assert.equal(await page.textContent('.coming h2'), 'Your answers go in');
+  assert.deepEqual(await page.locator('.coming .slip').allTextContents(), ANSWERS);
+  assert.deepEqual(await page.locator('.coming-head').allTextContents(), ['Summary', 'Decisions', 'Action items']);
+  assert.equal(await strokeText(page), '', 'the lines have no words');
+  await page.locator('.carried').waitFor();
+  await page.locator('.coming-line .answer-in').nth(2).waitFor();
+  assert.deepEqual((await page.locator('.coming-line .answer-in').allTextContents()).sort(), [...ANSWERS].sort());
+  assert.equal(await page.locator('.coming-line:has(.answer-in)').count(), 3, 'each answer has its own line');
+  assert.equal(await page.locator('.coming li.taken').count(), 3);
+  await holds(page, onStep); // it rests
+  assert.equal(await page.locator('.carried').count(), 0);
+  await context.close();
+});
+
+test('without questions: the lines are written three times at most, then they rest', async () => {
+  const { context, page } = await open({ state: 'Writing', typeId: 't9' }, { types: [{ id: 't9', name: 'Interview', instructions: 'Write the answers.' }] });
+  await page.locator('.coming-head', { hasText: 'Interview' }).waitFor();
+  await page.evaluate(() => {
+    window.__rounds = 1;
+    const first = document.querySelector('.coming .w');
+    // A new round takes the stroke away and writes it again in one turn: each record with 'in' as its old value is a new round.
+    new MutationObserver((records) => { window.__rounds += records.filter((r) => r.oldValue.split(' ').includes('in')).length; }).observe(first, { attributeOldValue: true });
+  });
+  assert.equal(await page.locator('.coming .slips').count(), 0);
+  await holds(page, inPicture);
+  await holds(page, () => window.__rounds === 3);
+  await holds(page, onStep);
+  await sleep(1500);
+  assert.equal(await page.evaluate(() => window.__rounds), 3);
+  assert.equal(await page.locator('.coming .w:not(.in)').count(), 0, 'the lines stay');
+  assert.deepEqual(await endless(page), []);
+  await context.close();
+});
+
+test('a reload while it writes: the answers are gone, the lines stay', async () => {
+  const { context, page } = await answerAll();
+  await page.reload();
+  await page.locator('.coming-head').first().waitFor();
+  assert.equal(await page.locator('.coming .slip, .coming .answer-in').count(), 0);
+  assert.equal(await page.locator('.coming-line').count(), 6);
+  await context.close();
+});
+
+test('Done after 1 s ends the picture at once', async () => {
+  const { context, page, change } = await answerAll();
+  await sleep(1000);
+  change({ state: 'Done', artifacts: { output: true } });
+  await page.locator('.coming').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.carried, .coming *').count(), 0);
+  await sleep(1500); // nothing comes back
+  assert.equal(await page.locator('.carried, .coming *').count(), 0);
+  await holds(page, async () => !(await import('/lib/light.js')).state().seat?.closest('.coming, #pipeline'));
+  await context.close();
+});
+
+test('reduced motion: headings, lines and answers without motion', async () => {
+  const { context, page } = await answerAll({ reduced: true });
+  assert.equal(await page.locator('.coming-line .answer-in').count(), 3);
+  assert.equal(await page.locator('.coming .w:not(.in)').count(), 0);
+  assert.equal(await page.locator('.carried').count(), 0);
+  await holds(page, onStep);
+  assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+  await context.close();
+});
+
+test('at 390 px a long answer does not widen the page', async () => {
+  const long = 'Only after the regression test with the data of Hendriks has passed on every device we support';
+  const { context, page } = await open({ state: 'AwaitingAnswers', typeId: 't1' }, { types: [MEETING], viewport: SIZES[1] });
+  await page.route('**/api/recordings/p1/questions', (route) => route.fulfill({ json: { questions: [{ ...QUESTIONS[0], options: [long] }] } }));
+  await page.route('**/api/recordings/p1/answers', (route) => route.fulfill({ status: 200, body: '' }));
+  await page.reload();
+  await page.getByRole('button', { name: long }).click();
+  await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: { ...REC, state: 'Finalizing', typeId: 't1' } }));
+  await page.getByRole('button', { name: 'Write the final version' }).click();
+  await page.locator('.coming-line .answer-in').waitFor();
+  assert.equal(await page.textContent('.coming h2'), 'Your answer goes in');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await context.close();
+});
+
 test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   const shot = async (rec, name, options) => {
     const { context, page } = await open(rec, options);
@@ -300,11 +406,20 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
     for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
       for (const colorScheme of ['light', 'dark']) {
         const { context, page } = await open({ state, artifacts: state === 'Writing' ? { raw: true } : {} }, { viewport, colorScheme });
-        await holds(page, async () => { const s = (await import('/lib/light.js')).state(); return s.size === 88 && s.resting !== undefined && !!s.seat?.closest('.step-seat'); });
+        await holds(page, async (writes) => { const s = (await import('/lib/light.js')).state(); return writes ? !!s.seat?.closest('.coming') : s.size === 88 && !!s.seat?.closest('.step-seat'); }, state === 'Writing');
         await sleep(2500); // she has landed
         await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${viewport.width}-${colorScheme}.png` });
         await context.close();
       }
+    }
+  }
+  for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const { context, page } = await answerAll({ viewport, colorScheme });
+      await page.locator('.coming-line .answer-in').nth(0).waitFor();
+      await page.locator('.carried').waitFor();
+      await page.screenshot({ path: `${process.env.E2E_SHOTS}/answers-${viewport.width}-${colorScheme}.png` });
+      await context.close();
     }
   }
   await shot({ state: 'BlockedAuth', failureReason: 'claude-not-configured' }, 'progress-blocked-dark', { colorScheme: 'dark' });

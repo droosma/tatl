@@ -114,6 +114,7 @@ export const TESTS = {
   'lib/recording/speakers.js': ['who'],
   'lib/recording/status.js': ['blocked', 'flight', 'progress', 'reactions'],
   'lib/recording/word-list.js': ['words'],
+  'lib/recording/writing.js': ['progress'],
   'lib/reporter.js': ['pages'],
   'lib/row-text.js': ['rows'],
   'lib/session.js': ['header', 'profile-menu'],
