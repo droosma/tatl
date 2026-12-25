@@ -346,3 +346,28 @@ test('stageOf: a stage only while work runs, with its step, mood, line and perce
   assert.equal(at('Nonsense'), null);
   assert.equal(stageOf(undefined), null);
 });
+
+test('lastFinishedStep names the step of the last artifact, and nothing without one', async () => {
+  const { lastFinishedStep } = await import('./status.js');
+  const cases = [
+    ['nothing finished', { artifacts: { raw: false, corrected: false, output: false } }, null],
+    ['only the transcript', { artifacts: { raw: true, corrected: false, output: false } }, 'Write it down'],
+    ['corrected', { artifacts: { raw: true, corrected: true, output: false } }, 'Correct'],
+    ['names done', { artifacts: { raw: true, corrected: true, output: false }, namedTranscript: true }, 'Who is who'],
+    ['output kept', { artifacts: { raw: true, corrected: true, output: true } }, 'Write it up'],
+    ['names without a corrected transcript', { artifacts: { raw: true }, namedTranscript: true }, 'Write it down'],
+    ['no artifacts', {}, null],
+    ['artifacts null', { artifacts: null, namedTranscript: true }, null],
+    ['unknown artifacts', { artifacts: { audio: true, raw: 'yes' } }, null],
+    ['no record', undefined, null],
+  ];
+  for (const [name, record, step] of cases) assert.equal(lastFinishedStep(record), step, name);
+});
+
+test('the notice says how far the work came only on a failed recording with a finished step', () => {
+  const artifacts = { raw: true, corrected: true, output: false };
+  const far = (state, failureReason, extra) => viewModel({ state, failureReason, ...extra }).notice.far;
+  assert.equal(far('Failed', 'claude-failed', { artifacts, namedTranscript: true }), 'Who is who'); // the last step failed
+  assert.equal(far('Failed', 'claude-failed'), undefined);
+  assert.equal(far('BlockedQuota', 'claude-quota', { artifacts }), undefined);
+});

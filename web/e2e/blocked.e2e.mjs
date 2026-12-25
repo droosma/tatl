@@ -70,6 +70,7 @@ const STILL = {
   'too-long': { recording: { state: 'Failed', failureReason: 'audio-too-long' }, mood: 'trouble', heading: 'The joined recording is too long', buttons: ['Add recordings', 'Try again'], filled: ['Add recordings'], words: ['Upload fewer or shorter parts.', 'Your recording is safe.'] },
   paused: { recording: { state: 'BlockedQuota', failureReason: 'claude-quota' }, mood: 'sleep', heading: 'Paused', buttons: ['Try now'], filled: [], words: ['Out of breath. I try again in about an hour.', 'You do not have to do anything.'] },
   'no-token': { recording: { state: 'BlockedAuth', failureReason: 'claude-not-configured' }, mood: 'sleep', heading: 'I need a Claude token', buttons: ['Open Settings', 'Try again'], filled: ['Open Settings'], words: ['I lost my voice.'] },
+  'failed-far': { recording: { state: 'Failed', failureReason: 'claude-failed', artifacts: { raw: true, corrected: true }, namedTranscript: false }, mood: 'trouble', heading: 'Claude could not finish the step', buttons: ['Try again'], filled: ['Try again'], words: ['Your recording is safe.', 'I got as far as Correct.'] },
 };
 const VIEWS = [[{ width: 1440, height: 900 }, 'light'], [{ width: 390, height: 844 }, 'dark'], [{ width: 1440, height: 900 }, 'dark'], [{ width: 390, height: 844 }, 'light']];
 
@@ -92,6 +93,8 @@ for (const [name, c] of Object.entries(STILL)) {
       for (const gone of ['#state', '#steps', '#leave', '#tattle']) assert.equal(await page.locator(gone).isVisible(), false, gone);
       // She sits in the notice.
       await until(async () => assert.deepEqual(await page.evaluate(async () => { const s = (await import('/lib/light.js')).state(); return [s.mood, s.seat?.id]; }), [c.mood, 'haltSeat']));
+      // With nothing finished the notice says nothing of how far it came.
+      assert.equal(await notice.getByText('I got as far as').count(), c.words.some((w) => w.startsWith('I got as far')) ? 1 : 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.E2E_SHOTS) {
         await page.waitForTimeout(2500); // she has landed
@@ -101,6 +104,21 @@ for (const [name, c] of Object.entries(STILL)) {
     }
   });
 }
+
+test('failed at 320: the line about how far it came stays inside the notice', async () => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 700 } });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/recordings/t1', (route) => route.fulfill({ json: { ...RECORDING, state: 'Failed', failureReason: 'claude-failed', artifacts: { raw: true } } }));
+  await page.goto(`${base}/recording.html?id=t1`);
+  const line = page.locator('#notice').getByText('I got as far as Write it down.');
+  await line.waitFor();
+  const [inner, outer] = [await line.boundingBox(), await page.locator('#notice').boundingBox()];
+  assert.ok(inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
+  assert.equal(await line.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await context.close();
+});
 
 test('a live change with the same state says nothing again; a new state replaces the notice and then the card returns', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });

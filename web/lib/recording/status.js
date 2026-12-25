@@ -182,7 +182,8 @@ export const status = (ctx) => {
     }
     const first = offered[n.primary];
     $('haltActions').replaceChildren(...new Set([first, ...Object.values(offered)].filter(Boolean)));
-    $('haltNotes').replaceChildren(...(n.safe ? [Object.assign(document.createElement('li'), { textContent: 'Your recording is safe.' })] : []));
+    const notes = [n.safe && 'Your recording is safe.', n.far && `I got as far as ${n.far}.`].filter(Boolean);
+    $('haltNotes').replaceChildren(...notes.map((textContent) => Object.assign(document.createElement('li'), { textContent })));
   };
 
   // A failed load is null: an owner who has types is not told to make one.
