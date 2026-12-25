@@ -22,6 +22,7 @@
 <div class="list-head"><h1 class="vh">Recordings</h1>
   <div class="pills" id="pills" role="group" aria-label="Show"><button type="button" class="tab" data-pill="open">Open</button><button type="button" class="tab" data-pill="needs">Needs you</button><button type="button" class="tab" data-pill="processed">Processed</button><button type="button" class="tab" data-pill="all">All</button></div>
   <button id="filterButton" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filters" title="More filters"><span class="glyph g-filter" aria-hidden="true"></span><span class="vh">More filters</span></button>
+  <div id="bulkHead" class="select-row" hidden><button id="bulkDone" class="icon-btn" type="button" aria-label="Stop selecting" title="Stop selecting"><span aria-hidden="true">&#x2715;</span></button><strong id="bulkCount" role="status"></strong><button id="bulkAll" class="bulk-link" type="button"></button></div>
 </div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
 <div id="filters" role="dialog" aria-labelledby="filtersTitle">
@@ -58,16 +59,15 @@
   <p>Bring me a recording. I listen, then I tell you who said what.</p>
 </section>
 <section id="bulkBar" class="bulk-panel" aria-label="Selected recordings" hidden>
-  <div class="bulk-top"><strong id="bulkCount" role="status"></strong><button id="bulkAll" class="bulk-link" type="button"></button><button id="bulkDone" class="bulk-link" type="button">Clear</button></div>
-  <div class="bulk-acts" role="group" aria-label="Change the selected recordings">
-    <button id="bulkPeople" type="button" aria-expanded="false" aria-controls="bulkPart">People</button>
-    <button id="bulkTag" type="button" aria-expanded="false" aria-controls="bulkPart">Tag</button>
-    <button id="bulkProcessed" type="button">Processed</button>
-    <button id="bulkJoin" type="button">Join</button>
-    <button id="bulkDownload" class="bulk-icon" type="button" aria-label="Download outputs" title="Download outputs"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></button>
-    <button id="bulkDelete" class="bulk-del" type="button" aria-expanded="false" aria-controls="bulkPart">Delete</button>
-  </div>
   <div id="bulkPart" class="bulk-part" hidden></div>
+  <div class="bulk-acts" role="group" aria-label="Change the selected recordings">
+    <button id="bulkPeople" class="act" type="button" aria-expanded="false" aria-controls="bulkPart"><span class="i"><span class="glyph g-users" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">People</span></button>
+    <button id="bulkTag" class="act" type="button" aria-expanded="false" aria-controls="bulkPart"><span class="i"><span class="glyph g-tag" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">Tag</span></button>
+    <button id="bulkProcessed" class="act" type="button"><span class="i"><span class="glyph g-check" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">Processed</span></button>
+    <button id="bulkJoin" class="act" type="button"><span class="i"><span class="glyph g-join" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">Join</span></button>
+    <button id="bulkDownload" class="act" type="button"><span class="i"><span class="glyph g-download" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">Download</span></button>
+    <button id="bulkDelete" class="act bulk-del" type="button" aria-expanded="false" aria-controls="bulkPart"><span class="i"><span class="glyph g-delete" aria-hidden="true"></span><span class="of" aria-hidden="true" hidden></span></span><span class="l">Delete</span></button>
+  </div>
 </section>
 </div>
 <section id="pane" class="pane" aria-labelledby="paneTitle">

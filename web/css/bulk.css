@@ -1,17 +1,36 @@
-/* Selection panel: stays at the bottom of the list column. Tokens of app.css only. */
-.bulk-panel { position: sticky; bottom: calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 9; display: flex; flex-direction: column; gap: var(--s3); box-sizing: border-box; margin-top: var(--s3); padding: var(--s3); border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
-.bulk-panel[hidden], .bulk-part[hidden] { display: none; }
-.bulk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); }
-.bulk-top strong { flex: 1 1 auto; }
+/* Selection (One light): the head of the list counts, one bar at the bottom of the list acts, and a part opens above the bar. Tokens of app.css only. */
+body.selecting .list-head > :is(.pills, #filterButton) { display: none; }
+.select-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s1); min-height: var(--touch); }
+.select-row[hidden] { display: none; }
+.select-row strong { flex: 1; min-width: 0; font: var(--ui-strong); }
 .bulk-link { padding: 0 var(--s2); border: 0; background: none; color: var(--link); font-weight: 400; }
 .bulk-link[hidden] { display: none; }
-.bulk-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.bulk-acts button { padding: 0 14px; border-radius: 22px; font-size: var(--fs-small); font-weight: 600; }
-.bulk-acts button[aria-expanded="true"] { background: var(--pick); box-shadow: inset 0 -3px var(--pick-line); }
-.bulk-acts .bulk-icon { width: var(--touch); padding: 0; }
-.bulk-acts .bulk-del { margin-left: auto; color: var(--danger); background: var(--danger-bg); }
-.bulk-acts .bulk-del[aria-expanded="true"] { background: var(--danger-bg); }
-.bulk-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
+.bulk-panel { position: sticky; bottom: 0; z-index: 9; display: flex; flex-direction: column; gap: var(--s2); box-sizing: border-box; margin-top: auto; padding-top: var(--s3); }
+.bulk-panel[hidden], .bulk-part[hidden] { display: none; }
+.bulk-acts { display: grid; grid-template-columns: repeat(6, minmax(var(--touch), auto)); gap: 2px; padding: 5px; border-radius: 18px; background: var(--float); box-shadow: var(--sh-float); }
+.bulk-acts .act { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; height: 56px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--text); }
+.bulk-acts .act:hover:not(:disabled), .bulk-acts .act[aria-expanded="true"] { background: var(--pick); }
+.bulk-acts .act:disabled { color: var(--muted); cursor: default; }
+.bulk-acts .act:disabled .glyph { opacity: .5; }
+.bulk-acts .bulk-del:hover:not(:disabled), .bulk-acts .bulk-del[aria-expanded="true"] { color: var(--danger); background: var(--danger-bg); }
+.act .i { position: relative; display: flex; }
+.act .glyph { width: 20px; height: 20px; }
+.act .l { font: 600 12px/16px var(--sans); white-space: nowrap; }
+.act .of { position: absolute; left: calc(100% - 5px); top: -7px; min-width: 17px; height: 17px; padding: 0 var(--s1); box-sizing: border-box; border-radius: var(--r-pill); background: var(--pick-line); color: var(--sheet); font: 700 11px/17px var(--sans); text-align: center; }
+/* Without the work area the page scrolls: the bar stays at the bottom of the screen, and the page ends above it. */
+@media (max-width: 1023px) {
+  .bulk-panel { position: fixed; inset: auto var(--s2) calc(var(--s3) + env(safe-area-inset-bottom)); padding-top: 0; }
+  body.home.selecting:not([data-view]) { padding-bottom: calc(var(--bulk-h, 0px) + 2 * var(--s3) + env(safe-area-inset-bottom)); }
+  body.selecting #recordings :is(.row, button) { scroll-margin-bottom: calc(var(--bulk-h, 0px) + 2 * var(--s3)); }
+}
+@media (max-width: 699px) { .act .l { font-size: 11px; } }
+/* A short list: the bar is at the bottom of the column all the same. */
+@media (min-width: 1024px) {
+  body.selecting .home-list { display: flex; flex-direction: column; }
+  body.selecting .home-list > * { flex: none; }
+}
+.bulk-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); max-height: 60vh; max-height: 60dvh; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: var(--s4); border-radius: var(--r-block); background: var(--float); box-shadow: var(--sh-float); }
+.bulk-part > * { flex: none; }
 .bulk-part .bulk-hint, .bulk-part .bulk-ask { margin: 0; color: var(--muted); font-size: var(--fs-small); }
 .bulk-part .chips { max-height: 12rem; overflow-y: auto; }
 .bulk-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -20,7 +39,7 @@
 .bulk-new input { flex: 1; min-width: 0; margin: 0; border-radius: 22px; }
 .bulk-new button { padding: 0 var(--s4); border-radius: 22px; font-weight: 600; }
 .bulk-apply { padding: 0 18px; border-radius: 22px; font-weight: 600; }
-.bulk-part:has(.bulk-yes) { align-self: stretch; padding: var(--s3); border: 0; border-radius: 12px; background: var(--danger-bg); color: var(--danger); }
+.bulk-part:has(.bulk-yes) { background: linear-gradient(var(--danger-bg), var(--danger-bg)), var(--float); color: var(--danger); }
 .bulk-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 .bulk-yes { padding: 0 18px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--danger); color: var(--danger); font-weight: 600; }
 .bulk-keep { padding: 0 14px; border: 0; background: none; color: var(--text); font-weight: 600; }

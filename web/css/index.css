@@ -113,6 +113,11 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 .rowx { flex: 0 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; min-height: 60px; padding: 0 6px; border-radius: 14px; scroll-snap-align: start; }
 @media (hover: hover) { .swipe:hover .rowx { background: var(--tone); } }
 .swipe.picked .rowx, .rowx:has(.row[aria-current="true"]) { background: var(--pick); }
+/* The open row has a line at its left. While you select, a tint means selected: the open row keeps only the line. */
+.rowx:has(.row[aria-current="true"]) { position: relative; }
+.rowx:has(.row[aria-current="true"])::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pick-line); }
+body.selecting .swipe:not(.picked) .rowx:has(.row[aria-current="true"]) { background: none; }
+@media (hover: hover) { body.selecting .swipe:not(.picked):hover .rowx:has(.row[aria-current="true"]) { background: var(--tone); } }
 .rowx .row { flex: 1; width: auto; min-width: 0; min-height: 48px; padding: 2px 4px; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
 .rowx .row[aria-current="true"], .rowx .row:hover { background: none; }
 .rowx .row-title { font: var(--ui-strong); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
