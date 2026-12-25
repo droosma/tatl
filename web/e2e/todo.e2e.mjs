@@ -161,8 +161,8 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   await wire(page, data, []);
   await page.goto(`${base}/?open=none`); // nothing open: the fairy waits at Start
   await page.getByText('2 need you', { exact: true }).waitFor();
-  assert.equal((await page.locator('#startCard').boundingBox()).height, 56);
-  assert.equal(await page.locator('#startCard img').count(), 0);
+  assert.equal((await page.locator('#needsStrip').boundingBox()).height, 56);
+  assert.equal(await page.locator('#needsStrip img').count(), 0);
   assert.deepEqual(await page.locator('#recordings li:is([data-mood=ask], [data-mood=sleep]) .meta-text').allInnerTexts().then((t) => t.map((x) => x.split(' · ').pop()).sort()), ['I have 3 questions', 'Paused, I try again soon', 'Tell me who is who']);
   // She waits at the left of Start while nothing is open.
   const seated = () => page.evaluate(async () => { const { state } = await import('/lib/light.js'); return [state().seat?.id ?? '', state().mood]; });
@@ -193,7 +193,7 @@ test('with nothing to ask the line says so, and its link opens the failed record
   await wire(calm.page, [...quiet, { id: 'q', title: 'Out of breath', state: 'BlockedQuota', uploadedAt: at('07') }], []);
   await calm.page.goto(`${base}/`);
   await calm.page.getByText('Nothing to ask.').waitFor();
-  assert.equal(await calm.page.locator('#startCard').isHidden(), true);
+  assert.equal(await calm.page.locator('#needsStrip').isHidden(), true);
   assert.equal(await calm.page.locator('#stuckLink').isHidden(), true);
   assert.equal((await calm.page.locator('#calmLine').boundingBox()).height, 56);
   await calm.context.close();

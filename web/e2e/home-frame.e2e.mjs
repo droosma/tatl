@@ -154,7 +154,7 @@ const MANY = Array.from({ length: 14 }, (_, i) => ({ id: `m${i}`, title: `Meetin
 for (const [width, height] of [[390, 844], [360, 740]]) {
   test(`phone ${width}x${height}: the first row is in sight at once, and Add leaves the last row free`, async () => {
     const { context, page } = await open({ width, height }, '', MANY, { hasTouch: true, isMobile: true });
-    await page.locator('#startCard').waitFor();
+    await page.locator('#needsStrip').waitFor();
     const first = await page.locator('#recordings li').first().boundingBox();
     assert.ok(first.y <= 215, `first row at ${first.y}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll');

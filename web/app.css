@@ -293,11 +293,6 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-keep { mask-image: url(/icons/glyph-keep.svg); }
 .g-undo { mask-image: url(/icons/glyph-undo.svg); }
 
-/* --- home: add a recording --- */
-.add { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 var(--s5); padding: var(--s3) var(--s3) var(--s3) var(--s4); border: 1.5px dashed var(--border); border-radius: var(--r-card); }
-.add p { flex: 1; margin: 0; color: var(--muted); font-size: var(--fs-small); }
-.add strong { display: block; color: var(--text); font-size: var(--fs-body); }
-
 /* --- home: recording list. The whole row is one link. --- */
 .rows { margin: 0 calc(-1 * var(--s2)); }
 .row { display: flex; justify-content: flex-start; gap: var(--s3); width: 100%; padding: var(--s2); border-radius: var(--r-control); color: var(--text); text-decoration: none; text-align: left; }
@@ -399,10 +394,6 @@ button.celebrate-saved::before { content: ""; position: absolute; top: 50%; left
 }
 
 /* --- recording: questions --- */
-.dots { display: flex; gap: var(--s1); }
-.dot { width: 12px; height: 12px; border: 2px solid var(--border); border-radius: 50%; }
-.dot.done { background: var(--text); border-color: var(--text); }
-.dot.now { background: var(--glow); border-color: var(--bar); }
 .ctx-window { margin: var(--s2) 0; }
 .excerpt-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); padding-top: var(--s1); border-top: 1px dashed var(--border); }
 .excerpt-foot button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-width: 44px; min-height: 44px; padding: 0 var(--s1); border: 0; background: none; color: var(--text); }
