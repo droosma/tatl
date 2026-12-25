@@ -141,12 +141,12 @@ const SPECS = {
   tags: { label: 'Tags', normalize: normalizeTag, max: 20, maxLength: 50 },
 };
 
-/** The Attendees and Tags editors of a form. Suggestions load once; the editors work without them. */
-export function formEditors(slots, load, prefix = '') {
+/** The Attendees and Tags editors of a form. Suggestions load once; the editors work without them. onChange(name): a person added or removed a chip; set() does not call it. */
+export function formEditors(slots, load, prefix = '', onChange = () => {}) {
   const cache = {};
   const editors = {};
   const mount = (name, values) => {
-    editors[name] = createChipEditor({ id: prefix + name, ...SPECS[name], values, suggestions: cache[name] ?? [] });
+    editors[name] = createChipEditor({ id: prefix + name, ...SPECS[name], values, suggestions: cache[name] ?? [], onChange: () => onChange(name) });
     slots[name].replaceChildren(editors[name].element);
   };
   for (const name of Object.keys(SPECS)) {

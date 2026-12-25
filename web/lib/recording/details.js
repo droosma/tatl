@@ -33,13 +33,18 @@ const MARKUP = `<div class="rec-details">
 export const START_FAILED = 'The start failed. Press Save again.';
 
 const FIELDS = ['recordedAt', 'title', 'type', 'attendees', 'tags', 'locales'];
+const PLAIN = ['recordedAt', 'title', 'type', 'locales']; // the chips tell their own changes: typing a name picks nothing
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const details = (ctx) => {
   const el = html(MARKUP);
   const $ = (id) => el.querySelector('#' + id);
   const { signal } = ctx;
-  const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions);
+  const changed = new Set(); // the fields that a person changed and no Save has taken: a fill leaves them
+  let typed = false; // the owner changed something that no Save has taken yet
+  // A pick or a removal of a chip. A fill by the page does not come here.
+  const picked = (name) => { typed = true; changed.add(name); };
+  const chips = formEditors({ attendees: $('attendees-slot'), tags: $('tags-slot') }, loadSuggestions, '', picked);
   chips.set({});
   const setLocales = (stored) => {
     const { options, value } = localeChoices(stored);
@@ -49,18 +54,16 @@ export const details = (ctx) => {
   setLocales();
   let deletedTypeId = null, recordingTitle = '', state = null;
   let kept = {}; // what the last Save during the upload kept
-  let typed = false; // the owner changed something that no Save has taken yet
   let sent = null; // the form values of the Save whose answer fills the form
   let held = false; // the unsaved text was typed during a Save: recording.html asks before it goes
   let saving = false; // a Save of a recording on the server runs: a second one does nothing
   let writing = false; // its write has no answer yet: what it sent is not saved
-  const touch = () => { typed = true; };
+  const touch = (e) => { typed = true; if (PLAIN.includes(e?.target?.id)) changed.add(e.target.id); };
   $('form').addEventListener('input', touch, { signal });
   $('form').addEventListener('change', touch, { signal });
-  $('form').addEventListener('click', (e) => { if (e.target.closest('.chip-btn, .suggest-opt')) touch(); }, { signal }); // no input event
   // The work area asks through dirty(); this covers recording.html, where a Save would have left with the text saved.
   addEventListener('beforeunload', (e) => { if ((held || saving) && typed && !$('form').hidden) { e.preventDefault(); e.returnValue = ''; } }, { signal });
-  const values = (lists = chips.get()) => ({ ...Object.fromEntries(['recordedAt', 'title', 'type', 'locales'].map((f) => [f, $(f).value])), ...lists });
+  const values = (lists = chips.get()) => ({ ...Object.fromEntries(PLAIN.map((f) => [f, $(f).value])), ...lists });
   // Does a field of the form differ from what a Save sent? A half-typed name or tag counts.
   const differs = (from) => { const now = values(chips.peek()); return FIELDS.some((f) => !same(now[f], from[f])); };
   // A deleted type is not a valid typeId: leave the type as it is.
@@ -84,13 +87,16 @@ export const details = (ctx) => {
     return withKept(ctx.id(), r, outbox).catch(() => r).then((shown) => { if (!signal.aborted) fillForm(shown); });
   };
   const fillForm = (r) => {
-    // Something changed during a Save: the fields that differ from what was sent stay, and so does the unsaved state.
-    const before = typed ? sent : null;
-    const now = before && values(chips.peek());
-    const free = (f) => !before || same(now[f], before[f]);
+    // The fill after a Save: only what differs from what was sent is still changed. A half-typed name or tag counts.
+    if (sent) {
+      const now = typed && values(chips.peek());
+      changed.clear();
+      if (now) for (const f of FIELDS) if (!same(now[f], sent[f])) changed.add(f);
+    }
+    typed = changed.size > 0;
+    held = typed && (held || !!sent);
     sent = null;
-    held = !!before;
-    if (!before) typed = false;
+    const free = (f) => !changed.has(f);
     const form = toForm(r);
     for (const f of ['recordedAt', 'title']) if (free(f)) $(f).value = form[f];
     chips.set(form, ['attendees', 'tags'].filter(free));
@@ -140,7 +146,9 @@ export const details = (ctx) => {
     if (!ctx.id()) {
       const patch = patchOf();
       typed = false; // before the write: what is typed during it is not kept
-      await keepDetails(ctx.localId, patch, outbox, kept).catch((e) => { typed = true; throw e; });
+      const taken = [...changed];
+      changed.clear();
+      await keepDetails(ctx.localId, patch, outbox, kept).catch((e) => { typed = true; taken.forEach((f) => changed.add(f)); throw e; });
       kept = patch;
       done('Kept. It is saved when the upload is done.');
       return;

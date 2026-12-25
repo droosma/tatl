@@ -5,8 +5,8 @@ import { register } from 'node:module';
 // The page imports with root paths ("/lib/..."). The DOM helpers, the chip editors and the outbox are stubs.
 const stubs = {
   '/lib/recording/dom.js': 'export const html = () => globalThis.stubForm();',
-  '/lib/chip-editor.js': 'export const formEditors = () => ({ set() {}, get: () => ({ attendees: [], tags: [] }) });',
-  '/lib/outbox.js': 'export const get = async () => undefined; export const setMetadata = () => globalThis.stubWrite();',
+  '/lib/chip-editor.js': 'export const formEditors = (slots, load, prefix, onChange) => { const v = { attendees: [], tags: [] }; globalThis.stubPick = (name, list) => { v[name] = list; onChange(name); }; const get = () => ({ ...v }); return { set(form, names = []) { for (const n of names) v[n] = form[n] ?? []; }, get, peek: get }; };',
+  '/lib/outbox.js': 'export const all = async () => []; export const get = async () => undefined; export const setMetadata = () => globalThis.stubWrite();',
 };
 register('data:text/javascript,' + encodeURIComponent(`const stubs = ${JSON.stringify(stubs)};
 export const resolve = (spec, context, next) => {
@@ -52,4 +52,44 @@ test('a failed write leaves the form unsaved', async () => {
   (await write()).reject(new Error('storage full'));
   await assert.rejects(saving, /storage full/);
   assert.equal(view.dirty(), true);
+});
+
+// A recording on the page whose form is filled with `of(...)` answers.
+const of = (title, attendees = []) => ({ id: 'r1', state: 'Done', title, attendees, tags: [], locales: 'nl-NL' });
+function filled() {
+  globalThis.fetch = async () => ({ ok: false });
+  globalThis.document = { activeElement: null };
+  let saved;
+  const ctx = { signal: new AbortController().signal, id: () => 'r1', toast() {}, detailsSaved() {}, api: {}, patch: async () => ({ ok: true, json: async () => saved }), poll: async () => {} };
+  const view = details(ctx);
+  ctx.apply = (r, o) => view.update(r, o);
+  const form = view.el.querySelector('#form');
+  form.querySelector('[type=submit]').parentElement = element();
+  const title = view.el.querySelector('#title');
+  return {
+    view, title,
+    fill: (r) => view.update(r, { fill: true }),
+    type: (text) => { title.value = text; form.listeners.input({ target: { id: 'title' } }); },
+    save: async (answer) => { saved = answer; await form.listeners.submit({ preventDefault() {} }); await new Promise((r) => setImmediate(r)); },
+  };
+}
+
+test('a changed field stays over every later fill, and the others are filled', async () => {
+  const { view, title, fill, type } = filled();
+  type('Mine');
+  globalThis.stubPick('attendees', ['Ann']);
+  await fill(of('Old', ['Bob']));
+  await fill(of('Newer', ['Cas']));
+  assert.equal(title.value, 'Mine');
+  assert.equal(view.dirty(), true);
+});
+
+test('after a Save the next fill replaces the values', async () => {
+  const { view, title, fill, type, save } = filled();
+  type('Mine');
+  await fill(of('Old'));
+  await save(of('Mine'));
+  await fill(of('From another device'));
+  assert.equal(title.value, 'From another device');
+  assert.equal(view.dirty(), false);
 });
