@@ -68,6 +68,37 @@ const MARKUP = `<div id="read" class="read flat" data-tab="said">
   </div></div>
 </div>`;
 
+/**
+ * Marks the tables of the output for the phone, where css/read.css shows a row as a block. The HTML is the model's:
+ * only classes are added, and the roles, so that a screen reader still hears a table when CSS changes its display.
+ */
+const markTables = (root) => {
+  for (const table of root.querySelectorAll('table')) {
+    const role = (list, name) => { for (const e of list) e.setAttribute('role', name); };
+    const rows = [...table.rows];
+    const isHead = (row) => row.parentElement.tagName === 'THEAD' || [...row.cells].every((c) => c.tagName === 'TH');
+    const body = rows.filter((row) => !isHead(row));
+    const text = (cell) => cell.textContent.trim();
+    // A column that only counts the rows (1, 2, 3) says nothing on a phone.
+    const counts = (i) => body.length > 1 && body.every((row, k) => row.cells[i] && text(row.cells[i]).replace(/\.$/, '') === String(k + 1));
+    const numbers = new Set([...(body[0]?.cells ?? [])].map((_, i) => i).filter(counts));
+    table.classList.add('stacks');
+    role([table], 'table');
+    role(table.querySelectorAll('thead, tbody, tfoot'), 'rowgroup');
+    role(rows, 'row');
+    for (const row of rows) {
+      const cells = [...row.cells];
+      for (const c of cells) role([c], c.tagName === 'TH' ? 'columnheader' : 'cell');
+      if (isHead(row)) { row.classList.add('row-head'); continue; }
+      cells.forEach((c, i) => { if (numbers.has(i)) c.classList.add('cell-number'); else if (!text(c)) c.classList.add('cell-empty'); });
+      const full = cells.filter((c) => !c.matches('.cell-number, .cell-empty'));
+      const lead = full.reduce((best, c) => (!best || text(c).length > text(best).length ? c : best), null);
+      lead?.classList.add('cell-lead');
+      full.find((c) => c !== lead)?.classList.add('cell-key');
+    }
+  }
+};
+
 export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   const el = html(MARKUP);
   const actions = el.querySelector('.read-actions');
@@ -102,6 +133,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     el.dataset.tab = id;
     const stop = tabs.find((b) => b.dataset.tab === id) ?? tabs.find((b) => !b.hidden); // no tab chosen: the keyboard still reaches the bar
     for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b === stop ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
+    syncActions();
     el.querySelector('#panel-' + id)?.dispatchEvent(new Event('shown'));
     place();
   };
@@ -117,7 +149,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     }, { signal });
   });
   el.dataset.tab = 'said';
-  const syncActions = () => { actions.hidden = el.classList.contains('flat') || el.classList.contains('editing'); };
+  const syncActions = () => { actions.hidden = el.classList.contains('flat') || el.classList.contains('editing') || el.dataset.tab !== 'said'; };
   syncActions();
   let notices = [];
   const editor = editOutput(ctx, {
@@ -142,14 +174,16 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   actions.after(editor.acts);
   pick('said');
 
+  const draw = (text) => { setOutputHtml($('outputText'), text); markTables($('outputText')); };
+
   // A slow answer for an earlier load never replaces a later one.
   const loadOutput = async () => {
     const mine = ++seq;
-    if (ctx.readyText != null) return setOutputHtml($('outputText'), ctx.readyText); // in the page at once
+    if (ctx.readyText != null) return draw(ctx.readyText); // in the page at once
     const res = await ctx.get(`${ctx.url()}/output-view`, { cache: 'no-store' }).catch(() => null);
     const text = res?.ok ? await res.text().catch(() => null) : null;
     if (mine !== seq) return;
-    if (text !== null) setOutputHtml($('outputText'), text);
+    if (text !== null) draw(text);
     else $('outputText').textContent = res?.status === 404 ? 'This recording has no output.' : 'I could not read this output. Try again.';
   };
 

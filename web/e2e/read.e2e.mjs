@@ -315,8 +315,8 @@ test('each notice has a reason and a button that acts', async () => {
   await context.close();
 });
 
-test('a table with long cells scrolls inside itself and has lines between rows only', async () => {
-  const { context, page } = await open(SIZES[1]);
+test('from 700 px a table with long cells stays a table, scrolls inside itself and has lines between rows only', async () => {
+  const { context, page } = await open(SIZES[0]);
   await page.locator('#outputText table').waitFor();
   const look = await page.evaluate(() => {
     const t = document.querySelector('#outputText table'), cells = [...t.querySelectorAll('th, td')].map((c) => getComputedStyle(c));
@@ -328,6 +328,68 @@ test('a table with long cells scrolls inside itself and has lines between rows o
   assert.equal(await noScroll(page), true);
   await context.close();
 });
+
+const ACTIONS = '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th><th>Deadline</th></tr></thead><tbody>'
+  + '<tr><td>1</td><td>Tell the whole team about the new release date</td><td>Bram</td><td>Today</td></tr>'
+  + '<tr><td>2</td><td>Ask Hendriks for the test data of the export</td><td>Noor</td><td></td></tr></tbody></table>';
+const BARE = '<table><tbody><tr><td>Budget</td><td>The January budget goes out on Friday.</td></tr><tr><td></td><td>Nobody owns this one yet.</td></tr></tbody></table>';
+
+/** The boxes of the cells that a phone shows, row by row, with the order on the screen. */
+const cellsOf = (page, n) => page.locator('#outputText table').nth(n).evaluate((t) => [...t.tBodies[0].rows].map((row) => [...row.cells]
+  .filter((c) => c.getBoundingClientRect().width > 1)
+  .map((c) => { const b = c.getBoundingClientRect(); return { text: c.textContent, w: Math.round(b.width), x: Math.round(b.x), y: Math.round(b.y) }; })
+  .sort((a, b) => a.y - b.y || a.x - b.x)));
+
+test('on a phone an action list reads as blocks: the longest cell first, the others on one line below it', async () => {
+  const { context, page, errors } = await open(SIZES[1]);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: ACTIONS + BARE, contentType: 'text/html' }));
+  await page.reload();
+  await page.locator('#outputText table').first().waitFor();
+  for (const [n, leads] of [[0, ['Tell the whole team about the new release date', 'Ask Hendriks for the test data of the export']], [1, ['The January budget goes out on Friday.', 'Nobody owns this one yet.']]]) {
+    const rows = await cellsOf(page, n);
+    assert.deepEqual(rows.map((r) => r[0].text), leads);
+    for (const [lead, ...rest] of rows) {
+      assert.ok(rest.every((c) => c.y > lead.y && c.y === rest[0].y), JSON.stringify(rest));
+      assert.ok([lead, ...rest].every((c) => c.w >= 120), JSON.stringify([lead, ...rest]));
+    }
+  }
+  assert.deepEqual((await cellsOf(page, 0)).map((r) => r.map((c) => c.text).slice(1)), [['Bram', 'Today'], ['Noor']]); // no numbers, no empty cell
+  assert.equal(await page.locator('#outputText table').first().evaluate((t) => t.scrollWidth <= t.clientWidth), true);
+  assert.equal(await noScroll(page), true);
+  // A screen reader still hears a table with its headers.
+  const table = page.getByRole('table').first();
+  assert.deepEqual(await table.getByRole('columnheader').allInnerTexts(), ['#', 'Action', 'Owner', 'Deadline']);
+  assert.equal(await table.getByRole('row').count(), 3);
+  assert.deepEqual((await new AxeBuilder({ page }).include('#outputText').analyze()).violations.map((v) => v.id), []);
+  await page.setViewportSize(SIZES[0]); // from 700 px it is a table again
+  const [first] = await cellsOf(page, 0);
+  assert.ok(first.length === 4 && first.every((c) => c.y === first[0].y), JSON.stringify(first));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+for (const path of ['/?open=r1', '/recording.html?id=r1']) {
+  test(`at 1440 px on ${path} the actions of the text and the side show on What was said only`, async () => {
+    const { context, page } = await open(SIZES[0], {}, { path });
+    await page.locator('#outputText h2').waitFor();
+    const actions = ['#copyOutput', '#editOutput', '#processed'].filter((id) => id !== '#processed' || path.startsWith('/?'));
+    const shown = async () => Promise.all([...actions, '.read-side'].map((q) => page.locator(q).isVisible()));
+    const all = (on) => Array(actions.length + 1).fill(on);
+    assert.deepEqual(await shown(), all(true));
+    for (const name of ['Word for word', 'Details']) {
+      const tab = page.getByRole('tab', { name });
+      await tab.click();
+      assert.deepEqual(await shown(), all(false), name);
+      assert.equal(await tab.evaluate((e) => e === document.activeElement), true, 'the focus stays on the tab');
+      for (const id of actions) assert.equal(await page.locator(id).evaluate((e) => { e.focus(); return e === document.activeElement; }), false, id);
+      assert.ok((await page.locator('.read-main').boundingBox()).width >= (await page.locator('.read-frame').boundingBox()).width - 1, 'the tab has the room of the side');
+    }
+    await page.keyboard.press('Home'); // the keys of the tabs keep the focus too
+    assert.equal(await page.getByRole('tab', { name: 'What was said' }).evaluate((e) => e === document.activeElement), true);
+    assert.deepEqual(await shown(), all(true));
+    await context.close();
+  });
+}
 
 test('the Word for word tab carries the number of open doubts', async () => {
   const { context, page } = await open(SIZES[0]);
