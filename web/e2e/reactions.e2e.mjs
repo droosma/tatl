@@ -24,12 +24,12 @@ const open = async (state, options) => {
   return { context, page, change };
 };
 
-test('a live change to Done hides the status card and runs no reaction', async () => {
+test('a live change to Done hides the status card and says that the text is ready', async () => {
   const { context, page, change } = await open('Finalizing');
   assert.equal(await page.locator('#pipeline').isVisible(), true);
   await change('Done', { artifacts: { output: true } });
   await page.locator('#pipeline').waitFor({ state: 'hidden' });
-  await until(async () => assert.equal(await page.locator('#stageSay').textContent(), 'Done'));
+  await until(async () => assert.equal(await page.locator('#stageSay').textContent(), 'Done. The text is ready.'));
   await context.close();
 });
 

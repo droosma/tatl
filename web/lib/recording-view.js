@@ -19,11 +19,11 @@ const never = () => new Promise(() => {}); // the answer of an unmounted view: n
 
 /**
  * Mounts the recording in `root`. Options: id (recording id), localId (an upload still on this device), onState(state),
- * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view; on a phone they are in the bar), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed(processed) (the Processed, next one button, and Back to open with false; it may resolve to a text to show; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
+ * onDeleted({ title }), onSaved() (names, answers or a type were saved), onDetailsSaved(text) (the details form was saved or kept for the upload; without it the view stays and shows the text), actionsHost (an element in the host's title row that takes Copy, Edit and Processed; without it they stay in the view; on a phone they are in the bar), head ({ title, meta }: the host's title and the line under it, where the fairy says that a recording got ready), onLater() (the speakers card's Later link; without it the link follows its href), onProcessed(processed) (the Processed, next one button, and Back to open with false; it may resolve to a text to show; without it the button is hidden), onRecord(record) (the first show and a save: the values the list row also shows), onTitle(title, whenText), onReady() (the first answer is shown or failed), and live
  * ({ isOpen(), subscribe(fn) -> unsubscribe }: the host's live connection; without it the view opens its own).
  * Returns { refresh(), dirty(), focusForm(), unmount() }. focusForm() shows what the owner has to fill in and focuses its first question or field; false while there is nothing to show. dirty() is true while the owner holds typed or chosen values that are not saved. One AbortController stops the fetches and the listeners; every timer is cleared.
  */
-export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, actionsHost = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
+export function mountRecording(root, { id = null, localId = null, live: hostLive, onState = () => {}, onDeleted = () => {}, onSaved = () => {}, onDetailsSaved = null, onLater = null, onProcessed = null, actionsHost = null, head = null, onRecord = () => {}, onTitle = () => {}, onReady = () => {} } = {}) {
   const ac = new AbortController();
   const { signal } = ac;
   const timers = new Set();
@@ -58,7 +58,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   const ctx = {
     api,
     answers: [], // the answers on their way into the final version, for the picture of the work
-    $, url, get, patch, wait, later, signal, localId, fetch: request,
+    $, url, get, patch, wait, later, signal, localId, head, fetch: request,
     id: () => recordingId,
     toast: (text) => { $('recStatus').textContent = text; },
     saved: () => { if (!unmounted) onSaved(); },
@@ -135,7 +135,12 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   }
   async function poll() {
     const res = await request(url());
-    if (res.ok) apply(await res.json());
+    if (res.ok) {
+      const r = await res.json();
+      // It got ready while it is open: the text is asked for first, so it is there when the work folds away.
+      if (r.state === 'Done' && shownState && shownState !== 'Done') await firstPaint(r);
+      apply(r);
+    }
     else if (res.status === 401 || res.status === 404) { ctx.toast(loadError(res.status)); sections.details.setEnabled(false); }
     else timer = later(poll, pollDelay(liveConn.isOpen()));
   }
