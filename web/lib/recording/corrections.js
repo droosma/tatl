@@ -281,7 +281,7 @@ export const corrections = (ctx) => {
   };
   // While the work runs she stands on the present step (lib/recording/status.js): the list does not call her.
   const sit = (perch) => { light.then(({ seat }) => { if (!ctx.signal.aborted && !stageOf(last)) seat(perch, perch ? 'ask' : 'rest', { size: 36 }); }); };
-  const list = wordList(ctx, { save, sit, bar: $('answerBar'), drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
+  const list = wordList(ctx, { save, sit, bar: $('answerBar'), drawn: () => setEditable(), canEdit: () => canEditNow, filtered: (f) => { $('allView').hidden = f !== 'all'; } });
   $('allView').before(list.el);
 
   const draw = (list) => {
@@ -394,6 +394,7 @@ export const corrections = (ctx) => {
     $('correctionNote').hidden = canEditNow && !outdated;
     $('correctionNoteText').textContent = !canEditNow ? 'I am working on this recording. You can edit when I am done.' : outdated ? 'The transcript is updated. The output still has the old text.' : '';
     $('rewrite').hidden = !(canEditNow && outdated);
+    list.drawBar();
     setEditable();
     bar();
     if (finished || owed) autoStart(); // the last possible error is handled
