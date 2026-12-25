@@ -1,7 +1,7 @@
 // Run: node web/e2e/progress.e2e.mjs. The work in progress and what went wrong. E2E_SHOTS=<dir> saves the proof images (invented data).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep, until } from './harness.mjs';
+import { base, browser, sleep, until, holds } from './harness.mjs';
 
 const REC = { id: 'p1', fileName: 'design.m4a', contentType: 'audio/mp4', sizeBytes: 1024, state: 'Transcribing', title: 'Design critique', recordedAt: '2026-12-01T10:00:00Z', attendees: ['Tess', 'Jonas'], tags: [], locales: 'en-US', artifacts: {} };
 const SIZES = [{ width: 1440, height: 900 }, { width: 390, height: 800 }];
@@ -164,7 +164,7 @@ test('each step by live events: the step, her seat and her color change together
     change({ state });
     const label = state === 'Queued' ? 'Queued' : state === 'Finalizing' ? 'Writing it up' : state;
     await page.locator('#state', { hasText: label }).waitFor({ state: 'attached' });
-    await page.waitForFunction(async ([step, mood]) => {
+    await holds(page, async ([step, mood]) => {
       const s = (await import('/lib/light.js')).state();
       const li = [...document.querySelectorAll('#steps li')].findIndex((l) => l.className === 'now');
       return li === step - 1 && s.mood === mood && s.seat === document.querySelectorAll('.step-seat .perch')[step - 1] && document.getElementById('pipeline').dataset.mood === mood;
@@ -172,7 +172,7 @@ test('each step by live events: the step, her seat and her color change together
     assert.deepEqual(await endless(page), [], state);
   };
   await at('Queued', 1, 'listen');
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().size === 88);
+  await holds(page, async () => (await import('/lib/light.js')).state().size === 88);
   await at('Converting', 1, 'listen');
   await at('Transcribing', 2, 'listen');
   await at('Correcting', 3, 'think');
@@ -180,7 +180,7 @@ test('each step by live events: the step, her seat and her color change together
   await at('Finalizing', 5, 'think');
   change({ state: 'Done', artifacts: { output: true } });
   await page.locator('#pipeline').waitFor({ state: 'hidden' });
-  await page.waitForFunction(async () => !(await import('/lib/light.js')).state().seat?.closest('#pipeline'));
+  await holds(page, async () => !(await import('/lib/light.js')).state().seat?.closest('#pipeline'));
   assert.equal(await page.locator('#line').isVisible(), false, 'the stage is gone at Done');
   assert.deepEqual(await page.evaluate(() => window.__heard), ['Step 1 of 5: Listen', 'Step 2 of 5: Write it down', 'Step 3 of 5: Correct', 'Step 5 of 5: Write it up', 'Done']);
   assert.equal(await page.getAttribute('#pipeline', 'aria-live'), null, 'the card itself says nothing');
@@ -283,7 +283,7 @@ for (const [state, label] of [['AwaitingDetails', 'Waiting for details'], ['Awai
 
 test('reduced motion: nothing moves', async () => {
   const { context, page } = await open({ state: 'Transcribing' }, { reduced: true });
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().mood === 'listen');
+  await holds(page, async () => (await import('/lib/light.js')).state().mood === 'listen');
   assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
   assert.equal(await page.evaluate(async () => (await import('/lib/light.js')).state().resting), true);
   await context.close();
@@ -300,7 +300,7 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
     for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
       for (const colorScheme of ['light', 'dark']) {
         const { context, page } = await open({ state, artifacts: state === 'Writing' ? { raw: true } : {} }, { viewport, colorScheme });
-        await page.waitForFunction(async () => { const s = (await import('/lib/light.js')).state(); return s.size === 88 && s.resting !== undefined && !!s.seat?.closest('.step-seat'); });
+        await holds(page, async () => { const s = (await import('/lib/light.js')).state(); return s.size === 88 && s.resting !== undefined && !!s.seat?.closest('.step-seat'); });
         await sleep(2500); // she has landed
         await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${viewport.width}-${colorScheme}.png` });
         await context.close();

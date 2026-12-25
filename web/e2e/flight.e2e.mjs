@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. The one fairy of the recording page moves to the present step and then rests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, holds } from './harness.mjs';
 
 const WORKING = { id: 'w1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, state: 'Transcribing', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'en-US' };
 
@@ -21,7 +21,7 @@ const open = async (options) => {
   await page.route('**/api/types', (route) => route.fulfill({ json: [] }));
   await page.goto(`${base}/recording.html?id=w1`);
   await page.locator('#pipeline.work').waitFor();
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.closest('.step-seat'));
+  await holds(page, async () => (await import('/lib/light.js')).state().seat?.closest('.step-seat'));
   const change = (state) => { current = { ...WORKING, state }; ws.send(JSON.stringify({ type: 'state', id: 'w1', state })); };
   return { context, page, change };
 };
@@ -29,11 +29,11 @@ const her = (page) => page.evaluate(async () => { const { x, y, frames, mood, re
 
 test('on a busy recording she sits on the present step and flies on to the next one', async () => {
   const { context, page, change } = await open();
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().resting);
+  await holds(page, async () => (await import('/lib/light.js')).state().resting);
   const before = await her(page);
   assert.equal(before.mood, 'listen');
   change('Correcting');
-  await page.waitForFunction(async ({ x, frames }) => { const s = (await import('/lib/light.js')).state(); return s.mood === 'think' && s.x > x + 20 && s.frames > frames + 10; }, before);
+  await holds(page, async ({ x, frames }) => { const s = (await import('/lib/light.js')).state(); return s.mood === 'think' && s.x > x + 20 && s.frames > frames + 10; }, before);
   assert.equal(await page.locator('canvas.light-body').evaluate((c) => getComputedStyle(c).pointerEvents), 'none');
   await context.close();
 });

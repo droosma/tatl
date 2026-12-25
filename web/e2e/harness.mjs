@@ -21,6 +21,11 @@ export async function until(check, ms = 10000) {
   }
 }
 
+// Waits until `fn`, an async function in the page, gives a true value. page.waitForFunction cannot: a promise counts as true.
+export const holds = (page, fn, arg) => until(async () => {
+  if (!await page.evaluate(fn, arg)) throw new Error(`not true in the page: ${fn}`);
+});
+
 before(async () => {
   let connection = process.env.E2E_PG;
   if (!connection) {

@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. What the fairy does on needs-you and failed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep, until } from './harness.mjs';
+import { base, browser, sleep, until, holds } from './harness.mjs';
 
 const REC = { id: 'r1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, state: 'Finalizing', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'en-US', artifacts: { output: false } };
 
@@ -30,18 +30,18 @@ test('a live change to Done hides the status card and runs no reaction', async (
   await context.close();
 });
 
-const moodIs = (page, mood) => page.waitForFunction(async (mood) => (await import('/lib/light.js')).state().mood === mood, mood);
+const moodIs = (page, mood) => holds(page, async (mood) => (await import('/lib/light.js')).state().mood === mood, mood);
 
 test('a needs-you recording seats her at the type picker; the questions take her over', async () => {
   const a = await open('AwaitingType');
   assert.equal(await a.page.locator('#pipeline.needs-you').count(), 1);
   assert.equal(await a.page.locator('#pipeline').evaluate((e) => getComputedStyle(e).borderRadius), await a.page.locator('#questions').evaluate((e) => getComputedStyle(e).borderRadius), 'the status card keeps the card radius');
-  await a.page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
+  await holds(a.page, async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
   await a.context.close();
   const b = await open('Writing');
   await moodIs(b.page, 'think');
   await b.change('AwaitingAnswers');
-  await b.page.waitForFunction(async () => !!(await import('/lib/light.js')).state().seat?.closest('#questions'));
+  await holds(b.page, async () => !!(await import('/lib/light.js')).state().seat?.closest('#questions'));
   await b.context.close();
 });
 
@@ -53,7 +53,7 @@ test('Failed seats her in trouble in the notice with no pulse; Try again puts he
   assert.equal(await page.locator('#pipeline .pulse').count(), 0);
   await change('Queued');
   await page.waitForSelector('#pipeline.work');
-  await page.waitForFunction(async () => !!(await import('/lib/light.js')).state().seat?.closest('.step-seat'));
+  await holds(page, async () => !!(await import('/lib/light.js')).state().seat?.closest('.step-seat'));
   assert.equal(await page.locator('#pipeline.halted').count(), 0);
   await context.close();
 });
@@ -71,7 +71,7 @@ test('presses go through the fairy to Start and the type select', async () => {
   const { context, page } = await open('AwaitingType');
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/recordings/r1'));
   await page.route('**/api/recordings/r1', (route) => route.request().method() === 'PATCH' ? route.fulfill({ json: { ...REC, state: 'AwaitingType' } }) : route.fallback());
-  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
+  await holds(page, async () => (await import('/lib/light.js')).state().seat?.id === 'askSeat');
   assert.equal(await page.evaluate(() => {
     const el = document.getElementById('start'), r = el.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el && [...document.querySelectorAll('canvas[class^="light-"]')].every((c) => getComputedStyle(c).pointerEvents === 'none');
