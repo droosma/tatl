@@ -170,9 +170,13 @@ test('a restart stops the service worker upload, and the next sync starts it fro
   await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
   assert.match(requests[0].metadata, /(^|,)join /);
 
+  // Earlier runs, such as the page's own sync one second after load, have sent their result too: count from here. No
+  // run can end while the server holds the PATCH, so the next result is from the run that the restart stops.
+  const ended = await page.evaluate(() => window.results.length);
   // Not through the bar: it starts the page uploader after a removal, and the worker must do the next upload.
   await page.evaluate(async (id) => (await import('/lib/discard.js')).discardUpload(id, await import('/lib/outbox.js'), 100), part);
-  await until(() => page.evaluate(() => window.results.length > 0), 'the worker run did not end');
+  // A sync before that result joins the stopped run and uploads nothing.
+  await until(() => page.evaluate((n) => window.results.length > n, ended), 'the worker run did not end');
   assert.deepEqual(await records(page), [{ localId: lead, join: null, file: true, recordingId: null }]);
   assert.equal(await page.evaluate(() => window.messages.some((m) => m.failed)), false);
 
