@@ -2,19 +2,12 @@
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
 
 const root = new URL('../../', import.meta.url).pathname;
-// Ask the OS for a free port so parallel runs each get their own Host.
-// shortcut: the port is free when closed, not reserved; a rare race remains.
-const port = await new Promise((resolve, reject) => {
-  const s = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
-  });
-});
-export const base = `http://localhost:${port}`;
+// The Host chooses its own port, so no other run can take it. `before` sets the address, so read `base` in a hook or a test only.
+export let base;
 export let browser;
 let host, container, dataDir;
 
@@ -43,15 +36,19 @@ before(async () => {
     cwd: root,
     env: {
       ...process.env,
-      ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: base,
+      ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: 'http://127.0.0.1:0',
       'Auth:FakeLogin:Enabled': 'true', 'Auth:AllowedUsers': 'github:1', 'Database:MigrateOnStart': 'true',
       'ConnectionStrings:Tatl': connection, 'Storage:DataRoot': dataDir, 'Web:Dir': `${root}web`,
     },
-    stdio: 'inherit',
+    stdio: ['inherit', 'pipe', 'inherit'],
+  });
+  createInterface({ input: host.stdout }).on('line', (line) => {
+    process.stdout.write(`${line}\n`);
+    base ??= /Now listening on: (http:\S+)/.exec(line)?.[1];
   });
   for (let i = 0; ; i++) {
     assert.equal(host.exitCode, null, 'host exited before it was healthy');
-    try { if ((await fetch(`${base}/health`)).ok) break; } catch {}
+    try { if (base && (await fetch(`${base}/health`)).ok) break; } catch {}
     assert.ok(i < 120, 'host did not start');
     await sleep(500);
   }
