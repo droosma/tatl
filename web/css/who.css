@@ -83,7 +83,7 @@
   .who-names.many .who-name { min-height: 48px; }
   .who-reason { flex-basis: 100%; }
   .who-foot .btn { padding: 0 6px; }
-  .who-foot .btn:first-of-type { margin-left: calc(-1 * var(--s2)); }
+  .who-foot .btn:first-of-type { margin-left: -6px; }
   .who-bar { position: fixed; inset: auto 0 0; z-index: 4; gap: var(--s1); margin: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border: 0; background: var(--float); box-shadow: 0 -1px 0 var(--hairline); }
   .who-bar .who-change { display: none; }
   .who-bar button { min-height: 48px; padding: 0 10px; white-space: nowrap; }

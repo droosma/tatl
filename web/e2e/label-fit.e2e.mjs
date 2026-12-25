@@ -92,6 +92,12 @@ function faultsOfPage() {
   const seen = new Set();
   for (const label of labels) {
     if (label.closest(RUNNING) || !shown(label)) continue;
+    // Words that stick out of the row of their control lie over the neighbour or off the screen.
+    const row = label.parentElement, style = getComputedStyle(label);
+    if (['static', 'relative'].includes(style.position) && style.display !== 'inline' && getComputedStyle(row).display !== 'contents' && !['auto', 'scroll'].includes(getComputedStyle(row).overflowX)) {
+      const room = row.getBoundingClientRect();
+      if (textNodes(label).flatMap(rectsOf).some((r) => r.left < room.left - 1 || r.right > room.right + 1)) faults.push(`"${short(label.textContent)}" runs out of its row`);
+    }
     // The text of each box in the label: a name and the value under it are two texts, not one broken label.
     const boxes = new Map();
     for (const node of textNodes(label)) {
