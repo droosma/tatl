@@ -552,7 +552,7 @@ The seats of the recording view:
 | The open text | left of Save, or at the notice of a newer text (#640) | `rest`; `ask` at the notice |
 | A finished text | home | `rest` |
 
-The rule for a seat: a seat is an empty element with `data-perch` that the page keeps free. She never sits over text or a control. Home is the element with `data-home` in the wordmark, so on a phone only the home page shows her.
+The rule for a seat: a seat is an empty element with `data-perch` that the page keeps free. She never sits over text or a control. Home is the element with `data-home` in the wordmark. A phone shows no wordmark on the pages but home: there her home is at the end of the page title (`titlePerch` in `web/lib/light.js`).
 
 - She follows her seat on scroll and on a layout change.
 - She is hidden while her seat is scrolled out of sight or under the header, and dims behind an open menu or dialog.
