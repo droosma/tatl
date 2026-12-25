@@ -18,15 +18,18 @@ const open = async (state, options) => {
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't', name: 'Notes' }] }));
   await page.goto(`${base}/recording.html?id=r1`);
   await page.locator('#pipeline .say strong:not(:empty)').waitFor({ state: 'attached' });
+  // The card has its words before the view shows: while the view loads, a wait for a hidden card passes at once.
+  await page.locator('.rec-view:not(.loading)').waitFor();
   const change = async (next, extra = {}) => { rec.current = { ...REC, state: next, ...extra }; ws.send(JSON.stringify({ type: 'state', id: 'r1', state: next })); };
   return { context, page, change };
 };
 
 test('a live change to Done hides the status card and runs no reaction', async () => {
   const { context, page, change } = await open('Finalizing');
+  assert.equal(await page.locator('#pipeline').isVisible(), true);
   await change('Done', { artifacts: { output: true } });
   await page.locator('#pipeline').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#stageSay').textContent(), 'Done');
+  await until(async () => assert.equal(await page.locator('#stageSay').textContent(), 'Done'));
   await context.close();
 });
 
@@ -76,6 +79,7 @@ test('presses go through the fairy to Start and the type select', async () => {
     const el = document.getElementById('start'), r = el.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el && [...document.querySelectorAll('canvas[class^="light-"]')].every((c) => getComputedStyle(c).pointerEvents === 'none');
   }), true);
+  await page.locator('#start:enabled').waitFor(); // the types come after her seat: a press on a disabled Start sends nothing
   const box = await page.locator('#start').boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   assert.ok(JSON.stringify((await patch).postDataJSON()).includes('"t"'));
