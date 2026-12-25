@@ -92,6 +92,22 @@ const label = async (page, filter) => (await chip(page, filter).innerText()).rep
 const noSideways = async (page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
 const focused = (page) => page.evaluate(() => `${document.activeElement.closest('.witem')?.querySelector('.wl-num').textContent} ${document.activeElement.textContent || document.activeElement.ariaLabel}`);
 
+test('phone: the bar of the active row is at the edge of the window and covers no text', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const { context, page } = await open(PHONE, { colorScheme });
+    const look = await page.locator('.witem.on').evaluate((li) => {
+      const after = getComputedStyle(li, '::after'), box = li.getBoundingClientRect();
+      const texts = [...li.querySelectorAll('.wl-num, .spk, .wl-text')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return Math.min(...[...r.getClientRects()].map((x) => x.left)); });
+      return { bar: box.left + parseFloat(after.left), end: box.right - parseFloat(after.right), shadow: getComputedStyle(li).boxShadow, image: after.backgroundImage, text: Math.min(...texts) };
+    });
+    assert.deepEqual([look.bar, look.end, look.shadow], [0, PHONE.width, 'none'], JSON.stringify(look));
+    assert.match(look.image, /linear-gradient/);
+    assert.ok(look.text >= look.bar + 3 + 8, JSON.stringify(look)); // the bar is 3 px wide, and there is room after it
+    await noSideways(page);
+    await context.close();
+  }
+});
+
 for (const [name, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   test(`${name}: the tab opens with the numbered possible errors, and the filters show their part`, async () => {
     const { context, page } = await open(viewport);

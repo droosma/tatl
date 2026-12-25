@@ -1,5 +1,5 @@
 /* The Word for word tab: lines with a play button, the speaker and the text; corrections underlined with dots. */
-.words { max-width: 660px; }
+.words { max-width: 52rem; }
 .words-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: 0 0 var(--s3); }
 .words-count { font-weight: 600; }
 .words-bar .find { flex: 1 1 200px; }
@@ -12,7 +12,7 @@
 .wline .play { float: none; margin: 0; border: 0; background: none; color: var(--link); }
 .wline .spk { padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
 .wbody { min-width: 0; padding: 10px 10px 10px 0; overflow-wrap: anywhere; }
-.wtext { line-height: 2; }
+.wtext { max-width: 40rem; line-height: 2; }
 .wtext .fix { display: inline; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; line-height: inherit; text-align: left; }
 .wnum { margin-right: 2px; color: var(--muted); font-size: var(--fs-small); font-variant-numeric: tabular-nums; line-height: 0; }
 .wbox .wl-actions { justify-content: flex-start; margin-top: var(--s2); }
@@ -41,7 +41,7 @@ mark.hit.now { outline: 2px solid var(--link); }
 .wl-perch { position: absolute; top: 4px; left: -4px; width: 36px; height: 36px; }
 .witem .play { grid-column: 2; grid-row: 1; float: none; margin: 0; border: 0; background: none; color: var(--link); }
 .witem .spk { grid-column: 3; grid-row: 1; padding-top: 10px; overflow-wrap: anywhere; font-size: var(--fs-small); }
-.wl-text { grid-column: 4; grid-row: 1; margin: 0; padding-top: 10px; line-height: 2; overflow-wrap: anywhere; }
+.wl-text { grid-column: 4; grid-row: 1; max-width: 40rem; margin: 0; padding-top: 10px; line-height: 2; overflow-wrap: anywhere; }
 .witem.answered .wl-text { color: var(--muted); }
 .witem[data-line=""] .wl-text { grid-column: 2 / -1; }
 .wl-lost > p { margin: var(--s3) 0; color: var(--muted); }
@@ -97,3 +97,9 @@ mark.hit.now { outline: 2px solid var(--link); }
 .retext[hidden] { display: none; }
 .retext p { flex: 1 1 14rem; margin: 0; color: inherit; }
 .retext button { min-height: var(--touch); }
+/* On a phone the active row has the tint over the full width and the bar at the edge of the window: the gutter is the room before its text. */
+@media (max-width: 700px) {
+  .witem { position: relative; isolation: isolate; }
+  .witem.on:not(.answered) { box-shadow: none; }
+  .witem.on:not(.answered)::after { content: ''; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--s4)); background: linear-gradient(90deg, var(--ask-light) 3px, color-mix(in srgb, var(--ask-tint) 34%, transparent) 3px); }
+}
