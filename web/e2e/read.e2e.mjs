@@ -334,6 +334,15 @@ const ACTIONS = '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th><th>De
   + '<tr><td>2</td><td>Ask Hendriks for the test data of the export</td><td>Noor</td><td></td></tr></tbody></table>';
 const BARE = '<table><tbody><tr><td>Budget</td><td>The January budget goes out on Friday.</td></tr><tr><td></td><td>Nobody owns this one yet.</td></tr></tbody></table>';
 
+const FIGURES = '<table><thead><tr><th>Metric</th><th>Q3</th><th>Q4</th></tr></thead><tbody>'
+  + '<tr><th scope="row">Recordings of the whole quarter</th><td>12</td><td>15</td></tr><tr><th>Tax</th><td>1200000</td><td>5</td></tr></tbody></table>';
+const ONE = '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th></tr></thead><tbody><tr><td>1</td><td>Send the notes to the team</td><td>Bram</td></tr></tbody></table>';
+
+/** The column names that a phone shows before the cells, row by row. */
+const labelsOf = (page, n) => page.locator('#outputText table').nth(n).evaluate((t) => [...t.tBodies[0].rows].map((row) => [...row.cells]
+  .filter((c) => c.getBoundingClientRect().width > 1)
+  .map((c) => (getComputedStyle(c, '::before').content === 'none' ? '' : c.dataset.label))));
+
 /** The boxes of the cells that a phone shows, row by row, with the order on the screen. */
 const cellsOf = (page, n) => page.locator('#outputText table').nth(n).evaluate((t) => [...t.tBodies[0].rows].map((row) => [...row.cells]
   .filter((c) => c.getBoundingClientRect().width > 1)
@@ -368,9 +377,29 @@ test('on a phone an action list reads as blocks: the longest cell first, the oth
   await context.close();
 });
 
-for (const path of ['/?open=r1', '/recording.html?id=r1']) {
-  test(`at 1440 px on ${path} the actions of the text and the side show on What was said only`, async () => {
-    const { context, page } = await open(SIZES[0], {}, { path });
+test('on a phone a cell says its column, a row header stays one, and one action has no number', async () => {
+  const { context, page, errors } = await open(SIZES[1]);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: FIGURES + ONE, contentType: 'text/html' }));
+  await page.reload();
+  await page.locator('#outputText table').first().waitFor();
+  assert.deepEqual(await labelsOf(page, 0), [['', 'Q3', 'Q4'], ['Metric', 'Q3', 'Q4']]); // DOM order; a figure that leads says its column too
+  assert.deepEqual((await cellsOf(page, 0)).map((r) => r.map((c) => c.text)), [['Recordings of the whole quarter', '12', '15'], ['1200000', 'Tax', '5']]);
+  assert.deepEqual((await cellsOf(page, 1)).map((r) => r.map((c) => c.text)), [['Send the notes to the team', 'Bram']]);
+  assert.deepEqual(await labelsOf(page, 1), [['', 'Owner']]);
+  const table = page.getByRole('table').first();
+  assert.deepEqual(await table.getByRole('columnheader').allInnerTexts(), ['Metric', 'Q3', 'Q4']);
+  assert.equal(await table.getByRole('rowheader').count(), 2);
+  assert.equal(await table.getByRole('cell', { name: '15', exact: true }).count(), 1); // the label is not part of the name
+  assert.deepEqual((await new AxeBuilder({ page }).include('#outputText').analyze()).violations.map((v) => v.id), []);
+  const lead = await table.locator('th[scope="row"]').boundingBox();
+  assert.ok(lead.width >= (await table.boundingBox()).width - 1, 'a row header that leads has the full width');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+for (const [size, path] of [[SIZES[0], '/?open=r1'], [SIZES[0], '/recording.html?id=r1'], [SIZES[1], '/recording.html?id=r1']]) {
+  test(`at ${size.width} px on ${path} the actions of the text and the side show on What was said only`, async () => {
+    const { context, page } = await open(size, {}, { path });
     await page.locator('#outputText h2').waitFor();
     const actions = ['#copyOutput', '#editOutput', '#processed'].filter((id) => id !== '#processed' || path.startsWith('/?'));
     const shown = async () => Promise.all([...actions, '.read-side'].map((q) => page.locator(q).isVisible()));
@@ -381,7 +410,8 @@ for (const path of ['/?open=r1', '/recording.html?id=r1']) {
       await tab.click();
       assert.deepEqual(await shown(), all(false), name);
       assert.equal(await tab.evaluate((e) => e === document.activeElement), true, 'the focus stays on the tab');
-      for (const id of actions) assert.equal(await page.locator(id).evaluate((e) => { e.focus(); return e === document.activeElement; }), false, id);
+      // On a phone the actions leave the page with their bar.
+      for (const id of actions) assert.equal(await page.evaluate((q) => { const e = document.querySelector(q); e?.focus(); return !!e && e === document.activeElement; }, id), false, id);
       assert.ok((await page.locator('.read-main').boundingBox()).width >= (await page.locator('.read-frame').boundingBox()).width - 1, 'the tab has the room of the side');
     }
     await page.keyboard.press('Home'); // the keys of the tabs keep the focus too

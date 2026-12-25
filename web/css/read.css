@@ -12,18 +12,17 @@
 .read-frame { container-type: inline-size; }
 .read-main { min-width: 0; padding-top: var(--s4); }
 .tab .count { display: inline-block; min-width: 20px; margin-left: 0; padding: 0 6px; border-radius: 10px; background: var(--ask-tint); color: var(--ask-ink); font: 700 12px/20px var(--font-ui); text-align: center; }
+.tab .count:is([hidden], :empty) { display: none; }
 .read-side { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s5); font-size: .9375rem; }
 .read-side h2 { margin: 0 0 var(--s1); font: var(--h3); } /* a label of the side column, not a heading of the text */
 .read-side:not(:has(> :not([hidden]))) { display: none; }
+/* The side belongs to What was said: the other tabs of a finished recording have its room. Before Done the side holds the downloads. */
+.read:not(.flat, .early, [data-tab="said"]) .read-side { display: none; }
 @container (min-width: 820px) {
   .read-body { display: grid; grid-template-columns: minmax(0, 640px) 224px; justify-content: space-between; gap: 0 var(--s5); }
   .read-side { margin-top: 0; padding-top: var(--s4); }
 }
-/* From 700 px the side belongs to What was said: the other tabs of a finished recording have its room. Before Done the side holds the downloads. */
-@media (min-width: 701px) {
-  .read:not(.flat, .early, [data-tab="said"]) .read-side { display: none; }
-  .read:not(.flat, .early, [data-tab="said"]) .read-body { display: block; }
-}
+.read:not(.flat, .early, [data-tab="said"]) .read-body { display: block; }
 .output-text { font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
 .output-text > * { margin: 0 0 22px; }
 .output-text > :first-child { margin-top: 0; }
@@ -177,8 +176,10 @@ body.own > .skeleton { max-width: 40rem; }
   .output-text table.stacks, .output-text .stacks tbody { display: block; overflow: visible; }
   .output-text .stacks :is(thead, .row-head, .cell-number, .cell-empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* still heard */
   .output-text .stacks tbody tr:not(.row-head) { display: flex; flex-wrap: wrap; gap: 2px var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hairline); }
-  .output-text .stacks tr > td:nth-child(n) { flex: 1 1 120px; min-width: 0; padding: 0; border: 0; font: var(--meta); color: var(--muted); overflow-wrap: anywhere; }
-  .output-text .stacks tr > td.cell-key:nth-child(n) { font-weight: 600; color: var(--ink); }
-  .output-text .stacks tr > td.cell-lead:nth-child(n) { order: -1; flex-basis: 100%; font: inherit; color: inherit; }
-  .output-text .stacks tr > td:is(.cell-number, .cell-empty):nth-child(n) { flex: none; }
+  .output-text .stacks tr > :is(td, th):nth-child(n) { flex: 1 1 120px; min-width: 0; padding: 0; border: 0; font: var(--meta); color: var(--muted); overflow-wrap: anywhere; }
+  .output-text .stacks tr > :is(td, th).cell-key:nth-child(n) { font-weight: 600; color: var(--ink); }
+  .output-text .stacks tr > :is(td, th).cell-lead:nth-child(n) { order: -1; flex-basis: 100%; font: inherit; color: inherit; }
+  .output-text .stacks tr > :is(td, th):is(.cell-number, .cell-empty):nth-child(n) { flex: none; }
+  /* The empty text after the slash: a screen reader hears the column from the table. The first line is for a browser without it. */
+  .output-text .stacks [data-label]::before { content: attr(data-label) ": "; content: attr(data-label) ": " / ""; font-weight: 400; color: var(--muted); }
 }
