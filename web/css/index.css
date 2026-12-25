@@ -132,6 +132,10 @@ body[data-none] .list-head { padding: 0; }
   body.home > .top { flex-wrap: nowrap; } /* one row: a wide upload label makes the field narrower */
   body.home > .top .brand { width: 6.5rem; }
   body.home > .top .search { --edge-pad: max(var(--gutter), (100vw - var(--sbw, 0px) - 1440px) / 2 + var(--gutter)); margin-left: max(0px, var(--home-pad) + 25rem + var(--s5) - var(--edge-pad) - 6.5rem - var(--s2)); }
+  /* A failed upload brings a button into the bar. On a narrow window the field then gives up its place to the label. */
+  @media (max-width: 1199px) {
+    body.home > .top:has(.ub-act:not(:empty)) .search { margin-left: 0; }
+  }
   /* App shell: the page never scrolls; the list and the work area each scroll on their own. */
   body.home { --home-pad: 28px; padding-bottom: var(--s3); box-sizing: border-box; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .home-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s5); }
