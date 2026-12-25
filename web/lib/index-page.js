@@ -861,16 +861,22 @@ function renderActions() {
   }
   $('bulkDownload').disabled = counts.bulkDownload === 0;
   $('bulkDownload').title = counts.bulkDownload ? '' : 'None of these has an output yet';
+  $('bulkProcessed').disabled = counts.bulkProcessed === 0;
+  $('bulkProcessed').title = counts.bulkProcessed ? '' : 'None of these is finished and still to be processed';
 }
 // An open part takes room from the list: scroll so that the selected rows stay above it.
-function revealSelected() {
-  const rows = [...$('recordings').querySelectorAll('li.picked')];
+// After the part grew by `grew` pixels, only the rows that were in sight above it count.
+function revealSelected(grew) {
+  let rows = [...$('recordings').querySelectorAll('li.picked')];
   if (!rows.length) return;
   const wide = matchMedia(WIDE).matches; // a wide screen scrolls the list column, not the page
   const column = document.querySelector('.home-list');
   const top = (wide ? column.getBoundingClientRect().top : 0) + document.querySelector('.list-head').offsetHeight + ($('recordings').querySelector('.day-head')?.offsetHeight ?? 0);
+  const panelTop = $('bulkBar').getBoundingClientRect().top;
+  if (grew !== undefined) rows = rows.filter((row) => { const r = row.getBoundingClientRect(); return r.top >= top - 1 && r.bottom <= panelTop + grew + 1; });
+  if (!rows.length) return;
   const first = rows[0].getBoundingClientRect();
-  const hidden = rows.at(-1).getBoundingClientRect().bottom - $('bulkBar').getBoundingClientRect().top;
+  const hidden = rows.at(-1).getBoundingClientRect().bottom - panelTop;
   const by = first.top < top ? first.top - top : Math.max(0, Math.min(hidden, first.top - top));
   (wide ? column : window).scrollBy({ top: by, behavior: 'instant' });
 }
@@ -879,7 +885,14 @@ const sizePanel = () => document.documentElement.style.setProperty('--bulk-h', $
 // The list does not carry an "has output" flag, so a Done row stands for one.
 const withOutput = () => shownNow.filter((r) => selected.has(r.id) && r.state === 'Done');
 const MAX_ZIP_IDS = 100;
-new ResizeObserver(sizePanel).observe($('bulkBar')); // a part that grows moves the toast and the end of the page
+let barHeight = 0;
+// A part that grows moves the toast and the end of the page, and can cover a selected row: a late line, such as the preview.
+new ResizeObserver(() => {
+  const grew = $('bulkBar').offsetHeight - barHeight;
+  barHeight += grew;
+  sizePanel();
+  if (mode && grew > 0) revealSelected(grew);
+}).observe($('bulkBar'));
 function clearSelection() {
   selected = new Set();
   anchor = null;
@@ -892,6 +905,7 @@ for (const [name, id] of Object.entries(PARTS)) $(id).addEventListener('click', 
 
 async function openPart(next) {
   const token = ++partToken;
+  const opened = mode !== next; // false when the delete question is made again for a new count
   mode = next;
   part = null;
   for (const [name, id] of Object.entries(PARTS)) $(id).setAttribute('aria-expanded', String(name === next));
@@ -911,7 +925,7 @@ async function openPart(next) {
   if (next === 'delete') part.focus(); // the safe answer
   else if (keyboard) host.querySelector('button, input')?.focus();
   sizePanel();
-  revealSelected();
+  if (opened) revealSelected();
 }
 // The line shows when a finished recording of the selection has a label without a name. The server counts: the list carries no transcript.
 async function askPreview(token) {
@@ -1030,7 +1044,7 @@ function confirmDelete() {
 // Processed sends at once, as a tick does. Undo sends the opposite for the changed ids.
 $('bulkProcessed').addEventListener('click', async () => {
   const rows = shownNow.filter((r) => selected.has(r.id) && r.state === 'Done' && !r.processedAt);
-  if (!rows.length) { toast('None of these are finished yet.'); return; }
+  if (!rows.length) return;
   flushPending();
   const ids = rows.map((r) => r.id);
   const was = [...selected];
