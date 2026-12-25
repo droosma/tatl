@@ -1,6 +1,7 @@
-// Run: npm run e2e --prefix web. The home frame: search in the top bar, the four pills, the filter drawer, the layout at each width.
+// Run: npm run e2e --prefix web. The home frame: search in the top bar, the four pills, the filters, the layout at each width.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser } from './harness.mjs';
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
@@ -15,6 +16,7 @@ const open = async (viewport, search = '', records = RECORDS, options = {}, empt
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 })); // no picture of a real person in the shots
   await page.route('**/api/recordings', (route) => route.fulfill({ json: records }));
   // The work area mounts the recording view: it reads the one recording too.
   await page.route(/\/api\/recordings\/[^/?]+$/, (route) => route.fulfill({ json: { attendees: [], tags: [], locales: 'en-US', ...records.find((r) => route.request().url().endsWith('/' + r.id)), artifacts: { raw: true, corrected: true, output: true } } }));
@@ -49,7 +51,7 @@ test('each pill gives its rows and writes the URL; More filters works together w
   await pill(page, 'Open').click();
   assert.equal(filtersOf(page), '');
   await page.locator('#filterButton').click();
-  await page.getByLabel('planning (2)').check();
+  await page.getByLabel('planning 2').check();
   assert.deepEqual(await titles(page), ['Roadmap review']);
   await page.keyboard.press('Escape');
   assert.match(await page.locator('#filterButton').innerText(), /More filters\s*1/);
@@ -222,6 +224,80 @@ for (const width of [1024, 1440]) {
     const [search, pane] = await Promise.all([page.locator('.top .search').boundingBox(), page.locator('#pane').boundingBox()]);
     assert.ok(Math.abs(search.x - pane.x) <= 1, `search at ${search.x}, work area at ${pane.x}`);
     assert.equal(await page.locator('#searchButton').isVisible(), false);
+    await context.close();
+  });
+}
+
+const TAGGED = RECORDS.map((r, i) => ({ ...r, tags: [...(r.tags ?? []), ...Array.from({ length: 12 }, (_, n) => `topic ${i}-${n}`)] }));
+const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.value);
+const inPanel = (page) => page.evaluate(() => document.getElementById('filters').contains(document.activeElement));
+const showButton = (page) => page.locator('#filtersDone');
+const axe = async (page) => (await new AxeBuilder({ page }).include('#filters').analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => v.id);
+const still = (page) => page.evaluate(() => Promise.all(document.getElementById('filters').getAnimations().map((a) => a.finished)));
+const shotOf = async (page, name) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` }); };
+
+for (const scheme of ['light', 'dark']) {
+  test(`the filters stand beside the list on a desktop, and it changes while you choose (${scheme})`, async () => {
+    const { context, page } = await open({ width: 1440, height: 900 }, '', RECORDS, { colorScheme: scheme });
+    await page.locator('#filterButton').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(page), 'filtersClose'); // the first control that can take it: nothing to clear yet
+    await still(page);
+    const [panel, list] = await Promise.all([page.locator('#filters').boundingBox(), page.locator('.home-list').boundingBox()]);
+    assert.ok(panel.x >= list.x + list.width, `panel at ${panel.x}, list ends at ${list.x + list.width}`);
+    assert.equal(await page.locator('#filtersBackdrop').isVisible(), false);
+    assert.equal(await showButton(page).innerText(), 'Show 3 recordings');
+    await page.getByRole('checkbox', { name: 'Mara Jansen 1' }).focus();
+    await page.keyboard.press('Space');
+    assert.deepEqual(await titles(page), ['Roadmap review']);
+    assert.equal(await showButton(page).innerText(), 'Show 1 recording');
+    await shotOf(page, `filters-1440-${scheme}`);
+    assert.deepEqual(await axe(page), []);
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    assert.equal((await titles(page)).length, 3);
+    assert.equal(await showButton(page).innerText(), 'Show 3 recordings');
+    assert.equal(await focused(page), 'filtersClose');
+    await page.keyboard.press('Escape');
+    await page.locator('#filters').waitFor({ state: 'hidden' });
+    assert.equal(await focused(page), 'filterButton');
+    // A press on nothing gives the focus back; a press on another control keeps it there.
+    await page.locator('#filterButton').click();
+    await page.mouse.click(1400, 880);
+    await page.locator('#filters').waitFor({ state: 'hidden' });
+    assert.equal(await focused(page), 'filterButton');
+    await page.locator('#filterButton').click();
+    await page.locator('#q').click();
+    await page.locator('#filters').waitFor({ state: 'hidden' });
+    assert.equal(await focused(page), 'q');
+    await context.close();
+  });
+
+  test(`the filters are a sheet on a phone, and the focus stays in it (${scheme})`, async () => {
+    const { context, page } = await open({ width: 390, height: 844 }, '', TAGGED, { colorScheme: scheme, hasTouch: true, isMobile: true });
+    await page.locator('#filterButton').tap();
+    await still(page);
+    const panel = await page.locator('#filters').boundingBox();
+    assert.ok(Math.abs(panel.height - 844 * 0.85) <= 1 && Math.abs(panel.y + panel.height - 844) <= 1 && panel.width === 390, JSON.stringify(panel));
+    assert.equal(await page.locator('#filters').getAttribute('aria-modal'), 'true');
+    assert.equal(await page.locator('#tagFacet input').count(), 8);
+    await page.getByRole('button', { name: 'Show all' }).last().tap();
+    assert.ok(await page.locator('#tagFacet input').count() > 40);
+    assert.equal(await inPanel(page), true);
+    // The long list scrolls inside the sheet: the foot stays in sight.
+    assert.equal(await page.locator('#filtersBody').evaluate((e) => e.scrollHeight > e.clientHeight), true);
+    const foot = await showButton(page).boundingBox();
+    assert.ok(foot.y + foot.height <= 844, `foot ends at ${foot.y + foot.height}`);
+    await showButton(page).focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(page), 'filtersClose');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await focused(page), 'filtersDone');
+    await page.locator('#filtersBody').evaluate((e) => { e.scrollTop = 0; });
+    await shotOf(page, `filters-390-${scheme}`);
+    assert.deepEqual(await axe(page), []);
+    await showButton(page).tap();
+    await page.locator('#filters').waitFor({ state: 'hidden' });
+    assert.equal(await focused(page), 'filterButton');
     await context.close();
   });
 }

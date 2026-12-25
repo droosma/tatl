@@ -21,30 +21,32 @@
 <p id="calmLine" class="strip-calm" hidden><span>Nothing to ask.</span> <a id="stuckLink" hidden></a></p>
 <div class="list-head"><h1 class="vh">Recordings</h1>
   <div class="pills" id="pills" role="group" aria-label="Show"><button type="button" class="tab" data-pill="open">Open</button><button type="button" class="tab" data-pill="needs">Needs you</button><button type="button" class="tab" data-pill="processed">Processed</button><button type="button" class="tab" data-pill="all">All</button></div>
-  <button id="filterButton" class="icon-btn" type="button" aria-controls="filters" title="More filters"><span class="glyph g-filter" aria-hidden="true"></span><span class="vh">More filters</span></button>
+  <button id="filterButton" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filters" title="More filters"><span class="glyph g-filter" aria-hidden="true"></span><span class="vh">More filters</span></button>
 </div>
 <p class="period" id="periodChip" hidden><span id="periodText"></span><button id="periodClear" type="button" aria-label="Clear the period">&#x2715;</button></p>
-<aside id="filters" aria-label="Filters">
-  <button id="filtersClose" type="button">Close</button>
+<div id="filters" role="dialog" aria-labelledby="filtersTitle">
+  <div class="filters-head"><h2 id="filtersTitle">Filters</h2><button id="clearFilters" class="quiet" type="button" hidden>Clear all</button><button id="filtersClose" class="icon-btn" type="button" aria-label="Close" title="Close"><span aria-hidden="true">&#x2715;</span></button></div>
   <div id="filtersBody">
-    <label>Sort <select id="sort"><option value="recorded">Newest recorded</option><option value="recorded-asc">Oldest recorded</option><option value="uploaded">Newest uploaded</option><option value="title">Title A to Z</option></select></label>
-    <fieldset><legend>Status</legend>
-      <input type="checkbox" id="st-needs" name="status" value="needs"><label for="st-needs">Needs you</label>
-      <input type="checkbox" id="st-working" name="status" value="working"><label for="st-working">Working</label>
-      <input type="checkbox" id="st-paused" name="status" value="paused"><label for="st-paused">Paused</label>
-      <input type="checkbox" id="st-done" name="status" value="done"><label for="st-done">Done</label>
-      <input type="checkbox" id="st-processed" name="status" value="processed"><label for="st-processed">Processed</label>
-      <input type="checkbox" id="st-failed" name="status" value="failed"><label for="st-failed">Failed</label>
-    </fieldset>
     <fieldset id="periodSet"><legend>Period</legend>
       <div class="seg"><button type="button" data-kind="day" aria-pressed="false">Day</button><button type="button" data-kind="week" aria-pressed="false">Week</button><button type="button" data-kind="month" aria-pressed="false">Month</button></div>
       <label for="periodInput" class="vh">Period date</label><input type="date" id="periodInput" hidden><a href="/" id="clearPeriod" hidden>Clear</a>
     </fieldset>
-    <fieldset><legend>Tags</legend><div class="facet" id="tagFacet"></div></fieldset>
-    <fieldset><legend>Attendees</legend><div class="facet" id="attendeeFacet"></div></fieldset>
-    <a href="/" id="clearFilters">Clear filters</a>
+    <fieldset><legend>People</legend><div class="fchips" id="attendeeFacet"></div></fieldset>
+    <fieldset><legend>Tags</legend><div class="fchips" id="tagFacet"></div></fieldset>
+    <fieldset><legend>Status</legend>
+      <div class="fchips">
+        <label class="fchip" for="st-needs"><input type="checkbox" id="st-needs" name="status" value="needs"><span class="name">Needs you</span> <span class="n"></span></label>
+        <label class="fchip" for="st-working"><input type="checkbox" id="st-working" name="status" value="working"><span class="name">Working</span> <span class="n"></span></label>
+        <label class="fchip" for="st-done"><input type="checkbox" id="st-done" name="status" value="done"><span class="name">Done</span> <span class="n"></span></label>
+        <label class="fchip" for="st-processed"><input type="checkbox" id="st-processed" name="status" value="processed"><span class="name">Processed</span> <span class="n"></span></label>
+        <label class="fchip" for="st-failed"><input type="checkbox" id="st-failed" name="status" value="failed"><span class="name">Failed</span> <span class="n"></span></label>
+        <label class="fchip" for="st-paused"><input type="checkbox" id="st-paused" name="status" value="paused"><span class="name">Paused</span> <span class="n"></span></label>
+      </div>
+    </fieldset>
+    <label class="sort">Sort <select id="sort"><option value="recorded">Newest recorded</option><option value="recorded-asc">Oldest recorded</option><option value="uploaded">Newest uploaded</option><option value="title">Title, A to Z</option></select></label>
   </div>
-</aside>
+  <div class="filters-foot"><button id="filtersDone" type="button"></button></div>
+</div>
 <div id="filtersBackdrop"></div>
 <a id="skip" class="skip" href="#paneTitle" hidden>Skip to the recording</a>
 <div id="recordings" class="groups"></div>
