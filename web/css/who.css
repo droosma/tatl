@@ -54,6 +54,11 @@
 #speakers .keys { margin: 0 0 var(--s2); }
 @media (hover: hover) and (min-width: 701px) { #speakers .keys { display: block; } }
 
+/* On the page of the recording the wide bar lies on the paper. */
+@media (min-width: 701px) {
+  body.own .who-bar { --tone: inherit; --tone-2: inherit; --tone-3: inherit; --pick: inherit; }
+}
+
 /* A narrow pane: the sound is above the line. */
 @container who (max-width: 560px) {
   .who-card { grid-template-columns: 196px minmax(0, 1fr); gap: 0 var(--s2); }

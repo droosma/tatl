@@ -27,6 +27,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), placeh
   const labelEl = el('label', '', label);
   labelEl.htmlFor = id;
   const chosenRow = el('div', 'chips');
+  chosenRow.setAttribute('role', 'group');
   chosenRow.setAttribute('aria-label', label);
   const input = el('input');
   Object.assign(input, { id, type: 'text', autocomplete: 'off', enterKeyHint: 'done', placeholder, maxLength });

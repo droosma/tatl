@@ -1,7 +1,10 @@
 // Run: node web/e2e/questions.e2e.mjs. AwaitingAnswers: one column, one open question, one press per answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser, until } from './harness.mjs';
+
+const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
 
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { raw: true, corrected: true, output: false } };
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
@@ -397,6 +400,23 @@ for (const [width, height, where] of [[1440, 900, 'page'], [1440, 900, 'work are
     await page.locator('.q-item.open .q-head').click();
     await page.evaluate(() => document.querySelector('#read').remove());
     assert.equal(await inSight(page, pane), 0, 'under a short list');
+    await context.close();
+  });
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`on a phone, ${colorScheme}: Yes stands on the paper and the button fills the bar`, async () => {
+    const questions = { questions: [{ text: 'Did you agree?', kind: 'material', changes: 'decision', why: 'Two views.', lines: [5], options: ['Yes', 'No'] }] };
+    const { context, page } = await open({ viewport: { width: 390, height: 844 }, colorScheme, questions });
+    const yes = page.getByRole('button', { name: 'Yes', exact: true });
+    // A wash of light on the paper, not the wash of ink of a sheet.
+    if (colorScheme === 'light') assert.equal(await yes.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgba(255, 253, 246, 0.62)');
+    const [bar, button] = [await page.locator('.q-write').boundingBox(), await write(page).boundingBox()];
+    assert.deepEqual([bar.x, bar.width, button.x, button.width], [0, 390, 16, 358]);
+    await page.waitForTimeout(500); // the page has come in
+    assert.deepEqual(await faults(page), []);
+    await yes.click();
+    await page.locator('#writeSeat').waitFor(); // answered: her place opens beside the button
     await context.close();
   });
 }

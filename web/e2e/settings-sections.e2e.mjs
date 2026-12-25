@@ -5,6 +5,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { base, sleep, until } from './harness.mjs';
 import { open, ADMIN, PHONE, link, hash, shot, visible } from './settings-open.mjs';
 
+const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
+
 const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .type-row'],
   ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['users', 'Users', '#user-list .user']];
 
@@ -231,6 +233,15 @@ for (const requests of [[], [{ provider: 'github', id: '7', login: 'nia', name: 
     if (requests.length) {
       await until(async () => assert.equal(await seat(), 'set-perch'));
       assert.equal(await link(page, 'Users').locator('.set-perch').isVisible(), true);
+      // She sits there, so the number is not seen; a screen reader still gets it, and the line has room.
+      assert.deepEqual(await link(page, 'Users').locator('.set-dot').evaluate((e) => [e.textContent, e.getBoundingClientRect().width, getComputedStyle(e).clipPath]), ['1', 1, 'inset(50%)']);
+      assert.equal(await link(page, 'Users').locator('.set-value').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), 1);
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await sleep(500);
+        assert.deepEqual(await faults(page), [], scheme);
+      }
+      await page.emulateMedia({ colorScheme: 'light' });
       await link(page, 'Tags').click();
       await until(async () => assert.notEqual(await seat(), 'set-perch'));
     } else {

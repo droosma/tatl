@@ -31,6 +31,9 @@
   .start-bar #startSays:empty { display: none; }
   .start-bar #start { flex: 1; min-height: 48px; }
   .start-bar:has(#start.tonal) .start-seat { display: none; } /* her place opens when she comes to the bar */
+  /* On the page of the recording it spans the bottom of the window. */
+  body.own .start-bar { position: fixed; left: 0; right: 0; }
+  body.own:has(.start-bar:not([hidden])) { padding-bottom: 132px; }
 }
 /* A focused field or type row does not go under the bar with Start, in the window or in the work area. */
 html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden])) { scroll-padding-bottom: 112px; }

@@ -28,7 +28,7 @@ body { max-width: 70rem; }
   .set-frame { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
   .set-frame[data-view="list"] { flex-direction: column-reverse; } /* the heading above the list */
   .set-frame[data-view="section"] .set-nav { display: none; }
-  .set-sheet { min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .set-sheet { min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; --tone: inherit; --tone-2: inherit; --tone-3: inherit; --pick: inherit; } /* paper, not a sheet */
   .set-nav { position: static; gap: 0; padding: 0; }
   .set-name { display: none; }
   .set-link { min-height: 72px; gap: var(--s3); padding: var(--s2) 0; border-radius: 0; font: var(--ui-strong); }
@@ -37,6 +37,8 @@ body { max-width: 70rem; }
   .set-link > .set-icon { display: grid; }
   .set-link .set-icon > .glyph { color: inherit; }
   .set-perch { flex: none; width: 36px; height: 36px; }
+  /* One thing at the end of the row: while she sits there, the number is for a screen reader only. */
+  .set-link:has(> .set-perch:not([hidden])) .set-dot { position: absolute; width: 1px; min-width: 0; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .set-value { color: var(--muted); font: var(--meta); }
   .set-link[href$="#types"] .set-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* the names of the owner's types */
 }
