@@ -1,10 +1,7 @@
 // Run: node web/e2e/questions.e2e.mjs. AwaitingAnswers: one column, one open question, one press per answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import AxeBuilder from '@axe-core/playwright';
-import { base, browser, until } from './harness.mjs';
-
-const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
+import { base, browser, faults, until } from './harness.mjs';
 
 const ASKED = { id: 'q1', state: 'AwaitingAnswers', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:05:00Z', attendees: [], tags: [], locales: 'nl-NL', artifacts: { raw: true, corrected: true, output: false } };
 const TRANSCRIPT = Array.from({ length: 12 }, (_, i) => `${i % 2 ? 'Ruben' : 'Sanne'}: line ${i + 1}`).join('\n') + '\n';
