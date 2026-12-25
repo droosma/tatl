@@ -115,7 +115,7 @@ export const status = (ctx) => {
   const update = (r) => {
     const vm = viewModel(r);
     const stage = stageOf(r);
-    $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
+    $('state').textContent = vm.label;
     const halted = !!vm.notice;
     const needs = needsYou(r.state);
     const big = !halted && (vm.tone === 'work' || r.state === 'AwaitingType');
@@ -226,6 +226,7 @@ export const status = (ctx) => {
       $('uploadText').textContent = `Uploading ${stage.percent}%`;
     }
     drawStage(stage, 'Uploading');
+    prevState = 'Uploading'; // so the first record says its state, also one without a stage
   };
 
   const destroy = () => {
