@@ -278,6 +278,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-tag { mask-image: url(/icons/glyph-tag.svg); }
 .g-delete { mask-image: url(/icons/glyph-delete.svg); }
 .g-check { mask-image: url(/icons/glyph-check.svg); }
+.g-join { mask-image: url(/icons/glyph-join.svg); }
 .g-copy { mask-image: url(/icons/glyph-copy.svg); }
 .g-expand { mask-image: url(/icons/glyph-expand.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }

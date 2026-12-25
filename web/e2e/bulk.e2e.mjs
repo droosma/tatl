@@ -265,6 +265,77 @@ test('keyboard only: select, tag, Undo; the focus goes to Undo and then back to 
   await context.close();
 });
 
+for (const [w, h, scheme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [360, 700, 'light']]) {
+  test(`at ${w} px ${scheme}: three selected, the head, the bar with its numbers, a part with the rows in sight, close`, async () => {
+    const data = [...rows(), ...Array.from({ length: 8 }, (_, i) => rec(`x${i}`, `Older ${i}`, `0${i + 1}`, { uploadedAt: `2026-11-0${i + 1}T10:05:00Z` }))];
+    const { context, page } = await open({ width: w, height: h }, data, {}, scheme);
+    const pills = page.locator('#pills');
+    await select(page, 'Alpha', 'Beta', 'Working one');
+    assert.equal(await page.locator('.list-head #bulkCount').innerText(), '3 selected');
+    assert.equal(await page.locator('.list-head #bulkAll').innerText(), 'Select all 12');
+    assert.equal(await pills.isVisible(), false, 'the head of the list is the selection');
+    const acts = page.locator('.bulk-acts button');
+    assert.deepEqual(await acts.locator('.l').allInnerTexts(), ['People', 'Tag', 'Processed', 'Join', 'Download', 'Delete']);
+    const tops = await acts.evaluateAll((bs) => [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top)))]);
+    assert.equal(tops.length, 1, 'one bar');
+    assert.ok(await acts.locator('.l').evaluateAll((ls) => ls.every((l) => l.getClientRects()[0].height < 20 && l.offsetWidth <= l.parentElement.clientWidth)), 'each word is one line inside its action');
+    assert.ok(await page.locator('.bulk-acts').evaluate((e) => e.scrollWidth <= e.clientWidth), 'the bar fits');
+    assert.deepEqual(await page.locator('.bulk-acts .of:visible').allInnerTexts(), ['2', '2'], 'Processed and Download work for 2 of the 3');
+    await page.getByRole('button', { name: 'Processed, 2 of 3' }).waitFor();
+    await page.getByRole('button', { name: 'Download, 2 of 3' }).waitFor();
+    await sleep(300);
+    const barBottom = await page.locator('.bulk-acts').evaluate((e) => e.getBoundingClientRect().bottom);
+    assert.ok(h - barBottom <= 24, `the bar is at the bottom, ${h - barBottom} px above it`);
+    await shot(page, `selected-${w}-${scheme}`);
+    await page.locator('#bulkPeople').click();
+    await page.locator('#bulkPart').waitFor();
+    const box = await page.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return { part: r('#bulkPart'), bar: r('.bulk-acts'), head: r('.list-head'), rows: [...document.querySelectorAll('li.picked')].map((li) => li.getBoundingClientRect()) };
+    });
+    assert.ok(box.part.bottom <= box.bar.top, 'the part is above the bar');
+    assert.ok(box.part.height <= h * 0.6 + 1, `the part is ${box.part.height} px`);
+    assert.equal(box.rows.length, 3);
+    for (const row of box.rows) assert.ok(row.top >= box.head.bottom - 1 && row.bottom <= box.part.top + 1, `a selected row at ${row.top} to ${row.bottom}, free from ${box.head.bottom} to ${box.part.top}`);
+    await shot(page, `people-${w}-${scheme}`);
+    await page.getByRole('button', { name: 'Stop selecting' }).click();
+    assert.equal(await page.locator('#bulkBar').isHidden(), true);
+    assert.equal(await page.locator('#bulkHead').isHidden(), true);
+    assert.equal(await pills.isVisible(), true);
+    await context.close();
+  });
+}
+
+test('the open row has only the line; a selected row has the tint', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: /Beta/ }).click();
+  await page.locator('#paneBody h3').waitFor();
+  await select(page, 'Alpha');
+  await page.mouse.move(1000, 800);
+  const look = (id) => page.locator(`li[data-id=${id}] .rowx`).evaluate((e) => ({ fill: getComputedStyle(e).backgroundColor, line: getComputedStyle(e, '::before').width }));
+  const clear = 'rgba(0, 0, 0, 0)';
+  assert.deepEqual(await look('b'), { fill: clear, line: '3px' });
+  const picked = await look('a');
+  assert.notEqual(picked.fill, clear);
+  assert.notEqual(picked.line, '3px');
+  await context.close();
+});
+
+test('keyboard: Enter on People goes into the part, Escape goes back, the close button ends the selection', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.locator('li[data-id=b] .pick').focus();
+  await page.keyboard.press('Space');
+  await page.locator('#bulkPeople').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#bulkPart :focus').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'bulkPeople');
+  await page.getByRole('button', { name: 'Stop selecting' }).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#bulkBar').isHidden(), true);
+  await context.close();
+});
+
 for (const [w, h] of [[1440, 900], [1024, 768], [390, 760], [360, 700]]) {
   test(`at ${w} px the panel covers no row that cannot be scrolled into view`, async () => {
     const data = Array.from({ length: 14 }, (_, i) => rec(`r${i}`, `Row ${i}`, String(i + 1).padStart(2, '0')));

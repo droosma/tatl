@@ -116,7 +116,7 @@ test('icons select, Shift click selects a range, Tag patches each after the Undo
   await page.getByRole('button', { name: 'Select Weekly sync' }).click();
   await page.getByRole('button', { name: 'Select Kozijnen oplevering' }).click({ modifiers: ['Shift'] });
   assert.equal(await page.locator('#bulkCount').innerText(), '3 selected');
-  assert.equal(await page.locator('#bulkDone').innerText(), 'Clear');
+  assert.equal(await page.locator('#bulkDone').getAttribute('aria-label'), 'Stop selecting');
   await page.locator('#bulkTag').click();
   await page.getByRole('textbox', { name: 'New tag' }).fill('x');
   await page.keyboard.press('Enter');

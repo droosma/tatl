@@ -549,7 +549,7 @@ let asked = false; // what the strip asked for last: only a change sends her hom
 function seatStrip() {
   if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
-  const ask = !$('startCard').hidden && !busy;
+  const ask = !$('startCard').hidden && !busy && !selected.size; // while you select she is at home
   if (!ask && asked === false) return;
   asked = ask;
   light.then(({ seat }) => (ask ? seat($('startSeat'), 'ask') : seat(null)));
@@ -699,7 +699,7 @@ function closeDrawer({ keepFocus = false } = {}) {
   if (!filtersOpen()) return false;
   $('filters').classList.remove('open');
   $('filterButton').setAttribute('aria-expanded', 'false');
-  if (!keepFocus) $('filterButton').focus();
+  if (!keepFocus) $(selected.size ? 'bulkDone' : 'filterButton').focus(); // while you select the filter button is gone
   return true;
 }
 $('filterButton').addEventListener('click', () => { if (!closeDrawer()) openDrawer(); });
@@ -835,21 +835,51 @@ function renderBar(shown = shownNow) {
   shownNow = shown;
   const n = selected.size;
   $('bulkBar').hidden = n === 0;
+  $('bulkHead').hidden = n === 0;
   document.body.classList.toggle('selecting', n > 0);
   if (n === 0 && mode) openPart('');
   $('bulkCount').textContent = `${n} selected`;
   $('bulkAll').hidden = shown.every((r) => selected.has(r.id));
   $('bulkAll').textContent = `Select all ${shown.length}`;
-  $('bulkDownload').disabled = withOutput().length === 0;
+  renderActions();
   if (mode === 'delete' && partCount !== n) openPart('delete'); // the question names the count
   else part?.update?.();
   sizePanel();
+}
+// An action that does not work for all of them shows for how many it does.
+function renderActions() {
+  const n = selected.size;
+  const open = shownNow.filter((r) => selected.has(r.id) && r.state === 'Done' && !r.processedAt).length;
+  const counts = { bulkProcessed: open, bulkDownload: withOutput().length };
+  for (const [id, k] of Object.entries(counts)) {
+    const some = k > 0 && k < n;
+    const badge = $(id).querySelector('.of');
+    badge.hidden = !some;
+    badge.textContent = some ? String(k) : '';
+    if (some) $(id).setAttribute('aria-label', `${$(id).querySelector('.l').textContent}, ${k} of ${n}`);
+    else $(id).removeAttribute('aria-label');
+  }
+  $('bulkDownload').disabled = counts.bulkDownload === 0;
+  $('bulkDownload').title = counts.bulkDownload ? '' : 'None of these has an output yet';
+}
+// An open part takes room from the list: scroll so that the selected rows stay above it.
+function revealSelected() {
+  const rows = [...$('recordings').querySelectorAll('li.picked')];
+  if (!rows.length) return;
+  const wide = matchMedia(WIDE).matches; // a wide screen scrolls the list column, not the page
+  const column = document.querySelector('.home-list');
+  const top = (wide ? column.getBoundingClientRect().top : 0) + document.querySelector('.list-head').offsetHeight + ($('recordings').querySelector('.day-head')?.offsetHeight ?? 0);
+  const first = rows[0].getBoundingClientRect();
+  const hidden = rows.at(-1).getBoundingClientRect().bottom - $('bulkBar').getBoundingClientRect().top;
+  const by = first.top < top ? first.top - top : Math.max(0, Math.min(hidden, first.top - top));
+  (wide ? column : window).scrollBy({ top: by, behavior: 'instant' });
 }
 // The toast sits above the panel.
 const sizePanel = () => document.documentElement.style.setProperty('--bulk-h', $('bulkBar').hidden ? '0px' : `${$('bulkBar').offsetHeight}px`);
 // The list does not carry an "has output" flag, so a Done row stands for one.
 const withOutput = () => shownNow.filter((r) => selected.has(r.id) && r.state === 'Done');
 const MAX_ZIP_IDS = 100;
+new ResizeObserver(sizePanel).observe($('bulkBar')); // a part that grows moves the toast and the end of the page
 function clearSelection() {
   selected = new Set();
   anchor = null;
@@ -877,8 +907,11 @@ async function openPart(next) {
     if (next === 'people') askPreview(token);
   }
   host.hidden = false;
+  // The part stands before the bar, so the keyboard goes into it: Tab would not reach it from the button.
   if (next === 'delete') part.focus(); // the safe answer
+  else if (keyboard) host.querySelector('button, input')?.focus();
   sizePanel();
+  revealSelected();
 }
 // The line shows when a finished recording of the selection has a label without a name. The server counts: the list carries no transcript.
 async function askPreview(token) {
