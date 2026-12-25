@@ -6,6 +6,7 @@ import { typeChoices } from '/lib/recording-form.js';
 import { light } from '/lib/light-boot.js';
 import { html } from '/lib/recording/dom.js';
 import { postRun, REPLACE } from '/lib/recording/edit-output.js';
+import { writing } from '/lib/recording/writing.js';
 
 const REST_MS = 20000; // without news for this long, her light rests
 
@@ -42,20 +43,29 @@ export const status = (ctx) => {
   const say = Object.assign(document.createElement('p'), { id: 'stageSay', className: 'vh' });
   say.setAttribute('role', 'status');
   const spots = [...el.querySelectorAll('.step-seat .perch')];
-  let shownNotice = '', seated = '';
+  let shownNotice = '', seated = null, seatedMood = '', asked = 0;
+  let stand = null, pen = null; // stand: her place on the stage; pen: her place in the picture of the text
   const { signal } = ctx;
   let chosen = '', retryConfirm, ownVersion = false, prevState, news = '', heard = 0, quiet;
 
   // One fairy per page (lib/light.js): she sits on the present step, at the type picker or in the notice. Only a change asks for her.
   const sit = (spot, mood = 'rest', size) => {
-    const key = spot ? `${spot.id || spots.indexOf(spot)} ${mood}` : '';
-    if (key === seated) return;
-    seated = key;
+    const next = spot ? mood : '';
+    if (spot === seated && next === seatedMood) return;
+    seated = spot;
+    seatedMood = next;
+    const ticket = ++asked;
     light.then(({ seat }) => {
       // The release of destroy() runs after the view's signal aborted.
-      if (seated === key && (!spot || !signal.aborted)) seat(spot, mood, { size });
+      if (asked === ticket && (!spot || !signal.aborted)) seat(spot, mood, { size });
     });
   };
+  // While the picture of the text moves she is in it; else on the present step.
+  const onStage = () => {
+    if (pen) sit(pen, 'think', 40);
+    else if (stand) sit(stand.spot, stand.mood, 88);
+  };
+  const under = writing(ctx, (spot) => { pen = spot; onStage(); });
 
   const tell = (text) => { if (say.textContent !== text) say.textContent = text; };
 
@@ -64,7 +74,7 @@ export const status = (ctx) => {
     $('stateRow').classList.toggle('vh', !!stage); // the line names the step: the label is for reading, not for looking
     el.classList.toggle('work', !!stage);
     clearTimeout(quiet);
-    if (!stage) { news = ''; delete el.dataset.mood; return; }
+    if (!stage) { news = ''; stand = null; delete el.dataset.mood; return; }
     el.dataset.mood = stage.mood;
     const i = stage.step - 1;
     $('steps').setAttribute('aria-label', `Step ${stage.step} of ${stage.of}, ${stage.name}`);
@@ -76,12 +86,12 @@ export const status = (ctx) => {
     tell(`Step ${stage.step} of ${stage.of}: ${stage.name}`);
     // News is a new state or more of the upload. A poll with the same answer is none.
     const next = `${state} ${stage.percent}`;
-    const rest = () => sit(spots[i], 'rest', 88);
+    const at = (mood) => { stand = { spot: spots[i], mood }; onStage(); };
     if (next !== news) { news = next; heard = performance.now(); }
     const left = REST_MS - (performance.now() - heard);
-    if (left <= 0) return rest();
-    sit(spots[i], stage.mood, 88);
-    quiet = setTimeout(rest, left);
+    if (left <= 0) return at('rest');
+    at(stage.mood);
+    quiet = setTimeout(at, left, 'rest');
   };
   // The notice is a live region: it is written only when its words or buttons change, so a poll says nothing again.
   const drawNotice = (vm, r) => {
@@ -130,6 +140,8 @@ export const status = (ctx) => {
     if (!stage) tell(halted ? '' : prevState && prevState !== r.state ? vm.label : say.textContent);
     prevState = r.state;
     drawStage(stage, r.state);
+    if (!['AwaitingAnswers', 'Finalizing'].includes(r.state)) ctx.answers = []; // they belong to one final version
+    under.update(r, ctx.answers);
     retry.hidden = !vm.showRetry;
     if (retry.textContent !== vm.retryLabel) retry.textContent = vm.retryLabel; // it can stand in the live region
     retryConfirm = vm.retryConfirm;
@@ -231,7 +243,9 @@ export const status = (ctx) => {
 
   const destroy = () => {
     clearTimeout(quiet);
+    stand = null;
+    under.destroy();
     sit(null);
   };
-  return { el, say, update, uploading, destroy };
+  return { el, under: under.el, say, update, uploading, destroy };
 };

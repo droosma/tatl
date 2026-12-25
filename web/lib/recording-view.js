@@ -57,6 +57,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   const api = recordingApi((method, path, body) => request(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); }));
   const ctx = {
     api,
+    answers: [], // the answers on their way into the final version, for the picture of the work
     $, url, get, patch, wait, later, signal, localId, fetch: request,
     id: () => recordingId,
     toast: (text) => { $('recStatus').textContent = text; },
@@ -105,7 +106,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
   // The live region of the stage comes first: hidden from sight, at the end it would make the page longer.
-  wrapper.append(sections.status.say, ...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
+  wrapper.append(sections.status.say, sections.status.el, sections.status.under, ...['questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
