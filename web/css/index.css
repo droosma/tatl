@@ -20,6 +20,7 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 /* The four filters are text tabs; the filter icon stands at the right. */
 .pills { display: flex; gap: var(--s4); min-width: 0; }
 .pills .tab { font-size: var(--size-meta); }
+@media (max-width: 359px) { .pills { gap: var(--s3); } }
 .pills .tab[aria-pressed=true] { border-bottom-color: var(--pick-line); color: var(--ink); }
 #filterButton { position: relative; }
 #filterButton .badge { position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 18px; padding: 0 var(--s1); border-radius: var(--r-round); background: var(--primary); color: var(--on-primary); font-size: var(--size-caption); line-height: 18px; text-align: center; }
@@ -171,6 +172,12 @@ body.selecting .swipe:not(.picked) .rowx:has(.row[aria-current="true"]) { backgr
 .rowx .row-meta { display: flex; align-items: center; min-width: 0; height: 20px; overflow: hidden; font: var(--meta); white-space: nowrap; }
 .rowx .meta-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rowx .state.tells { color: var(--m-ink); }
+/* On the narrowest phones the state goes to a line of its own instead of being cut off. */
+@media (max-width: 379px) {
+  .rowx .row-meta { height: auto; min-height: 20px; white-space: normal; }
+  .rowx .meta-text { white-space: normal; }
+  .rowx .state { white-space: nowrap; }
+}
 /* Tags take only the space that is left. A tag that does not fit wraps to a line that is not shown: the empty first item makes even the first tag wrap. */
 .rowx .tags { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: var(--s2); height: 20px; overflow: hidden; }
 .rowx .tags::before { content: ""; height: 20px; }

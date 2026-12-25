@@ -87,6 +87,7 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
   .no-access h1 { font-size: 34px; line-height: 40px; }
   .no-access .gate-text { margin-block: auto; }
   .no-access .gate-go { align-self: stretch; align-items: stretch; }
+  .no-access .gate-button { min-width: 0; }
   .no-access .gate-seat { align-self: flex-end; margin: 0; }
 }
 

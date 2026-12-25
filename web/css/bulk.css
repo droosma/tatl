@@ -7,8 +7,8 @@ body.selecting .list-head > :is(.pills, #filterButton) { display: none; }
 .bulk-link[hidden] { display: none; }
 .bulk-panel { position: sticky; bottom: 0; z-index: 9; display: flex; flex-direction: column; gap: var(--s2); box-sizing: border-box; margin-top: auto; padding-top: var(--s3); }
 .bulk-panel[hidden], .bulk-part[hidden] { display: none; }
-.bulk-acts { display: grid; grid-template-columns: repeat(6, minmax(var(--touch), auto)); gap: 2px; padding: 5px; border-radius: 18px; background: var(--float); box-shadow: var(--sh-float); }
-.bulk-acts .act { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; height: 56px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--ink); }
+.bulk-acts { display: grid; grid-template-columns: repeat(6, minmax(max-content, 1fr)); gap: 2px; padding: 5px; border-radius: 18px; background: var(--float); box-shadow: var(--sh-float); }
+.bulk-acts .act { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: var(--touch); height: 56px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--ink); }
 .bulk-acts .act[aria-expanded="true"] { background: var(--pick); }
 @media (hover: hover) { .bulk-acts .act:hover:not(:disabled) { background: var(--pick); } }
 .bulk-acts .act:disabled { color: var(--muted); box-shadow: none; cursor: default; } /* the bar has no outlines; parts.css dims it */
