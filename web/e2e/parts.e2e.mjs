@@ -47,7 +47,9 @@ for (const scheme of ['light', 'dark']) {
   test(`a pressed chip and a selected tab never have the fill of the primary button, ${scheme}`, async () => {
     const home = await open('/', '#recordings li', { scheme, width: 1440 });
     await home.page.locator('#pills [data-pill="all"]').click();
-    const primary = await fill(home.page.locator('#add'));
+    // Home has no filled button on a wide screen (Add is tonal there): a fresh one takes the same rules.
+    await home.page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button type="button" class="primary" id="probe">Go</button>'));
+    const primary = await fill(home.page.locator('#probe'));
     assert.notEqual(primary, 'rgba(0, 0, 0, 0)', 'the primary button is filled');
     assert.notEqual(await fill(home.page.locator('#pills [aria-pressed="true"]')), primary);
     await home.page.locator('#recordings .pick').first().click(); // a selected row: a tint on the row, its own color in the checkbox

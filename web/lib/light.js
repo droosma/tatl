@@ -68,6 +68,13 @@ function inSight(el, r) {
   return x >= left && x <= right && y >= top + r.height / 2 && y <= bottom;
 }
 
+/** Does the panel of this cover lie over what she draws: two of her sizes around the seat? A <details> is only its button: its panel is the rest. */
+function under(cover, point, size) {
+  const panel = cover.matches('details') ? cover.querySelector(':scope > :not(summary)') : cover;
+  const r = panel?.getBoundingClientRect();
+  return !!r && r.width > 0 && r.left < point.x + 2 * size && r.right > point.x - 2 * size && r.top < point.y + 2 * size && r.bottom > point.y - 2 * size;
+}
+
 /* ---------------- drawing ---------------- */
 function fit() {
   ratio = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
@@ -155,8 +162,9 @@ function sync(redraw = false) {
   const r = el.getBoundingClientRect(), point = { x: r.left + r.width / 2, y: r.bottom - 1 };
   if (!inSight(el, r)) { halt(); show(false); target = null; return; }
 
-  const dim = [...document.querySelectorAll(COVERS)].some((c) => !c.contains(el));
-  const opacity = dim ? '0.3' : '';
+  const covers = [...document.querySelectorAll(COVERS)].filter((c) => !c.contains(el));
+  // Under a panel or a dialog she is not seen at all; beside one she is dim.
+  const opacity = covers.some((c) => under(c, point, goal)) ? '0' : covers.length ? '0.3' : '';
   for (const c of [canvas, glowCanvas]) if (c.style.opacity !== opacity) c.style.opacity = opacity;
 
   const moved = el !== target, appeared = !shown;

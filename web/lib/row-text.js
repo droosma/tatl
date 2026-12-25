@@ -54,10 +54,12 @@ function stateText(r) {
   return WORK[r.state] ?? 'I am working on it';
 }
 
-/** The second line after the time: the state, the people of a finished recording, and the tags. */
+/** The second line after the time: the state, the people of a finished recording, and the tags.
+ *  A finished recording that waits to be read shows no state: its check mark is the shape, `heard` is for a screen reader. */
 export const rowLine = (record) => {
-  const state = stateText(record);
-  return { state, people: record.state === 'Done' && !record.processedAt ? (record.attendees ?? []).join(', ') : '', tags: tagBadges(record.tags) };
+  const words = stateText(record);
+  const finished = record.state === 'Done' && !record.processedAt;
+  return { state: finished ? '' : words, heard: finished ? words : '', people: finished ? (record.attendees ?? []).join(', ') : '', tags: tagBadges(record.tags) };
 };
 
 /** At most two tags, then "+N" for the rest. */

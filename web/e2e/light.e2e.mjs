@@ -84,6 +84,20 @@ test('she dims behind an open dialog', async () => {
   await context.close();
 });
 
+test('she is not seen under an open dialog that covers her seat', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => window.light.seat(document.getElementById('a'), 'ask'));
+  await rest(page);
+  await page.evaluate(() => {
+    const d = document.body.appendChild(document.createElement('dialog'));
+    d.style.cssText = 'position:fixed;left:60px;top:160px;width:200px;height:120px;margin:0';
+    d.show();
+  });
+  await frames(page, 2);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.light-body')).opacity), '0');
+  await context.close();
+});
+
 test('a moment keeps her; done goes back to rest by itself', async () => {
   const { context, page } = await open();
   await page.evaluate(() => {

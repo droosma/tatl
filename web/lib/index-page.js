@@ -82,11 +82,12 @@ function rowFor(r, dateText = when(r)) {
     if (matchMedia(WIDE).matches) { e.preventDefault(); openInPane(r, true); return; }
     keepForNext(r);
   });
-  const { state, people, tags } = rowLine(r);
+  const { state, heard, people, tags } = rowLine(r);
   const parts = r.parts > 0 ? `${r.parts} part${r.parts === 1 ? '' : 's'}` : '';
   const text = el('span', 'meta-text', [dateText, parts].filter(Boolean).join(' · '));
   // A finished row is quiet: only a state that says more than "finished" takes the color of its mood.
-  text.append(' · ', el('span', r.state === 'Done' ? 'state' : 'state tells', state));
+  if (heard) text.append(el('span', 'state vh', `, ${heard}`));
+  else text.append(' · ', el('span', r.state === 'Done' ? 'state' : 'state tells', state));
   if (people) text.append(' · ', people);
   const meta = el('span', 'row-meta');
   meta.append(text);
@@ -518,7 +519,8 @@ let periodKind = 'week';
 function renderPeriod() {
   const p = query.period;
   if (p) periodKind = p.kind;
-  for (const b of document.querySelectorAll('#periodSet .seg button')) b.setAttribute('aria-pressed', String(b.dataset.kind === periodKind && (p !== null || pickedKind)));
+  const chosen = p !== null || pickedKind ? periodKind : 'all';
+  for (const b of document.querySelectorAll('#periodSet .seg button')) b.setAttribute('aria-pressed', String(b.dataset.kind === chosen));
   const input = $('periodInput');
   input.type = periodKind === 'day' ? 'date' : periodKind;
   input.hidden = !pickedKind && !p;
@@ -667,8 +669,15 @@ $('q').addEventListener('keydown', (e) => {
 });
 $('pills').addEventListener('click', (e) => { const k = e.target.closest('button')?.dataset.pill; if (k) setQuery({ ...query, status: PILLS[k] }); });
 $('sort').addEventListener('change', (e) => setQuery({ ...query, sort: e.target.value }));
+// No period: "Any time" is chosen and the input is gone.
+function clearPeriod() {
+  pickedKind = false;
+  $('periodInput').value = '';
+  setQuery({ ...query, period: null });
+}
 for (const b of document.querySelectorAll('#periodSet .seg button')) {
   b.addEventListener('click', () => {
+    if (b.dataset.kind === 'all') return clearPeriod();
     periodKind = b.dataset.kind;
     pickedKind = true;
     $('periodInput').value = '';
@@ -682,7 +691,7 @@ $('periodInput').addEventListener('input', (e) => {
 });
 $('periodInput').addEventListener('change', (e) => setQuery({ ...query, period: fromInput(periodKind, e.target.value) }));
 for (const link of document.querySelectorAll('#clearPeriod, #periodClear')) {
-  link.addEventListener('click', (e) => { e.preventDefault(); setQuery({ ...query, period: null }); });
+  link.addEventListener('click', (e) => { e.preventDefault(); clearPeriod(); });
 }
 $('filters').addEventListener('change', (e) => {
   if (e.target.name !== 'status') return;

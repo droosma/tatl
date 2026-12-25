@@ -23,8 +23,14 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 .pills .tab[aria-pressed=true] { border-bottom-color: var(--pick-line); color: var(--text); }
 #filterButton { position: relative; }
 #filterButton .badge { position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 18px; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--primary); color: var(--on-primary); font-size: var(--fs-xs); line-height: 18px; text-align: center; }
-/* The search button and the words "Add" alone are for a phone. */
-.top #searchButton, .top #add .glyph { display: none; }
+/* The search button is for a phone. */
+.top #searchButton { display: none; }
+/* From 700 px the list has a recording to read, whose next step is the one filled button: Add is tonal. In the block of an empty list
+   (not in .top) and as the round Add of a phone it stays filled. */
+@media (min-width: 700px) {
+  .top #add { color: var(--text); background: var(--tone); box-shadow: none; }
+  .top #add:hover { background: var(--tone-2); }
+}
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
 #noMatch { text-align: center; overflow-wrap: anywhere; }
 #noMatch[hidden] { display: none; }
@@ -104,7 +110,6 @@ body[data-none] .list-head { padding: 0; }
   /* Add floats at the bottom right. The room under the last row keeps that row free of it. */
   body.home:not([data-view]) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .top #add { position: fixed; z-index: 8; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); height: 56px; padding: 0 var(--s5) 0 var(--s4); border-radius: 18px; font-size: var(--fs-body); }
-  .top #add .glyph { display: inline-block; }
   .top .add-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the control keeps its name */
   body.selecting .top :is(#add, #pick) { display: none; }
   /* With no recordings the one button lies across the bottom. */
