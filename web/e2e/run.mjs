@@ -16,7 +16,7 @@ const SECONDS = {
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
-  'flight.e2e.mjs': 10, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
+  'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
 };
 // A file that is not in the table yet.
 const OTHER_SECONDS = 15;
@@ -78,8 +78,6 @@ export const TESTS = {
   'lib/date-groups.js': ['home-frame', 'rows'],
   'lib/defer.js': ['bulk', 'todo'],
   'lib/discard.js': ['add', 'remove'],
-  'lib/fairy.js': ['questions', 'reactions', 'who'],
-  'lib/flight.js': ['flight'],
   'lib/gate.js': ['signin'],
   'lib/index-boot.js': ['offline', 'signin'],
   'lib/index-page.js': ['empty', 'home-frame', 'pages', 'pane', 'rows', 'signin', 'todo'],
@@ -112,7 +110,7 @@ export const TESTS = {
   'lib/recording/questions.js': ['questions'],
   'lib/recording/read.js': ['read'],
   'lib/recording/speakers.js': ['who'],
-  'lib/recording/status.js': ['blocked', 'details', 'flight', 'progress', 'reactions'],
+  'lib/recording/status.js': ['blocked', 'details', 'progress', 'reactions'],
   'lib/recording/word-list.js': ['words'],
   'lib/recording/writing.js': ['progress'],
   'lib/reporter.js': ['pages'],

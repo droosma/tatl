@@ -11,7 +11,7 @@
 .read:not(.flat)[data-tab="said"] #panel-said, .read:not(.flat)[data-tab="words"] #panel-words, .read:not(.flat)[data-tab="details"] #panel-details { display: block; }
 .read-frame { container-type: inline-size; }
 .read-main { min-width: 0; padding-top: var(--s4); }
-.tab .count { display: inline-block; min-width: 20px; margin-left: 0; padding: 0 6px; border-radius: 10px; background: var(--ask-tint); color: var(--ask-ink); font: 700 12px/20px var(--font-ui); text-align: center; }
+.tab .count { display: inline-block; min-width: 20px; margin-left: 0; padding: 0 6px; border-radius: 10px; background: var(--ask-tint); color: var(--ask-ink); font: 700 12px/20px var(--sans); text-align: center; }
 .tab .count:is([hidden], :empty) { display: none; }
 .read-side { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s5); font-size: .9375rem; }
 .read-side h2 { margin: 0 0 var(--s1); font: var(--h3); } /* a label of the side column, not a heading of the text */
@@ -37,14 +37,14 @@
 .output-text th, .output-text td { padding: var(--s1) var(--s2); border: 0; border-top: 1px solid var(--hairline); background: none; text-align: left; }
 .output-text table > :first-child > tr:first-child > * { border-top: 0; } /* hairlines between rows only */
 .speaker-row { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); }
-.speaker-row .play.voice { flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--link); }
+.speaker-row .play.voice { flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--pick); color: var(--link); }
 .speaker-row .play.voice::before { content: ''; position: absolute; width: var(--touch); height: var(--touch); }
 .speaker-row .play.voice { position: relative; }
 .speaker-row .play.voice .glyph { width: 16px; height: 16px; }
 .read-side .link, .read-side .quiet { justify-content: flex-start; text-align: left; padding: 0; border: 0; background: none; color: var(--link); font-weight: 400; }
-#tagList .chip { --state: var(--info); --state-bg: var(--info-bg); }
+#tagList .chip { --state: var(--think-ink); --state-bg: var(--think-tint); }
 /* Outside the flow: the text after Copy moves no button and wraps no title. */
-#copyStatus { position: absolute; z-index: 1; top: 100%; right: 0; white-space: nowrap; background: var(--bg); }
+#copyStatus { position: absolute; z-index: 1; top: 100%; right: 0; white-space: nowrap; background: var(--ground); }
 #copyStatus:empty { display: none; }
 .read.editing #outputText { display: none; }
 /* A notice is one line: the reason and its button. What is only good to know has no band of color. */
@@ -94,8 +94,8 @@
 /* The title row stays while the text scrolls under it. The ring of the field stays behind it. */
 @media (min-width: 701px) {
   body > .title-row:has(.edit-buttons:not([hidden])) { position: sticky; top: var(--top-h); z-index: 3; margin-inline: -13px; padding-inline: 13px; }
-  body[data-scrolled] > .title-row:has(.edit-buttons:not([hidden])) { background: var(--bg); }
-  .pane-head:has(.edit-buttons:not([hidden])) { position: sticky; top: calc(-1 * var(--s5)); z-index: 3; margin: calc(-1 * var(--s5)) -13px 0; padding: var(--s5) 13px 0; background: var(--surface); }
+  body[data-scrolled] > .title-row:has(.edit-buttons:not([hidden])) { background: var(--ground); }
+  .pane-head:has(.edit-buttons:not([hidden])) { position: sticky; top: calc(-1 * var(--s5)); z-index: 3; margin: calc(-1 * var(--s5)) -13px 0; padding: var(--s5) 13px 0; background: var(--sheet); }
 }
 .rec-bar { display: none; }
 @media (max-width: 700px) {
@@ -105,11 +105,11 @@
   .edit-toast:not(:empty) { bottom: calc(var(--bar-h, 0px) + var(--s3) + env(safe-area-inset-bottom)); }
   .read:not(.flat), .read.editing { padding-bottom: calc(var(--bar-h, 0px) + var(--s4)); }
   /* The bar at the bottom holds the actions of the tab that shows. */
-  .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--surface); }
+  .rec-bar:has(> :not([hidden])) { display: block; position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 12px 20px calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); background: var(--sheet); }
   .read-actions { display: none; }
   .rec-bar .read-actions { display: flex; flex-wrap: nowrap; }
   .rec-bar .actions { margin: 0; }
-  .rec-bar button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--fs-lead); }
+  .rec-bar button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--size-read); }
   .rec-bar .actions button, .rec-bar .details-save .primary { flex: 1; }
   .rec-bar .details-save { position: static; max-width: none; margin: 0; padding: 0; border: 0; background: none; backdrop-filter: none; }
   .rec-bar .retext { position: static; margin: 0; padding: 0; background: none; color: inherit; box-shadow: none; }
@@ -127,8 +127,8 @@
   #processed { flex: 2; }
   #processed .more { display: none; }
   .tabs { gap: var(--s3); }
-  .tab { font-size: var(--fs-small); }
-  #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
+  .tab { font-size: var(--size-meta); }
+  #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--sheet); }
 }
 /* Details: no card and no second title. Delete is text at the end. Save shows after a change and stays in sight. */
 .rec-details > form, .details-end, .details-save { max-width: 40rem; }
@@ -140,7 +140,7 @@
 .field-perch { position: absolute; top: -10px; right: 0; pointer-events: none; }
 .field-perch .perch, .bar-says .perch { display: block; width: 36px; height: 36px; }
 .chip-box { display: contents; }
-.rec-details .chip-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); }
+.rec-details .chip-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--r-control); }
 .rec-details .chip-box:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--pick); }
 .rec-details .chip-box .chips { display: contents; }
 .rec-details .chip-box input { flex: 1 1 8rem; width: 8rem; min-height: var(--touch); margin: -1px 0; padding: 0 var(--s2); border: 0; background: none; outline: none; }
@@ -150,13 +150,13 @@
 .details-two .meta { margin: 6px 0 0; }
 .details-end { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
 .details-end > button { margin-left: -8px; color: var(--muted); }
-.details-end > button:where(:hover) { color: var(--danger); background: var(--danger-bg); }
-.confirm-inline { padding: var(--s3) var(--s4); border-radius: var(--r-control); background: var(--danger-bg); }
+.details-end > button:where(:hover) { color: var(--trouble-ink); background: var(--trouble-tint); }
+.confirm-inline { padding: var(--s3) var(--s4); border-radius: var(--r-control); background: var(--trouble-tint); }
 .confirm-inline .actions { margin: 0; justify-content: flex-end; }
-.confirm-inline button:not(.danger) { background: var(--surface); }
-.details-save { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-inline: calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); border-radius: var(--r-control); background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(14px); }
+.confirm-inline button:not(.danger) { background: var(--sheet); }
+.details-save { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-inline: calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); border-radius: var(--r-control); background: color-mix(in srgb, var(--ground) 78%, transparent); backdrop-filter: blur(14px); }
 .details-save .primary { min-width: 8rem; }
-.pane .details-save { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+.pane .details-save { background: color-mix(in srgb, var(--sheet) 82%, transparent); }
 .bar-says { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font: var(--meta); }
 @media (max-width: 700px) {
   .details-two { grid-template-columns: 1fr; }

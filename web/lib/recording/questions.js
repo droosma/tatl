@@ -2,9 +2,8 @@
 // next one. The bar with the button stands apart: the view puts it at its end, so it stays in sight.
 import { viewModel, contextTranscript } from '/lib/status.js';
 import { answersPayload, changesText, contextLabel, snippets, widen } from '/lib/questions.js';
-import { celebrate } from '/lib/fairy.js';
 import { html, ctxLine } from '/lib/recording/dom.js';
-import { light } from '/lib/light-boot.js';
+import { light, saved } from '/lib/light-boot.js';
 
 const MARKUP = `<section id="questions" class="card q-card" hidden>
   <div class="label-row"><h2 id="questionsTitle" tabindex="-1"></h2><button type="button" class="info" aria-label="About Questions" popovertarget="tip-questions"><span aria-hidden="true">i</span></button><span id="answeredText" class="muted"></span></div>
@@ -186,16 +185,16 @@ export const questions = (ctx) => {
     const btn = $('saveAnswers');
     btn.disabled = true;
     ctx.answers = answers.filter((a) => a && a !== UNKNOWN); // before the post: a live event can come first
-    let saved = false;
+    let kept = false;
     try {
       const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => answers[i] ?? ''))) });
-      saved = res.ok;
+      kept = res.ok;
       $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
-      if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); ctx.saved(); }
+      if (res.ok) { saved(btn); list = []; transcriptLines = undefined; await ctx.poll(); ctx.saved(); }
     } catch {
       $('answersStatus').textContent = 'The answers were not saved. Try again.';
     } finally {
-      if (!saved) ctx.answers = [];
+      if (!kept) ctx.answers = [];
       btn.disabled = false;
     }
   }, { signal });

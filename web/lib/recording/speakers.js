@@ -2,8 +2,7 @@
 import { excerptState, namesPayload, guesses, nextVoice, NOT_ATTENDEE } from '/lib/speakers.js';
 import { splitSpeaker } from '/lib/questions.js';
 import { peaks } from '/lib/wave.js';
-import { celebrate } from '/lib/fairy.js';
-import { light } from '/lib/light-boot.js';
+import { light, saved } from '/lib/light-boot.js';
 import { html, el as node, button, iconButton, ctxLine, swipeable } from '/lib/recording/dom.js';
 
 const BARS = 32;
@@ -312,7 +311,7 @@ export const speakers = (ctx) => {
     try {
       const res = await sendJson(path, body);
       status().textContent = res.ok ? '' : 'The names were not saved. Try again.';
-      if (res.ok) { celebrate('saved', $('saveNames')); speakerData = null; leave(); await ctx.poll(); ctx.saved(); }
+      if (res.ok) { saved($('saveNames')); speakerData = null; leave(); await ctx.poll(); ctx.saved(); }
     } catch {
       status().textContent = 'The names were not saved. Try again.';
     } finally {

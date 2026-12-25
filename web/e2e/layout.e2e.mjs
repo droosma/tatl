@@ -123,7 +123,7 @@ test('no element animates under reduced motion', async () => {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.goto(`${base}/settings.html`);
-  await page.waitForFunction(() => document.querySelector('.fairy, .brand [data-home]'));
+  await page.waitForFunction(() => document.querySelector('.brand [data-home]'));
   const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
   assert.equal(running, 0);
   await context.close();

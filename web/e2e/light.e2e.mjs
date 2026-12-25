@@ -257,7 +257,7 @@ test('she moves nothing when she comes to a page', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {});', contentType: 'text/javascript' }));
+  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {}); export const saved = () => {};', contentType: 'text/javascript' }));
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas)')].map((e) => {
     const r = e.getBoundingClientRect();
@@ -364,5 +364,16 @@ test('on a phone she rests at the end of the page title, and leaves and comes ba
   await page.waitForFunction(atTitle);
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.waitForFunction(() => window.light.state().seat?.closest('.brand'));
+  await context.close();
+});
+
+test('home, a finished recording, Settings and Users have no running animation 5 s after the load', async () => {
+  const { context, page, go } = await openApp({ viewport: { width: 1440, height: 900 } });
+  for (const path of ['/', '/recording.html?id=r1', '/settings.html', '/users.html']) {
+    await go(path);
+    await sleep(5000);
+    const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName ?? a.transitionProperty));
+    assert.deepEqual(running, [], path);
+  }
   await context.close();
 });

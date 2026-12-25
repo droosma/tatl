@@ -2,11 +2,10 @@
 // marks of the lists in the text. This file keeps the requests, the busy state and the errors of both.
 // Every text from the transcript, a model or the owner goes in with textContent.
 import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, stageOf } from '/lib/status.js';
-import { celebrate } from '/lib/fairy.js';
 import { wordList, wordItems, marks, moreHeard, suggestion, unfound } from '/lib/recording/word-list.js';
 import { postRun } from '/lib/recording/edit-output.js';
 import { html, el as node, button } from '/lib/recording/dom.js';
-import { light } from '/lib/light-boot.js';
+import { light, saved } from '/lib/light-boot.js';
 
 const MARKUP = `<section id="corrections" class="words" hidden>
   <p id="gaps" class="meta" role="status" hidden></p>
@@ -26,7 +25,7 @@ const MARKUP = `<section id="corrections" class="words" hidden>
   </div>
   <div id="wordsBar" class="wbar">
     <div id="updateBar" class="retext" hidden>
-      <img id="updateFairy" src="/icons/fairy-scribble.svg" alt="" width="44" height="44" hidden>
+      <span id="updateSeat" class="update-seat" aria-hidden="true" data-perch hidden></span>
       <p><span id="updateText" role="status"></span> <span id="updateError" role="alert"></span></p>
       <button id="updateNow" class="primary" type="button">Update the text now</button>
     </div>
@@ -160,11 +159,15 @@ export const corrections = (ctx) => {
   const ownVersion = () => last?.outputEdited === true; // then only the button starts an update, after a question
   const OPEN_FIELD = 'Save or cancel your open field first.';
   const changes = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+  // While the work runs she stands on the present step (lib/recording/status.js): the list does not call her.
+  const sit = (perch, mood = 'ask') => { light.then(({ seat }) => { if (!ctx.signal.aborted && !stageOf(last)) seat(perch, perch ? mood : 'rest', { size: 36 }); }); };
+  let writes = false; // she writes at the update bar
   const bar = () => {
     const n = waiting();
     const show = starting || (outdated() && n > 0);
     $('updateBar').hidden = !show;
-    $('updateFairy').hidden = !starting;
+    $('updateSeat').hidden = !starting;
+    if (writes !== starting) { writes = starting; sit(starting ? $('updateSeat') : null, 'think'); }
     $('updateNow').hidden = starting;
     const text = !show ? '' : starting ? `I am updating the text with your ${changes(startingCount)}.`
       : ownVersion() ? `${changes(n)}. Your own changes in the text will be replaced when I update it.` : `${changes(n)}. I update the text when you are done.`;
@@ -263,7 +266,7 @@ export const corrections = (ctx) => {
       if (ctx.signal.aborted) return;
       if (!res.ok) { msg(box, res.status === 409 ? 'Not saved. I am working on this recording. Try again when I am done.' : 'Not saved. Try again.', 'err'); return; }
       $('updateError').textContent = '';
-      if (btn) celebrate('saved', btn);
+      if (btn) saved(btn);
       done();
       key = null; // the next answer must redraw the lines
       await ctx.poll(); // refreshes the lines and the outdated notice; no Claude call
@@ -279,8 +282,6 @@ export const corrections = (ctx) => {
       setEditable();
     }
   };
-  // While the work runs she stands on the present step (lib/recording/status.js): the list does not call her.
-  const sit = (perch) => { light.then(({ seat }) => { if (!ctx.signal.aborted && !stageOf(last)) seat(perch, perch ? 'ask' : 'rest', { size: 36 }); }); };
   const list = wordList(ctx, { save, sit, bar: $('answerBar'), drawn: () => setEditable(), canEdit: () => canEditNow, filtered: (f) => { $('allView').hidden = f !== 'all'; } });
   $('allView').before(list.el);
 

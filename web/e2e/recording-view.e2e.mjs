@@ -20,7 +20,7 @@ const open = async () => {
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.addInitScript(() => {
     const live = new Map(), st = window.setTimeout, si = window.setInterval, ct = window.clearTimeout, ci = window.clearInterval;
-    window.__ourTimers = () => [...live].filter(([, s]) => /recording-view|\/recording\/|flight\.js|fairy\.js|live\.js/.test(s)).map(([id]) => id);
+    window.__ourTimers = () => [...live].filter(([, s]) => /recording-view|\/recording\/|live\.js/.test(s)).map(([id]) => id);
     window.setTimeout = (fn, ms, ...a) => { const id = st(() => { live.delete(id); fn(...a); }, ms); live.set(id, new Error().stack); return id; };
     window.setInterval = (fn, ms, ...a) => { const id = si(fn, ms, ...a); live.set(id, new Error().stack); return id; };
     window.clearTimeout = (id) => { live.delete(id); ct(id); };

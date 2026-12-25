@@ -4,7 +4,7 @@ body.home[data-view="slow"] > :not(header.top, #status, #slow), body.home[data-v
 body.home:not([data-view="slow"]) > #slow { display: none; }
 body.home[data-view="signin"], body.home[data-view="denied"] { display: block; max-width: none; height: auto; margin: 0; padding: 0; overflow: visible; background: #0A0918; }
 
-.gate { position: relative; isolation: isolate; display: flex; min-height: 100vh; min-height: 100svh; color-scheme: dark; color: #F1EEFD; background: linear-gradient(180deg, #0A0918 0%, #110F28 38%, #1A1741 72%, #262160 100%); font-family: var(--font-ui); }
+.gate { position: relative; isolation: isolate; display: flex; min-height: 100vh; min-height: 100svh; color-scheme: dark; color: #F1EEFD; background: linear-gradient(180deg, #0A0918 0%, #110F28 38%, #1A1741 72%, #262160 100%); font-family: var(--sans); }
 .gate :focus-visible { outline-color: #C3BDFF; }
 .gate h1 { margin: 0; font: var(--hero); letter-spacing: -.022em; }
 .gate p, .gate figure { margin: 0; }
@@ -12,7 +12,7 @@ body.home[data-view="signin"], body.home[data-view="denied"] { display: block; m
 .gate-go { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
 .gate-seat { width: 64px; height: 72px; pointer-events: none; }
 /* One filled button, moonlight. Gold is hers. */
-.gate .gate-button { display: inline-flex; gap: 12px; min-width: 290px; height: 58px; padding: 0 var(--s4); color: #1B1838; background: #ECE9FF; border: 0; border-radius: 16px; font: 600 18px var(--font-ui); text-decoration: none; }
+.gate .gate-button { display: inline-flex; gap: 12px; min-width: 290px; height: 58px; padding: 0 var(--s4); color: #1B1838; background: #ECE9FF; border: 0; border-radius: 16px; font: 600 18px var(--sans); text-decoration: none; }
 .gate .gate-button:hover { background: #FFFFFF; }
 .gate .gate-button.tonal { color: #F1EEFD; background: rgb(190 182 255 / .14); }
 .gate .gate-button.tonal:hover { background: rgb(190 182 255 / .24); }

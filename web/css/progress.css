@@ -3,7 +3,7 @@
 
 .status.big { display: flex; flex-direction: column; align-items: center; gap: var(--s3); padding: var(--s6) var(--s4); text-align: center; }
 .status.big .say { display: flex; flex-direction: column; gap: var(--s2); }
-.status.big .tattle { font-size: var(--fs-h1); line-height: 1.3; }
+.status.big .tattle { font-size: var(--size-h1); line-height: 1.3; }
 .status.big .wide { width: 100%; }
 .status.big .actions, .status.big #startRow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s3); }
 .status.big #startRow { margin-top: var(--s3); }
@@ -23,7 +23,7 @@
 .pick-tick { flex: none; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.75px var(--edge); }
 .type-row[aria-checked="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
 .type-row[aria-checked="true"] .pick-tick { background: var(--pick-line); box-shadow: none; }
-.type-row[aria-checked="true"] .pick-tick::after { content: ''; display: block; width: 100%; height: 100%; background: var(--surface); mask: url(/icons/glyph-check.svg) center / 18px no-repeat; }
+.type-row[aria-checked="true"] .pick-tick::after { content: ''; display: block; width: 100%; height: 100%; background: var(--sheet); mask: url(/icons/glyph-check.svg) center / 18px no-repeat; }
 .start-bar #startSays { flex: 1; color: var(--muted); font: var(--meta); }
 .start-seat .perch { display: block; width: 40px; height: 40px; }
 @media (max-width: 700px) {
@@ -57,7 +57,7 @@ html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden]
 .status .steps .now .bar i { transform: scaleX(var(--part, 1)); transition: transform var(--t-move) linear; }
 .status .steps .past .bar i { transform: none; opacity: .62; }
 .status .steps .now .label { font: var(--meta-strong); color: var(--m-ink); }
-.status .steps .past .label { color: var(--text); }
+.status .steps .past .label { color: var(--ink); }
 .step-now { display: none; }
 @media (max-width: 700px) {
   .status .steps .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -85,7 +85,7 @@ html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden]
 /* Failed, paused, no token: one notice in place of the card (docs/design/one-light/css/work.css, .halt). She sits at its left. */
 .status.halted { display: block; padding: 0; border: 0; background: none; box-shadow: none; }
 .status.halted > :not(.halt), .status .halt[hidden], .status .halt [hidden] { display: none; }
-.status .halt { display: flex; gap: var(--s4); padding: 30px 28px 26px; border-radius: 20px; background: color-mix(in srgb, var(--m-tint) 58%, transparent); color: var(--ink); font-size: var(--fs-body); }
+.status .halt { display: flex; gap: var(--s4); padding: 30px 28px 26px; border-radius: 20px; background: color-mix(in srgb, var(--m-tint) 58%, transparent); color: var(--ink); font-size: var(--size-ui); }
 .halt-seat { flex: none; }
 .halt-seat .perch { display: block; width: 56px; height: 56px; }
 .halt-text { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; overflow-wrap: anywhere; }
@@ -99,7 +99,7 @@ html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden]
 .halt-row .btn.primary { color: var(--on-primary); }
 .halt-row .tonal { background: color-mix(in srgb, var(--m-light) 24%, transparent); }
 .halt-row .tonal:hover { background: color-mix(in srgb, var(--m-light) 38%, transparent); }
-.halt-row .danger { background: var(--danger-bg); }
+.halt-row .danger { background: var(--trouble-tint); }
 .halt-confirm { display: grid; gap: var(--s2); width: 100%; }
 .halt-confirm .halt-row { margin-top: 0; }
 .halt-notes { display: grid; gap: 2px; margin: 12px 0 0; padding: 0; list-style: none; font: var(--meta); }
