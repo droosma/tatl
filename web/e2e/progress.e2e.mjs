@@ -386,6 +386,8 @@ test('answers that were not saved are not shown', async () => {
 test('a failed load of the types is tried again for the next picture', async () => {
   const { context, page, change } = await open({ state: 'Transcribing', typeId: 't1' }, { types: [MEETING] });
   let calls = 0;
+  // The Details form reads the types on load too: that request must not take the failure.
+  await page.locator('#type option', { hasText: MEETING.name }).waitFor({ state: 'attached' });
   await page.route('**/api/types', (route) => (calls++ ? route.fulfill({ json: [MEETING] }) : route.fulfill({ status: 500, body: '' })));
   change({ state: 'Writing' });
   await page.locator('.coming-head', { hasText: 'Your text' }).waitFor();
