@@ -1,7 +1,7 @@
 // Run: node web/e2e/light.e2e.mjs. The one fairy of a page: one pair of canvases, her seats, and when she draws.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, holds } from './harness.mjs';
 
 const SAMPLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><style>
   body { margin: 0; min-height: 2000px } .seat { position: absolute; width: 40px; height: 40px } header { height: 40px }
@@ -230,7 +230,7 @@ test('reduced motion: no frame after the first drawing, and the mood is right', 
   await context.close();
 });
 
-test('every page with one seat: she loads after the first paint and sits at the wordmark', async () => {
+test('every page with one seat: she loads after the first paint and sits at it: the wordmark, or the block of the add page without files', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
@@ -240,13 +240,15 @@ test('every page with one seat: she loads after the first paint and sits at the 
   for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
     await page.goto(base + path);
     await page.locator('canvas.light-body').waitFor({ state: 'visible' });
-    const found = await page.evaluate(async () => {
+    const [block, seat] = path === '/add.html' ? ['.add-none', '.add-none [data-perch]'] : ['.brand', '.brand [data-home]'];
+    if (path === '/add.html') await holds(page, async () => { const s = (await import('/lib/light.js')).state(), r = document.querySelector('.add-none [data-perch]').getBoundingClientRect(); return Math.abs(s.x - (r.left + r.width / 2)) < 12; });
+    const found = await page.evaluate(async ([block, seat]) => {
       const light = await import('/lib/light.js'), painted = performance.getEntriesByName('first-paint')[0].startTime;
       const early = performance.getEntriesByType('resource').filter((e) => /\/lib\/light(-body|-flight|-moods|-wing)?\.js/.test(e.name) && e.startTime < painted);
-      const r = document.querySelector('.brand [data-home]').getBoundingClientRect(), s = light.state();
-      return { early: early.length, home: s.seat?.closest('.brand') !== null, mood: s.mood, off: Math.abs(s.x - (r.left + r.width / 2)) };
-    });
-    assert.deepEqual({ ...found, off: found.off < 12 }, { early: 0, home: true, mood: 'rest', off: true }, path);
+      const r = document.querySelector(seat).getBoundingClientRect(), s = light.state();
+      return { early: early.length, seated: s.seat?.closest(block) != null, mood: s.mood, off: Math.abs(s.x - (r.left + r.width / 2)) };
+    }, [block, seat]);
+    assert.deepEqual({ ...found, off: found.off < 12 }, { early: 0, seated: true, mood: 'rest', off: true }, path);
     assert.equal(await page.locator('canvas.light-body').count(), 1, path);
   }
   await context.close();
