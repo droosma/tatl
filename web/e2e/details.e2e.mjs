@@ -13,15 +13,18 @@ const TYPES = [
 const PHONE = { width: 390, height: 844 };
 const DESK = { width: 1440, height: 900 };
 
-const open = async (rec, { viewport = DESK, colorScheme = 'light', types = TYPES, patch = 200 } = {}) => {
+const open = async (rec, { viewport = DESK, colorScheme = 'light', types = TYPES, patch = 200, confirm = 202, typesDown = false } = {}) => {
   const context = await browser.newContext({ viewport, colorScheme });
   const page = await context.newPage();
-  const box = { current: { ...REC, ...rec }, sent: [], deletes: 0, patch };
+  const box = { current: { ...REC, ...rec }, sent: [], deletes: 0, patch, typesDown };
   if (process.env.E2E_SHOTS) await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 })); // no face in a proof image
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/types', (route) => route.fulfill({ json: types }));
+  await page.route('**/api/types', (route) => (box.typesDown ? route.fulfill({ status: 500 }) : route.fulfill({ json: types })));
   await page.route('**/api/recordings', (route) => route.fulfill({ json: [box.current] }));
-  await page.route('**/api/recordings/f1/confirm', (route) => { box.current = { ...box.current, state: 'Queued' }; return route.fulfill({ status: 202 }); });
+  await page.route('**/api/recordings/f1/confirm', (route) => {
+    if (confirm === 202) box.current = { ...box.current, state: 'Queued' };
+    return route.fulfill({ status: confirm });
+  });
   await page.route('**/api/recordings/f1', (route) => {
     const method = route.request().method();
     if (method === 'DELETE') { box.deletes++; return route.fulfill({ status: 204 }); }
@@ -116,6 +119,33 @@ test('waiting for details: she sits at the first empty field, then at Save, whic
   await context.close();
 });
 
+test('a start that failed says that the details are saved', async () => {
+  const { context, page, box } = await open({ state: 'AwaitingDetails' }, { confirm: 500 });
+  await page.getByText('I start when you save.').waitFor();
+  await page.getByRole('button', { name: 'Save and start' }).click();
+  await page.getByText('Saved, but not started.').waitFor();
+  assert.equal(await page.getByText('Not saved yet').count(), 0);
+  assert.equal(await page.locator('#save').isVisible(), true, 'to try again');
+  await context.close();
+});
+
+test('a Done recording: another language says what Save does, the stored one does not', async () => {
+  const { context, page } = await open({ state: 'Done', locales: 'nl-NL' });
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await page.waitForFunction(() => document.getElementById('recordedAt')?.value);
+  const usual = page.getByText('Choose one when you know it. Else I find out by myself.');
+  const again = page.getByText('After Save I ask if I should listen again in this language.');
+  const stored = await page.inputValue('#locales');
+  const other = await page.locator('#locales option').evaluateAll((all, now) => all.map((o) => o.value).find((v) => v !== now), stored);
+  await usual.waitFor();
+  await page.selectOption('#locales', other);
+  await again.waitFor();
+  await page.selectOption('#locales', stored);
+  await usual.waitFor();
+  assert.equal(await again.count(), 0);
+  await context.close();
+});
+
 test('three types: rows with their first line, the question first, Start with the choice', async () => {
   const { context, page, box } = await open({ state: 'AwaitingType', typeId: null }, { viewport: PHONE });
   await page.getByText('Hey, listen!').waitFor();
@@ -142,6 +172,18 @@ test('one type is chosen already; no types leads to the types', async () => {
   assert.equal(await none.page.locator('#start').isDisabled(), true);
   assert.equal(await none.page.getByRole('link', { name: 'Change the types' }).getAttribute('href'), '/settings.html#types');
   await none.context.close();
+});
+
+test('a failed load of the types says so, not that there are none, and can be tried again', async () => {
+  const { context, page, box } = await open({ state: 'AwaitingType', typeId: null }, { typesDown: true });
+  await page.getByText('I could not load the types.').waitFor();
+  assert.equal(await page.getByText('There is no type yet.', { exact: false }).count(), 0);
+  assert.equal(await page.locator('#start').isDisabled(), true);
+  box.typesDown = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('radio', { name: /^Meeting/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Try again' }).count(), 0);
+  await context.close();
 });
 
 test('pictures of Details and of the choice of a type', { skip: !process.env.E2E_SHOTS }, async () => {
