@@ -303,7 +303,8 @@ async function openApp(options) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
+  // AwaitingDetails: no work runs, so no stage takes her from the wordmark or the title.
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
   const go = async (path) => {
     await page.goto(base + path, { waitUntil: 'networkidle' });
     await page.locator('canvas.light-body').waitFor({ state: 'visible' });
