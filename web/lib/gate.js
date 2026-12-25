@@ -1,4 +1,5 @@
 import { backdrop, groundLoaded } from './backdrop.js';
+import { gateLight } from './light-boot.js';
 
 // Which view the home page shows. 'app' is the normal page; 'signin' and 'denied' replace it whole.
 export const viewForSession = (state) => ({ login: 'signin', denied: 'denied' })[state] ?? 'app';
@@ -32,7 +33,7 @@ function stage(view, doc) {
 
 /** She on two canvases over the whole gate. Her frame loop runs only while she moves. */
 async function createHer(gate) {
-  const [{ createMotion }, { drawBody, POSE, lightAt, mixLight }] = await Promise.all([import('./light-flight.js'), import('./light-body.js')]);
+  const [{ createMotion }, { drawBody, POSE, lightAt, mixLight }] = await gateLight();
   const size = innerWidth < 700 ? 52 : 60;
   const [glow, body] = ['gate-glow', 'gate-fairy'].map((name) => {
     const c = gate.ownerDocument.createElement('canvas');
