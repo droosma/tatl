@@ -18,7 +18,7 @@ import { marker, rowLine, startCard } from '/lib/row-text.js';
 import { markerSvg } from '/lib/marker-svg.js';
 import { light } from '/lib/light-boot.js';
 import { firstToOpen, startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
-import { applyQuery, facets, needsOrder, calmLine, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
+import { applyQuery, statusGroup, facets, needsOrder, calmLine, parseQuery, toSearch, fromInput, toInputValue, periodLabel } from '/lib/list-filter.js';
 
 const when = (r) => formatWhen(listDate(r));
 const el = (tag, className, text) => {
@@ -477,7 +477,7 @@ let query = parseQuery(location.search);
 
 const FACET_LIMIT = 8;
 const expanded = new Set();
-// A checkbox per entry, label "value (count)". A picked value no record has stays listed with count 0.
+// A chip per entry: a checkbox, the value and its count. A picked value no record has stays listed with count 0.
 function fillFacet(listEl, entries, picked, onChange) {
   const lower = (v) => v.toLowerCase();
   const all = [...entries, ...picked.filter((p) => !entries.some((e) => lower(e.value) === lower(p))).map((value) => ({ value, count: 0 }))];
@@ -485,18 +485,19 @@ function fillFacet(listEl, entries, picked, onChange) {
   const isPicked = (e) => picked.some((p) => lower(p) === lower(e.value));
   // The 8 most used, plus every picked entry so the owner sees what filters the list.
   const shown = open ? all : all.filter((e, i) => i < FACET_LIMIT || isPicked(e));
-  const nodes = shown.flatMap((e, i) => {
-    const id = `${listEl.id}-${i}`;
+  const nodes = shown.map((e, i) => {
     const box = document.createElement('input');
-    box.type = 'checkbox'; box.id = id; box.value = e.value; box.checked = isPicked(e);
-    const label = el('label', '', `${e.value} (${e.count})`);
-    label.htmlFor = id;
-    return [box, label];
+    box.type = 'checkbox'; box.id = `${listEl.id}-${i}`; box.value = e.value; box.checked = isPicked(e);
+    const label = el('label', 'fchip');
+    label.htmlFor = box.id;
+    label.append(box, el('span', 'name', e.value), ' ', el('span', 'n', String(e.count)));
+    return label;
   });
   if (all.length > shown.length) {
-    const more = el('button', 'btn', 'Show all');
+    const more = el('button', 'quiet', 'Show all');
     more.type = 'button';
-    more.addEventListener('click', () => { expanded.add(listEl.id); renderFacets(); });
+    // The button goes away: the focus moves to the first chip that it brought.
+    more.addEventListener('click', () => { expanded.add(listEl.id); renderFacets(); listEl.querySelectorAll('input')[shown.length]?.focus(); });
     nodes.push(more);
   }
   const focused = listEl.contains(document.activeElement) ? document.activeElement.id : null;
@@ -602,7 +603,19 @@ function render() {
   if ($('q').value.trim() !== query.text) $('q').value = query.text; // a reload or a clear sets the box; typing keeps its spaces
   syncSearch();
   $('paneEmpty').textContent = told || (records.length > 0 && records.every(isProcessed)) ? 'All told. Nothing left to read.' : 'Pick a finished recording. I read it to you here.';
-  for (const box of document.querySelectorAll('#filters input[name=status]')) box.checked = query.status.includes(box.value);
+  renderStatus();
+  $('clearFilters').hidden = active === 0;
+  $('filtersDone').textContent = shown.length ? `Show ${plural(shown.length)}` : 'Nothing matches';
+}
+// The status chips count all recordings. A status that no recording has does not show, unless it filters the list.
+function renderStatus() {
+  const groups = records.map(statusGroup);
+  for (const box of document.querySelectorAll('#filters input[name=status]')) {
+    const n = groups.filter((g) => g === box.value).length;
+    box.checked = query.status.includes(box.value);
+    box.parentElement.querySelector('.n').textContent = String(n);
+    box.parentElement.hidden = n === 0 && !box.checked && box !== document.activeElement;
+  }
 }
 // Draw again when the local date changes, so Today moves to This week without a reload.
 function redrawAtMidnight() {
@@ -656,22 +669,57 @@ $('filters').addEventListener('change', (e) => {
   if (e.target.name !== 'status') return;
   setQuery({ ...query, status: [...document.querySelectorAll('#filters input[name=status]:checked')].map((b) => b.value) });
 });
-for (const link of document.querySelectorAll('#clearFilters, .clear-link')) {
-  link.addEventListener('click', (e) => { e.preventDefault(); setQuery(parseQuery('')); });
+document.querySelector('.clear-link').addEventListener('click', (e) => { e.preventDefault(); setQuery(parseQuery('')); });
+// Clear all empties the panel. The search and the pill stay.
+$('clearFilters').addEventListener('click', () => {
+  pickedKind = false;
+  $('periodInput').value = '';
+  const pill = pillOf(query);
+  setQuery({ ...parseQuery(''), text: query.text, status: pill ? PILLS[pill] : [] });
+  $('filtersClose').focus(); // the button is gone now
+});
+// From 1024 px the panel stands beside the list and the page stays in use. Below it is a sheet that keeps the focus.
+const filtersOpen = () => $('filters').classList.contains('open');
+const controls = () => [...$('filters').querySelectorAll('button, input, select, a[href]')].filter((c) => !c.disabled && c.getClientRects().length);
+function fitFilters() {
+  const narrow = !matchMedia(WIDE).matches;
+  if (narrow) $('filters').setAttribute('aria-modal', 'true'); else $('filters').removeAttribute('aria-modal');
+  $('filtersDone').className = narrow ? 'primary' : '';
 }
-// The filter panel is a drawer at every width.
-function openDrawer() { $('filters').classList.add('open'); $('filtersClose').focus(); }
-function closeDrawer() {
-  if (!$('filters').classList.contains('open')) return;
+matchMedia(WIDE).addEventListener('change', fitFilters);
+function openDrawer() {
+  fitFilters();
+  $('filters').classList.add('open');
+  $('filterButton').setAttribute('aria-expanded', 'true');
+  controls()[0].focus();
+}
+// false when it was closed already. keepFocus: the press that closes it has put the focus on another control.
+function closeDrawer({ keepFocus = false } = {}) {
+  if (!filtersOpen()) return false;
   $('filters').classList.remove('open');
-  $('filterButton').focus();
+  $('filterButton').setAttribute('aria-expanded', 'false');
+  if (!keepFocus) $('filterButton').focus();
+  return true;
 }
-$('filterButton').addEventListener('click', openDrawer);
-$('filtersClose').addEventListener('click', closeDrawer);
-$('filtersBackdrop').addEventListener('click', closeDrawer);
+$('filterButton').addEventListener('click', () => { if (!closeDrawer()) openDrawer(); });
+$('filtersClose').addEventListener('click', () => closeDrawer());
+$('filtersDone').addEventListener('click', () => closeDrawer());
+// A press outside closes it. Capture: before a handler of the target draws the list again.
+document.addEventListener('click', (e) => {
+  if (!e.detail || $('filters').contains(e.target) || $('filterButton').contains(e.target)) return; // detail 0: not a pointer
+  closeDrawer({ keepFocus: document.activeElement !== document.body && !$('filters').contains(document.activeElement) });
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !filtersOpen() || matchMedia(WIDE).matches) return;
+  const all = controls();
+  const at = all.indexOf(document.activeElement);
+  if (at >= 0 && at !== (e.shiftKey ? 0 : all.length - 1)) return;
+  e.preventDefault();
+  all.at(e.shiftKey ? -1 : 0).focus();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  closeDrawer();
+  if (closeDrawer()) return; // the selection stays
   if (mode) { const open = PARTS[mode]; openPart(''); $(open).focus(); } else if (selected.size) clearSelection(); // the open part closes first
 });
 let firstList = true;

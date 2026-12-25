@@ -1,4 +1,4 @@
-/* Home page: top bar, list column, work area, filter drawer. Shared shapes live in app.css. */
+/* Home page: top bar, list column, work area, filters. Shared shapes live in app.css. */
 body.home { max-width: none; --home-pad: var(--s4); padding-inline: var(--home-pad); background: var(--bg); } /* flat: the sticky list head can be opaque without a visible box */
 /* The home bar scrolls with the page and wraps (search, upload). It bleeds over the body padding, so its edges are those of the other pages. */
 .top { flex-wrap: wrap; row-gap: var(--s2); }
@@ -27,19 +27,36 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 .top #searchButton, .top #add .glyph { display: none; }
 #noMatch, #allTold { margin: var(--s5) 0; color: var(--muted); }
 
-/* Filter drawer, at every width */
-#filters { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(20rem, 85vw); overflow-y: auto; padding: var(--s3); border: 1px solid var(--border); background: var(--surface); font-size: var(--fs-small); transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
-#filters.open { transform: none; visibility: visible; transition: transform .2s ease; }
-#filtersBackdrop { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .5); }
+/* The filters. Below 1024 px a sheet from the bottom over a scrim; from 1024 px a panel beside the list, so that the list stays readable while it changes. */
+#filters { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 85vh; height: 85dvh; border-radius: 24px 24px 0 0; background: var(--float); box-shadow: var(--sh-float); transform: translateY(100%); visibility: hidden; transition: transform var(--t-move) var(--ease), visibility 0s linear var(--t-move); }
+#filters.open { transform: none; visibility: visible; transition: transform var(--t-move) var(--ease); }
+#filtersBackdrop { position: fixed; inset: 0; z-index: 10; background: var(--scrim); }
 #filters:not(.open) + #filtersBackdrop { display: none; }
-#filters label { display: inline-flex; gap: var(--s2); align-items: center; min-height: var(--touch); margin: 0; }
-#filters fieldset { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; margin: var(--s3) 0; padding: 0; border: 0; }
-#filters legend { grid-column: 1 / -1; padding: 0; font-weight: 600; }
-#filters label:has(select) { display: flex; flex-direction: column; align-items: stretch; gap: var(--s1); }
-#filters input[type=checkbox] { min-width: 0; min-height: 0; }
-#filters select { flex: 1; min-width: 0; }
-#filters .facet { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; }
-#filters .facet button { grid-column: 1 / -1; justify-self: start; }
+.filters-head { display: flex; align-items: center; min-height: 60px; padding: var(--s2) var(--s2) 0 20px; }
+.filters-head h2 { flex: 1; margin: 0; }
+#filtersBody { display: flex; flex-direction: column; gap: 22px; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: var(--s1) 20px 20px; }
+.filters-foot { display: flex; padding: var(--s3) 20px calc(var(--s4) + env(safe-area-inset-bottom)); box-shadow: 0 -1px var(--hairline); }
+#filtersDone { flex: 1; min-height: 48px; }
+#filters fieldset { flex: none; min-width: 0; margin: 0; padding: 0; border: 0; }
+#filters legend { margin-bottom: 10px; padding: 0; font: var(--h3); }
+#filters .sort { display: flex; flex-direction: column; gap: var(--s1); margin: 0; }
+/* A filter is a chip with its count: a checkbox under the finger, a tint with a check when it is on. */
+.fchips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+#filters .fchip { position: relative; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; max-width: 100%; height: 36px; margin: 0; padding: 0 13px; border-radius: var(--r-round); background: var(--tone); font: var(--meta-strong); cursor: pointer; }
+#filters .fchip[hidden] { display: none; }
+#filters .fchip:hover { background: var(--tone-2); }
+#filters .fchip:has(:checked) { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
+#filters .fchip:has(:checked)::before { content: ''; flex: none; width: 16px; height: 16px; margin-left: -4px; background: var(--pick-line); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+#filters .fchip:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+#filters .fchip input { position: absolute; top: -4px; left: 0; width: 100%; height: 44px; min-width: 0; min-height: 0; margin: 0; opacity: 0; } /* 44 px target */
+.fchip .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fchip .n { color: var(--muted); font: var(--meta); }
+@media (min-width: 1024px) {
+  /* Right of the list column (25rem, see .home-grid below). No scrim: a press outside closes it. */
+  #filters { inset: var(--top-h) auto var(--s3) calc(var(--home-pad) + 25rem + var(--s3)); width: 380px; height: auto; border-radius: var(--r-pane); transform: translateX(-14px); opacity: 0; transition: transform var(--t-move) var(--ease), opacity var(--t-move) var(--ease), visibility 0s linear var(--t-move); }
+  #filters.open { opacity: 1; transition: transform var(--t-move) var(--ease), opacity var(--t-move) var(--ease); }
+  #filtersBackdrop { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { #filters, #filters.open { transition: none; } }
 
 /* One column below 1024 px: search, pills, list. The work area waits for the wide layout. */

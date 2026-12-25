@@ -171,9 +171,9 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   assert.ok(seat.x + seat.width <= start.x);
 
   await page.locator('#filterButton').click();
-  await page.getByLabel('Paused').check();
+  await page.getByRole('checkbox', { name: /^Paused/ }).check();
   assert.deepEqual(await page.locator('.row-title').allInnerTexts(), ['Out of breath']);
-  await page.getByLabel('Paused').uncheck();
+  await page.getByRole('checkbox', { name: /^Paused/ }).uncheck();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Start' }).click();

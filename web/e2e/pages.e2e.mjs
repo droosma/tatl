@@ -958,18 +958,17 @@ test('the filter panel filters, sorts, keeps the query in the URL and clears', a
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   await page.locator('#filterButton').click();
-  await page.getByLabel('Failed').check();
+  await page.getByRole('checkbox', { name: /^Failed/ }).check();
   assert.deepEqual(await titles(page), ['Alpha']);
   assert.equal(filtersOf(page), '?status=failed');
   await page.reload();
   await page.locator('#recordings li').first().waitFor();
   await page.locator('#filterButton').click();
   assert.deepEqual(await titles(page), ['Alpha']);
-  assert.equal(await page.getByLabel('Failed').isChecked(), true);
+  assert.equal(await page.getByRole('checkbox', { name: /^Failed/ }).isChecked(), true);
   await shot(page, 'filters-open');
-  const [first, second] = await Promise.all(['#st-needs', '#st-working'].map((id) => page.locator(id).evaluate((e) => e.getBoundingClientRect().top)));
-  assert.ok(second - first <= 48, `status rows are ${second - first} px apart`);
-  await page.getByRole('link', { name: 'Clear filters' }).click();
+  assert.deepEqual(await page.locator('#filters label:visible:has([name=status])').allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, ' '))), ['Needs you 1', 'Done 1', 'Failed 1']); // a status without a recording does not show
+  await page.getByRole('button', { name: 'Clear all' }).click();
   assert.equal(await page.locator('#recordings li').count(), 3);
   assert.equal(filtersOf(page), '');
   await page.selectOption('#sort', 'title');
@@ -1007,20 +1006,21 @@ test('the filter panel lists tags and attendees with counts and filters with AND
   await page.goto(`${base}/`);
   await page.locator('#recordings li').first().waitFor();
   await page.locator('#filterButton').click();
-  assert.deepEqual(await page.locator('#tagFacet label').allInnerTexts(), ['vertimart (2)', '<b>x</b> (1)', 'sales (1)', 'weekly (1)']);
+  const chips = async (facet) => (await page.locator(`${facet} label`).allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  assert.deepEqual(await chips('#tagFacet'), ['vertimart 2', '<b>x</b> 1', 'sales 1', 'weekly 1']);
   assert.equal(await page.locator('#tagFacet b').count(), 0);
-  assert.deepEqual(await page.locator('#attendeeFacet label').allInnerTexts(), ['ann (2)', 'Bob (1)']);
-  await page.getByLabel('vertimart (2)').check();
-  await page.getByLabel('weekly (1)').check();
+  assert.deepEqual(await chips('#attendeeFacet'), ['ann 2', 'Bob 1']);
+  await page.getByLabel('vertimart 2').check();
+  await page.getByLabel('weekly 1').check();
   assert.deepEqual(await titles(page), ['One']);
   assert.equal(filtersOf(page), '?tag=vertimart&tag=weekly');
-  await page.getByLabel('weekly (1)').uncheck();
-  await page.getByLabel('ann (2)').check();
+  await page.getByLabel('weekly 1').uncheck();
+  await page.getByLabel('ann 2').check();
   assert.deepEqual(await titles(page), ['Two', 'One']);
   await shot(page, 'filters-facets');
   await page.goto(`${base}/?tag=gone`);
   await page.locator('#noMatch').waitFor({ state: 'visible' });
-  assert.equal(await page.getByLabel('gone (0)').isChecked(), true);
+  assert.equal(await page.getByLabel('gone 0').isChecked(), true);
   await context.close();
 });
 
@@ -1037,7 +1037,7 @@ test('a facet with more than 8 entries shows 8 and Show all', async () => {
   await context.close();
 });
 
-test('the filter panel is a drawer behind a More filters button, with a badge', async () => {
+test('the filter panel is a sheet behind a More filters button, with a badge', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 800 } });
   await list(page, FILTER_ROWS);
   await page.goto(`${base}/`);
@@ -1048,7 +1048,7 @@ test('the filter panel is a drawer behind a More filters button, with a badge', 
   await shot(page, 'filter-drawer-closed');
   await button.click();
   await page.locator('#filters').waitFor({ state: 'visible' });
-  await page.getByLabel('Done').check();
+  await page.getByRole('checkbox', { name: /^Done/ }).check();
   assert.deepEqual(await titles(page), ['Charlie']);
   await shot(page, 'filter-drawer-open');
   await page.keyboard.press('Escape');
@@ -1056,7 +1056,7 @@ test('the filter panel is a drawer behind a More filters button, with a badge', 
   assert.equal(await page.evaluate(() => document.activeElement.id), 'filterButton');
   assert.equal(await button.textContent(), 'More filters1');
   await button.click();
-  await page.mouse.click(380, 400);
+  await page.mouse.click(195, 40); // on the dark sheet, above the panel
   await page.locator('#filters').waitFor({ state: 'hidden' });
   await button.click();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -1064,7 +1064,7 @@ test('the filter panel is a drawer behind a More filters button, with a badge', 
   await context.close();
 });
 
-test('on a wide screen the drawer is closed, and the list and the work area sit side by side', async () => {
+test('on a wide screen the filters are closed, and the list and the work area sit side by side', async () => {
   const { context, page } = await signedIn({ viewport: { width: 1280, height: 800 } });
   await list(page, FILTER_ROWS);
   await page.goto(`${base}/`);
@@ -1082,8 +1082,8 @@ test('an empty result shows the no-match line, and a live change re-applies the 
   await page.goto(`${base}/?status=done`);
   await page.locator('#recordings li').first().waitFor();
   await page.locator('#filterButton').click();
-  await page.getByLabel('Done').uncheck();
-  await page.getByLabel('Needs you', { exact: true }).check();
+  await page.getByRole('checkbox', { name: /^Done/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Needs you/ }).check();
   assert.deepEqual(await titles(page), ['Bravo']);
   await send({ type: 'state', id: 'f-type', state: 'Queued', step: 1 });
   await page.getByText('No recordings match these filters.').waitFor();
