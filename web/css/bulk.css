@@ -25,6 +25,11 @@ body.selecting .list-head > :is(.pills, #filterButton) { display: none; }
   body.selecting #recordings :is(.row, button) { scroll-margin-bottom: calc(var(--bulk-h, 0px) + 2 * var(--s3)); }
 }
 @media (max-width: 699px) { .act .l { font-size: 11px; } }
+/* 320 px: six names fit only with the whole width. */
+@media (max-width: 359px) {
+  .bulk-panel { inset-inline: 2px; }
+  .bulk-acts { grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 0; padding-inline: 2px; }
+}
 /* A short list: the bar is at the bottom of the column all the same. */
 @media (min-width: 1024px) {
   body.selecting .home-list { display: flex; flex-direction: column; }

@@ -20,7 +20,14 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 /* The four filters are text tabs; the filter icon stands at the right. */
 .pills { display: flex; gap: var(--s4); min-width: 0; }
 .pills .tab { font-size: var(--size-meta); }
-@media (max-width: 359px) { .pills { gap: var(--s3); } }
+/* The four names share the room beside the filter button. At 320 px they do not fit: "All" goes to a second row. */
+@media (max-width: 399px) { .pills { flex: 1; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s1); } }
+@media (max-width: 359px) {
+  .pills { justify-content: flex-start; column-gap: var(--s3); }
+  .pills .tab { padding: 0; }
+  .list-head { align-items: flex-start; }
+  .day-head { top: calc(2 * var(--touch)); }
+}
 .pills .tab[aria-pressed=true] { border-bottom-color: var(--pick-line); color: var(--ink); }
 #filterButton { position: relative; }
 #filterButton .badge { position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 18px; padding: 0 var(--s1); border-radius: var(--r-round); background: var(--primary); color: var(--on-primary); font-size: var(--size-caption); line-height: 18px; text-align: center; }
