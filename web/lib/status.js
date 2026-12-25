@@ -119,15 +119,25 @@ export function reasonSentence(code) {
   return sentence ?? `${title}. ${text}`;
 }
 
+/** The name of the last step that left an artifact on the record, or null when no step did. Pure. */
+export const lastFinishedStep = (record) => {
+  const a = record?.artifacts ?? {};
+  // Listen leaves nothing that the record shows. Names count only on a corrected transcript, as in fileLinks.
+  const left = [false, a.raw === true, a.corrected === true, a.corrected === true && record?.namedTranscript === true, a.output === true];
+  return STEP_NAMES[left.lastIndexOf(true)] ?? null;
+};
+
 // The notice of a recording that stands still: her mood and the filled button. A paused one has no filled button.
 function notice(recording, reason, truncated) {
   const paused = recording.state === 'BlockedQuota';
   const failed = recording.state === 'Failed';
   const settings = !!reason.action;
+  const far = failed ? lastFinishedStep(recording) : null;
   return {
     mood: failed ? 'trouble' : 'sleep',
     primary: paused ? null : truncated ? 'accept' : settings ? 'settings' : reason.lost || reason.newUpload ? 'add' : 'retry',
     safe: failed && !reason.lost,
+    ...(far && { far }),
   };
 }
 
