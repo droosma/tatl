@@ -257,7 +257,7 @@ export const details = (ctx) => {
     el, update, destroy() { seat(null); },
     barNode: () => ($('form').hidden ? null : saveRow),
     dirty: () => (typed || writing) && !$('form').hidden,
-    busy: () => typed || $('form').contains(document.activeElement),
+    busy: () => !$('form').hidden && (typed || $('form').contains(document.activeElement)),
     focusAttendees: () => $('attendees').focus(),
     notSaved: () => { unsaved = true; ctx.toast(NOT_SAVED); paint(); },
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },
