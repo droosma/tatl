@@ -73,6 +73,25 @@ test('four files, two shared people, one off for file 2: Start all sends four PA
   await context.close();
 });
 
+test('a title field keeps the focus when the types come in late', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1440, height: 1000 } });
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/api/types', async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', four);
+  await until(async () => assert.equal(await page.locator('#pane h1').innerText(), '4 recordings'));
+  await addPeople(page, ['Mara']);
+  const title = page.locator('.sheet-row').nth(1).locator('.row-title');
+  await title.focus();
+  const chip = await page.locator('.for-all .people-block button').first().elementHandle();
+  release();
+  await page.waitForFunction((el) => !el.isConnected, chip); // the sheet laid itself out again
+  assert.equal(await title.evaluate((el) => el === document.activeElement), true);
+  await context.close();
+});
+
 test('the same sheet in dark mode with one exception, and at 390 px', async () => {
   const dark = await signedIn({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
   await dark.page.goto(`${base}/`);
