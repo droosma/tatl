@@ -137,9 +137,15 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     const res = await request(url());
     if (res.ok) {
       const r = await res.json();
-      // It got ready while it is open: the text is asked for first, so it is there when the work folds away.
-      if (r.state === 'Done' && shownState && shownState !== 'Done') await firstPaint(r);
+      // It got ready while it is open: the text is read first, so it is in the first frame when the work folds away.
+      let text = null;
+      if (r.state === 'Done' && shownState && shownState !== 'Done' && viewModel(r).showOutput) {
+        const view = await request(url() + '/output-view', { cache: 'no-store' }).catch(() => null);
+        if (view?.ok) text = await view.text().catch(() => null);
+      }
+      ctx.readyText = text;
       apply(r);
+      ctx.readyText = null; // only for the apply above
     }
     else if (res.status === 401 || res.status === 404) { ctx.toast(loadError(res.status)); sections.details.setEnabled(false); }
     else timer = later(poll, pollDelay(liveConn.isOpen()));

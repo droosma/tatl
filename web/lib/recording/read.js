@@ -145,6 +145,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   // A slow answer for an earlier load never replaces a later one.
   const loadOutput = async () => {
     const mine = ++seq;
+    if (ctx.readyText != null) return setOutputHtml($('outputText'), ctx.readyText); // in the page at once
     const res = await ctx.get(`${ctx.url()}/output-view`, { cache: 'no-store' }).catch(() => null);
     const text = res?.ok ? await res.text().catch(() => null) : null;
     if (mine !== seq) return;

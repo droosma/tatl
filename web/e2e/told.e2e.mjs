@@ -22,7 +22,10 @@ async function open({ viewport = SIZES[0], path = '/recording.html?id=r1', state
   for (const id of Object.keys(recs)) {
     await page.route(`**/api/recordings/${id}`, (route) => route.fulfill({ json: recs[id] }));
     await page.route(`**/api/recordings/${id}/**`, (route) => route.fulfill({ json: { attendees: [], asking: null, labels: [], questions: [], changes: [], doubts: [], skipped: [] } }));
-    await page.route(`**/api/recordings/${id}/output-view`, (route) => route.fulfill({ body: OUTPUT, contentType: 'text/html' }));
+    await page.route(`**/api/recordings/${id}/output-view`, async (route) => {
+      await sleep(300); // a slow text: it must still be there in the first frame of the fold
+      await route.fulfill({ body: OUTPUT, contentType: 'text/html' });
+    });
     await page.route(`**/api/recordings/${id}/artifacts/**`, (route) => route.fulfill({ contentType: 'text/plain', body: 'Mara: Good morning.\n' }));
   }
   await page.route('**/api/types', (route) => route.fulfill({ json: [] }));
