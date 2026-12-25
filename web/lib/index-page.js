@@ -760,14 +760,18 @@ async function loadList() {
   const next = viewForList(list?.status);
   enter(next);
   if (next !== 'app') return false;
-  if (!list?.ok) { showLoadError(true); return false; }
-  records = await list.json();
+  // A body that breaks off or is not JSON is a failed load too: a throw here would end the retries.
+  const body = list?.ok ? await list.json().catch(() => null) : null;
+  if (!body) { showLoadError(true); return false; }
+  records = body;
   loaded = true;
+  const retried = document.activeElement === $('tryNow'); // read it before the button hides
   showLoadError(false);
   held(); // a waiting change stays on the screen
   if (pane.id && !records.some((r) => r.id === pane.id)) closeWork(); // deleted elsewhere
   render();
   if (firstList) { firstList = false; groundLoaded(); openFirst(); } // once: a later change does not draw the ground again
+  if (retried) (selected.size ? $('bulkDone') : records.length ? $('pills').querySelector('[aria-pressed=true]') ?? $('pills').firstElementChild : $('pick')).focus();
   return true;
 }
 

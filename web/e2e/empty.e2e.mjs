@@ -89,6 +89,19 @@ for (const size of SIZES) {
     await page.getByText(TITLE).waitFor();
     assert.ok(Date.now() - pressed < 5000, 'the press does not wait for the timer');
     assert.equal(await page.locator('#loadError').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'pick'); // the button is gone, the focus is not lost
+    await context.close();
+  });
+
+  test(`${width}: an answer with an invalid body is a failed load, and Try now keeps the focus on the page`, async () => {
+    let down = true;
+    const { context, page } = await open(size, (route) => (down ? route.fulfill({ contentType: 'application/json', body: '[{"id":' }) : route.fulfill({ json: RECORDS })));
+    await page.getByText('The recordings did not load.').waitFor();
+    down = false;
+    await page.getByRole('button', { name: 'Try now' }).press('Enter');
+    await page.locator('#recordings li').first().waitFor();
+    assert.equal(await page.locator('#loadError').isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.pill), 'open');
     await context.close();
   });
 
