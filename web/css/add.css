@@ -53,6 +53,16 @@
 .sheet-note { flex: 1 1 14rem; }
 .sheet-perch { width: 40px; height: 40px; }
 .sheet-actions .start { height: 52px; min-width: 9rem; padding: 0 26px; border-radius: var(--r-control); font-size: 1.0625rem; }
+.sheet-body[hidden], .sheet-foot[hidden], .add-none[hidden] { display: none; }
+.sheet.without-files { text-align: center; }
+.sheet.without-files .sheet-head { justify-content: center; }
+.sheet.without-files .sheet-head h1 { padding-inline: 48px; }
+.add-none { display: flex; flex-direction: column; align-items: center; gap: var(--s4); padding-top: 7%; }
+.add-none p { margin: 0; text-wrap: balance; }
+.add-none .tattle { font: var(--voice-l); }
+.add-perch { width: 88px; height: 88px; }
+.add-choose { height: 52px; min-width: 15rem; font-size: 1.0625rem; }
+.add-none .phone-only { display: none; }
 .sheet-status { margin: 0; }
 .sheet-status:empty { display: none; }
 html:has(.sheet-foot) { scroll-padding-bottom: 9rem; }
@@ -70,6 +80,8 @@ html:has(.sheet-foot) { scroll-padding-bottom: 9rem; }
   .sheet-actions { justify-content: flex-start; }
   .sheet-actions .start { flex: 1; min-width: 0; }
   .sheet-note:empty { display: none; }
+  .add-none .wide-only { display: none; }
+  .add-none .phone-only { display: inline; }
 }
 /* Files over the window. The frame takes no pointer, so the drag goes through it. Its two seats are the halves of the window. */
 .drop-veil { position: fixed; z-index: 24; inset: 0; display: grid; grid-template-columns: 1fr 1fr; align-content: center; justify-items: center; gap: var(--s2); padding: var(--s5); background: color-mix(in srgb, var(--ground) 84%, transparent); backdrop-filter: blur(16px); text-align: center; pointer-events: none; }
