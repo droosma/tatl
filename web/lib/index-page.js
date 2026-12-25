@@ -750,6 +750,8 @@ let firstList = true;
 let loaded = false; // true once the records are an answer of the server
 function showLoadError(failed) {
   $('loadError').hidden = !failed;
+  // Made at the first failure: a page that loads has the markers of its rows only.
+  if (failed && !$('loadError').querySelector('.marker')) $('loadError').prepend(markerSvg({ mood: 'trouble', shape: 'mark' }));
   seatStrip();
 }
 // Draws the list. false when it did not load.
@@ -786,7 +788,6 @@ async function reload() {
   // A failed load heals itself: without this the list stays empty until the owner reloads the page.
   if (!ok && mayLoad) retry = setTimeout(reload, 9000);
 }
-$('loadError').prepend(markerSvg({ mood: 'trouble', shape: 'mark' }));
 $('tryNow').addEventListener('click', reload);
 
 addEventListener('tatl-uploaded', reload);
