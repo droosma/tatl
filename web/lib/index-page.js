@@ -496,8 +496,9 @@ function fillFacet(listEl, entries, picked, onChange) {
   if (all.length > shown.length) {
     const more = el('button', 'quiet', 'Show all');
     more.type = 'button';
-    // The button goes away: the focus moves to the first chip that it brought.
-    more.addEventListener('click', () => { expanded.add(listEl.id); renderFacets(); listEl.querySelectorAll('input')[shown.length]?.focus(); });
+    // The button goes away: the focus moves to the first chip that it brought. A picked chip from further down was there already.
+    const first = all.findIndex((e) => !shown.includes(e));
+    more.addEventListener('click', () => { expanded.add(listEl.id); renderFacets(); listEl.querySelectorAll('input')[first]?.focus(); });
     nodes.push(more);
   }
   const focused = listEl.contains(document.activeElement) ? document.activeElement.id : null;
@@ -691,7 +692,7 @@ function openDrawer() {
   fitFilters();
   $('filters').classList.add('open');
   $('filterButton').setAttribute('aria-expanded', 'true');
-  controls()[0].focus();
+  $('filtersClose').focus(); // not the first control: with an active filter that is Clear all
 }
 // false when it was closed already. keepFocus: the press that closes it has put the focus on another control.
 function closeDrawer({ keepFocus = false } = {}) {

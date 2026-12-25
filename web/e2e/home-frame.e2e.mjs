@@ -228,6 +228,27 @@ for (const width of [1024, 1440]) {
   });
 }
 
+test('Clear all keeps the search and the pill, and a reopened panel does not focus it', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await pill(page, 'All').click();
+  await page.locator('#q').fill('planning');
+  const both = ['Roadmap review', 'Budget check-in'];
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('q') === 'planning');
+  assert.deepEqual(await titles(page), both);
+  await page.locator('#filterButton').click();
+  await page.getByRole('checkbox', { name: /^Ines/ }).check();
+  assert.deepEqual(await titles(page), ['Budget check-in']);
+  await page.keyboard.press('Escape');
+  await page.locator('#filterButton').press('Enter');
+  assert.equal(await focused(page), 'filtersClose');
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  assert.deepEqual(await titles(page), both);
+  assert.equal(filtersOf(page), '?status=all&q=planning');
+  assert.equal(await page.locator('#q').inputValue(), 'planning');
+  assert.equal(await pill(page, 'All').getAttribute('aria-pressed'), 'true');
+  await context.close();
+});
+
 const TAGGED = RECORDS.map((r, i) => ({ ...r, tags: [...(r.tags ?? []), ...Array.from({ length: 12 }, (_, n) => `topic ${i}-${n}`)] }));
 const focused = (page) => page.evaluate(() => document.activeElement.id || document.activeElement.value);
 const inPanel = (page) => page.evaluate(() => document.getElementById('filters').contains(document.activeElement));
@@ -241,7 +262,7 @@ for (const scheme of ['light', 'dark']) {
     const { context, page } = await open({ width: 1440, height: 900 }, '', RECORDS, { colorScheme: scheme });
     await page.locator('#filterButton').focus();
     await page.keyboard.press('Enter');
-    assert.equal(await focused(page), 'filtersClose'); // the first control that can take it: nothing to clear yet
+    assert.equal(await focused(page), 'filtersClose');
     await still(page);
     const [panel, list] = await Promise.all([page.locator('#filters').boundingBox(), page.locator('.home-list').boundingBox()]);
     assert.ok(panel.x >= list.x + list.width, `panel at ${panel.x}, list ends at ${list.x + list.width}`);

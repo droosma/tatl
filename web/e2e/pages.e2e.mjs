@@ -1034,6 +1034,12 @@ test('a facet with more than 8 entries shows 8 and Show all', async () => {
   await page.getByRole('button', { name: 'Show all' }).click();
   assert.equal(await page.locator('#tagFacet label').count(), 10);
   assert.equal(await page.getByRole('button', { name: 'Show all' }).count(), 0);
+  // A picked chip past the first 8 shows already: the focus goes to the first chip that was hidden.
+  await page.goto(`${base}/?tag=tag9`);
+  await page.locator('#recordings li').first().waitFor();
+  await page.locator('#filterButton').click();
+  await page.getByRole('button', { name: 'Show all' }).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.value), 'tag8');
   await context.close();
 });
 
