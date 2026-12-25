@@ -101,7 +101,7 @@ export function fillDeletePart(host, { count, onYes, onKeep }) {
   const keep = button('bulk-keep', one ? 'Keep it' : 'Keep them');
   const row = el('div', 'bulk-row');
   row.append(yes, keep);
-  host.replaceChildren(el('strong', '', one ? 'Delete this recording?' : `Delete these ${count} recordings?`), el('span', 'bulk-hint', 'The audio, the transcript and the write-up go too.'), row);
+  host.replaceChildren(el('strong', '', one ? 'Delete this recording?' : `Delete these ${count} recordings?`), el('span', 'bulk-hint', 'The audio, the transcript and the text go too.'), row);
   yes.addEventListener('click', onYes);
   keep.addEventListener('click', onKeep);
   return { focus: () => keep.focus() };
