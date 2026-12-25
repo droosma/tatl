@@ -110,10 +110,10 @@ test('one late part: the rest shows without it and the late part moves nothing a
   assert.ok(log.some(([n]) => n === 'start corrections') && !log.some(([n]) => n === 'end corrections'), 'the rest shows while the late part is out');
   // The first paint waits at most 800 ms for a part. The page without the delay gives the speed of this machine.
   assert.ok(time - usual < 1500, `the late part costs ${time - usual} ms (${time} ms, without the delay ${usual} ms)`);
-  answerLatePart();
   await page.getByRole('tab', { name: 'Word for word' }).click();
   const top = () => page.evaluate(() => ['heading', 'read', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
   const before = await top();
+  answerLatePart();
   await page.waitForFunction(() => document.querySelector('#lines .wline'), null, { timeout: 15000 });
   const after = await top();
   assert.deepEqual(after, before, 'nothing above the late part moved');
