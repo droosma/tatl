@@ -19,12 +19,16 @@ const { details } = await import('./details.js');
 const element = () => ({
   value: '', hidden: false, listeners: {}, children: {},
   addEventListener(type, fn) { this.listeners[type] = fn; },
+  classList: { toggle() {} },
+  append() {},
+  contains: () => false,
   replaceChildren() {},
   querySelector(selector) { return (this.children[selector] ??= element()); },
 });
 globalThis.stubForm = element;
 globalThis.Option = class {};
 globalThis.addEventListener = () => {}; // Node has no window
+globalThis.document = { activeElement: null };
 
 // A Save during the upload with a write that stays open, then the owner types.
 function saveThenType() {
@@ -59,7 +63,6 @@ test('a failed write leaves the form unsaved', async () => {
 const of = (title, attendees = []) => ({ id: 'r1', state: 'Done', title, attendees, tags: [], locales: 'nl-NL' });
 function filled() {
   globalThis.fetch = async () => ({ ok: false });
-  globalThis.document = { activeElement: null };
   let saved;
   const ctx = { signal: new AbortController().signal, id: () => 'r1', toast() {}, detailsSaved() {}, api: {}, patch: async () => ({ ok: true, json: async () => saved }), poll: async () => {} };
   const view = details(ctx);

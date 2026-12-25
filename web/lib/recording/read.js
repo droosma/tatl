@@ -132,7 +132,7 @@ const markTables = (root) => {
   }
 };
 
-export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
+export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) => {
   const el = html(MARKUP);
   const actions = el.querySelector('.read-actions');
   const moved = new Map(); // the host's title row takes the actions: they are no longer under el
@@ -147,7 +147,8 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   // While the field is open, Save and Cancel take the place of those actions.
   const place = () => {
     const tab = el.dataset.tab, editing = el.classList.contains('editing');
-    const open = phone.matches && (editing || !el.classList.contains('flat'));
+    // While a recording waits for its type, the bottom of the page has the bar with Start.
+    const open = phone.matches && last?.state !== 'AwaitingType' && (editing || !el.classList.contains('flat'));
     const nodes = !open ? [] : tab !== 'said' ? [barNodes?.[tab]?.()] : editing ? [editor.acts] : [editor.acts, actions];
     ctx.bar(nodes.filter(Boolean));
   };
@@ -252,7 +253,8 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     // chooses one: the questions and the status stay the first thing.
     const working = stageOf(r) !== null;
     if (early && el.dataset.tab === 'said') pick('none');
-    if (early && working && el.dataset.tab === 'none') { opened = true; pick('words'); }
+    // A person who types in the form keeps it when the transcript arrives.
+    if (early && working && el.dataset.tab === 'none') { const stays = typing?.(); opened = !stays; pick(stays ? 'details' : 'words'); }
     else if (opened && !working) { opened = false; if (el.dataset.tab === 'words') pick('none'); }
     if (done && el.dataset.tab === 'none') pick('said');
     $('copyOutput').hidden = !vm.showOutput;

@@ -7,11 +7,12 @@
 .status.big .wide { width: 100%; }
 .status.big .actions, .status.big #startRow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s3); }
 .status.big #startRow { margin-top: var(--s3); }
-/* The question for a type: no frame. Her seat and the question, the types as rows, then Start, which stays in sight. */
-.status.asking { align-items: stretch; padding: var(--s4) 0; border: 0; background: none; box-shadow: none; text-align: left; }
-.status.asking .ask-seat { align-self: flex-start; }
+/* The question for a type: no frame. Her seat at the left of the question, the types as rows; Start stands in the bar. */
+.status.big.asking { flex-flow: row wrap; align-items: flex-end; padding: var(--s4) 0; border: 0; background: none; box-shadow: none; text-align: left; }
+.status.asking .say { flex: 1; min-width: 0; }
 .status.asking .tattle { margin: 0; color: var(--muted); font: var(--voice); }
 .status.asking h2 { margin: 0; }
+.status.asking #cardActions { display: none; }
 .ask-seat .perch { display: block; width: 40px; height: 40px; }
 .status.big.asking #startRow { flex-direction: column; align-items: flex-start; }
 .type-rows { display: grid; gap: var(--s2); width: min(560px, 100%); }
@@ -23,10 +24,16 @@
 .type-row[aria-checked="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--pick-line); }
 .type-row[aria-checked="true"] .pick-tick { background: var(--pick-line); box-shadow: none; }
 .type-row[aria-checked="true"] .pick-tick::after { content: ''; display: block; width: 100%; height: 100%; background: var(--surface); mask: url(/icons/glyph-check.svg) center / 18px no-repeat; }
-.start-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s3); align-self: stretch; margin-inline: calc(-1 * var(--s3)); padding: var(--s3); border-radius: var(--r-control); background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(14px); }
 .start-bar #startSays { flex: 1; color: var(--muted); font: var(--meta); }
 .start-seat .perch { display: block; width: 40px; height: 40px; }
-.pane .start-bar { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+@media (max-width: 600px) {
+  .start-bar #startSays { flex: 1 0 100%; padding-bottom: var(--s2); }
+  .start-bar #startSays:empty { display: none; }
+  .start-bar #start { flex: 1; min-height: 48px; }
+  .start-bar:has(#start.tonal) .start-seat { display: none; } /* her place opens when she comes to the bar */
+}
+/* The bar with Start has the bottom edge: Save of the form stays at the end of the form. */
+.rec-view:has(> .start-bar:not([hidden])) .details-save { position: static; }
 
 /* The stage: no frame, only her light on the paper. */
 .status.work { align-items: stretch; gap: var(--s4); padding: 6px 0 24px; border: 0; background: linear-gradient(transparent, color-mix(in srgb, var(--m-tint) 52%, transparent) 46%, transparent); box-shadow: none; text-align: left; }

@@ -504,3 +504,45 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   await shot({ state: 'Failed', failureReason: 'ffmpeg-failed' }, 'progress-failed-390', { viewport: SIZES[1] });
   await shot({ state: 'AwaitingType' }, 'progress-type-choice', { types: ['Minutes', 'Interview', 'Notes'].map((name, i) => ({ id: 't' + i, name })) });
 });
+
+const TYPES = ['Minutes', 'Interview', 'Notes', 'Stand-up', 'Retro', 'Demo'].map((name, i) => ({ id: 't' + i, name, instructions: 'What was decided, who does what and what comes next.' }));
+const inSight = (page, selector) => page.locator(selector).evaluate((e) => {
+  const r = e.getBoundingClientRect();
+  return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+});
+
+for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
+  test(`${viewport.width} px: she stands left of the question, Start is in sight, the keyboard chooses a type`, async () => {
+    const { context, page } = await open({ state: 'AwaitingType' }, { viewport, types: TYPES });
+    await page.locator('#startTypes .type-row').nth(5).waitFor();
+    assert.equal(await inSight(page, '#start'), true, 'no scroll is needed');
+    assert.equal(await page.getByText('Choose one first.').isVisible(), true);
+    const [seat, hey, ask] = await page.evaluate(() => ['.ask-seat', '#tattle', '#askTitle'].map((q) => document.querySelector(q).getBoundingClientRect().toJSON()));
+    assert.ok(seat.right <= hey.left && seat.right <= ask.left, 'at the left');
+    assert.ok(seat.top < ask.bottom && seat.bottom > hey.top, 'beside, not above');
+    await page.locator('#startTypes .type-row').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await page.getByRole('button', { name: 'Start with Interview' }).waitFor();
+    assert.equal(await inSight(page, '#start'), true);
+    await context.close();
+  });
+
+  test(`${viewport.width} px: without a transcript the page asks who was there; a transcript takes nothing typed`, async () => {
+    const { context, page, change } = await open({ state: 'Transcribing', attendees: [] }, { viewport, types: TYPES });
+    await page.getByRole('heading', { name: 'While I listen, tell me who was there' }).waitFor();
+    const tops = await page.evaluate(() => ['#pipeline', '#meanwhile', '#attendees', '#tags', '#type', '#title'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+    const [stage, heading, people, tags, type, title] = tops;
+    assert.ok(stage < heading && heading < people && people < tags && tags <= type + 30 && type < title, `order ${tops}`);
+    await page.locator('#title').fill('Sketch review');
+    await page.locator('#attendees').fill('Mar');
+    change({ state: 'Correcting', artifacts: { raw: true } });
+    await page.getByRole('tab', { name: 'Word for word' }).waitFor();
+    await page.locator('#meanwhile').waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected'), 'true', 'the form stays');
+    assert.equal(await page.inputValue('#title'), 'Sketch review');
+    assert.equal(await page.inputValue('#attendees'), 'Mar');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'attendees');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await context.close();
+  });
+}

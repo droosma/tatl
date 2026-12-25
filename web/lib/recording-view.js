@@ -97,7 +97,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     document.documentElement.style.scrollPaddingBottom = height ? height + 'px' : '';
   });
   room.observe(bar);
-  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost, barNodes: { words: () => sections.corrections.barNode, details: () => sections.details.barNode() } }) };
+  const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost, typing: () => sections.details.busy(), barNodes: { words: () => sections.corrections.barNode, details: () => sections.details.barNode() } }) };
   // The status updates last: the parts before it give up their seat, and its call for the fairy wins.
   const order = ['questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read', 'status'];
   // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
@@ -106,7 +106,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
   // The live region of the stage comes first: hidden from sight, at the end it would make the page longer.
-  wrapper.append(sections.status.say, sections.status.el, sections.status.under, ...['questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), sections.questions.bar, bar);
+  wrapper.append(sections.status.say, sections.status.el, sections.status.under, ...['questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), sections.status.bar, sections.questions.bar, bar);
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
