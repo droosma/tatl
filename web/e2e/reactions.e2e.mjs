@@ -16,6 +16,7 @@ const open = async (state, options) => {
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: rec.current }));
   await page.route('**/api/recordings/r1/questions', (route) => route.fulfill({ json: { questions: [{ text: 'Who?', kind: 'term', lines: [], context: [] }] } }));
   await page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't', name: 'Notes' }] }));
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: '<p>The text.</p>', contentType: 'text/html' }));
   await page.goto(`${base}/recording.html?id=r1`);
   await page.locator('#pipeline .say strong:not(:empty)').waitFor({ state: 'attached' });
   // The card has its words before the view shows: while the view loads, a wait for a hidden card passes at once.
