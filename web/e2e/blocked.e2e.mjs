@@ -40,9 +40,11 @@ test('Done shows both downloads and the corrections in the text as text', async 
   await page.getByText('<img src=x onerror=alert(1)>').waitFor({ timeout: 5000 });
   assert.equal(await page.locator('#lines img').count(), 0);
   assert.equal(await page.locator('#lines .wline').count(), 3);
-  assert.equal(await page.getByRole('link', { name: 'Transcript, corrected' }).isVisible(), true);
-  assert.equal(await page.getByRole('link', { name: 'Transcript, as I heard it' }).isVisible(), true);
+  const downloads = () => Promise.all(['Transcript, corrected', 'Transcript, as I heard it'].map((name) => page.getByRole('link', { name }).isVisible()));
+  assert.deepEqual(await downloads(), [false, false]); // the side belongs to What was said, also on a phone
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/done-corrections.png` });
+  await page.getByRole('tab', { name: 'What was said' }).click();
+  assert.deepEqual(await downloads(), [true, true]);
   await context.close();
 });
 
