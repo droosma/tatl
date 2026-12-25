@@ -2,10 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, sleep, until } from './harness.mjs';
+import { base, faults, sleep, until } from './harness.mjs';
 import { open, ADMIN, PHONE, link, hash, shot, visible } from './settings-open.mjs';
-
-const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
 
 const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .type-row'],
   ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['users', 'Users', '#user-list .user']];
@@ -235,7 +233,11 @@ for (const requests of [[], [{ provider: 'github', id: '7', login: 'nia', name: 
       assert.equal(await link(page, 'Users').locator('.set-perch').isVisible(), true);
       // She sits there, so the number is not seen; a screen reader still gets it, and the line has room.
       assert.deepEqual(await link(page, 'Users').locator('.set-dot').evaluate((e) => [e.textContent, e.getBoundingClientRect().width, getComputedStyle(e).clipPath]), ['1', 1, 'inset(50%)']);
-      assert.equal(await link(page, 'Users').locator('.set-value').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), 1);
+      const lines = () => link(page, 'Users').locator('.set-value').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+      assert.equal(await lines(), 1);
+      await page.setViewportSize({ width: 360, height: PHONE.height });
+      assert.equal(await lines(), 1, 'at 360 px');
+      await page.setViewportSize(PHONE);
       for (const scheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme: scheme });
         await sleep(500);
@@ -253,3 +255,9 @@ for (const requests of [[], [{ provider: 'github', id: '7', login: 'nia', name: 
     await context.close();
   });
 }
+
+test('at 390 px a control in a section stands on the paper and has its tone', async () => {
+  const { context, page } = await open({ viewport: PHONE, hash: '#connections' });
+  assert.equal(await page.locator('#speech-test').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgba(255, 253, 246, 0.62)');
+  await context.close();
+});

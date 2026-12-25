@@ -1,10 +1,7 @@
 // Run: node web/e2e/work.e2e.mjs. Every recording opens in the work area from 1024 px, and a save goes on to the next one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import AxeBuilder from '@axe-core/playwright';
-import { base, browser, sleep } from './harness.mjs';
-
-const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
+import { base, browser, faults, sleep, until } from './harness.mjs';
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
 const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), recordedAt: at(day), attendees: ['Mara', 'Bram'], tags: [], locales: 'en-US', fileName: 'a.m4a', contentType: 'audio/mp4', sizeBytes: 10, ...(state === 'Done' ? { artifacts: { raw: true, corrected: true, output: true } } : {}), ...extra });
@@ -307,19 +304,21 @@ test('a person who types as the transcript arrives saves, and the finished notes
   await context.close();
 });
 
-// A wash of light on the paper is lighter than the paper; a wash of ink, the tone of a sheet, is darker.
-const lighter = (el) => el.evaluate((e) => {
-  const rgba = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number);
-  return rgba.slice(0, 3).reduce((a, b) => a + b) / 3 > 200;
-});
+// On the paper a tonal thing has a wash of light, on a sheet a wash of ink.
+const LIGHT_WASH = 'rgba(255, 253, 246, 0.62)', INK_WASH = 'rgba(66, 50, 170, 0.07)';
+const ground = (el) => el.evaluate((e) => getComputedStyle(e).backgroundColor);
+const hasGround = (el, wash) => until(async () => assert.equal(await ground(el), wash));
+// With two types none is chosen ahead, so a row shows its own ground and not the tone of a pick.
+const twoTypes = (page) => page.route('**/api/types', (route) => route.fulfill({ json: [{ id: 't1', name: 'Minutes' }, { id: 't2', name: 'Interview' }] }));
 
 for (const colorScheme of ['light', 'dark']) {
   test(`the choice of a type on a phone, ${colorScheme}: rows on the paper, the bar over the whole window`, async () => {
     const { context, page } = await wire({ list: list(), options: { viewport: { width: 390, height: 844 }, colorScheme } });
+    await twoTypes(page);
     await page.goto(`${base}/recording.html?id=t`);
-    const type = page.locator('.type-row').first();
+    const type = page.locator('.type-row[aria-checked="false"]').first();
     await type.waitFor();
-    if (colorScheme === 'light') assert.equal(await lighter(type), true);
+    if (colorScheme === 'light') await hasGround(type, LIGHT_WASH);
     const bar = await page.locator('.start-bar').boundingBox();
     assert.deepEqual([bar.x, bar.width, Math.round(bar.y + bar.height)], [0, 390, 844]);
     await sleep(500); // the page has come in
@@ -330,9 +329,37 @@ for (const colorScheme of ['light', 'dark']) {
 
 test('in the work area the rows of the types stand on a sheet and have its tone', async () => {
   const { context, page } = await home({ width: 1440, height: 900, colorScheme: 'light' });
+  await twoTypes(page);
   await row(page, 'Type wait').click();
-  const type = page.locator('#paneBody .type-row').first();
+  const type = page.locator('#paneBody .type-row[aria-checked="false"]').first();
   await type.waitFor();
-  assert.equal(await lighter(type), false);
+  await hasGround(type, INK_WASH);
   await context.close();
+});
+
+test('on a phone the stage and the notice stand on the paper and have its tone', async () => {
+  const { context, page } = await wire({ list: list(), options: { viewport: { width: 390, height: 844 }, colorScheme: 'light' } });
+  for (const [id, card] of [['w', '.status.work'], ['f', '.status.halted']]) {
+    await page.goto(`${base}/recording.html?id=${id}`);
+    await page.locator(card).waitFor();
+    const [tone, paper] = await page.locator(card).evaluate((e) => [e, document.documentElement].map((x) => getComputedStyle(x).getPropertyValue('--tone')));
+    assert.equal(tone, paper, card);
+  }
+  await context.close();
+});
+
+test('the bar with the names has the tone of the paper on its own page, and of the sheet in the work area', async () => {
+  const hovered = async (page, wash) => {
+    const skip = page.getByRole('button', { name: 'Go on without names' });
+    await skip.hover(); // a text button shows its tone under the pointer
+    await hasGround(skip, wash);
+  };
+  const own = await wire({ list: list(), options: { viewport: { width: 1440, height: 900 }, colorScheme: 'light' } });
+  await own.page.goto(`${base}/recording.html?id=a`);
+  await hovered(own.page, LIGHT_WASH);
+  await own.context.close();
+  const work = await home({ width: 1440, height: 900, colorScheme: 'light' });
+  await row(work.page, 'Alpha call').click();
+  await hovered(work.page, INK_WASH);
+  await work.context.close();
 });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
 
 const root = new URL('../../', import.meta.url).pathname;
 // The Host chooses its own port, so no other run can take it. `before` sets the address, so read `base` in a hook or a test only.
@@ -12,6 +13,9 @@ export let browser;
 let host, container, dataDir;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The serious and critical axe faults of the page, each with the elements that have it.
+export const faults = async (page) => (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`);
 
 // For a value that the page writes some time after a load or a click: runs `check` again until it passes.
 // After `ms` the test fails with the assertion of the last try.
