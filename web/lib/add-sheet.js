@@ -116,10 +116,15 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   const root = h('div', { className: 'sheet' });
   const heading = h('h1', { tabIndex: -1 }); // takes the focus when the owner removed the last row
   const pickInput = h('input', { type: 'file', multiple: true, accept: ACCEPT, className: 'vh', id: `sheet-pick-${n}`, tabIndex: -1, ariaHidden: 'true' });
-  const pickText = h('span');
-  const pickButton = h('button', { type: 'button', className: 'btn text add-more', onclick: () => pickInput.click() }, glyph('g-plus'), pickText);
+  const pickButton = h('button', { type: 'button', className: 'btn text add-more', onclick: () => pickInput.click() }, glyph('g-plus'), 'Add more');
   const head = h('div', { className: 'sheet-head' }, heading, pickInput, pickButton);
   const refused = h('p', { className: 'meta refused', role: 'status' });
+  const nonePerch = h('span', { className: 'add-perch', ariaHidden: 'true' });
+  nonePerch.dataset.perch = '';
+  const none = h('div', { className: 'add-none', hidden: true }, nonePerch,
+    h('p', { className: 'tattle', textContent: 'Bring me a recording.' }),
+    h('button', { type: 'button', className: 'primary add-choose', onclick: () => pickInput.click() }, glyph('g-plus'), 'Choose files'),
+    h('p', { className: 'meta' }, h('span', { className: 'wide-only', textContent: 'or drop them anywhere: m4a, mp3, wav, aac' }), h('span', { className: 'phone-only', textContent: 'm4a, mp3, wav or aac' })));
 
   const list = h('div', { className: 'sheet-list' });
   const joined = h('div', { className: 'joined', hidden: true });
@@ -205,7 +210,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   placeNote();
   phone.addEventListener('change', placeNote);
   mountTags();
-  root.append(head, refused, body, foot);
+  root.append(head, refused, none, body, foot);
   host.replaceChildren(root);
 
   function sharedChanged() {
@@ -397,9 +402,13 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     const [onlyId] = ids();
     const only = rows.get(onlyId);
     if (one) foldOwn(only);
+    if (!count) state.started = false;
+    root.classList.toggle('without-files', !count);
+    none.hidden = count > 0;
+    body.hidden = foot.hidden = !count;
+    (count ? foot : root).append(status);
     paintPeople();
     heading.textContent = caught ? 'Caught it' : count > 1 ? (state.join ? `One recording, ${count} parts` : `${count} recordings`) : one ? 'Add a recording' : 'No recordings here';
-    pickText.textContent = count ? 'Add more' : 'Choose files';
     forAll.hidden = count === 0;
     allTitle.hidden = later.hidden = count < 2;
     allTitle.textContent = state.join ? 'About the whole' : count === 2 ? 'For both' : `For all ${countWord(count)}`;
@@ -429,10 +438,11 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       if (state.started || !e.closest('.parts')) e.disabled = state.started; // Move up and Move down know their own ends
     }
     pickInput.disabled = state.started;
-    pickButton.hidden = state.started;
+    pickButton.hidden = !count || state.started;
     doneLink.hidden = !state.started || one;
     const seated = count > 0 && !state.started;
-    light().then(({ seat }) => { if (alive) seat(seated ? perch : null, seated ? 'ask' : 'rest'); });
+    const [at, mood, size] = !count ? [nonePerch, 'rest', 88] : seated ? [perch, 'ask'] : [null, 'rest'];
+    light().then(({ seat }) => { if (alive) seat(at, mood, size && { size }); });
     refreshJoin();
   }
 
@@ -559,6 +569,7 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
   });
 
   // --- start up
+  if (!first.length) relayout();
   (async () => {
     const [, typeRes, names] = await Promise.all([
       Promise.all(first.map((id) => addRow(id))),

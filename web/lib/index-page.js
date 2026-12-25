@@ -417,13 +417,13 @@ if (processedBefore) {
 
 // The sheet for the files of an upload: in the work area on a wide screen, on add.html below it.
 function openSheet(ids, files = [], refused = []) {
-  if (sheet && !sheet.started) return void sheet.addFiles(files, refused);
+  if (sheet && !sheet.started) { sheet.addFiles(files, refused); return true; }
   if (!matchMedia(WIDE).matches) {
-    if (files.length) return void Promise.all(files.map((f) => addToOutbox(f))).then((made) => { location.href = `/add.html?local=${made.join(',')}`; });
-    if (ids.length) location.href = `/add.html?local=${ids.join(',')}`;
-    return;
+    if (files.length) Promise.all(files.map((f) => addToOutbox(f))).then((made) => { location.href = `/add.html?local=${made.join(',')}`; });
+    else if (ids.length) location.href = `/add.html?local=${ids.join(',')}`;
+    return false;
   }
-  if (!mayLeave()) return;
+  if (!mayLeave()) return false;
   closeWork();
   $('paneTitle').textContent = 'Add recordings';
   $('pane').dataset.open = 'true';
@@ -431,12 +431,13 @@ function openSheet(ids, files = [], refused = []) {
   sheet = mountSheet($('paneBody'), { ids });
   seatStrip();
   if (files.length) sheet.addFiles(files, refused);
+  return files.length > 0;
 }
 const addFiles = (files, refused) => {
   if (homeView === 'signin' || homeView === 'denied') return; // no session or no access: a dropped file is not taken
-  if (refused.length) toast(refusedText(refused));
-  if (homeView !== 'app') return void keepUntilKnown(files);
-  if (files.length || sheet) openSheet([], files, refused);
+  const named = homeView === 'app' && (files.length || (sheet && !sheet.started)) && openSheet([], files, refused);
+  if (refused.length && !named) toast(refusedText(refused));
+  if (homeView !== 'app') keepUntilKnown(files);
 };
 // The session or the access is not known yet: the files wait in the outbox, and the sheet opens with the app.
 let kept = [];

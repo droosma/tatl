@@ -1,6 +1,7 @@
 // Run: node web/e2e/add.e2e.mjs (also in npm run e2e). The add sheet: one sheet for all files of an upload.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser, sleep, until } from './harness.mjs';
 
 const MB = 1024 * 1024;
@@ -220,7 +221,8 @@ test('two audio files and one PDF dropped on the home page: two rows, the PDF is
   });
   await page.locator('#pane .sheet-row').nth(1).waitFor();
   assert.equal(await page.locator('#pane .sheet-row').count(), 2);
-  assert.equal(await page.locator('#status').innerText(), 'Not added: Notes.pdf. Only m4a, mp3, wav and aac.');
+  await until(async () => assert.equal(await page.locator('#pane .sheet .refused').innerText(), 'Not added: Notes.pdf. Only m4a, mp3, wav and aac.'));
+  assert.equal(await page.locator('#status').innerText(), '', 'no toast says it again');
   await context.close();
 });
 
@@ -603,3 +605,63 @@ test('with one type it is chosen already, and with seven types the select shows'
   assert.equal(await seven.page.locator('.for-all [data-type]').count(), 0);
   await seven.context.close();
 });
+
+const filled = (page) => page.locator('#sheet button.primary:visible, #sheet a.primary:visible').allInnerTexts();
+const bar = (page) => page.locator('.sheet-foot');
+const emptyBlock = async (page) => {
+  await page.getByText('Bring me a recording.').waitFor();
+  assert.deepEqual(await filled(page), ['Choose files']);
+  assert.equal(await bar(page).isVisible(), false, 'no bar');
+  assert.equal(await page.getByRole('button', { name: /^Start/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Choose files' }).count(), 1);
+};
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const colorScheme of ['light', 'dark']) {
+    test(`the add page without files: one centered block, one filled button, no bar, axe clean (${width}, ${colorScheme})`, async () => {
+      const { context, page } = await signedIn({ viewport: { width, height }, colorScheme });
+      await page.goto(`${base}/add.html`);
+      await emptyBlock(page);
+      await seated(page, 'add-perch');
+      await sleep(1500); // she lands
+      const box = await page.getByRole('button', { name: 'Choose files' }).boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 10, `centered: ${JSON.stringify(box)}`);
+      assert.equal(await inView(page, '.add-choose'), true);
+      const title = await page.locator('.sheet h1').evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h.firstChild); const b = r.getBoundingClientRect(); return b.x + b.width / 2; });
+      assert.ok(Math.abs(title - width / 2) <= 10, `the heading is centered: ${title}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await shot2(page, `add-none-${width}-${colorScheme}`);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      assert.deepEqual(violations.map((v) => v.id), []);
+      await context.close();
+    });
+  }
+
+  test(`the add page without files takes a choice by mouse and keyboard, names a refused file once, and comes back after the last file (${width})`, async () => {
+    const { context, page } = await signedIn({ viewport: { width, height } });
+    await context.route('**/api/uploads**', () => {});
+    await page.goto(`${base}/add.html`);
+    await emptyBlock(page);
+    const choose = page.getByRole('button', { name: 'Choose files' });
+    for (const press of [() => choose.click(), async () => { await choose.focus(); await page.keyboard.press('Enter'); }]) {
+      const chooser = page.waitForEvent('filechooser');
+      await press();
+      await (await chooser).setFiles({ name: 'Notes.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(16, 1) });
+      await page.getByText('Not added: Notes.pdf.').waitFor();
+      assert.equal(await page.getByText('Not added:').count(), 1);
+      await emptyBlock(page);
+    }
+    const chooser = page.waitForEvent('filechooser');
+    await choose.click();
+    await (await chooser).setFiles(audio('One.m4a'));
+    await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+    assert.equal(await page.locator('.add-none').isVisible(), false);
+    assert.equal(await bar(page).isVisible(), true);
+    await page.getByRole('button', { name: 'Remove One.m4a' }).click();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.locator('.sheet-row').waitFor({ state: 'detached' });
+    await emptyBlock(page);
+    await page.getByText('Removed One.m4a.').waitFor();
+    await context.close();
+  });
+}
