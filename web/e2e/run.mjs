@@ -8,14 +8,14 @@ import { join } from 'node:path';
 
 // Seconds of each file, from `# duration_ms` in the log of a green run on main.
 const SECONDS = {
-  'settings.e2e.mjs': 239, 'pages.e2e.mjs': 162, 'read.e2e.mjs': 101, 'bulk.e2e.mjs': 95,
-  'light.e2e.mjs': 77, 'progress.e2e.mjs': 66, 'words.e2e.mjs': 64, 'layout.e2e.mjs': 64,
+  'pages.e2e.mjs': 162, 'read.e2e.mjs': 101, 'bulk.e2e.mjs': 95,
+  'settings-test-desktop.e2e.mjs': 95, 'settings-test-phone.e2e.mjs': 94, 'light.e2e.mjs': 77, 'progress.e2e.mjs': 66, 'words.e2e.mjs': 64, 'layout.e2e.mjs': 64,
   'add.e2e.mjs': 57, 'rows.e2e.mjs': 40, 'who.e2e.mjs': 38, 'backdrop.e2e.mjs': 37,
-  'parts.e2e.mjs': 36, 'first-paint.e2e.mjs': 35, 'questions.e2e.mjs': 34, 'share.e2e.mjs': 32,
+  'parts.e2e.mjs': 36, 'settings-types.e2e.mjs': 36, 'settings-sections.e2e.mjs': 32, 'first-paint.e2e.mjs': 35, 'questions.e2e.mjs': 34, 'share.e2e.mjs': 32,
   'users.e2e.mjs': 30, 'signin.e2e.mjs': 29, 'blocked.e2e.mjs': 29, 'todo.e2e.mjs': 25,
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
-  'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
+  'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
   'flight.e2e.mjs': 10, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7,
 };
 // A file that is not in the table yet.
@@ -27,14 +27,20 @@ export const LIMIT_SECONDS = 180;
 // The tests for a file that every page uses, for the server code and for a file without an entry below.
 const SHARED = ['first-paint', 'header', 'layout'];
 
+// The tests of the connections on Settings, and of the whole Settings page.
+const CONNECTIONS = ['parts', 'settings', 'settings-test-desktop', 'settings-test-phone'];
+const SETTINGS = [...CONNECTIONS, 'settings-sections', 'settings-types'];
+
 // The tests of each module, style sheet and page under web/, by the name of the test file.
 // Name only the tests that own the file: the limit drops the longest ones first.
 export const TESTS = {
+  'e2e/settings-open.mjs': SETTINGS,
+
   'add.html': ['add', 'layout'],
   'index.html': ['home-frame', 'pages', 'rows', 'signin'],
-  'recording.html': ['first-paint', 'layout', 'pages', 'read'],
-  'settings.html': ['parts', 'settings'],
-  'types.html': ['settings'],
+  'recording.html': ['pages', 'read', 'recording-view'],
+  'settings.html': SETTINGS,
+  'types.html': ['parts', 'settings-types'],
   'users.html': ['users'],
 
   'app.css': SHARED,
@@ -48,9 +54,9 @@ export const TESTS = {
   'css/questions.css': ['questions'],
   'css/read.css': ['read'],
   'css/recording.css': ['layout', 'pages', 'read'],
-  'css/settings.css': ['parts', 'settings', 'users'],
+  'css/settings.css': [...SETTINGS, 'users'],
   'css/signin.css': ['signin'],
-  'css/users.css': ['settings', 'users'],
+  'css/users.css': ['settings-sections', 'users'],
   'css/who.css': ['who'],
   'css/words.css': ['words'],
   'css/work.css': ['pane', 'work'],
@@ -67,7 +73,7 @@ export const TESTS = {
   'lib/changed-words.js': ['words'],
   'lib/chip-editor.js': ['add', 'pages'],
   'lib/chips.js': ['add', 'bulk', 'home-frame'],
-  'lib/claude-expiry.js': ['parts', 'settings'],
+  'lib/claude-expiry.js': ['parts', 'settings', 'settings-sections'],
   'lib/clip-player.js': ['read', 'who'],
   'lib/date-groups.js': ['home-frame', 'rows'],
   'lib/defer.js': ['bulk', 'todo'],
@@ -77,7 +83,7 @@ export const TESTS = {
   'lib/gate.js': ['signin'],
   'lib/index-boot.js': ['offline', 'signin'],
   'lib/index-page.js': ['home-frame', 'pages', 'pane', 'rows', 'signin', 'todo'],
-  'lib/labels.js': ['parts', 'settings'],
+  'lib/labels.js': ['parts', 'settings-sections'],
   'lib/light-body.js': ['light'],
   'lib/light-boot.js': ['light'],
   'lib/light-flight.js': ['light'],
@@ -111,16 +117,16 @@ export const TESTS = {
   'lib/reporter.js': ['pages'],
   'lib/row-text.js': ['rows'],
   'lib/session.js': ['header', 'profile-menu'],
-  'lib/settings-boot.js': ['parts', 'settings'],
-  'lib/settings-connections.js': ['parts', 'settings'],
-  'lib/settings-dom.js': ['parts', 'settings', 'users'],
-  'lib/settings-labels.js': ['parts', 'settings'],
+  'lib/settings-boot.js': ['parts', 'settings', 'settings-sections'],
+  'lib/settings-connections.js': CONNECTIONS,
+  'lib/settings-dom.js': [...SETTINGS, 'users'],
+  'lib/settings-labels.js': ['parts', 'settings-sections'],
   'lib/settings-model-card.js': ['parts', 'settings'],
-  'lib/settings-page.js': ['parts', 'settings'],
-  'lib/settings-seat.js': ['parts', 'settings'],
-  'lib/settings-sections.js': ['parts', 'settings'],
+  'lib/settings-page.js': ['parts', 'settings', 'settings-sections'],
+  'lib/settings-seat.js': CONNECTIONS,
+  'lib/settings-sections.js': ['parts', 'settings', 'settings-sections'],
   'lib/settings-steps.js': ['parts', 'settings'],
-  'lib/settings-types.js': ['parts', 'settings'],
+  'lib/settings-types.js': ['parts', 'settings-types'],
   'lib/share-origin.js': ['share'],
   'lib/speakers.js': ['walk', 'who'],
   'lib/status.js': ['progress', 'read', 'rows'],
@@ -129,7 +135,7 @@ export const TESTS = {
   'lib/text-changes.js': ['read'],
   'lib/top-title.js': ['header'],
   'lib/tus-fetch.js': ['remove', 'share'],
-  'lib/types-page.js': ['parts', 'settings'],
+  'lib/types-page.js': ['parts', 'settings-types'],
   'lib/update-check.js': ['update-check'],
   'lib/upload-bar.js': ['remove', 'upload-top'],
   'lib/upload.js': ['share', 'upload-top'],
@@ -204,6 +210,8 @@ function main() {
   if (args[0] === '--changed' && args[1] && (args.length === 2 || (args.length === 3 && args[2] === '--list'))) {
     const { run, left } = choose(changedSince(args[1]), all);
     for (const file of left) console.log(`# left for CI (limit ${LIMIT_SECONDS} s): ${file} (${secondsOf(file)} s)`);
+    // A choice of only too long files must not pass as "nothing to test".
+    if (run.length === 0 && left.length > 0) throw new Error(`no chosen test fits in ${LIMIT_SECONDS} s: split the file`);
     if (run.length === 0) console.log('# no browser test to run for this change');
     for (const file of run) console.log(`# chosen: ${file} (${secondsOf(file)} s)`);
     if (args[2] === '--list') return;

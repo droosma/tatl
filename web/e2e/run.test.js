@@ -74,8 +74,19 @@ test('docs, unit tests and files outside web/ and src/ choose no test', () => {
   assert.deepEqual(chosen('DESIGN.md', 'docs/design/tokens.css', 'web/vendor/README.md', 'web/lib/walk.test.js', 'tests/Tatl.Tests/A.cs', 'factory.toml'), { run: [], left: [] });
 });
 
+test('each test file fits in the limit, so that a change of it runs it', () => {
+  for (const file of files) assert.deepEqual(chosen(`web/e2e/${file}`).run.filter((f) => f === file), [file], file);
+});
+
+test('a change of one page runs the tests of that page', () => {
+  assert.deepEqual(chosen('web/recording.html').run, ['recording-view.e2e.mjs', 'read.e2e.mjs']);
+  assert.deepEqual(chosen('web/types.html'), { run: ['settings-types.e2e.mjs', 'parts.e2e.mjs'].sort(), left: [] });
+  assert.deepEqual(chosen('web/settings.html').run, ['settings.e2e.mjs', 'settings-sections.e2e.mjs', 'parts.e2e.mjs', 'settings-types.e2e.mjs']);
+  assert.deepEqual(chosen('web/lib/settings-connections.js').run, ['settings.e2e.mjs', 'parts.e2e.mjs', 'settings-test-phone.e2e.mjs']);
+});
+
 test('over the limit, the changed test files stay, then the shortest', () => {
-  assert.deepEqual(chosen('web/lib/settings-page.js'), { run: ['parts.e2e.mjs'], left: ['settings.e2e.mjs'] });
+  assert.deepEqual(chosen('web/lib/settings-connections.js').left, ['settings-test-desktop.e2e.mjs']);
   assert.deepEqual(chosen('web/e2e/pages.e2e.mjs', 'web/lib/recording/read.js', 'web/lib/top-title.js'), {
     run: ['pages.e2e.mjs', 'header.e2e.mjs'],
     left: ['read.e2e.mjs'],
