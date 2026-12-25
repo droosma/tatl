@@ -276,3 +276,30 @@ test('proof pictures', { skip: !process.env.E2E_SHOTS }, async () => {
   await fixed.page.screenshot({ path: `${dir}/work-names-clean-1440.png` });
   await fixed.context.close();
 });
+
+test('a person who types as the transcript arrives saves, and the finished notes open', async () => {
+  const data = { list: [rec('n', 'New talk', 'Transcribing', '10', { attendees: [] })] };
+  data.options = { viewport: { width: 1440, height: 900 } };
+  const { context, page } = await wire(data);
+  let live;
+  await page.routeWebSocket('**/api/live', (ws) => { live = ws; });
+  await page.route('**/api/recordings/n', (route) => {
+    if (route.request().method() === 'PATCH') Object.assign(data.list[0], route.request().postDataJSON());
+    return route.fulfill({ json: data.list[0] });
+  });
+  const change = (next) => { Object.assign(data.list[0], next); live.send(JSON.stringify({ type: 'state', id: 'n', state: data.list[0].state })); };
+  const selected = (id, on) => page.locator(`#tab-${id}[aria-selected="${on}"]`).waitFor();
+  await page.goto(`${base}/?open=n`);
+  await page.locator('#attendees').fill('Mara');
+  await page.locator('#attendees').press('Enter');
+  change({ state: 'Correcting', artifacts: { raw: true } });
+  await selected('details', true);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
+  change({ state: 'AwaitingAnswers' });
+  await selected('details', false);
+  change({ state: 'Done', artifacts: { raw: true, corrected: true, output: true } });
+  await selected('said', true);
+  await page.locator('#outputText h3').waitFor();
+  await context.close();
+});

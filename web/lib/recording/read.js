@@ -155,6 +155,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
   phone.addEventListener('change', () => place(), { signal });
   let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
   let opened = false; // Word for word was opened by the work, not by the owner
+  let kept = false; // Details was picked by the work, because the owner was typing there
   const tabs = TABS.map(([id, label]) => {
     const b = Object.assign(node('button', label, 'tab'), { type: 'button', id: 'tab-' + id });
     b.setAttribute('role', 'tab');
@@ -164,6 +165,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
   });
   el.querySelector('.tabs').append(...tabs);
   const pick = (id, focus) => {
+    kept = false; // each pick replaces the automatic one
     el.dataset.tab = id;
     const stop = tabs.find((b) => b.dataset.tab === id) ?? tabs.find((b) => !b.hidden); // no tab chosen: the keyboard still reaches the bar
     for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b === stop ? 0 : -1; if (focus && b.dataset.tab === id) b.focus(); }
@@ -254,8 +256,9 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
     const working = stageOf(r) !== null;
     if (early && el.dataset.tab === 'said') pick('none');
     // A person who types in the form keeps it when the transcript arrives.
-    if (early && working && el.dataset.tab === 'none') { const stays = typing?.(); opened = !stays; pick(stays ? 'details' : 'words'); }
+    if (early && working && el.dataset.tab === 'none') { const stays = typing?.(); opened = !stays; pick(stays ? 'details' : 'words'); kept = Boolean(stays); }
     else if (opened && !working) { opened = false; if (el.dataset.tab === 'words') pick('none'); }
+    if (kept && !working && !typing?.()) pick('none');
     if (done && el.dataset.tab === 'none') pick('said');
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);

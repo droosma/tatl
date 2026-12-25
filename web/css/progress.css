@@ -32,6 +32,8 @@
   .start-bar #start { flex: 1; min-height: 48px; }
   .start-bar:has(#start.tonal) .start-seat { display: none; } /* her place opens when she comes to the bar */
 }
+/* A focused field or type row does not go under the bar with Start, in the window or in the work area. */
+html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden])) { scroll-padding-bottom: 112px; }
 /* The bar with Start has the bottom edge: Save of the form stays at the end of the form. */
 .rec-view:has(> .start-bar:not([hidden])) .details-save { position: static; }
 

@@ -524,6 +524,10 @@ for (const viewport of [SIZES[0], { width: 390, height: 844 }]) {
     await page.keyboard.press('ArrowDown');
     await page.getByRole('button', { name: 'Start with Interview' }).waitFor();
     assert.equal(await inSight(page, '#start'), true);
+    for (const row of await page.locator('#startTypes .type-row').all()) {
+      await row.focus();
+      assert.equal(await row.evaluate((e) => e.getBoundingClientRect().bottom <= document.querySelector('.start-bar').getBoundingClientRect().top), true, 'the focused row is not under the bar');
+    }
     await context.close();
   });
 
