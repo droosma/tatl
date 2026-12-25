@@ -171,15 +171,15 @@ body.own { max-width: 61rem; }
 body.own #when { margin-bottom: var(--s1); }
 body.own #recording .card:not(#speakers) { max-width: 40rem; }
 body.own > .skeleton { max-width: 40rem; }
-/* A table on a phone: each row is a block, the longest cell first and the other cells on one line below it. The classes come from lib/recording/read.js. */
+/* A plain table on a phone: each row is a block, the longest cell first and the other cells on one line below it. The classes come from lib/recording/read.js. */
 @media (max-width: 700px) {
   .output-text table.stacks, .output-text .stacks tbody { display: block; overflow: visible; }
   .output-text .stacks :is(thead, .row-head, .cell-number, .cell-empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* still heard */
   .output-text .stacks tbody tr:not(.row-head) { display: flex; flex-wrap: wrap; gap: 2px var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hairline); }
-  .output-text .stacks tr > :is(td, th):nth-child(n) { flex: 1 1 120px; min-width: 0; padding: 0; border: 0; font: var(--meta); color: var(--muted); overflow-wrap: anywhere; }
-  .output-text .stacks tr > :is(td, th).cell-key:nth-child(n) { font-weight: 600; color: var(--ink); }
-  .output-text .stacks tr > :is(td, th).cell-lead:nth-child(n) { order: -1; flex-basis: 100%; font: inherit; color: inherit; }
-  .output-text .stacks tr > :is(td, th):is(.cell-number, .cell-empty):nth-child(n) { flex: none; }
+  .output-text .stacks tr > td:nth-child(n) { flex: 1 1 120px; min-width: 0; padding: 0; border: 0; font: var(--meta); color: var(--muted); overflow-wrap: anywhere; }
+  .output-text .stacks tr > td.cell-key:nth-child(n) { font-weight: 600; color: var(--ink); }
+  .output-text .stacks tr > td.cell-lead:nth-child(n) { order: -1; flex-basis: 100%; font: inherit; color: inherit; }
+  .output-text .stacks tr > td:is(.cell-number, .cell-empty):nth-child(n) { flex: none; }
   /* The empty text after the slash: a screen reader hears the column from the table. The first line is for a browser without it. */
   .output-text .stacks [data-label]::before { content: attr(data-label) ": "; content: attr(data-label) ": " / ""; font-weight: 400; color: var(--muted); }
 }

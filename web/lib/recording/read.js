@@ -68,40 +68,66 @@ const MARKUP = `<div id="read" class="read flat" data-tab="said">
   </div></div>
 </div>`;
 
+const COUNTER_HEADS = ['', '#', 'no', 'no.', 'nr', 'nr.'];
+const textOf = (cell) => cell.textContent.trim();
+
 /**
- * Marks the tables of the output for the phone, where css/read.css shows a row as a block. The HTML is the model's:
- * only classes are added, the column name of a cell (data-label), and the roles, so that a screen reader still hears a
- * table when CSS changes its display.
+ * How a table of the output reads as blocks on a phone, or null when it must stay a table. Pure. Only a plain table fits:
+ * one head row (in THEAD, or a first row of TH only), as many cells in each row, no merged cell, no other TH, and at least
+ * three columns besides the counter. The plan is { head, rows: [{ row, cells: [{ cell, kind, label }] }] }, with kind
+ * 'lead' (the longest cell), 'key' (the first of the others), 'rest', 'number' (of the counter column) or 'empty'.
+ */
+export const stackable = (table) => {
+  const all = [...table.rows];
+  const inHead = all.filter((row) => row.parentElement.tagName === 'THEAD');
+  const head = inHead[0] ?? all[0];
+  if (inHead.length > 1 || !head) return null;
+  if (!inHead.length && ![...head.cells].every((c) => c.tagName === 'TH')) return null;
+  const body = all.filter((row) => row !== head);
+  if (!body.length || body.some((row) => row.cells.length !== head.cells.length)) return null;
+  if (all.some((row) => [...row.cells].some((c) => c.hasAttribute('colspan') || c.hasAttribute('rowspan')))) return null;
+  if (body.some((row) => [...row.cells].some((c) => c.tagName === 'TH'))) return null;
+  const names = [...head.cells].map(textOf);
+  const counter = names.map((name, i) => COUNTER_HEADS.includes(name.toLowerCase()) && body.every((row) => /^\d+\.?$/.test(textOf(row.cells[i]))));
+  if (counter.filter((c) => !c).length < 3) return null;
+  return {
+    head,
+    rows: body.map((row) => {
+      const cells = [...row.cells].map((cell, i) => ({ cell, kind: counter[i] ? 'number' : textOf(cell) ? 'rest' : 'empty', label: '' }));
+      const full = cells.filter((c) => c.kind === 'rest');
+      const lead = full.reduce((best, c) => (!best || textOf(c.cell).length > textOf(best.cell).length ? c : best), null);
+      if (lead) lead.kind = 'lead';
+      const key = full.find((c) => c !== lead);
+      if (key) key.kind = 'key';
+      // The head row is out of sight on a phone: a cell says its column. A lead of words speaks for itself, a figure does not.
+      cells.forEach((c, i) => { if (full.includes(c) && (c !== lead || !/\p{L}/u.test(textOf(c.cell)))) c.label = names[i]; });
+      return { row, cells };
+    }),
+  };
+};
+
+/**
+ * Marks the tables that stackable() takes, for css/read.css on a phone; another table is left as it is. The HTML is the
+ * model's: only classes are added, the column name of a cell (data-label), and the roles, so that a screen reader still
+ * hears a table when CSS changes its display.
  */
 const markTables = (root) => {
   for (const table of root.querySelectorAll('table')) {
+    const plan = stackable(table);
+    if (!plan) continue;
     const role = (list, name) => { for (const e of list) e.setAttribute('role', name); };
-    const rows = [...table.rows];
-    const isHead = (row) => row.parentElement.tagName === 'THEAD' || [...row.cells].every((c) => c.tagName === 'TH');
-    const body = rows.filter((row) => !isHead(row));
-    const text = (cell) => cell.textContent.trim();
-    const names = [...(rows.findLast(isHead)?.cells ?? [])].map(text);
-    // A column that only counts the rows (1, 2, 3) says nothing on a phone. With one row, a 1 is a count only in the
-    // first column or under a head that says so.
-    const counts = (i) => body.length > 0 && body.every((row, k) => row.cells[i] && text(row.cells[i]).replace(/\.$/, '') === String(k + 1))
-      && (body.length > 1 || i === 0 || /^(#|no\.?|nr\.?)$/i.test(names[i] ?? ''));
-    const numbers = new Set([...(body[0]?.cells ?? [])].map((_, i) => i).filter(counts));
     table.classList.add('stacks');
     role([table], 'table');
-    role(table.querySelectorAll('thead, tbody, tfoot'), 'rowgroup');
-    role(rows, 'row');
-    for (const row of rows) {
-      const cells = [...row.cells];
-      const head = isHead(row);
-      for (const c of cells) role([c], c.tagName !== 'TH' ? 'cell' : head ? 'columnheader' : 'rowheader');
-      if (head) { row.classList.add('row-head'); continue; }
-      cells.forEach((c, i) => { if (numbers.has(i)) c.classList.add('cell-number'); else if (!text(c)) c.classList.add('cell-empty'); });
-      const full = cells.filter((c) => !c.matches('.cell-number, .cell-empty'));
-      const lead = full.reduce((best, c) => (!best || text(c).length > text(best).length ? c : best), null);
-      lead?.classList.add('cell-lead');
-      full.find((c) => c !== lead)?.classList.add('cell-key');
-      // The head row is out of sight on a phone: a cell says its column. A lead of words speaks for itself, a figure does not.
-      cells.forEach((c, i) => { if (names[i] && full.includes(c) && (c !== lead || !/\p{L}/u.test(text(c)))) c.dataset.label = names[i]; });
+    role(table.querySelectorAll('thead, tbody'), 'rowgroup');
+    role(table.rows, 'row');
+    role(plan.head.cells, 'columnheader');
+    plan.head.classList.add('row-head');
+    for (const { cells } of plan.rows) {
+      for (const { cell, kind, label } of cells) {
+        role([cell], 'cell');
+        if (kind !== 'rest') cell.classList.add('cell-' + kind);
+        if (label) cell.dataset.label = label;
+      }
     }
   }
 };

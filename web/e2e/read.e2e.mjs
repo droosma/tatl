@@ -332,11 +332,13 @@ test('from 700 px a table with long cells stays a table, scrolls inside itself a
 const ACTIONS = '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th><th>Deadline</th></tr></thead><tbody>'
   + '<tr><td>1</td><td>Tell the whole team about the new release date</td><td>Bram</td><td>Today</td></tr>'
   + '<tr><td>2</td><td>Ask Hendriks for the test data of the export</td><td>Noor</td><td></td></tr></tbody></table>';
-const BARE = '<table><tbody><tr><td>Budget</td><td>The January budget goes out on Friday.</td></tr><tr><td></td><td>Nobody owns this one yet.</td></tr></tbody></table>';
-
-const FIGURES = '<table><thead><tr><th>Metric</th><th>Q3</th><th>Q4</th></tr></thead><tbody>'
-  + '<tr><th scope="row">Recordings of the whole quarter</th><td>12</td><td>15</td></tr><tr><th>Tax</th><td>1200000</td><td>5</td></tr></tbody></table>';
-const ONE = '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th></tr></thead><tbody><tr><td>1</td><td>Send the notes to the team</td><td>Bram</td></tr></tbody></table>';
+// Tables that do not fit: a row header, two columns besides the number, no head, a group title.
+const PLAIN = '<table><thead><tr><th>Metric</th><th>Q3</th><th>Q4</th></tr></thead><tbody><tr><th scope="row">Recordings</th><td>12</td><td>15</td></tr></tbody></table>'
+  + '<table><thead><tr><th>#</th><th>Action</th><th>Owner</th></tr></thead><tbody><tr><td>1</td><td>Send the notes</td><td>Bram</td></tr></tbody></table>'
+  + '<table><tbody><tr><td>Budget</td><td>Friday</td><td>Bram</td></tr></tbody></table>'
+  + '<table><thead><tr><th>Action</th><th>Owner</th><th>Deadline</th></tr></thead><tbody><tr><th colspan="3">Team A</th></tr><tr><td>Send the notes</td><td>Bram</td><td>Today</td></tr></tbody></table>';
+const WEEKS = '<table><thead><tr><th>Week</th><th>What</th><th>Who</th></tr></thead><tbody>'
+  + '<tr><td>1</td><td>Write the migration plan</td><td>Noor</td></tr><tr><td>2</td><td>Move the first team to the new export</td><td>Bram</td></tr></tbody></table>';
 
 /** The column names that a phone shows before the cells, row by row. */
 const labelsOf = (page, n) => page.locator('#outputText table').nth(n).evaluate((t) => [...t.tBodies[0].rows].map((row) => [...row.cells]
@@ -351,16 +353,14 @@ const cellsOf = (page, n) => page.locator('#outputText table').nth(n).evaluate((
 
 test('on a phone an action list reads as blocks: the longest cell first, the others on one line below it', async () => {
   const { context, page, errors } = await open(SIZES[1]);
-  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: ACTIONS + BARE, contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: ACTIONS, contentType: 'text/html' }));
   await page.reload();
   await page.locator('#outputText table').first().waitFor();
-  for (const [n, leads] of [[0, ['Tell the whole team about the new release date', 'Ask Hendriks for the test data of the export']], [1, ['The January budget goes out on Friday.', 'Nobody owns this one yet.']]]) {
-    const rows = await cellsOf(page, n);
-    assert.deepEqual(rows.map((r) => r[0].text), leads);
-    for (const [lead, ...rest] of rows) {
-      assert.ok(rest.every((c) => c.y > lead.y && c.y === rest[0].y), JSON.stringify(rest));
-      assert.ok([lead, ...rest].every((c) => c.w >= 120), JSON.stringify([lead, ...rest]));
-    }
+  const rows = await cellsOf(page, 0);
+  assert.deepEqual(rows.map((r) => r[0].text), ['Tell the whole team about the new release date', 'Ask Hendriks for the test data of the export']);
+  for (const [lead, ...rest] of rows) {
+    assert.ok(rest.every((c) => c.y > lead.y && c.y === rest[0].y), JSON.stringify(rest));
+    assert.ok([lead, ...rest].every((c) => c.w >= 120), JSON.stringify([lead, ...rest]));
   }
   assert.deepEqual((await cellsOf(page, 0)).map((r) => r.map((c) => c.text).slice(1)), [['Bram', 'Today'], ['Noor']]); // no numbers, no empty cell
   assert.equal(await page.locator('#outputText table').first().evaluate((t) => t.scrollWidth <= t.clientWidth), true);
@@ -377,22 +377,31 @@ test('on a phone an action list reads as blocks: the longest cell first, the oth
   await context.close();
 });
 
-test('on a phone a cell says its column, a row header stays one, and one action has no number', async () => {
+test('on a phone a cell says its column, and a column of weeks stays', async () => {
   const { context, page, errors } = await open(SIZES[1]);
-  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: FIGURES + ONE, contentType: 'text/html' }));
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: WEEKS, contentType: 'text/html' }));
+  await page.reload();
+  await page.locator('#outputText table').waitFor();
+  assert.deepEqual((await cellsOf(page, 0)).map((r) => r.map((c) => c.text)), [['Write the migration plan', '1', 'Noor'], ['Move the first team to the new export', '2', 'Bram']]);
+  assert.deepEqual(await labelsOf(page, 0), [['Week', '', 'Who'], ['Week', '', 'Who']]); // DOM order
+  assert.equal(await page.getByRole('table').getByRole('cell', { name: '2', exact: true }).count(), 1); // the label is not part of the name
+  assert.deepEqual((await new AxeBuilder({ page }).include('#outputText').analyze()).violations.map((v) => v.id), []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('on a phone another table stays a table with its own roles', async () => {
+  const { context, page, errors } = await open(SIZES[1]);
+  await page.route('**/api/recordings/r1/output-view', (route) => route.fulfill({ body: PLAIN, contentType: 'text/html' }));
   await page.reload();
   await page.locator('#outputText table').first().waitFor();
-  assert.deepEqual(await labelsOf(page, 0), [['', 'Q3', 'Q4'], ['Metric', 'Q3', 'Q4']]); // DOM order; a figure that leads says its column too
-  assert.deepEqual((await cellsOf(page, 0)).map((r) => r.map((c) => c.text)), [['Recordings of the whole quarter', '12', '15'], ['1200000', 'Tax', '5']]);
-  assert.deepEqual((await cellsOf(page, 1)).map((r) => r.map((c) => c.text)), [['Send the notes to the team', 'Bram']]);
-  assert.deepEqual(await labelsOf(page, 1), [['', 'Owner']]);
-  const table = page.getByRole('table').first();
-  assert.deepEqual(await table.getByRole('columnheader').allInnerTexts(), ['Metric', 'Q3', 'Q4']);
-  assert.equal(await table.getByRole('rowheader').count(), 2);
-  assert.equal(await table.getByRole('cell', { name: '15', exact: true }).count(), 1); // the label is not part of the name
-  assert.deepEqual((await new AxeBuilder({ page }).include('#outputText').analyze()).violations.map((v) => v.id), []);
-  const lead = await table.locator('th[scope="row"]').boundingBox();
-  assert.ok(lead.width >= (await table.boundingBox()).width - 1, 'a row header that leads has the full width');
+  assert.equal(await page.locator('#outputText :is([role], [data-label], table[class], tr[class], td[class], th[class])').count(), 0);
+  for (const n of [0, 1, 2, 3]) {
+    const rows = await cellsOf(page, n);
+    assert.ok(rows.every((r) => r.every((c) => c.y === r[0].y)), JSON.stringify(rows)); // the cells of a row stand side by side
+  }
+  assert.equal(await page.getByRole('rowheader', { name: 'Recordings' }).count(), 1);
+  assert.equal(await noScroll(page), true);
   assert.deepEqual(errors, []);
   await context.close();
 });
