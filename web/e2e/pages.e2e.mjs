@@ -1595,6 +1595,38 @@ for (const [name, failing, toast, typed] of [
   });
 }
 
+test('phone recording page: what is picked and typed before the form is filled stays, and the rest is filled (#737)', async () => {
+  const { context, page } = await signedIn({ ...PHONE, serviceWorkers: 'block' });
+  const item = (value) => ({ value, count: 1, lastUsedAt: '2026-12-01T10:00:00Z' });
+  await page.route('**/api/attendees', (route) => route.fulfill({ json: { attendees: [item('Ann')] } }));
+  await page.route('**/api/tags', (route) => route.fulfill({ json: { tags: [item('planning')] } }));
+  let release, arrived;
+  const gate = new Promise((r) => { release = r; });
+  const waiting = new Promise((r) => { arrived = r; });
+  // The upload is done; the answer of the recording request is held.
+  await page.route(/\/api\/recordings\/[^/]+$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    arrived();
+    await gate;
+    return route.fulfill({ json: { id: 'bf1', state: 'Queued', title: 'Server title', recordedAt: '2026-12-01T10:00:00Z', uploadedAt: '2026-12-01T10:00:00Z', attendees: [], tags: [], locales: 'en-US' } });
+  });
+  const localId = await page.evaluate(async () => (await import('/lib/outbox.js')).addToOutbox(new File(['x'], 'a.m4a', { type: 'audio/mp4' })));
+  await page.goto(`${base}/recording.html?local=${localId}`);
+  await waiting;
+  await page.locator('#attendees').fill('an');
+  await page.getByRole('option', { name: 'Ann', exact: true }).click();
+  await page.locator('#tags').fill('pl');
+  await page.getByRole('option', { name: 'planning', exact: true }).click();
+  await page.locator('#title').fill('My title');
+  release();
+  await page.waitForFunction(() => document.getElementById('recordedAt').value !== '');
+  assert.equal(await page.inputValue('#title'), 'My title');
+  await page.getByRole('button', { name: 'Remove Ann' }).waitFor({ timeout: 2000 });
+  await page.getByRole('button', { name: 'Remove planning' }).waitFor({ timeout: 2000 });
+  assert.equal(await page.inputValue('#locales'), 'en-US');
+  await context.close();
+});
+
 // Text typed while a Save is at the server stays (#608). hold names the request that waits for release().
 const heldSave = async (options, hold, { status = 200 } = {}) => {
   const { context, page } = await signedIn(options);
