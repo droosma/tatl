@@ -416,7 +416,8 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
       if (one) closeMore(row);
       row.moreButton.hidden = one;
       row.line.textContent = one ? sizeText(row.size) : fileLine(row.name, row.size);
-      row.main.replaceChildren(one ? row.voice : row.title, row.line);
+      const lead = one ? row.voice : row.title;
+      if (row.main.firstChild !== lead) row.main.replaceChildren(lead, row.line); // a moved input loses the focus and what is being typed
       if (!one) row.title.setAttribute('aria-label', `Title of ${row.name}`);
     }
     oneTitle.hidden = oneExtra.hidden = !one;
