@@ -1,4 +1,5 @@
-// The questions card: a list with hairlines, one open question. She sits in front of it; an answer gets a nod and opens the next one.
+// The questions: a list with hairlines without a frame, one open question. She sits in front of it; an answer gets a nod and opens the
+// next one. The bar with the button stands apart: the view puts it at its end, so it stays in sight.
 import { viewModel, contextTranscript } from '/lib/status.js';
 import { answersPayload, changesText, contextLabel, snippets, widen } from '/lib/questions.js';
 import { celebrate } from '/lib/fairy.js';
@@ -11,18 +12,17 @@ const MARKUP = `<section id="questions" class="card q-card" hidden>
   <p class="tip" id="tip-questions" popover>Leave a question open, or press I don't know, and it stays open in the text.</p>
   <p id="slideLive" class="vh" role="status" aria-live="polite"></p>
   <div id="questionList" class="q-list"></div>
-  <div class="actions q-write"><span id="openText" class="muted"></span><span id="writeSeat" class="q-perch" data-perch aria-hidden="true"></span><button type="button" id="saveAnswers">Write it without answers</button></div>
   <p class="keys"><kbd>Ctrl+Enter</kbd> next question, writes on the last one</p>
-  <p id="answersStatus" role="alert"></p>
 </section>`;
+const BAR = `<div class="q-write" hidden><p id="answersStatus" role="alert"></p><span id="openText" class="muted"></span><span id="writeSeat" class="q-perch" data-perch aria-hidden="true"></span><button type="button" id="saveAnswers">Write it without answers</button></div>`;
 
 const UNKNOWN = 'unknown';
 const title = (left) => (left === 0 ? 'That is all I wanted to know' : left === 1 ? 'One question left' : left + ' questions for you');
 const stays = (n) => (n === 0 ? '' : n === 1 ? '1 question stays open.' : n + ' questions stay open.');
 
 export const questions = (ctx) => {
-  const el = html(MARKUP);
-  const $ = (id) => el.querySelector('#' + id);
+  const el = html(MARKUP), bar = html(BAR);
+  const $ = (id) => el.querySelector('#' + id) ?? bar.querySelector('#' + id);
   const { signal } = ctx;
   // Question and context text come from the model and the transcript: textContent only.
   let list = [], answers = [], drafts = [], open = 0, current = {}, filling = null;
@@ -152,7 +152,7 @@ export const questions = (ctx) => {
   };
   const fill = async () => {
     const res = await ctx.get(ctx.url() + '/questions');
-    if (!res.ok) { $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
+    if (!res.ok) { bar.hidden = el.hidden; $('answersStatus').textContent = 'The questions did not load. Reload the page.'; return; }
     const { questions: got, keptAnswers = 0 } = await res.json();
     $('keptAnswers').hidden = !(keptAnswers > 0 && got.length);
     $('keptAnswers').textContent = `I kept your ${keptAnswers} earlier answer${keptAnswers === 1 ? '' : 's'}.`;
@@ -166,12 +166,14 @@ export const questions = (ctx) => {
       } catch { transcriptLines = null; }
     }
     list = got; answers = got.map(() => null); drafts = got.map(() => ''); open = got.length ? 0 : -1;
+    bar.hidden = el.hidden;
     render();
   };
   const update = async (r) => {
     current = r;
     const on = viewModel(r).showQuestions;
     el.hidden = !on;
+    if (!on || list.length) bar.hidden = !on; // while the questions load there is nothing to write
     if (!on && seated) sit(null);
     if (!on || list.length) return; // a live update never closes the open question or clears a text
     if (filling) return filling; // a slow first load: do not start a second one
@@ -197,12 +199,13 @@ export const questions = (ctx) => {
       btn.disabled = false;
     }
   }, { signal });
-  el.addEventListener('keydown', (e) => {
+  const keys = (e) => {
     if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || !list.length) return;
     e.preventDefault();
     if (open < 0 || open === list.length - 1) { $('saveAnswers').click(); return; }
     open += 1; // the typed text or present answer stays as it is; an empty one stays open
     render('open');
-  }, { signal });
-  return { el, update, destroy() {}, dirty: () => !el.hidden && list.length > 0 && (answers.some((a) => a != null) || drafts.some((d) => d.trim())) };
+  };
+  for (const part of [el, bar]) part.addEventListener('keydown', keys, { signal });
+  return { el, bar, update, destroy() {}, dirty: () => !el.hidden && list.length > 0 && (answers.some((a) => a != null) || drafts.some((d) => d.trim())) };
 };
