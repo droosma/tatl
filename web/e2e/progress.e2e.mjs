@@ -284,6 +284,17 @@ for (const [state, label] of [['AwaitingDetails', 'Waiting for details'], ['Awai
   });
 }
 
+test('a live change from working to questions says it once, and there is no card', async () => {
+  const { context, page, change } = await open({ state: 'Correcting' });
+  await listen(page);
+  change({ state: 'AwaitingAnswers' });
+  await page.locator('#pipeline').waitFor({ state: 'hidden' });
+  change({ state: 'AwaitingAnswers' }); // a second message with the same state
+  await sleep(500);
+  assert.deepEqual(await page.evaluate(() => window.__heard.filter((t) => t === 'Waiting for your answers')), ['Waiting for your answers']);
+  await context.close();
+});
+
 test('reduced motion: nothing moves', async () => {
   const { context, page } = await open({ state: 'Transcribing' }, { reduced: true });
   await holds(page, async () => (await import('/lib/light.js')).state().mood === 'listen');

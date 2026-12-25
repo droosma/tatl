@@ -1,5 +1,5 @@
 // The status card. While the work runs it is a stage without a frame: the five steps as one line, the fairy on the present one and
-// her line. AwaitingType has the type picker. A failed or paused recording shows one notice: what is wrong, what is safe and the
+// her line. AwaitingType has the type picker. With questions there is no card: the questions are the page. A failed or paused recording shows one notice: what is wrong, what is safe and the
 // button that helps. When the recording gets ready while it is open, the card ends the work with a short show (showReady).
 import { viewModel, stageOf, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
 import { typeChoices } from '/lib/recording-form.js';
@@ -205,7 +205,8 @@ export const status = (ctx) => {
     const halted = !!vm.notice;
     const needs = needsYou(r.state);
     const big = !halted && (vm.tone === 'work' || r.state === 'AwaitingType');
-    el.hidden = r.state === 'Done' || r.state === 'AwaitingSpeakers'; // the text or the voices are the page: no card above them
+    const questioned = r.state === 'AwaitingAnswers'; // only the live region says the state
+    el.hidden = questioned || r.state === 'Done' || r.state === 'AwaitingSpeakers'; // the text, the voices or the questions are the page: no card above them
     el.className = `card status tone-${vm.tone}` + (r.state === 'AwaitingType' ? ' asking' : '') + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (halted ? ' halted' : '') + (needs ? ' needs-you' : '');
     $('tattle').textContent = halted ? '' : stage?.line ?? vm.tattle; // the notice has its own words
     $('tattle').hidden = halted;
@@ -217,7 +218,7 @@ export const status = (ctx) => {
     const ready = done && ctx.readyText != null;
     if (r.state !== 'Done') endShow?.();
     // The end, and each later change. The notice speaks for itself.
-    if (!stage) tell(halted ? '' : ready ? 'Done. The text is ready.' : prevState && prevState !== r.state ? vm.label : say.textContent);
+    if (!stage) tell(halted ? '' : ready ? 'Done. The text is ready.' : questioned ? vm.label : prevState && prevState !== r.state ? vm.label : say.textContent);
     prevState = r.state;
     drawStage(stage, r.state);
     if (!KEEPS_ANSWERS.includes(r.state)) ctx.answers = [];

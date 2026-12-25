@@ -106,7 +106,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
   // The live region of the stage comes first: hidden from sight, at the end it would make the page longer.
-  wrapper.append(sections.status.say, sections.status.el, sections.status.under, ...['questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
+  wrapper.append(sections.status.say, sections.status.el, sections.status.under, ...['questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), sections.questions.bar, bar);
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;

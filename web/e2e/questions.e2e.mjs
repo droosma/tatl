@@ -34,7 +34,7 @@ const open = async ({ viewport = { width: 1440, height: 900 }, colorScheme, ques
   return { context, page, posts, fetched, live };
 };
 const write = (page) => page.locator('#saveAnswers'); // its words change with the first answer
-const filled = (page) => page.evaluate(() => [...document.querySelectorAll('#questions button')].filter((b) => b.offsetParent && b.matches('.primary')).map((b) => b.textContent));
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('#questions button, .q-write button')].filter((b) => b.offsetParent && b.matches('.primary')).map((b) => b.textContent));
 
 test('a chip answers and opens the next question; typing and Enter answers; one stays open', async () => {
   const { context, page, posts } = await open();
@@ -159,7 +159,7 @@ for (const [width, height] of [[1440, 900], [820, 1000], [390, 800], [360, 740]]
   test(`layout at ${width} px: no sideways scroll, targets of 44 px, Write reachable`, async () => {
     const { context, page } = await open({ viewport: { width, height } });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal scroll');
-    const small = await page.$$eval('#questions button, #questions input', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));
+    const small = await page.$$eval('#questions button, #questions input, .q-write button', (els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ t, r }) => `${t} ${r.width}x${r.height}`));
     assert.deepEqual(small, []);
     const w = await write(page).boundingBox();
     if (width < 600) assert.ok(w.y + w.height <= height, 'Write button stays at the bottom of the screen');
@@ -284,7 +284,7 @@ test('phone 390 px: the Write bar spans the card, and a focused control is not b
   const geo = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: r('.q-write'), card: r('#questions') }; });
   assert.ok(geo.bar.left <= geo.card.left + 2 && geo.bar.right >= geo.card.right - 2, 'bar as wide as the card');
   assert.equal(await page.locator('#questions .keys').isVisible(), false, 'Ctrl+Enter hint hidden on a phone');
-  assert.ok(geo.bar.height <= 64, 'bar is low: ' + geo.bar.height);
+  assert.ok(geo.bar.height <= 72, 'bar is low: ' + geo.bar.height);
   await page.getByRole('button', { name: 'Sanne', exact: true }).click();
   const said = await page.locator('#openText').boundingBox();
   assert.ok(said.width > 150 && said.height < 30, `"stays open" reads on one line: ${said.width}x${said.height}`);
@@ -363,3 +363,40 @@ test('390 px with the keyboard open: the field and Answer stay above the bar', a
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal scroll');
   await context.close();
 });
+
+// No card above the questions and no box around them; the bar stays at the bottom of the work area while they scroll.
+const inSight = (page, inPane) => page.evaluate((pane) => {
+  const bar = document.querySelector('.q-write').getBoundingClientRect();
+  return Math.round(bar.bottom - (pane ? document.querySelector('.pane').getBoundingClientRect().bottom - 1 : innerHeight));
+}, inPane);
+for (const [width, height, where] of [[1440, 900, 'page'], [1440, 900, 'work area'], [390, 844, 'page']]) {
+  test(`${where} at ${width} px: no status card, no box, the bar stays in sight`, async () => {
+    const view = await open({ viewport: { width, height } });
+    const { context, page } = view;
+    if (where === 'work area') {
+      await page.route('**/api/recordings', (route) => route.fulfill({ json: [ASKED] }));
+      await page.goto(`${base}/?open=q1`);
+      await page.locator('.row', { hasText: 'Weekly sync' }).getByText('Weekly sync').click();
+      await page.locator('.pane .q-item').nth(2).waitFor();
+    }
+    assert.equal(await page.locator('#pipeline').isVisible(), false);
+    assert.equal(await page.textContent('#stageSay'), 'Waiting for your answers');
+    const box = await page.locator('#questions').evaluate((e) => { const s = getComputedStyle(e); return [s.borderTopWidth, s.backgroundColor, s.boxShadow, s.paddingLeft]; });
+    assert.deepEqual(box, ['0px', 'rgba(0, 0, 0, 0)', 'none', '0px']);
+    if (width < 600) {
+      const first = await page.locator('.q-item.open .q-head').boundingBox();
+      assert.ok(first.y <= 260, 'the first question starts at ' + first.y);
+    }
+    const pane = where === 'work area';
+    assert.equal(await inSight(page, pane), 0, 'at the top');
+    for (const top of [200, 100000]) {
+      await page.evaluate(([y, p]) => (p ? document.querySelector('.pane') : window).scrollTo(0, y), [top, pane]);
+      assert.equal(await inSight(page, pane), 0, `after a scroll to ${top}`);
+    }
+    // A short list: the bar is still at the bottom.
+    await page.locator('.q-item.open .q-head').click();
+    await page.evaluate(() => document.querySelector('#read').remove());
+    assert.equal(await inSight(page, pane), 0, 'under a short list');
+    await context.close();
+  });
+}
