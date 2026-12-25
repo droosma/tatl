@@ -759,7 +759,9 @@ document.addEventListener('keydown', (e) => {
 let firstList = true;
 let loaded = false; // true once the records are an answer of the server
 function showLoadError(failed, offline = false) {
-  if (failed) $('loadError').querySelector('h2').textContent = offline ? 'No connection, I try again.' : 'The recordings did not load, and I try again.';
+  const title = $('loadError').querySelector('h2');
+  const text = offline ? 'No connection, I try again.' : 'The recordings did not load, and I try again.';
+  if (failed && title.textContent !== text) title.textContent = text; // the same text again would be read again
   $('loadError').hidden = !failed;
   // Made at the first failure: a page that loads has the markers of its rows only.
   if (failed && !$('loadError').querySelector('.marker')) $('loadError').prepend(markerSvg({ mood: 'trouble', shape: 'mark' }));
@@ -791,6 +793,7 @@ async function loadList() {
 // A request that comes while one runs makes one more run, because the running fetch may predate it.
 let again = false;
 let retry; // one waiting retry at most, also after presses on Try now
+const RETRY_MS = 9000;
 async function reload() {
   if (!mayLoad) return; // no request for recordings without a session
   if (reloading) { again = true; return; }
@@ -801,9 +804,11 @@ async function reload() {
     do { again = false; ok = await loadList(); } while (again);
   } finally { reloading = false; }
   // A failed load heals itself: without this the list stays empty until the owner reloads the page.
-  if (!ok && mayLoad) retry = setTimeout(reload, 9000);
+  if (!ok && mayLoad) retry = setTimeout(reload, RETRY_MS);
 }
-$('tryNow').addEventListener('click', reload);
+const tryAgain = () => (known ? reload() : start());
+$('tryNow').addEventListener('click', tryAgain);
+addEventListener('online', tryAgain);
 
 addEventListener('tatl-uploaded', reload);
 navigator.serviceWorker?.addEventListener('message', (event) => { if (event.data?.type === 'sync-result' && event.data.uploaded) reload(); });
@@ -844,12 +849,39 @@ function enter(next) {
 }
 // A network that hangs must not leave a blank page. The app does not show before the access is known.
 const slow = setTimeout(() => { homeView = 'slow'; showView('slow'); }, 3000);
-checkSession().catch(() => ({ state: 'offline' })).then(({ state, principal: me }) => {
+// The start runs again until /.auth/me says who is there: signed in, signed out or no access.
+const CHECK_MS = 15000; // a check without an answer must not block the next one
+let known = false;
+let checking = false;
+let checkAgain = false; // the connection came back, or a press came, while a check ran
+let startRetry;
+async function start() {
+  if (checking) { checkAgain = true; return; }
+  checking = true;
+  clearTimeout(startRetry);
+  let session, answered;
+  do {
+    checkAgain = false;
+    answered = false;
+    session = await checkSession(async (url) => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(CHECK_MS) });
+      answered = true;
+      return response;
+    }).catch(() => ({ state: 'offline' }));
+  } while (session.state === 'offline' && checkAgain);
+  checking = false;
+  const { state, principal: me } = session;
+  if (state === 'offline') {
+    enter('app'); // without recordings: nothing of a user shows before the session is known
+    showLoadError(true, !answered);
+    startRetry = setTimeout(start, RETRY_MS);
+    return;
+  }
+  known = true;
   if (me) { $('noAccessName').textContent = displayName(me); $('noAccessWho').hidden = false; }
   const next = viewForSession(state);
   if (next !== 'app') return enter(next);
   mayLoad = true;
-  if (state !== 'ok') return enter('app'); // offline
   initProfileMenu({ details: document.querySelector('details.profile'), me });
   who = userKey(me);
   $('add').hidden = false;
@@ -857,7 +889,8 @@ checkSession().catch(() => ({ state: 'offline' })).then(({ state, principal: me 
   // The page shows with the first list answer, so an account without access never sees it.
   reload(); // connectLive reloads on open as well; a reload that runs meanwhile is joined
   hostLive = connectLive(onLive, { onOpen: reload });
-});
+}
+start();
 document.querySelector('#noAccess form').addEventListener('submit', forgetKept);
 
 // --- selection panel: people, tags, processed, download and delete for many recordings ---
