@@ -279,6 +279,7 @@ for (const [state, label] of [['AwaitingDetails', 'Waiting for details'], ['Awai
     await page.locator('#stageSay', { hasText: label }).waitFor({ state: 'attached' });
     assert.deepEqual(await page.evaluate(() => window.__heard), ['Step 1 of 5: Listen', label]);
     assert.equal(await page.locator('#line').isVisible(), false);
+    await page.unrouteAll({ behavior: 'ignoreErrors' }); // a poll can still be in the routed fetch
     await context.close();
   });
 }
