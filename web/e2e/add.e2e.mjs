@@ -623,7 +623,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.goto(`${base}/add.html`);
       await emptyBlock(page);
       await seated(page, 'add-perch');
-      await sleep(1500); // she lands
+      await sleep(1500);
       const box = await page.getByRole('button', { name: 'Choose files' }).boundingBox();
       assert.ok(Math.abs(box.x + box.width / 2 - width / 2) <= 10, `centered: ${JSON.stringify(box)}`);
       assert.equal(await inView(page, '.add-choose'), true);
