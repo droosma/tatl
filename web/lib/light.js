@@ -182,6 +182,7 @@ function sync(redraw = false) {
 function habit() {
   clearTimeout(habitTimer);
   const { list, every } = HABITS[mood];
+  if (!list) return;
   habitTimer = setTimeout(() => {
     let pick = Math.random() * list.reduce((n, [, w]) => n + w, 0);
     const [name] = list.find(([, w]) => (pick -= w) <= 0) ?? list[0];

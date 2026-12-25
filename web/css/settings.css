@@ -67,9 +67,13 @@ body { max-width: 70rem; }
 .set-card .conn-warning { flex-wrap: nowrap; margin-bottom: 0; padding-block: var(--s2); }
 .set-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: 58px; }
 .set-test[hidden] { display: none; }
-/* Two connections that are not set have two open forms: only the first Save is the filled button. */
-.conn:has(form:not([hidden])) ~ .conn form .primary { color: var(--ink); background: var(--tone); box-shadow: none; }
-.conn:has(form:not([hidden])) ~ .conn form .primary:hover { background: var(--tone-2); }
+/* With both forms open, one Save is filled: that of the form opened or changed last (data-lead), and before that the first. */
+.conn:not([data-lead]):has(form:not([hidden])) ~ .conn:not([data-lead]) form .primary,
+.conn[data-lead]:has(form:not([hidden])) ~ .conn form .primary,
+.conn:has(~ .conn[data-lead] form:not([hidden])) form .primary { color: var(--ink); background: var(--tone); box-shadow: none; }
+.conn:not([data-lead]):has(form:not([hidden])) ~ .conn:not([data-lead]) form .primary:hover,
+.conn[data-lead]:has(form:not([hidden])) ~ .conn form .primary:hover,
+.conn:has(~ .conn[data-lead] form:not([hidden])) form .primary:hover { background: var(--tone-2); }
 .set-help { display: block; margin-top: var(--s1); color: var(--muted); font: var(--meta); }
 @media (min-width: 700px) {
   .set-card.conn { grid-template-columns: minmax(0, 1fr) auto; }
