@@ -1,6 +1,7 @@
 // Run: node web/e2e/who.e2e.mjs. Who is who: one row per voice, a guess that waits for a press, one voice per screen on a phone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
 import { base, browser } from './harness.mjs';
 
 const REC = { id: 'w1', artifacts: { raw: true, corrected: true }, fileName: 's.m4a', contentType: 'audio/mp4', sizeBytes: 1024, recordedAt: '2026-12-01T10:00:00Z', tags: [], locales: 'en-US', state: 'AwaitingSpeakers', title: 'Roadmap review', attendees: ['Mara', 'Bram', 'Tess'] };
@@ -436,4 +437,29 @@ test('The right name is not here: the link opens Details with focus in attendees
   assert.deepEqual(patches[0].attendees, ['Mara', 'Ines']);
   assert.deepEqual(await card(page, 0).locator('.who-name').allInnerTexts(), ['I think\nMara', 'Ines', 'Someone else']);
   await context.close();
+});
+
+test('360 px: the bar has one row, Save stands above it until the last voice, and no button text is cut off', async () => {
+  for (const scheme of ['light', 'dark']) {
+    const { context, page } = await open({ width: 360, height: 740, scheme });
+    const rows = () => page.locator('.who-bar button:visible').evaluateAll((list) => list.map((b) => ({ t: b.textContent, y: Math.round(b.getBoundingClientRect().y), clipped: b.scrollWidth > b.clientWidth, h: b.getBoundingClientRect().height, radius: getComputedStyle(b).borderTopLeftRadius })));
+    const check = async (above, row) => {
+      const all = await rows();
+      for (const b of all) assert.deepEqual([b.clipped, b.h, b.radius], [false, 48, '12px'], `${b.t} ${JSON.stringify(b)}`);
+      const low = Math.max(...all.map((b) => b.y));
+      assert.deepEqual(all.filter((b) => b.y === low).map((b) => b.t), row);
+      assert.deepEqual(all.filter((b) => b.y < low).map((b) => b.t), above);
+    };
+    await check(['Use both guesses'], ['Back', 'No names', 'Next voice']);
+    assert.equal(await saveButton(page).evaluate((e) => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'a text button');
+    const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+    assert.deepEqual(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), []);
+    await chip(page, 0, 'Mara').click();
+    await page.waitForFunction(() => document.querySelector('.who-card.active').getAttribute('aria-label') === 'Guest-2');
+    await chip(page, 1, 'Bram').click();
+    await page.waitForFunction(() => document.querySelector('.who-card.active').getAttribute('aria-label') === 'Guest-3');
+    await chip(page, 2, 'Tess').click();
+    await check([], ['Back', 'No names', 'Save 3 names']);
+    await context.close();
+  }
 });

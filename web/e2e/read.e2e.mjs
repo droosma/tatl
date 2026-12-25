@@ -1233,3 +1233,14 @@ test('at 390 px the last line of the text is free of the bar, and the keyboard r
   assert.equal(reached, true);
   await context.close();
 });
+
+test('at 360 px the buttons of the phone bar have the corner of a control, their icons and whole words', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    const { context, page } = await open({ width: 360, height: 740, colorScheme });
+    await page.locator('#outputText h2').waitFor();
+    const buttons = await page.locator('.rec-bar button:visible').evaluateAll((list) => list.map((b) => ({ t: b.textContent.trim(), clipped: b.scrollWidth > b.clientWidth, h: b.getBoundingClientRect().height, radius: getComputedStyle(b).borderTopLeftRadius, icon: b.querySelector('.glyph')?.getClientRects().length, filled: getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)' })));
+    assert.equal(buttons.length, 3);
+    for (const b of buttons) assert.deepEqual([b.clipped, b.h, b.radius, b.icon, b.filled], [false, 48, '12px', 1, true], JSON.stringify(b));
+    await context.close();
+  }
+}); 
