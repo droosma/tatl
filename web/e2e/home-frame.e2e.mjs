@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
 const RECORDS = [
@@ -322,6 +322,66 @@ for (const scheme of ['light', 'dark']) {
     await context.close();
   });
 }
+
+test('"Any time" is the first choice of Period: chosen at the start, and it clears a period', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.locator('#filterButton').click();
+  const pressed = () => page.locator('#periodSet .seg [aria-pressed=true]').allTextContents();
+  assert.equal(await page.locator('#periodSet .seg button').first().textContent(), 'Any time');
+  assert.deepEqual(await pressed(), ['Any time']);
+  await page.locator('#periodSet [data-kind=month]').click();
+  await page.locator('#periodInput').fill('2026-11');
+  await page.locator('#periodChip').waitFor();
+  assert.deepEqual(await pressed(), ['Month']);
+  assert.match(filtersOf(page), /period=2026-m11/);
+  await page.getByRole('button', { name: 'Any time' }).click();
+  assert.deepEqual(await pressed(), ['Any time']);
+  assert.equal(filtersOf(page), '');
+  assert.equal(await page.locator('#periodInput').isHidden(), true);
+  assert.equal(await page.locator('#periodChip').isHidden(), true);
+  // The other ways to clear a period choose it too.
+  await page.locator('#periodSet [data-kind=month]').click();
+  await page.locator('#periodInput').fill('2026-11');
+  await page.locator('#clearPeriod').click();
+  assert.deepEqual(await pressed(), ['Any time']);
+  await context.close();
+});
+
+for (const scheme of ['light', 'dark']) {
+  test(`no pixel of the fairy is over the open filters (${scheme})`, async () => {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+      // One that needs the owner and nothing to open: she sits in the strip above the list.
+      const { context, page } = await open(viewport, '?open=none', RECORDS, { colorScheme: scheme });
+      await until(async () => assert.equal(await page.evaluate(async () => (await import('/lib/light.js')).state().shown), true));
+      await page.locator('#filterButton').click();
+      await still(page);
+      // Every drawn pixel of her canvases inside the panel, unless the canvas is not seen at all.
+      await page.waitForFunction(() => {
+        const panel = document.getElementById('filters').getBoundingClientRect();
+        return [...document.querySelectorAll('canvas.light-body, canvas.light-glow')].every((c) => {
+          if (getComputedStyle(c).opacity === '0' || getComputedStyle(c).visibility === 'hidden') return true;
+          const k = c.width / c.clientWidth;
+          const x = Math.max(panel.left, 0), y = Math.max(panel.top, 0), w = Math.min(panel.right, innerWidth) - x, h = Math.min(panel.bottom, innerHeight) - y;
+          return c.getContext('2d').getImageData(x * k, y * k, w * k, h * k).data.every((v, i) => i % 4 !== 3 || v === 0);
+        });
+      }, null, { timeout: 10_000 });
+      await context.close();
+    }
+  });
+}
+
+test('home with an open recording has one filled button', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: /Roadmap review/ }).click();
+  await page.locator('#paneBody h3').first().waitFor();
+  const filled = () => page.evaluate(() => [...document.querySelectorAll('button, .btn')].filter((b) => b.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    && getComputedStyle(b).backgroundImage.includes('gradient')).map((b) => b.textContent.trim()));
+  assert.equal((await filled()).length, 1, String(await filled()));
+  assert.equal(await page.locator('#add .glyph').isVisible(), true, 'tonal, with a plus');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await filled(), ['Add recordings'], 'the round Add of a phone stays filled');
+  await context.close();
+});
 
 test('proof shots', { skip: !process.env.E2E_SHOTS }, async () => {
   const people = [['Mara Jansen', 'Bram de Vries'], ['Tess Koning'], ['Olaf Visser', 'Ines Mulder'], ['Ines Mulder'], ['Bram de Vries', 'Tess Koning', 'Mara Jansen']];

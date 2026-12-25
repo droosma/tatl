@@ -55,11 +55,13 @@ test('each state has its own marker and words; a failed row names the problem', 
   assert.deepEqual(seen, [
     ['ask', 'ask', 'question', 'I have 3 questions'], ['who', 'ask', 'people', 'Tell me who is who'], ['type', 'ask', 'page', 'Choose a type'],
     ['details', 'ask', 'edit', 'Save the details'], ['work', 'listen', 'bars', 'Listening to every word'], ['write', 'think', 'pen', 'Writing it up'],
-    ['done', 'done', 'check', 'Done'], ['fail', 'trouble', 'mark', 'Speech key rejected'], ['token', 'sleep', 'key', 'Needs a Claude token'],
+    ['done', 'done', 'check', ', Done'], ['fail', 'trouble', 'mark', 'Speech key rejected'], ['token', 'sleep', 'key', 'Needs a Claude token'],
     ['quota', 'sleep', 'moon', 'Paused, I try again soon'],
   ]);
-  assert.equal(await row(page, 'done').locator('.meta-text').innerText().then((t) => t.endsWith(' · Done · Mara, Bram')), true);
-  assert.equal(await row(page, 'done').locator('.state').isVisible(), true, 'a finished row says so on screen');
+  const line = await row(page, 'done').locator('.meta-text').evaluate((e) => [...e.childNodes].filter((n) => !n.classList?.contains('vh')).map((n) => n.textContent).join(''));
+  assert.match(line, /^[^,]*\d[^·]* · Mara, Bram$/, 'the time and the people, no state word');
+  assert.ok((await row(page, 'done').locator('.state').boundingBox()).width <= 1, 'the state is not on screen');
+  assert.match(await row(page, 'done').locator('a.row').ariaSnapshot(), /, Done/, 'a screen reader hears it');
   assert.equal(await page.locator('#recordings li').evaluateAll((lis) => lis.some((li) => getComputedStyle(li.parentElement.parentElement, '::before').content !== 'none')), false, 'no trail');
   await context.close();
 });
@@ -77,11 +79,24 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
       if (meta.getBoundingClientRect().height > 21 || text.getClientRects().length !== 1 || text.getBoundingClientRect().height > 21) out.push('wraps');
       if (text.scrollWidth > text.clientWidth && shown.length) out.push('the text is cut while a tag shows');
       if (shown.some((t) => t.getBoundingClientRect().right > meta.getBoundingClientRect().right + 0.5)) out.push('tag spills');
-      if (li.dataset.id.startsWith('old-') && li.querySelector('.state').getBoundingClientRect().right > text.getBoundingClientRect().right + 0.5) out.push('the state is cut');
+      if (li.dataset.id.startsWith('old-') && !li.querySelector('.state.vh') && li.querySelector('.state').getBoundingClientRect().right > text.getBoundingClientRect().right + 0.5) out.push('the state is cut');
       return out.map((o) => `${li.dataset.id} ${o}`);
     }));
     assert.deepEqual(bad, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    await context.close();
+  });
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`at ${width} px a finished row with two short names and a tag shows the tag`, async () => {
+    const { context, page } = await open({ viewport: { width, height } });
+    const seen = await row(page, 'done').evaluate((li) => {
+      const meta = li.querySelector('.row-meta').getBoundingClientRect();
+      const tag = li.querySelector('.tag').getBoundingClientRect();
+      return tag.top < meta.top + 10 && tag.right <= meta.right + 0.5 && tag.width > 0;
+    });
+    assert.equal(seen, true);
     await context.close();
   });
 }

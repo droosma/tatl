@@ -24,7 +24,8 @@ const STATES = {
 test('marker and rowLine for each state', () => {
   for (const [state, [mood, shape, word, text]] of Object.entries(STATES)) {
     assert.deepEqual(marker({ state }), { mood, shape, word }, state);
-    assert.equal(rowLine({ state }).state, text, state);
+    const { state: seen, heard } = rowLine({ state });
+    assert.equal(seen || heard, text, state);
   }
 });
 test('a count of questions, the reason of a failure and an unknown state', () => {
@@ -33,7 +34,8 @@ test('a count of questions, the reason of a failure and an unknown state', () =>
   assert.deepEqual(marker({ state: 'Mystery' }), { mood: 'listen', shape: 'bars', word: 'Working' });
 });
 test('the people show only for a finished recording; a processed recording says so', () => {
-  assert.deepEqual(rowLine({ state: 'Done', attendees: ['Mara', 'Bram'], tags: ['a'] }), { state: 'Done', people: 'Mara, Bram', tags: ['a'] });
+  // A finished recording has no visible state: the word is for a screen reader only.
+  assert.deepEqual(rowLine({ state: 'Done', attendees: ['Mara', 'Bram'], tags: ['a'] }), { state: '', heard: 'Done', people: 'Mara, Bram', tags: ['a'] });
   assert.equal(rowLine({ state: 'Writing', attendees: ['Mara'] }).people, '');
   assert.equal(rowLine({ state: 'Done', processedAt: '2026-12-01' }).state, 'Processed');
   assert.deepEqual(marker({ state: 'Done', processedAt: '2026-12-01' }), { mood: 'done', shape: 'check', word: 'Processed' });
