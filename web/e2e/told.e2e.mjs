@@ -10,7 +10,7 @@ const SIZES = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const READY = 'Done. The text is ready.';
 
 // Two recordings. finish(...ids) makes them Done and says so over the socket, in one turn.
-async function open({ viewport = SIZES[0], path = '/recording.html?id=r1', state = {}, ...options } = {}) {
+async function open({ viewport = SIZES[0], path = '/recording.html?id=r1', state = {}, failedViews = 0, ...options } = {}) {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   const recs = { r1: { ...REC, ...state }, r2: { ...REC, id: 'r2', title: 'Budget call', ...state } };
@@ -24,6 +24,7 @@ async function open({ viewport = SIZES[0], path = '/recording.html?id=r1', state
     await page.route(`**/api/recordings/${id}/**`, (route) => route.fulfill({ json: { attendees: [], asking: null, labels: [], questions: [], changes: [], doubts: [], skipped: [] } }));
     await page.route(`**/api/recordings/${id}/output-view`, async (route) => {
       await sleep(300); // a slow text: it must still be there in the first frame of the fold
+      if (failedViews-- > 0) return route.fulfill({ status: 500, body: '' });
       await route.fulfill({ body: OUTPUT, contentType: 'text/html' });
     });
     await page.route(`**/api/recordings/${id}/artifacts/**`, (route) => route.fulfill({ contentType: 'text/plain', body: 'Mara: Good morning.\n' }));
@@ -84,6 +85,43 @@ for (const [where, path, title] of [['its own page', '/recording.html?id=r1', '#
     await context.close();
   });
 }
+
+test('the text cannot be read first: no show, the plain Done label and a still page', async () => {
+  const { context, page, finish } = await open({ failedViews: 1 });
+  finish('r1');
+  await page.locator('#outputText h2').waitFor();
+  await sleep(500);
+  await still(page);
+  assert.equal(await page.evaluate(() => window.__shows), 0);
+  assert.equal((await light(page)).told, false);
+  assert.equal(await page.locator('#stageSay').textContent(), 'Done');
+  assert.equal((await page.evaluate(() => window.__heard)).includes(READY), false);
+  await context.close();
+});
+
+test('a page that was scrolled past the card: the fold moves the scroll, and the show goes on', async () => {
+  const { context, page, finish } = await open({ viewport: { width: 390, height: 320 } });
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  assert.ok(await page.evaluate(() => scrollY) > 0, 'the page scrolls');
+  finish('r1');
+  await page.locator('.told-say').waitFor();
+  await page.locator('#pipeline').waitFor({ state: 'hidden', timeout: 2000 });
+  await sleep(300);
+  assert.equal(await page.locator('.told-say').count(), 1);
+  await page.evaluate(() => scrollBy(0, scrollY ? -40 : 40)); // a scroll after the fold still skips
+  await page.locator('.told-say').waitFor({ state: 'detached', timeout: 1000 });
+  await context.close();
+});
+
+test('a title that fills its line: she sits at the end of her own words, inside the window', async () => {
+  const { context, page, finish } = await open({ viewport: SIZES[1], state: { title: 'Quarterly planning with the whole regional sales and support organisation' } });
+  finish('r1');
+  await sheSitsAtTheTitle(page);
+  assert.equal(await page.locator('.told-say .told-perch').count(), 1);
+  const seat = await page.locator('.told-perch > .perch').boundingBox();
+  assert.ok(seat.x >= 0 && seat.x + seat.width <= SIZES[1].width, `the seat is at ${seat.x}`);
+  await context.close();
+});
 
 test('Done at the load is a still page', async () => {
   const { context, page } = await open({ state: DONE });

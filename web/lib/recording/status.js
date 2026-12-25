@@ -95,8 +95,8 @@ export const status = (ctx) => {
     endShow = end;
     const on = { capture: true, passive: true, signal: input.signal };
     for (const type of SKIPS) addEventListener(type, end, on);
-    // The new layout can move the scroll position by itself: a scroll counts after it is drawn.
-    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => addEventListener('scroll', end, on)); });
+    // A new layout can move the scroll position by itself: a scroll counts after the last one is drawn, so after the fold.
+    const watchScroll = () => { frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => addEventListener('scroll', end, on)); }); };
 
     const folds = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (folds) {
@@ -105,8 +105,8 @@ export const status = (ctx) => {
       el.classList.add('told');
       el.hidden = false;
       for (const li of $('steps').children) li.className = 'past';
-      timers.push(ctx.later(() => { el.hidden = true; }, FOLD_MS));
-    }
+      timers.push(ctx.later(() => { el.hidden = true; watchScroll(); }, FOLD_MS));
+    } else watchScroll();
     timers.push(ctx.later(end, TOLD_MS));
     if (!title || !meta) return;
 
@@ -189,8 +189,9 @@ export const status = (ctx) => {
     $('leave').textContent = LEAVE;
     $('leave').hidden = !stage;
     $('upload').hidden = true; // only an upload of this device has a number: uploading()
-    // Ready while it is open: a first look at a finished recording is a still page.
-    const ready = r.state === 'Done' && !!prevState && prevState !== 'Done' && r.artifacts?.output !== false;
+    // Ready while it is open: a first look at a finished recording is a still page. So is a text that could not be read first.
+    const done = r.state === 'Done' && !!prevState && prevState !== 'Done';
+    const ready = done && ctx.readyText != null;
     if (r.state !== 'Done') endShow?.();
     // The end, and each later change. The notice speaks for itself.
     if (!stage) tell(halted ? '' : ready ? 'Done. The text is ready.' : prevState && prevState !== r.state ? vm.label : say.textContent);
