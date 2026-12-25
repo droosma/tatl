@@ -27,7 +27,7 @@ export function modelCard() {
     const model = h('input', { id: `${id}-model`, type: 'text', value: row.model, maxLength: 64, required: true });
     model.defaultValue = row.model;
     model.setAttribute('aria-describedby', err.id);
-    const custom = h('form', { className: 'set-other' }, field(model.id, 'Model', model), h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'primary', textContent: 'Save' })));
+    const custom = h('form', { className: 'set-other' }, field(model.id, 'Model', model), h('div', { className: 'actions' }, h('button', { type: 'submit', textContent: 'Save' })));
     const draw = () => {
       const inList = CHOICES.some(([m]) => m === state.model);
       group.replaceChildren(...CHOICES.map(([m, label]) => {

@@ -436,3 +436,11 @@ test('the titles of the parts are serif titles with their count at the right edg
   assert.deepEqual(got, [['Asks for access 1', true, '21px', true], ['Can come in 2', true, '21px', true], ['Removed 1', true, '21px', true]]);
   await context.close();
 });
+
+test('with two requests only the first Add is the filled button', async () => {
+  const { context, page } = await open({ requests: [ASK('7', 'joost', 'Joost'), ASK('8', 'nia', 'Nia')] });
+  const add = page.locator('#ask-list .primary');
+  await add.nth(1).waitFor();
+  assert.deepEqual(await add.evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundImage !== 'none')), [true, false]);
+  await context.close();
+});

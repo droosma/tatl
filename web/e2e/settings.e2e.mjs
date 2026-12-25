@@ -42,6 +42,25 @@ test('a connection that is not set opens its form at once; a token that expires 
   await context.close();
 });
 
+const filled = (page) => page.evaluate(() => [...document.querySelectorAll('#cards button')].filter((b) => b.checkVisibility() && getComputedStyle(b).backgroundImage !== 'none').map((b) => b.closest('section, .set-step').id || b.textContent));
+
+test('two connections that are not set have one filled button', async () => {
+  const { context, page } = await open({ speech: null, claude: null });
+  await page.locator('#claude-form').waitFor();
+  await until(async () => assert.deepEqual(await filled(page), ['speech']));
+  await context.close();
+});
+
+test('the steps keep their names readable beside the section list, and their Save is not filled', async () => {
+  for (const width of [700, 820, 999, 1000]) {
+    const { context, page } = await open({ hash: '#care', viewport: { width, height: 900 } });
+    const widths = await page.locator('.set-step-name').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+    assert.ok(widths.every((w) => w >= 120), `${width}: ${widths}`);
+    assert.deepEqual(await filled(page), [], `${width}`);
+    await context.close();
+  }
+});
+
 test('Claude: Replace sends the token and says how many recordings go again; Delete asks first', async () => {
   const { context, page, calls } = await open();
   await page.locator('#claude').getByRole('button', { name: 'Replace' }).click();

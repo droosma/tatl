@@ -43,6 +43,10 @@ body.home:not([data-scrolled]) .home-list:not([data-scrolled]) :is(.list-head, .
 #noMatch { text-align: center; overflow-wrap: anywhere; }
 #noMatch[hidden] { display: none; }
 
+/* The add sheet beside an empty list has Start as the filled button. */
+@media (min-width: 1024px) {
+  body:has(#pane .sheet-row) .empty-add #add { color: var(--ink); background: var(--tone); box-shadow: none; }
+}
 /* No recordings yet (docs/design/one-light/js/empty.js): one block in the middle, with no search, no filters and no work area. */
 body[data-none] .top :is(.search, #searchButton), body[data-none] .list-head :is(.pills, #filterButton), body[data-none] .period { display: none; }
 body[data-none] .list-head { padding: 0; }
