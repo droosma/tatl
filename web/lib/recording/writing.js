@@ -52,10 +52,16 @@ export const writing = (ctx, onPen = () => {}) => {
   // Her place at the end of a stroke, where nothing is written yet.
   const penAt = (pen, stroke) => {
     if (!pen.isConnected) el.append(pen);
-    const a = el.getBoundingClientRect(), b = stroke.getBoundingClientRect();
-    pen.style.left = `${Math.min(b.right - a.left + 2, a.width - 40)}px`;
-    pen.style.top = `${b.bottom - a.top - 37}px`;
+    // Offsets leave the transform out: a stroke that was just written is still growing.
+    pen.style.left = `${Math.min(stroke.offsetLeft + stroke.offsetWidth + 2, el.clientWidth - 40)}px`;
+    pen.style.top = `${stroke.offsetTop + stroke.offsetHeight - 37}px`;
     return pen;
+  };
+
+  const row = (strokes) => {
+    const line = node('p', 'coming-line');
+    line.append(...strokes.map((n) => node('i', `w w${n}`)));
+    return line;
   };
 
   const page = (headings) => {
@@ -63,11 +69,7 @@ export const writing = (ctx, onPen = () => {}) => {
     box.setAttribute('aria-hidden', 'true');
     box.append(...headings.slice(0, MOST_HEADINGS).map((heading, i) => {
       const part = node('div', 'coming-part');
-      part.append(node('p', 'coming-head', heading), ...LINES[i % LINES.length].map((strokes) => {
-        const line = node('p', 'coming-line');
-        line.append(...strokes.map((n) => node('i', `w w${n}`)));
-        return line;
-      }));
+      part.append(node('p', 'coming-head', heading), ...LINES[i % LINES.length].map(row));
       return part;
     }));
     return box;
@@ -116,12 +118,14 @@ export const writing = (ctx, onPen = () => {}) => {
 
   // Each answer goes to a line of its own that is on the screen, from the last one up.
   const deliver = (box, items) => {
+    // A short outline has fewer lines than there can be answers.
+    for (let i = box.querySelectorAll('.coming-line').length; i < items.length; i++) box.children[i % box.children.length].append(row(LINES[i % LINES.length][0]));
     const lines = [...box.querySelectorAll('.coming-line')];
     for (const w of box.querySelectorAll('.w')) w.classList.add('in');
     const used = new Set();
     const target = () => {
       const free = lines.filter((l) => !used.has(l));
-      const line = free.findLast(seen) ?? free.at(-1) ?? lines.at(-1);
+      const line = free.findLast(seen) ?? free.at(-1);
       used.add(line);
       return line;
     };
@@ -182,7 +186,8 @@ export const writing = (ctx, onPen = () => {}) => {
     const mine = run;
     const unknown = { name: r.typeName };
     if (!r.typeId) return draw(outline(unknown), given);
-    types ??= ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []);
+    // A failed request is not kept: the next picture asks again.
+    types ??= ctx.get('/api/types').then((res) => (res.ok ? res.json() : Promise.reject(res))).catch(() => { types = undefined; return []; });
     types.then((all) => { if (mine === run) draw(outline(all.find((t) => t.id === r.typeId) ?? unknown), given); });
   };
 

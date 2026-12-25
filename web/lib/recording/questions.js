@@ -184,13 +184,16 @@ export const questions = (ctx) => {
     const btn = $('saveAnswers');
     btn.disabled = true;
     ctx.answers = answers.filter((a) => a && a !== UNKNOWN); // before the post: a live event can come first
+    let saved = false;
     try {
       const res = await ctx.fetch(ctx.url() + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answersPayload(list.map((_, i) => answers[i] ?? ''))) });
+      saved = res.ok;
       $('answersStatus').textContent = res.ok ? '' : 'The answers were not saved. Try again.';
       if (res.ok) { celebrate('saved', btn); list = []; transcriptLines = undefined; await ctx.poll(); ctx.saved(); }
     } catch {
       $('answersStatus').textContent = 'The answers were not saved. Try again.';
     } finally {
+      if (!saved) ctx.answers = [];
       btn.disabled = false;
     }
   }, { signal });

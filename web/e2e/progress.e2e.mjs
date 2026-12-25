@@ -330,6 +330,70 @@ test('three answers show as labels while the text is written, and she carries ea
   await context.close();
 });
 
+test('a type without headings gets a line for each answer, and no label is clipped at 390 px', async () => {
+  const types = [{ id: 't1', name: 'Interview', instructions: 'Write the answers.' }];
+  const { context, page } = await answerAll({ types, viewport: SIZES[1], reduced: true });
+  assert.equal(await page.locator('.coming-line .answer-in').count(), 3);
+  assert.equal(await page.locator('.coming-line:has(.answer-in)').count(), 3, 'each answer has its own line');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.answer-in')].every((a) => a.getBoundingClientRect().right <= a.parentElement.getBoundingClientRect().right + 0.5)), true);
+  await context.close();
+});
+
+test('she stands after the end of a stroke, not on top of it', async () => {
+  const { context, page, change } = await open({ state: 'Transcribing', typeId: 't1' }, { types: [MEETING] });
+  // Each move of her place, from the first stroke on: how far it is from the full length of the stroke just written.
+  await page.evaluate(() => {
+    window.__off = [];
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        if (!target.classList.contains('pen-seat')) continue;
+        const w = [...document.querySelectorAll('.coming .w.in')].at(-1);
+        window.__off.push(Math.abs(parseFloat(target.style.left) - (w.offsetLeft + w.offsetWidth + 2)));
+      }
+    }).observe(document.querySelector('.coming'), { subtree: true, attributeFilter: ['style'] });
+  });
+  change({ state: 'Writing' });
+  await holds(page, () => window.__off.length >= 6);
+  assert.deepEqual(await page.evaluate(() => window.__off.filter((off) => off >= 1)), []);
+  await context.close();
+});
+
+test('the answers stay through a failed final version and its retry', async () => {
+  const { context, page, change } = await answerAll({ reduced: true });
+  change({ state: 'Failed', failureReason: 'claude-unavailable' });
+  await page.locator('#pipeline.halted').waitFor();
+  change({ state: 'Queued', failureReason: null });
+  await page.locator('.coming').waitFor({ state: 'hidden' });
+  change({ state: 'Finalizing' });
+  await page.locator('.coming-line .answer-in').nth(2).waitFor();
+  await context.close();
+});
+
+test('answers that were not saved are not shown', async () => {
+  const { context, page, change } = await open({ state: 'AwaitingAnswers', typeId: 't1' }, { types: [MEETING] });
+  await page.route('**/api/recordings/p1/questions', (route) => route.fulfill({ json: { questions: QUESTIONS } }));
+  await page.route('**/api/recordings/p1/answers', (route) => route.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  for (const answer of ANSWERS) await page.getByRole('button', { name: answer, exact: true }).click();
+  await page.getByRole('button', { name: 'Write the final version' }).click();
+  await page.getByText('The answers were not saved. Try again.').waitFor();
+  change({ state: 'Finalizing' }); // another tab sent them
+  await page.locator('.coming-head').first().waitFor();
+  assert.equal(await page.locator('.coming .slip, .coming .answer-in').count(), 0);
+  await context.close();
+});
+
+test('a failed load of the types is tried again for the next picture', async () => {
+  const { context, page, change } = await open({ state: 'Transcribing', typeId: 't1' }, { types: [MEETING] });
+  let calls = 0;
+  await page.route('**/api/types', (route) => (calls++ ? route.fulfill({ json: [MEETING] }) : route.fulfill({ status: 500, body: '' })));
+  change({ state: 'Writing' });
+  await page.locator('.coming-head', { hasText: 'Your text' }).waitFor();
+  change({ state: 'Finalizing' });
+  await page.locator('.coming-head', { hasText: 'Decisions' }).waitFor();
+  await context.close();
+});
+
 test('without questions: the lines are written three times at most, then they rest', async () => {
   const { context, page } = await open({ state: 'Writing', typeId: 't9' }, { types: [{ id: 't9', name: 'Interview', instructions: 'Write the answers.' }] });
   await page.locator('.coming-head', { hasText: 'Interview' }).waitFor();
