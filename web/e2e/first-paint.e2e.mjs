@@ -13,7 +13,8 @@ const SPEAKERS = { attendees: ['Ann', 'Bob'], asking: null, labels: [{ label: 'G
 const RECORDS = { d1: DONE, a1: ASKING, p1: SPEAKING };
 const PARTS = { d1: { corrections: CORRECTIONS, 'artifacts/transcript.corrected.txt': 'Ann: Tatl one\nBob: Tatl two\nAnn: Tatl three\nBob: Tatl four\n' }, a1: { questions: QUESTIONS, 'artifacts/transcript.corrected.txt': 'Ann: hello\nBob: world\n' }, p1: { speakers: SPEAKERS } };
 
-// Every API answer is delayed by its own time between 50 and 400 ms. `slow` sets one part to another time.
+// Every API answer is delayed by its own time between 50 and 400 ms. `delays` sets one part to another time, or to a
+// promise that holds its answer.
 async function open(id, { delays = {}, log = [] } = {}) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 800 } }); // below the 1024 px work area: a click goes to the recording page
   const page = await context.newPage();
@@ -24,7 +25,8 @@ async function open(id, { delays = {}, log = [] } = {}) {
   });
   const answer = (name, ms, body) => page.route(`**/api/recordings/${id}${name ? '/' + name : ''}`, async (route) => {
     log.push([`start ${name || 'recording'}`, Date.now()]);
-    await sleep(delays[name] ?? ms);
+    const delay = delays[name] ?? ms;
+    await (typeof delay === 'number' ? sleep(delay) : delay);
     log.push([`end ${name || 'recording'}`, Date.now()]);
     await route.fulfill(typeof body === 'string' ? { body } : { json: body });
   });
@@ -86,16 +88,33 @@ test('the recording request starts before the sign-in answer', async () => {
   await context.close();
 });
 
-test('one part delayed by 3 s: the rest shows within 1 s and the late part moves nothing above it', async () => {
-  const { page, context } = await open('d1', { delays: { corrections: 3000 } });
+// The time from the navigation until the sections of d1 show.
+async function timeToRead(page) {
   const t0 = Date.now();
   await page.goto(base + '/recording.html?id=d1');
-  await page.locator('#read').waitFor({ state: 'visible' });
-  assert.ok(Date.now() - t0 < 1800, 'the page does not wait for the late part');
+  await page.locator('#read').waitFor({ state: 'visible', timeout: 15000 });
+  return Date.now() - t0;
+}
+
+test('one late part: the rest shows without it and the late part moves nothing above it', async () => {
+  const plain = await open('d1');
+  const usual = await timeToRead(plain.page);
+  await plain.context.close();
+
+  // The late part gets its answer only after the rest shows: a page that waits for it never shows the rest.
+  let answerLatePart;
+  const held = new Promise((r) => { answerLatePart = r; });
+  const log = [];
+  const { page, context } = await open('d1', { log, delays: { corrections: held } });
+  const time = await timeToRead(page);
+  assert.ok(log.some(([n]) => n === 'start corrections') && !log.some(([n]) => n === 'end corrections'), 'the rest shows while the late part is out');
+  // The first paint waits at most 800 ms for a part. The page without the delay gives the speed of this machine.
+  assert.ok(time - usual < 1500, `the late part costs ${time - usual} ms (${time} ms, without the delay ${usual} ms)`);
+  answerLatePart();
   await page.getByRole('tab', { name: 'Word for word' }).click();
   const top = () => page.evaluate(() => ['heading', 'read', 'corrections'].map((i) => document.getElementById(i).getBoundingClientRect().top));
   const before = await top();
-  await page.waitForFunction(() => document.querySelector('#lines .wline'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#lines .wline'), null, { timeout: 15000 });
   const after = await top();
   assert.deepEqual(after, before, 'nothing above the late part moved');
   await context.close();

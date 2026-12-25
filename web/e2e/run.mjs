@@ -1,4 +1,5 @@
-// Runs every *.e2e.mjs in this folder, one after the other, each in its own node process.
+// Runs every *.e2e.mjs in this folder, one after the other, each in its own node process. A failed file does not stop
+// the run: the failed files are listed at the end.
 // `--shard 2/4` runs one of four parts, split by time. CI runs the parts side by side.
 // `--changed origin/main` runs only the tests of the files that differ from the merge base with that
 // branch, committed or not: the verify step. `--list` prints that choice and runs nothing.
@@ -219,14 +220,16 @@ function main() {
     files = select(all, args);
     if (files.length === 0) throw new Error('no browser test to run');
   }
+  const failed = [];
   for (const file of files) {
     console.log(`# file ${file}`);
     const { status } = spawnSync(process.execPath, [join('e2e', file)], { cwd: join(import.meta.dirname, '..'), stdio: 'inherit' });
-    if (status !== 0) {
-      console.error(`failed: ${file}`);
-      process.exit(status || 1);
-    }
+    if (status !== 0) failed.push(file);
   }
+  if (failed.length === 0) return;
+  console.error(`# ${failed.length} of ${files.length} test files failed`);
+  for (const file of failed) console.error(`failed: ${file}`);
+  process.exitCode = 1;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) main();
