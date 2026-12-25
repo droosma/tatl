@@ -129,50 +129,6 @@ test('no element animates under reduced motion', async () => {
   await context.close();
 });
 
-test('the status card fairy is an inline svg whose wings beat, and every pose renders', async () => {
-  for (const reduced of [true, false]) {
-    const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
-    const page = await context.newPage();
-    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-    await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
-    await page.goto(`${base}/recording.html?id=w1`);
-    await page.waitForSelector('#pipeline svg.fairy .wing-up');
-    assert.equal(await page.locator('#pipeline svg.fairy .wing-down:not(.ghost)').count(), 1);
-    const name = await page.evaluate(() => getComputedStyle(document.querySelector('#pipeline .wing-up:not(.ghost)')).animationName);
-    assert.equal(name, reduced ? 'none' : 'beat');
-    for (const p of ['idle', 'listen', 'scribble', 'scroll', 'wave', 'loop', 'trail']) {
-      const shown = await page.evaluate((p) => {
-        const g = document.querySelector(`#pipeline .fairy [data-pose="${p}"]`);
-        g.classList.add('on');
-        return g.isConnected && getComputedStyle(g).display !== 'none';
-      }, p);
-      assert.ok(shown, p);
-    }
-    await context.close();
-  }
-});
-
-const POSE_STATES = ['Transcribing', 'Correcting', 'Writing', 'AwaitingAnswers', 'Done'];
-for (const reduced of [true, false]) {
-  test(`fairy animation ${reduced ? 'stops under reduced motion' : 'runs in the busy states'}`, async () => {
-    const context = await browser.newContext({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
-    const page = await context.newPage();
-    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-    for (const state of POSE_STATES) {
-      await page.route('**/api/recordings/p1', (route) => route.fulfill({ json: { ...FAILED, id: 'p1', state, failureReason: null, artifacts: { output: false } } }));
-      await page.goto(`${base}/recording.html?id=p1`);
-      await page.waitForFunction(() => document.getElementById('pipeline')?.className.includes('pose-'));
-      const pose = await page.evaluate(() => document.querySelector('#pipeline .fairy [data-pose].on').dataset.pose);
-      assert.match(pose, /^(listen|scribble|scroll|wave|loop)$/, state);
-      await page.waitForTimeout(100);
-      const running = await page.evaluate(() => document.querySelector('#pipeline .fairy').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
-      if (reduced) assert.equal(running, 0, state);
-      else if (['Transcribing', 'Correcting', 'Writing'].includes(state)) assert.ok(running > 0, state);
-    }
-    await context.close();
-  });
-}
-
 test('install: the manifest loads and every icon answers 200 image/png', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -237,29 +193,19 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
   });
 }
 
-// The label of the current step stays readable: only its bar animates. One state per busy pose (blink, shimmer, sparkle).
+// The label of the current step stays readable: nothing blinks, at any width where it shows.
 for (const scheme of ['light', 'dark']) {
-  test(`the current step label stays readable during the whole animation in ${scheme} mode`, async () => {
-    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, colorScheme: scheme });
+  test(`the current step label stays readable and no animation runs without an end in ${scheme} mode`, async () => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 740 }, colorScheme: scheme });
     const page = await context.newPage();
     await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
     for (const state of ['Transcribing', 'Correcting', 'Writing']) {
       await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...WORKING, state } }));
       await page.goto(`${base}/recording.html?id=w1`);
-      const now = page.locator('#pipeline.is-busy .steps li.now');
-      await now.waitFor();
-      for (const at of [0, 0.25, 0.5, 0.75]) {
-        const seen = await now.evaluate((li, at) => {
-          const animations = li.getAnimations({ subtree: true });
-          for (const a of animations) { a.pause(); a.currentTime = a.effect.getTiming().duration * at; }
-          const c = getComputedStyle(li);
-          return { opacity: c.opacity, behind: c.backgroundImage, onBar: animations.filter((a) => a.effect.target === li.querySelector('.bar')).length };
-        }, at);
-        assert.deepEqual(seen, { opacity: '1', behind: 'none', onBar: 1 }, `${state} at ${at}`);
-        if (at === 0.5 && process.env.E2E_SHOTS) await page.locator('#pipeline').screenshot({ path: `${process.env.E2E_SHOTS}/busy-${state}-${scheme}.png` });
-        const { violations } = await new AxeBuilder({ page }).include('#pipeline .steps li.now').withRules(['color-contrast']).analyze();
-        assert.deepEqual(violations.map((v) => v.id), [], `${state} at ${at}`);
-      }
+      await page.locator('#pipeline.is-busy .steps li.now').waitFor();
+      assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length), 0, state);
+      const { violations } = await new AxeBuilder({ page }).include('#pipeline').withRules(['color-contrast']).analyze();
+      assert.deepEqual(violations.map((v) => v.id), [], state);
     }
     await context.close();
   });

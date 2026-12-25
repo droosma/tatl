@@ -38,7 +38,7 @@ const UNKNOWN = { title: 'The work stopped', text: 'Try again.', short: 'That di
 /** The five named steps of the work view. */
 export const STEP_NAMES = ['Listen', 'Write it down', 'Correct', 'Who is who', 'Write it up'];
 /** Said once while Tatl works alone. */
-export const LEAVE = 'You can leave. I call you when I need you.';
+export const LEAVE = 'You can leave. I keep working.';
 // step (1..5) drives the fairy pose and stays equal to RecordingSteps.Of. stage (1..5) is the place in STEP_NAMES; null when failed or blocked.
 const row = (label, chip, tattle, glyph, tone, step, stage = null) => ({ label, chip, tattle, glyph, tone, step, stage, name: STEP_NAMES[stage - 1] ?? null });
 const QUEUED = row('Queued', 'Queued', 'In line. I start in a moment.', 'listening', 'work', 1, 1);
@@ -59,6 +59,22 @@ const STATES = {
   Failed: row('Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null),
   BlockedAuth: row('Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null),
   BlockedQuota: row('Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null),
+};
+
+/**
+ * The stage of the work: the present step of five, her mood and her line. Only while the work runs; null otherwise.
+ * percent: how far an upload of this device is (record.uploadPercent), else null. Pure.
+ */
+export const stageOf = (record) => {
+  const view = stateView(record?.state);
+  if (view.tone !== 'work' || !view.stage) return null;
+  const sent = record.state === 'Uploading' && Number.isFinite(record.uploadPercent) ? record.uploadPercent : null;
+  return {
+    step: view.stage, of: STEP_NAMES.length, name: view.name,
+    mood: view.stage <= 2 ? 'listen' : 'think', // Listen and Write it down: she listens. Later she thinks.
+    line: (record.state === 'Writing' && record.writingLine) || view.tattle,
+    percent: sent === null ? null : Math.min(100, Math.max(0, Math.round(sent))),
+  };
 };
 
 /** How a state looks and sounds. tone: 'work' | 'attn' | 'ok' | 'bad'. step: 1..5 or null. */

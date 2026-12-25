@@ -386,7 +386,8 @@ test('status card: Transcribing', async () => {
   const c = await cls(page, 'pipeline');
   assert.ok(c.includes('tone-work') && c.includes('is-busy'));
   assert.equal(await page.getAttribute('#steps', 'aria-label'), 'Step 2 of 5, Write it down');
-  assert.equal(await page.locator('#steps li.on').count(), 2);
+  assert.equal(await page.locator('#steps li.past').count(), 1);
+  assert.equal(await page.locator('#steps li.now').textContent(), 'Write it down');
   assert.equal(await page.locator('#files').isVisible(), false);
   await context.close();
 });
@@ -423,7 +424,7 @@ test('status card shows the writing line during Writing', async () => {
 test('status card: Done with all artifacts, then without an output', async () => {
   const { context, page } = await view({ state: 'Done', artifacts: { raw: true, corrected: true, output: true } });
   assert.ok((await cls(page, 'pipeline')).includes('tone-ok'));
-  assert.equal(await page.locator('#steps li.on').count(), 5);
+  assert.equal(await page.locator('#steps').isVisible(), false);
   assert.equal(await page.textContent('#filesHeading'), 'Take it with you');
   for (const n of ['Markdown', 'Transcript, corrected', 'Transcript, as I heard it']) assert.equal(await page.getByRole('link', { name: n }).isVisible(), true);
   assert.equal(await page.getByRole('button', { name: 'Copy', exact: true }).isVisible(), true);

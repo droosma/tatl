@@ -1,7 +1,7 @@
 // The Word for word tab: the numbered lists of word-list.js, and the best transcript as lines (play, speaker, text) with the
 // marks of the lists in the text. This file keeps the requests, the busy state and the errors of both.
 // Every text from the transcript, a model or the owner goes in with textContent.
-import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSummary, joinLine, splitLine } from '/lib/status.js';
+import { viewModel, contextTranscript, correctionRows, doubtRows, correctionSummary, joinLine, splitLine, stageOf } from '/lib/status.js';
 import { celebrate } from '/lib/fairy.js';
 import { wordList, wordItems, marks, moreHeard, suggestion, unfound } from '/lib/recording/word-list.js';
 import { postRun } from '/lib/recording/edit-output.js';
@@ -279,7 +279,8 @@ export const corrections = (ctx) => {
       setEditable();
     }
   };
-  const sit = (perch) => { light.then(({ seat }) => { if (!ctx.signal.aborted) seat(perch, perch ? 'ask' : 'rest', { size: 36 }); }); };
+  // While the work runs she stands on the present step (lib/recording/status.js): the list does not call her.
+  const sit = (perch) => { light.then(({ seat }) => { if (!ctx.signal.aborted && !stageOf(last)) seat(perch, perch ? 'ask' : 'rest', { size: 36 }); }); };
   const list = wordList(ctx, { save, sit, bar: $('answerBar'), drawn: () => setEditable(), filtered: (f) => { $('allView').hidden = f !== 'all'; } });
   $('allView').before(list.el);
 
@@ -351,7 +352,8 @@ export const corrections = (ctx) => {
     if (!name) return;
     // Before Done the tab loads when it is opened, so the questions page asks for nothing extra.
     if (!listening) { listening = true; el.parentElement?.addEventListener('shown', () => { list.seat(); update(last); }, { signal: ctx.signal }); }
-    if (rec.state !== 'Done' && el.getClientRects().length === 0) return;
+    // The chosen tab counts too: at the first paint the whole view is still hidden.
+    if (rec.state !== 'Done' && !el.closest('.read[data-tab="words"]') && el.getClientRects().length === 0) return;
     const mine = ++seq;
     // Reserve the space while the first answer is on its way, so a late answer pushes nothing.
     el.classList.toggle('pending', !model.length && key === null);

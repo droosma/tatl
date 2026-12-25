@@ -1,4 +1,4 @@
-// Run: npm run e2e --prefix web. The recording page fairy flies while a step runs.
+// Run: npm run e2e --prefix web. The one fairy of the recording page moves to the present step and then rests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser, sleep } from './harness.mjs';
@@ -15,35 +15,41 @@ const open = async (options) => {
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (cb) => { window.__frames++; return raf(cb); };
   });
-  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: WORKING }));
+  let current = WORKING, ws;
+  await page.routeWebSocket('**/api/live', (route) => { ws = route; });
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: current }));
   await page.route('**/api/types', (route) => route.fulfill({ json: [] }));
   await page.goto(`${base}/recording.html?id=w1`);
-  await page.waitForSelector('#fairyHost svg');
-  return { context, page };
+  await page.locator('#pipeline.work').waitFor();
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().seat?.closest('.step-seat'));
+  const change = (state) => { current = { ...WORKING, state }; ws.send(JSON.stringify({ type: 'state', id: 'w1', state })); };
+  return { context, page, change };
 };
-const transform = (page) => page.evaluate(() => document.querySelector('#fairyHost svg').style.transform);
+const her = (page) => page.evaluate(async () => { const { x, y, frames, mood, resting } = (await import('/lib/light.js')).state(); return { x, y, frames, mood, resting }; });
 
-test('on a busy recording the fairy transform changes over 500 ms and dust is drawn', async () => {
-  const { context, page } = await open();
-  await page.waitForSelector('#fairyHost svg.flying');
-  const before = await transform(page);
-  await sleep(500);
-  assert.notEqual(await transform(page), before);
-  assert.equal(await page.locator('#pipeline canvas.dust').count(), 1);
+test('on a busy recording she sits on the present step and flies on to the next one', async () => {
+  const { context, page, change } = await open();
+  await page.waitForFunction(async () => (await import('/lib/light.js')).state().resting);
+  const before = await her(page);
+  assert.equal(before.mood, 'listen');
+  change('Correcting');
+  await page.waitForFunction(async ({ x, frames }) => { const s = (await import('/lib/light.js')).state(); return s.mood === 'think' && s.x > x + 20 && s.frames > frames + 10; }, before);
+  assert.equal(await page.locator('canvas.light-body').evaluate((c) => getComputedStyle(c).pointerEvents), 'none');
   await context.close();
 });
 
 test('with reduced motion the fairy does not move', async () => {
   const { context, page } = await open({ reducedMotion: 'reduce' });
+  await sleep(300);
+  const before = await her(page);
   await sleep(500);
-  assert.equal(await transform(page), '');
-  assert.equal(await page.locator('#pipeline canvas.dust').count(), 0);
+  assert.deepEqual(await her(page), before);
+  assert.equal(before.resting, true);
   await context.close();
 });
 
 test('no frames run while the page is hidden', async () => {
   const { context, page } = await open();
-  await page.waitForSelector('#fairyHost svg.flying');
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));

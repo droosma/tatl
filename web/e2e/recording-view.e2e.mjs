@@ -51,7 +51,7 @@ test('mount A, unmount, mount B in the same element: only B is left, no request 
   await page.evaluate(() => window.__mount('ra'));
   await page.waitForSelector('#host #state');
   await page.waitForFunction(() => window.__titles.includes('Recording A'));
-  await page.waitForSelector('#host #pipeline svg.flying');
+  await page.waitForSelector('#host #pipeline.work');
   assert.ok((await leftover(page, before)).length > 0, 'the busy view has timers');
   await page.evaluate(() => window.__view.unmount());
   assert.deepEqual(await leftover(page, before), []);

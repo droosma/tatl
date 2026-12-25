@@ -1,17 +1,23 @@
-// The status card: state label, fairy, steps, retry, and the type picker of AwaitingType. A failed or waiting recording shows one
-// notice in its place: what is wrong, what is safe and the button that helps.
-import { viewModel, pose, reaction, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
+// The status card. While the work runs it is a stage without a frame: the five steps as one line, the fairy on the present one and
+// her line. AwaitingType has the type picker. A failed or paused recording shows one notice: what is wrong, what is safe and the
+// button that helps.
+import { viewModel, stageOf, needsYou, STEP_NAMES, LEAVE } from '/lib/status.js';
 import { typeChoices } from '/lib/recording-form.js';
-import { mountFairy } from '/lib/fairy.js';
-import { startFlight } from '/lib/flight.js';
+import { light } from '/lib/light-boot.js';
 import { html } from '/lib/recording/dom.js';
 import { postRun, REPLACE } from '/lib/recording/edit-output.js';
 
-const MARKUP = `<section id="pipeline" class="card status" aria-live="polite" tabindex="-1">
-  <div id="stage" class="stage"><span id="fairyHost" class="fairy-host"></span></div>
-  <div class="say"><p class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><p class="leave" id="leave" hidden></p></div>
-  <ol id="steps" class="steps" role="list" aria-label="" hidden>${STEP_NAMES.map((n) => `<li><span class="bar"></span>${n}</li>`).join('')}</ol>
-  <p id="upload" class="wide" hidden><progress id="progress" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
+const REST_MS = 20000; // without news for this long, her light rests
+
+const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
+  <span class="ask-seat" aria-hidden="true" hidden><span id="askSeat" class="perch" data-perch></span></span>
+  <div id="line" class="line" hidden>
+    <div class="line-room" aria-hidden="true">${STEP_NAMES.map((_, i) => `<span class="step-seat at${i + 1}"><span class="perch" data-perch></span></span>`).join('')}</div>
+    <ol id="steps" class="steps" role="list" aria-label="">${STEP_NAMES.map((n) => `<li><span class="bar"><i></i></span><span class="label">${n}</span></li>`).join('')}</ol>
+    <p id="stepNow" class="step-now" aria-hidden="true"></p>
+  </div>
+  <div class="say"><p id="stateRow" class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><p class="leave" id="leave" hidden></p></div>
+  <p id="upload" class="wide" hidden><progress id="progress" class="vh" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
   <div id="startRow" class="wide" hidden><div id="startTypes" class="type-chips" role="group" aria-label="Type"></div> <button id="start" class="primary" type="button" disabled>Start</button></div>
   <div id="notice" class="wide halt" role="status" hidden>
     <span class="halt-seat" aria-hidden="true"><span id="haltSeat" class="perch" data-perch></span></span>
@@ -27,46 +33,56 @@ const MARKUP = `<section id="pipeline" class="card status" aria-live="polite" ta
 export const status = (ctx) => {
   const el = html(MARKUP);
   const $ = (id) => el.querySelector('#' + id);
-  const fairy = mountFairy($('fairyHost'));
   // Held by reference: a button moves between the card and the notice.
   const retry = $('retry'), accept = $('accept');
   const way = (id, href, text) => Object.assign(document.createElement('a'), { id, className: 'btn', href, textContent: text });
   const settings = way('reasonAction', '/settings.html', 'Open Settings');
   const add = way('addAgain', '/add.html', 'Add recordings');
+  // A screen reader hears the start, each change of step and the end: not the percentage and not her line.
+  const say = Object.assign(document.createElement('p'), { id: 'stageSay', className: 'vh' });
+  say.setAttribute('role', 'status');
+  const spots = [...el.querySelectorAll('.step-seat .perch')];
   let shownNotice = '', seated = '';
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const { signal } = ctx;
-  let wasBig = false, chosen = '', flight, retryConfirm, ownVersion = false, prevState, tugTimer, watchView;
-  const inView = new Set();
-  const flash = (node, cls, ms) => { node.classList.add(cls); return ctx.wait(ms).then(() => node.classList.remove(cls)); };
+  let chosen = '', retryConfirm, ownVersion = false, prevState, news = '', heard = 0, quiet;
 
-  // Needs you: every 6 s she winds up, darts at the main button, tugs it and darts back. Not while the section is in view.
-  const tug = async () => {
-    const btn = ['start', 'nextSlide', 'saveAnswers'].map(ctx.$).find((b) => b?.offsetParent);
-    if (!btn || !flight || inView.size || document.hidden || reduced.matches) return;
-    const host = fairy.el.parentElement, h = host.getBoundingClientRect(), b = btn.getBoundingClientRect();
-    const dx = b.left + b.width / 2 - (h.left + h.width / 2), dy = b.top - h.bottom;
-    const f = flight;
-    f.dartTo(-dx * 0.15, -dy * 0.15, true); // wind-up
-    await ctx.wait(300);
-    f.dartTo(dx * 1.1, dy * 1.1, true); // overshoot
-    await ctx.wait(500);
-    btn.classList.add('tugged');
-    await flash(el, 'tug', 700);
-    btn.classList.remove('tugged');
-    f.dartTo(0, 0, true);
-  };
-
-  // One fairy per page (lib/light.js): she sits in the notice while there is one. Only a change asks for her.
-  const sit = (mood) => {
-    if (mood === seated) return;
-    seated = mood;
-    import('/lib/light-boot.js').then((m) => m.light).then(({ seat }) => {
+  // One fairy per page (lib/light.js): she sits on the present step, at the type picker or in the notice. Only a change asks for her.
+  const sit = (spot, mood = 'rest', size) => {
+    const key = spot ? `${spot.id || spots.indexOf(spot)} ${mood}` : '';
+    if (key === seated) return;
+    seated = key;
+    light.then(({ seat }) => {
       // The release of destroy() runs after the view's signal aborted.
-      if (seated === mood && (!mood || !signal.aborted)) seat(mood ? $('haltSeat') : null, mood || 'rest', { size: 56 });
+      if (seated === key && (!spot || !signal.aborted)) seat(spot, mood, { size });
     });
   };
 
+  const tell = (text) => { if (say.textContent !== text) say.textContent = text; };
+
+  const drawStage = (stage, state) => {
+    $('line').hidden = !stage;
+    $('stateRow').classList.toggle('vh', !!stage); // the line names the step: the label is for reading, not for looking
+    el.classList.toggle('work', !!stage);
+    clearTimeout(quiet);
+    if (!stage) { news = ''; delete el.dataset.mood; return; }
+    el.dataset.mood = stage.mood;
+    const i = stage.step - 1;
+    $('steps').setAttribute('aria-label', `Step ${stage.step} of ${stage.of}, ${stage.name}`);
+    [...$('steps').children].forEach((li, n) => {
+      li.className = n < i ? 'past' : n === i ? 'now' : '';
+      li.style.setProperty('--part', n === i && stage.percent !== null ? String(stage.percent / 100) : '1');
+    });
+    $('stepNow').textContent = `${stage.step} of ${stage.of} \u00b7 ${stage.name}`;
+    tell(`Step ${stage.step} of ${stage.of}: ${stage.name}`);
+    // News is a new state or more of the upload. A poll with the same answer is none.
+    const next = `${state} ${stage.percent}`;
+    const rest = () => sit(spots[i], 'rest', 88);
+    if (next !== news) { news = next; heard = performance.now(); }
+    const left = REST_MS - (performance.now() - heard);
+    if (left <= 0) return rest();
+    sit(spots[i], stage.mood, 88);
+    quiet = setTimeout(rest, left);
+  };
   // The notice is a live region: it is written only when its words or buttons change, so a poll says nothing again.
   const drawNotice = (vm, r) => {
     const n = vm.notice;
@@ -97,50 +113,36 @@ export const status = (ctx) => {
   };
 
   const update = (r) => {
-    if (!watchView) { // the other sections exist only after the view has mounted all of them
-      watchView = new IntersectionObserver((entries) => { for (const e of entries) e.isIntersecting ? inView.add(e.target) : inView.delete(e.target); });
-      watchView.observe(ctx.$('questions'));
-    }
     const vm = viewModel(r);
+    const stage = stageOf(r);
     $('state').textContent = r.state === 'Writing' && r.writingLine ? r.writingLine : vm.label;
-    const p = pose(vm);
-    const react = reaction(prevState, r.state);
-    prevState = r.state;
     const halted = !!vm.notice;
     const needs = needsYou(r.state);
     const big = !halted && (vm.tone === 'work' || r.state === 'AwaitingType');
     el.hidden = r.state === 'Done' || r.state === 'AwaitingSpeakers'; // the text or the voices are the page: no card above them
-    el.className = `card status tone-${vm.tone} pose-${p}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (halted ? ' halted' : '') + (needs ? ' needs-you' : '');
-    const host = fairy.el.parentElement;
-    if (react === 'retry' && !reduced.matches) flash(host, 'perk', 800);
-    if (!needs) { clearInterval(tugTimer); tugTimer = 0; }
-    else if (!tugTimer) tugTimer = setInterval(tug, 6000);
-    if (react === 'needs') ctx.later(tug, 400);
-    $('tattle').textContent = halted ? '' : vm.tattle; // the notice has its own words
+    el.className = `card status tone-${vm.tone}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (halted ? ' halted' : '') + (needs ? ' needs-you' : '');
+    $('tattle').textContent = halted ? '' : stage?.line ?? vm.tattle; // the notice has its own words
     $('tattle').hidden = halted;
     $('leave').textContent = LEAVE;
-    $('leave').hidden = !vm.busy || !big || needs;
-    fairy.setPose(p);
-    // She flies while a step runs, and rests otherwise.
-    const flies = !el.hidden && (vm.busy || p === 'wave' || needs);
-    if (flight && big !== wasBig) { flight.stop(); flight = null; } // the flight area changes with the layout
-    wasBig = big;
-    if (flies && !flight) flight = startFlight(fairy.el, big ? $('stage') : el);
-    else if (!flies && flight) { flight.stop(); flight = null; }
-    $('steps').hidden = vm.stage === null;
-    if (vm.stage) $('steps').setAttribute('aria-label', `Step ${vm.stage} of 5, ${vm.name}`);
-    // Done steps are blue, the present one is gold. A finished recording has no present step.
-    [...$('steps').children].forEach((li, i) => { li.className = i < vm.stage ? (i === vm.stage - 1 && r.state !== 'Done' ? 'on now' : 'on') : ''; });
+    $('leave').hidden = !stage;
+    $('upload').hidden = true; // only an upload of this device has a number: uploading()
+    // The end, and each later change. The notice speaks for itself.
+    if (!stage) tell(halted ? '' : prevState && prevState !== r.state ? vm.label : say.textContent);
+    prevState = r.state;
+    drawStage(stage, r.state);
     retry.hidden = !vm.showRetry;
     if (retry.textContent !== vm.retryLabel) retry.textContent = vm.retryLabel; // it can stand in the live region
     retryConfirm = vm.retryConfirm;
     ownVersion = r.outputEdited === true;
     accept.hidden = !vm.showAccept;
-    el.setAttribute('aria-live', halted ? 'off' : 'polite'); // the notice speaks for itself
     $('notice').hidden = !halted;
     drawNotice(vm, r);
-    sit(vm.notice?.mood ?? '');
     $('startRow').hidden = r.state !== 'AwaitingType';
+    const asks = r.state === 'AwaitingType';
+    el.querySelector('.ask-seat').hidden = !asks;
+    if (halted) sit($('haltSeat'), vm.notice.mood, 56);
+    else if (asks) sit($('askSeat'), 'ask', 56);
+    else if (!stage) sit(null);
     if (!$('startRow').hidden && !$('startTypes').children.length) {
       ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
         const options = typeChoices(types).options.slice(1);
@@ -209,12 +211,26 @@ export const status = (ctx) => {
   };
   retry.addEventListener('click', () => (retryConfirm ? ask(retryConfirm) : post(retry, '/retry', 'Retry failed.')), { signal });
 
-  const destroy = () => {
-    sit('');
-    clearInterval(tugTimer);
-    watchView?.disconnect();
-    flight?.stop();
-    flight = null;
+  // The file is still on its way from this device: there is no record yet.
+  const uploading = (percent) => {
+    const stage = stageOf({ state: 'Uploading', uploadPercent: percent });
+    el.className = 'card status tone-work big is-busy';
+    $('state').textContent = stage.name;
+    $('tattle').textContent = stage.line;
+    // Without background sync the upload stops with the page.
+    $('leave').textContent = 'SyncManager' in window ? LEAVE : 'Keep Tatl open until the upload is done.';
+    $('leave').hidden = false;
+    $('upload').hidden = false;
+    if (stage.percent !== null) {
+      $('progress').value = stage.percent;
+      $('uploadText').textContent = `Uploading ${stage.percent}%`;
+    }
+    drawStage(stage, 'Uploading');
   };
-  return { el, update, destroy };
+
+  const destroy = () => {
+    clearTimeout(quiet);
+    sit(null);
+  };
+  return { el, say, update, uploading, destroy };
 };

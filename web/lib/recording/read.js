@@ -1,7 +1,7 @@
 // The read view of a finished recording: the actions of the title row, the tabs, the notices and the formatted output, and the
 // side with who spoke, the tags and the downloads. Before Done it is flat: the transcript and details parts, no tabs, no output.
 // The output view (HTML from the server) goes in through setOutputHtml. Everything else uses textContent.
-import { viewModel, htmlOutputView } from '/lib/status.js';
+import { viewModel, htmlOutputView, stageOf } from '/lib/status.js';
 import { voiceLines } from '/lib/speakers.js';
 import { setOutputHtml } from '/lib/output-html.js';
 import { html, el as node } from '/lib/recording/dom.js';
@@ -89,6 +89,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
   };
   phone.addEventListener('change', () => place(), { signal });
   let seq = 0, prevState = null, version, last = null, voiceKey = null, voiceSeq = 0, reopenPath = '/speakers/reopen';
+  let opened = false; // Word for word was opened by the work, not by the owner
   const tabs = TABS.map(([id, label]) => {
     const b = Object.assign(node('button', label, 'tab'), { type: 'button', id: 'tab-' + id });
     b.setAttribute('role', 'tab');
@@ -105,12 +106,13 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     place();
   };
   tabs.forEach((b) => {
-    b.addEventListener('click', () => pick(b.dataset.tab), { signal });
+    b.addEventListener('click', () => { opened = false; pick(b.dataset.tab); }, { signal });
     b.addEventListener('keydown', (e) => {
       const shown = tabs.filter((t) => !t.hidden), k = shown.indexOf(b);
       const to = { ArrowRight: k + 1, ArrowLeft: k - 1, Home: 0, End: shown.length - 1 }[e.key];
       if (to === undefined) return;
       e.preventDefault();
+      opened = false;
       pick(shown[(to + shown.length) % shown.length].dataset.tab, true);
     }, { signal });
   });
@@ -178,8 +180,12 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes } = {}) => {
     el.classList.toggle('flat', !done && !early && !editor.open());
     el.classList.toggle('early', early);
     tabs[0].hidden = early;
-    // Before Done no tab is open until the owner chooses one: the questions and the status stay the first thing.
+    // While the work runs, Word for word stands under the stage. Otherwise no tab is open before Done until the owner
+    // chooses one: the questions and the status stay the first thing.
+    const working = stageOf(r) !== null;
     if (early && el.dataset.tab === 'said') pick('none');
+    if (early && working && el.dataset.tab === 'none') { opened = true; pick('words'); }
+    else if (opened && !working) { opened = false; if (el.dataset.tab === 'words') pick('none'); }
     if (done && el.dataset.tab === 'none') pick('said');
     $('copyOutput').hidden = !vm.showOutput;
     $('processed').hidden = !(done && onProcessed);

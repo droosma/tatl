@@ -1,5 +1,5 @@
 // The recording as a view: mount it in any element for one recording id, unmount it completely.
-import { viewModel, htmlOutputView, stateView, loadError, contextTranscript, formatWhen } from '/lib/status.js';
+import { viewModel, htmlOutputView, loadError, contextTranscript, formatWhen } from '/lib/status.js';
 import * as outbox from '/lib/outbox.js';
 import { connectLive, pollDelay } from '/lib/live.js';
 import { sendMetadata, recordingApi } from '/lib/sync.js';
@@ -97,13 +97,15 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   });
   room.observe(bar);
   const sections = { status: status(ctx), questions: questions(ctx), speakers: speakers(ctx), joined: joined(), files: files(ctx), corrections: corrections(ctx), details: details(ctx), read: read(ctx, { onProcessed, actionsHost, barNodes: { words: () => sections.corrections.barNode, details: () => sections.details.barNode() } }) };
-  const order = ['status', 'questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read'];
+  // The status updates last: the parts before it give up their seat, and its call for the fairy wins.
+  const order = ['questions', 'speakers', 'joined', 'files', 'corrections', 'details', 'read', 'status'];
   // The read part holds the transcript, the details and the downloads, so it can show them as tabs and beside the text.
   const { slot } = sections.read;
   slot.words.append(sections.corrections.el);
   slot.details.append(sections.details.el);
   slot.side.append(sections.files.el);
-  wrapper.append(...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
+  // The live region of the stage comes first: hidden from sight, at the end it would make the page longer.
+  wrapper.append(sections.status.say, ...['status', 'questions', 'speakers', 'joined', 'read'].map((k) => sections[k].el), bar);
   root.replaceChildren(wrapper);
 
   let liveConn, unsubscribe;
@@ -204,10 +206,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
   async function start() {
     if (!localId) return load();
     onReady();
-    $('upload').hidden = false;
-    const up = stateView('Uploading');
-    $('state').textContent = up.label;
-    $('tattle').textContent = up.tattle;
+    sections.status.uploading(null);
     const record = await outbox.get(localId);
     if (signal.aborted) return;
     if (record?.recordingId) await uploaded(record.recordingId);
@@ -215,8 +214,7 @@ export function mountRecording(root, { id = null, localId = null, live: hostLive
     const watch = async () => {
       await sync((syncId, sent, total) => {
         if (signal.aborted || syncId !== localId) return;
-        $('progress').value = Math.round((sent / total) * 100);
-        $('uploadText').textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+        if (!recordingId) sections.status.uploading((sent / total) * 100);
       });
       const done = await outbox.get(localId);
       if (!signal.aborted && done?.recordingId && !recordingId) await uploaded(done.recordingId);

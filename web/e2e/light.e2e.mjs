@@ -220,7 +220,7 @@ test('every page with one seat: she loads after the first paint and sits at the 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   // Connections is not in the list: there she sits at a connection that needs you (settings.e2e.mjs).
   for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
     await page.goto(base + path);
@@ -238,14 +238,13 @@ test('every page with one seat: she loads after the first paint and sits at the 
 });
 
 // A page load moves some parts itself, by its own timing. So each page first settles without her, and then she comes.
-// The old fairy of the status card flies by herself: her drawing is left out.
 test('she moves nothing when she comes to a page', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {});', contentType: 'text/javascript' }));
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
-  const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas, .fairy-host *)')].map((e) => {
+  const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas)')].map((e) => {
     const r = e.getBoundingClientRect();
     return `${e.tagName}#${e.id}.${e.getAttribute('class')} ${r.x},${r.y},${r.width},${r.height}`;
   }));

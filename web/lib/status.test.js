@@ -301,3 +301,25 @@ test('recentWhen says today and yesterday, and else the date of the pages', () =
   assert.match(recentWhen(new Date(2026, 11, 23, 23), now), /^yesterday, \d/);
   assert.equal(recentWhen(new Date(2026, 11, 22, 9), now), formatWhen(new Date(2026, 11, 22, 9)));
 });
+
+test('stageOf: a stage only while work runs, with its step, mood, line and percentage', async () => {
+  const { stageOf } = await import('./status.js');
+  const at = (state, extra) => stageOf({ state, ...extra });
+  const work = {
+    Uploading: [1, 'Listen', 'listen'], Uploaded: [1, 'Listen', 'listen'], Queued: [1, 'Listen', 'listen'], Converting: [1, 'Listen', 'listen'],
+    Transcribing: [2, 'Write it down', 'listen'], Correcting: [3, 'Correct', 'think'], Writing: [5, 'Write it up', 'think'], Finalizing: [5, 'Write it up', 'think'],
+  };
+  for (const state of ALL_STATES) {
+    const stage = at(state);
+    if (!work[state]) { assert.equal(stage, null, state); continue; }
+    assert.deepEqual([stage.step, stage.name, stage.mood, stage.of, stage.percent], [...work[state], 5, null], state);
+    assert.ok(stage.line, state);
+  }
+  assert.equal(at('Writing', { writingLine: 'Drafting the memo' }).line, 'Drafting the memo');
+  assert.equal(at('Transcribing', { writingLine: 'Drafting the memo' }).line, 'Shh. I am listening to every word.');
+  assert.equal(at('Uploading', { uploadPercent: 41.6 }).percent, 42);
+  assert.equal(at('Uploading', { uploadPercent: 120 }).percent, 100);
+  assert.equal(at('Queued', { uploadPercent: 42 }).percent, null);
+  assert.equal(at('Nonsense'), null);
+  assert.equal(stageOf(undefined), null);
+});
