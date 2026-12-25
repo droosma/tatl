@@ -14,6 +14,9 @@ const SKIPS = ['pointerdown', 'keydown', 'wheel', 'touchmove']; // and a scroll:
 // The answers belong to one final version. A retry of it goes from a halt through Queued back to Finalizing.
 const KEEPS_ANSWERS = ['AwaitingAnswers', 'Finalizing', 'Queued', 'Failed', 'BlockedAuth', 'BlockedQuota'];
 
+// The first line of the instructions of a type, without the Markdown marks.
+const firstLine = (text) => (text ?? '').split('\n').map((l) => l.replace(/\*\*|__|`|^\s*(#+|>|[-*])\s+/g, '').trim()).find(Boolean) ?? '';
+
 const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
   <span class="ask-seat" aria-hidden="true" hidden><span id="askSeat" class="perch" data-perch></span></span>
   <div id="line" class="line" hidden>
@@ -21,9 +24,13 @@ const MARKUP = `<section id="pipeline" class="card status" tabindex="-1">
     <ol id="steps" class="steps" role="list" aria-label="">${STEP_NAMES.map((n) => `<li><span class="bar"><i></i></span><span class="label">${n}</span></li>`).join('')}</ol>
     <p id="stepNow" class="step-now" aria-hidden="true"></p>
   </div>
-  <div class="say"><p id="stateRow" class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><p class="leave" id="leave" hidden></p></div>
+  <div class="say"><p id="stateRow" class="status-label"><strong id="state"></strong></p><p class="tattle" id="tattle"></p><h2 id="askTitle" hidden>What should I write?</h2><p class="leave" id="leave" hidden></p></div>
   <p id="upload" class="wide" hidden><progress id="progress" class="vh" aria-label="Upload progress" max="100" value="0"></progress> <span id="uploadText">Uploading</span></p>
-  <div id="startRow" class="wide" hidden><div id="startTypes" class="type-chips" role="group" aria-label="Type"></div> <button id="start" class="primary" type="button" disabled>Start</button></div>
+  <div id="startRow" class="wide" hidden>
+    <div id="startTypes" class="type-rows" role="radiogroup" aria-labelledby="askTitle"></div>
+    <a class="btn quiet" href="/settings.html#types">Change the types</a>
+    <div class="start-bar"><span id="startSays"></span><span class="start-seat" aria-hidden="true"><span id="goSeat" class="perch" data-perch></span></span><button id="start" class="tonal" type="button" disabled>Start</button></div>
+  </div>
   <div id="notice" class="wide halt" role="status" hidden>
     <span class="halt-seat" aria-hidden="true"><span id="haltSeat" class="perch" data-perch></span></span>
     <div class="halt-text">
@@ -124,7 +131,7 @@ export const status = (ctx) => {
 
   const drawStage = (stage, state) => {
     $('line').hidden = !stage;
-    $('stateRow').classList.toggle('vh', !!stage); // the line names the step: the label is for reading, not for looking
+    $('stateRow').classList.toggle('vh', !!stage || state === 'AwaitingType'); // the line names the step, or she asks: the label is for reading
     el.classList.toggle('work', !!stage);
     clearTimeout(quiet);
     if (!stage) { news = ''; stand = null; delete el.dataset.mood; return; }
@@ -183,7 +190,7 @@ export const status = (ctx) => {
     const needs = needsYou(r.state);
     const big = !halted && (vm.tone === 'work' || r.state === 'AwaitingType');
     el.hidden = r.state === 'Done' || r.state === 'AwaitingSpeakers'; // the text or the voices are the page: no card above them
-    el.className = `card status tone-${vm.tone}` + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (halted ? ' halted' : '') + (needs ? ' needs-you' : '');
+    el.className = `card status tone-${vm.tone}` + (r.state === 'AwaitingType' ? ' asking' : '') + (big ? ' big' : '') + (vm.busy ? ' is-busy' : '') + (r.state.startsWith('Blocked') ? ' is-blocked' : '') + (halted ? ' halted' : '') + (needs ? ' needs-you' : '');
     $('tattle').textContent = halted ? '' : stage?.line ?? vm.tattle; // the notice has its own words
     $('tattle').hidden = halted;
     $('leave').textContent = LEAVE;
@@ -208,9 +215,10 @@ export const status = (ctx) => {
     drawNotice(vm, r);
     $('startRow').hidden = r.state !== 'AwaitingType';
     const asks = r.state === 'AwaitingType';
-    el.querySelector('.ask-seat').hidden = !asks;
+    el.querySelector('.ask-seat').hidden = $('askTitle').hidden = !asks;
     if (halted) sit($('haltSeat'), vm.notice.mood, 56);
-    else if (asks) sit($('askSeat'), 'ask', 56);
+    else if (asks) sitAsking();
+    else if (r.state === 'AwaitingDetails') { asked++; seated = null; seatedMood = ''; } // the details seat her
     else if (!stage) sit(null);
     // After sit(null): her home is what waits for the end of the moment.
     if (ready) showReady();
@@ -218,11 +226,14 @@ export const status = (ctx) => {
       ctx.get('/api/types').then((res) => (res.ok ? res.json() : [])).catch(() => []).then((types) => {
         const options = typeChoices(types).options.slice(1);
         $('startTypes').replaceChildren(...options.map((o) => {
-          const chip = Object.assign(document.createElement('button'), { type: 'button', className: 'type-chip', textContent: o.text });
-          chip.dataset.id = o.value;
-          return chip;
+          const row = html('<button type="button" class="type-row" role="radio" aria-checked="false"><span class="pick-tick" aria-hidden="true"></span><span class="type-text"><span class="type-name"></span><span class="type-first"></span></span></button>');
+          row.dataset.id = o.value;
+          row.querySelector('.type-name').textContent = o.text;
+          row.querySelector('.type-first').textContent = firstLine(types.find((t) => t.id === o.value).instructions);
+          return row;
         }));
-        if (options.length === 1) choose(options[0].value); // one type is chosen already
+        choose(options.length === 1 ? options[0].value : ''); // one type is chosen already
+        if (!options.length) $('startSays').textContent = 'There is no type yet. Make one first.';
       });
     }
   };
@@ -239,12 +250,33 @@ export const status = (ctx) => {
       button.disabled = false;
     }
   };
+  // She waits at the question, then at Start.
+  const sitAsking = () => sit($(chosen ? 'goSeat' : 'askSeat'), 'ask', 40);
   const choose = (typeId) => {
     chosen = typeId;
-    for (const chip of $('startTypes').children) chip.setAttribute('aria-pressed', String(chip.dataset.id === typeId));
+    const rows = [...$('startTypes').children];
+    for (const row of rows) {
+      const on = row.dataset.id === typeId;
+      row.setAttribute('aria-checked', String(on));
+      row.tabIndex = on || (!typeId && row === rows[0]) ? 0 : -1;
+    }
+    const name = rows.find((row) => row.dataset.id === typeId)?.querySelector('.type-name').textContent;
     $('start').disabled = !typeId;
+    $('start').className = typeId ? 'primary' : 'tonal';
+    $('start').textContent = name ? `Start with ${name}` : 'Start';
+    $('startSays').textContent = typeId ? '' : 'Choose one first.';
+    if (!$('startRow').hidden) sitAsking();
   };
-  $('startTypes').addEventListener('click', (e) => { const chip = e.target.closest('.type-chip'); if (chip) choose(chip.dataset.id); }, { signal });
+  $('startTypes').addEventListener('click', (e) => { const row = e.target.closest('.type-row'); if (row) choose(row.dataset.id); }, { signal });
+  $('startTypes').addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const rows = [...$('startTypes').children];
+    const next = rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length];
+    next.focus();
+    choose(next.dataset.id);
+  }, { signal });
   $('start').addEventListener('click', async () => {
     $('start').disabled = true;
     try {

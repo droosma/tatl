@@ -109,16 +109,16 @@ test('the writing line of a type shows while Tatl writes', async () => {
 
 test('one type is chosen already; several are chosen by the owner', async () => {
   const one = await open({ state: 'AwaitingType' });
-  await one.page.locator('#startTypes .type-chip[aria-pressed="true"]').waitFor();
+  await one.page.locator('#startTypes .type-row[aria-checked="true"]').waitFor();
   assert.equal(await one.page.locator('#start').isDisabled(), false);
   await one.context.close();
   const { context, page } = await open({ state: 'AwaitingType' }, { types: ['Minutes', 'Interview', 'Notes'].map((name, i) => ({ id: 't' + i, name })) });
-  await page.locator('#startTypes .type-chip').nth(2).waitFor();
-  assert.equal(await page.locator('#startTypes .type-chip').count(), 3);
+  await page.locator('#startTypes .type-row').nth(2).waitFor();
+  assert.equal(await page.locator('#startTypes .type-row').count(), 3);
   assert.equal(await page.locator('#start').isDisabled(), true);
-  await page.locator('#startTypes .type-chip').nth(1).click();
+  await page.locator('#startTypes .type-row').nth(1).click();
   assert.equal(await page.locator('#start').isDisabled(), false);
-  assert.equal(await page.getAttribute('#startTypes .type-chip >> nth=1', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('#startTypes .type-row >> nth=1', 'aria-checked'), 'true');
   await context.close();
 });
 

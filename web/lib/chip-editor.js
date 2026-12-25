@@ -20,7 +20,7 @@ const button = (text, label, className, onClick) => {
  * setValues() replaces the chips and leaves the draft, the focus and the open list: a person may be typing.
  * noun: the plural for the limit text, "At most 20 tags".
  */
-export function createChipEditor({ id, label, noun = label.toLowerCase(), values = [], suggestions = [], normalize, max, maxLength, onChange = () => {} }) {
+export function createChipEditor({ id, label, noun = label.toLowerCase(), placeholder = '', values = [], suggestions = [], normalize, max, maxLength, onChange = () => {} }) {
   let known = suggestions;
   const chosen = [...values];
   const element = el('div', 'chip-editor');
@@ -29,7 +29,7 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
   const chosenRow = el('div', 'chips');
   chosenRow.setAttribute('aria-label', label);
   const input = el('input');
-  Object.assign(input, { id, type: 'text', autocomplete: 'off', enterKeyHint: 'done', maxLength });
+  Object.assign(input, { id, type: 'text', autocomplete: 'off', enterKeyHint: 'done', placeholder, maxLength });
   input.setAttribute('autocapitalize', 'none');
   const hint = el('p', 'meta');
   hint.setAttribute('role', 'status');
@@ -42,7 +42,9 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', list.id);
   input.setAttribute('aria-expanded', 'false');
-  element.append(labelEl, chosenRow, input, list, hint);
+  const box = el('div', 'chip-box'); // a form can draw the chips and the input as one field
+  box.append(chosenRow, input);
+  element.append(labelEl, box, list, hint);
   let matches = [];
   let active = 0;
   let open = true; // Esc closes the list until the next keystroke
@@ -139,11 +141,11 @@ export function createChipEditor({ id, label, noun = label.toLowerCase(), values
 }
 
 const SPECS = {
-  attendees: { label: 'Attendees', normalize: normalizeAttendee, max: 30, maxLength: 50 },
-  tags: { label: 'Tags', normalize: normalizeTag, max: 20, maxLength: 50 },
+  attendees: { label: 'People', placeholder: 'Add a name', normalize: normalizeAttendee, max: 30, maxLength: 50 },
+  tags: { label: 'Tags', placeholder: 'Add a tag', normalize: normalizeTag, max: 20, maxLength: 50 },
 };
 
-/** The Attendees and Tags editors of a form. Suggestions load once; the editors work without them. onChange(name): a person added or removed a chip; set() does not call it. */
+/** The People (attendees) and Tags editors of a form. Suggestions load once; the editors work without them. onChange(name): a person added or removed a chip; set() does not call it. */
 export function formEditors(slots, load, prefix = '', onChange = () => {}) {
   const cache = {};
   const editors = {};

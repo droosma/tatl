@@ -24,7 +24,7 @@ test('toForm and toPayload round-trip', () => {
   const form = toForm(rec);
   assert.deepEqual(form.attendees, ['A', 'B']);
   assert.deepEqual(toPayload(form).attendees, ['A', 'B']);
-  assert.equal(new Date(toPayload(form).recordedAt).getTime(), new Date('2026-10-22T14:08:22+02:00').getTime());
+  assert.equal(new Date(toPayload(form).recordedAt).getTime(), new Date('2026-10-22T14:08:00+02:00').getTime()); // the field has no seconds
 });
 
 test('fieldErrors maps a ValidationProblem to one message per lower-case field', () => {
@@ -32,9 +32,9 @@ test('fieldErrors maps a ValidationProblem to one message per lower-case field',
   assert.deepEqual(fieldErrors(null), {});
 });
 
-test('toForm keeps seconds and toPayload normalizes locales', () => {
+test('toForm gives a time without seconds and toPayload normalizes locales', () => {
   const rec = { recordedAt: '2026-10-22T14:08:22+02:00', title: 'T', attendees: [], tags: [], locales: 'nl-NL,en-US' };
-  assert.match(toForm(rec).recordedAt, /T\d\d:\d\d:22$/);
+  assert.match(toForm(rec).recordedAt, /T\d\d:\d\d$/);
   const p = toPayload({ ...toForm(rec), locales: 'nl-NL, en-US' });
   assert.equal(p.locales, 'nl-NL,en-US');
   assert.equal(p.clearRecordedAt, false);

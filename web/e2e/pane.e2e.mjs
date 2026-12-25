@@ -209,7 +209,7 @@ for (const [how, fail, message] of [
     assert.equal(await page.locator('#paneBody #form').isVisible(), true);
     assert.equal(await page.locator('#paneBody #pipeline').isVisible(), false); // finished: no status card
     assert.equal(await page.locator('#paneBody #title').isEnabled(), true);
-    assert.equal(await page.locator('#paneBody #form button[type=submit]').isEnabled(), true);
+    assert.equal(await page.locator('#paneBody #save').isEnabled(), true);
     assert.equal(await status.textContent(), '');
     await context.close();
   });

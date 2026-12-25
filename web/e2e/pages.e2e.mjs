@@ -322,25 +322,21 @@ test('AwaitingAnswers says how many earlier answers were kept, only with new que
   await context.close();
 });
 
-test('the Language and Questions help sits in an info popover that opens on click and closes on Escape', async () => {
+test('the Questions help sits in an info popover that opens on click and closes on Escape', async () => {
   const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
   await page.route('**/api/recordings/q1', (route) => route.fulfill({ json: ASKED }));
   await page.route('**/api/recordings/q1/questions', (route) => route.fulfill({ json: QUESTIONS }));
-  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   const check = async (url, name, text) => {
     await page.goto(`${base}${url}`);
     const tip = page.getByText(text);
     await page.getByRole('button', { name }).waitFor();
     assert.equal(await tip.isVisible(), false, `${name} help hidden`);
-    if (process.env.E2E_SHOTS && name === 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-closed.png`, fullPage: true });
     await page.getByRole('button', { name }).click();
     assert.equal(await tip.isVisible(), true, `${name} help shown`);
-    if (process.env.E2E_SHOTS && name === 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-open.png`, fullPage: true });
-    if (process.env.E2E_SHOTS && name !== 'About Language') await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-questions-open.png`, fullPage: true });
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/info-questions-open.png`, fullPage: true });
     await page.keyboard.press('Escape');
     assert.equal(await tip.isVisible(), false, `${name} help closed by Escape`);
   };
-  await check('/recording.html?id=r1', 'About Language', /Auto-detect lets Azure pick/);
   await check('/recording.html?id=q1', 'About Questions', /stays open in the text/);
   await context.close();
 });
@@ -493,6 +489,7 @@ test('Language is a select: auto-detect by default, an unknown stored value is k
   await page.locator('select#locales option[value="en-US,de-DE"]').waitFor({ state: 'attached' });
   assert.equal(await select.inputValue(), 'en-US,de-DE');
   assert.equal(await select.locator('option').count(), 7);
+  await page.getByText('Choose one when you know it. Else I find out by myself.').waitFor();
   await select.selectOption('nl-NL,en-US');
   assert.equal(await select.locator('option:checked').textContent(), 'Auto-detect (Dutch or English)');
   await select.selectOption('en-US,de-DE');
@@ -586,11 +583,11 @@ test('AwaitingType shows the fairy line and Start, and Start sends a PATCH with 
   });
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByText('Hey, listen!').waitFor();
-  await page.locator('#startTypes .type-chip').nth(1).waitFor();
+  await page.locator('#startTypes .type-row').nth(1).waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/awaiting-type-one-picker.png`, fullPage: true });
   assert.equal(await page.locator('#typeRow').isVisible(), false); // one type picker, not two
   assert.equal(await page.locator('#start').isDisabled(), true); // several types: none is chosen yet
-  await page.locator('#startTypes .type-chip[data-id="T2"]').click();
+  await page.locator('#startTypes .type-row[data-id="T2"]').click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText('Queued').first().waitFor();
   assert.deepEqual(patches, [{ typeId: 'T2' }]);
@@ -767,9 +764,9 @@ test('Delete recording asks in the page, sends DELETE once confirmed and lands o
   await page.goto(`${base}/recording.html?id=q1`);
   await page.getByRole('tab', { name: 'Details' }).click();
   await page.getByRole('button', { name: 'Delete recording' }).click();
-  await page.getByText('Delete "Weekly sync"? The audio, the transcript and the output are removed. This cannot be undone.').waitFor();
+  await page.getByText('Delete “Weekly sync”? The audio, the transcript and the text go. This cannot be undone.').waitFor();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/delete-1-confirm.png`, fullPage: true });
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Keep' }).click();
   assert.equal(deletes.length, 0);
   await page.getByRole('button', { name: 'Delete recording' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();

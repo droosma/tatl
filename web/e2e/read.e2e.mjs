@@ -138,7 +138,7 @@ test('Details: a new title and people are saved and the head follows', async () 
   const { context, page, seen } = await open({ width: 1440, height: 900 }, {}, { path: '/?open=r1' });
   await page.getByRole('tab', { name: 'Details' }).click();
   await page.locator('#title').fill('Planning, week 51');
-  await page.locator('#form button[type=submit]').click();
+  await page.locator('#save').click();
   await page.locator('#recStatus', { hasText: 'Saved.' }).waitFor();
   assert.equal(seen.patches.at(-1).title, 'Planning, week 51');
   assert.equal(await page.locator('#paneTitle').innerText(), 'Planning, week 51');
@@ -356,7 +356,7 @@ test('in the work area Processed goes on and a saved title changes the row', asy
   await page.locator('#paneBody #outputText h2').waitFor();
   await page.getByRole('tab', { name: 'Details' }).click();
   await page.locator('#title').fill('Renamed sync');
-  await page.locator('#form button[type=submit]').click();
+  await page.locator('#save').click();
   await page.locator('#paneTitle', { hasText: 'Renamed sync' }).waitFor();
   await page.getByRole('link', { name: /Renamed sync/ }).waitFor();
   await page.getByRole('tab', { name: 'What was said' }).click();
@@ -1022,6 +1022,8 @@ test('at 390 px each tab has its own bar', async () => {
   assert.equal(await noScroll(page), true);
 
   await page.getByRole('tab', { name: 'Details' }).click();
+  assert.deepEqual(await barButtons(page), [], 'no Save before a change');
+  await page.locator('#title').fill('Changed');
   assert.deepEqual(await barButtons(page), ['Save']);
   await page.getByRole('tab', { name: 'What was said' }).click();
   assert.deepEqual(await barButtons(page), ['Copy', 'Edit', 'Processed']);

@@ -106,7 +106,8 @@
   .rec-bar .read-actions { display: flex; flex-wrap: nowrap; }
   .rec-bar .actions { margin: 0; }
   .rec-bar button { height: 56px; white-space: nowrap; border-radius: 28px; font-size: var(--fs-lead); }
-  .rec-bar .actions button { flex: 1; }
+  .rec-bar .actions button, .rec-bar .details-save .primary { flex: 1; }
+  .rec-bar .details-save { position: static; max-width: none; margin: 0; padding: 0; border: 0; background: none; backdrop-filter: none; }
   .rec-bar .retext { position: static; margin: 0; padding: 0; background: none; color: inherit; box-shadow: none; }
   .rec-bar .retext button { flex: 1 0 100%; }
   .read-actions .glyph { display: none; }
@@ -124,6 +125,38 @@
   .tabs { gap: var(--s3); }
   .tab { font-size: var(--fs-small); }
   #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--surface); }
+}
+/* Details: no card and no second title. Delete is text at the end. Save shows after a change and stays in sight. */
+.rec-details > form, .details-end, .details-save { max-width: 40rem; }
+.rec-details > form { display: grid; gap: var(--s4); }
+.rec-details > form > p, .rec-details .field, .rec-details label { margin: 0; }
+.rec-details label { margin-bottom: 6px; }
+.rec-details .field { position: relative; }
+.rec-details input, .rec-details select { scroll-margin-bottom: 96px; }
+.field-perch { position: absolute; top: -10px; right: 0; pointer-events: none; }
+.field-perch .perch, .bar-says .perch { display: block; width: 36px; height: 36px; }
+.chip-box { display: contents; }
+.rec-details .chip-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); }
+.rec-details .chip-box:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--pick); }
+.rec-details .chip-box .chips { display: contents; }
+.rec-details .chip-box input { flex: 1 1 8rem; width: 8rem; min-height: var(--touch); margin: -1px 0; padding: 0 var(--s2); border: 0; background: none; outline: none; }
+.rec-details .chip-editor .meta { margin: 0; }
+.details-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); align-items: start; }
+.details-two > div { min-width: 0; }
+.details-two .meta { margin: 6px 0 0; }
+.details-end { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
+.details-end > button { margin-left: -8px; color: var(--muted); }
+.details-end > button:where(:hover) { color: var(--danger); background: var(--danger-bg); }
+.confirm-inline { padding: var(--s3) var(--s4); border-radius: var(--r-control); background: var(--danger-bg); }
+.confirm-inline .actions { margin: 0; justify-content: flex-end; }
+.confirm-inline button:not(.danger) { background: var(--surface); }
+.details-save { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-inline: calc(-1 * var(--s3)); padding: var(--s3); border-top: 1px solid var(--hairline); border-radius: var(--r-control); background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(14px); }
+.details-save .primary { min-width: 8rem; }
+.pane .details-save { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+.bar-says { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font: var(--meta); }
+@media (max-width: 700px) {
+  .details-two { grid-template-columns: 1fr; }
+  div:not(.rec-bar) > .details-save .primary { flex: 1 1 100%; }
 }
 body.booting .read, body.booting .title-actions { display: none; }
 .output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }

@@ -220,7 +220,7 @@ test('every page with one seat: she loads after the first paint and sits at the 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Done', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   await withRow(page);
   // Connections is not in the list: there she sits at a connection that needs you (settings.e2e.mjs).
   for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
@@ -308,8 +308,8 @@ async function openApp(options) {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await withRow(page);
-  // AwaitingDetails: no work runs, so no stage takes her from the wordmark or the title.
-  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'AwaitingDetails', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
+  // Done: no work runs and nothing is asked, so nothing takes her from the wordmark or the title.
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Done', title: TITLE, attendees: [], tags: [], locales: 'nl-NL' } }));
   const go = async (path) => {
     await page.goto(base + path, { waitUntil: 'networkidle' });
     await page.locator('canvas.light-body').waitFor({ state: 'visible' });
