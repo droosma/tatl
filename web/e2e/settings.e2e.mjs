@@ -48,7 +48,28 @@ test('two connections that are not set have one filled button', async () => {
   const { context, page } = await open({ speech: null, claude: null });
   await page.locator('#claude-form').waitFor();
   await until(async () => assert.deepEqual(await filled(page), ['speech']));
+  await page.fill('#claude-token', 'abc');
+  await until(async () => assert.deepEqual(await filled(page), ['claude']));
   await context.close();
+});
+
+test('with both forms open, the form opened or changed last has the one filled Save', async () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const { context, page } = await open({ hash: '#connections', viewport });
+    const lead = async (id, step) => until(async () => assert.deepEqual(await filled(page), [id], `${viewport.width}: ${step}`));
+    const card = (id) => page.locator(`#${id}`);
+    await card('speech').getByRole('button', { name: 'Replace' }).click();
+    await lead('speech', 'one form');
+    await card('claude').getByRole('button', { name: 'Replace' }).click();
+    await lead('claude', 'opened last');
+    await page.fill('#key', 'abc');
+    await lead('speech', 'changed last');
+    await page.fill('#claude-token', 'abc');
+    await lead('claude', 'changed last');
+    await card('claude').getByRole('button', { name: 'Cancel' }).click();
+    await lead('speech', 'the last one closed');
+    await context.close();
+  }
 });
 
 test('the steps keep their names readable beside the section list, and their Save is not filled', async () => {

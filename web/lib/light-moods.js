@@ -92,7 +92,7 @@ export const POSE = {
 };
 
 /* Gestures: [seconds, { channel: offset on the pose }]. The last key has no offset: she ends at the pose of her mood.
-   hop: jump, in S per second. flap: wings beat. dust: grains of light. yaw, roll and lx count the way she faces. */
+   hop: jump, in S per second. flap: wings beat. yaw, roll and lx count the way she faces. */
 const wave = (v) => [0.13, { ffa: -6, ffe: 8 + v, pit: -5, roll: -7, glow: 0.35, ly: -0.3 }];
 const hello = (v) => [0.13, { yaw: -20, roll: -8, ffa: -64, ffe: 66 + v, fa: -4, pit: -6, glow: 0.35, ly: -0.3 }];
 const END = [0, {}];
@@ -107,7 +107,7 @@ export const GESTURE = {
     [0.15, { yaw: -78, lx: -0.7, roll: -10, fa: -10 }], [0.15, { yaw: -8, lx: 0.4, roll: 6 }], [0.3, { ly: 0.2 }], END,
   ],
   greet: [
-    [0.13, { sq: -0.24, sit: -0.03, yaw: -20 }], [0.22, { hop: 3.1, sq: 0.18, yaw: -20, ffa: -62, ffe: 70, flap: 0.7, dust: 5, glow: 0.4 }],
+    [0.13, { sq: -0.24, sit: -0.03, yaw: -20 }], [0.22, { hop: 3.1, sq: 0.18, yaw: -20, ffa: -62, ffe: 70, flap: 0.7, glow: 0.4 }],
     ...[30, -8, 30, -6, 26].map(hello), [0.3, { ffa: -20, ffe: 24 }], END,
   ],
   bow: [
@@ -116,7 +116,7 @@ export const GESTURE = {
     [0.24, { pit: 24, roll: 26, sit: -0.06, ly: 0.9, fa: 32, fe: -40, ha: 26, he: -12 }], [0.3, { fa: -4, sq: 0.06, pit: -4 }], END,
   ],
   startle: [
-    [0.1, { hop: 4.4, flap: 1, sq: 0.24, fa: -60, fe: 30, ha: -50, roll: -22, glow: 0.7, dust: 9 }],
+    [0.1, { hop: 4.4, flap: 1, sq: 0.24, fa: -60, fe: 30, ha: -50, roll: -22, glow: 0.7 }],
     [0.22, { flap: 0.9, fa: -50, fe: 26, ha: -40, roll: -20, glow: 0.45, lx: 0.8 }],
     [0.3, { fa: -36, fe: 18, ha: -26, roll: -12, glow: 0.15, lx: 0.8, sq: -0.05 }], [0.35, { fa: -14, roll: -5, lx: 0.5 }], END,
   ],
@@ -132,10 +132,10 @@ export const GESTURE = {
   curl: [[0.3, { tip: 60, ly: 0.4 }], [0.3, { tip: -30, ly: 0.6, roll: 5 }], [0.3, { tip: 40 }], [0.2, {}]],
   // listen
   perk: [[0.1, { sq: -0.12, roll: -10 }], [0.26, { sq: 0.16, fa: -20, fe: 20, roll: -14, pit: -14, glow: 0.2 }], [0.3, {}]],
-  catch: [[0.5, { arcs: 3, roll: 3, fe: 5 }], [0.5, { roll: 6, fe: 9, glow: 0.12, pit: 4 }], [0.45, { fe: 3 }], END],
+  catch: [[0.5, { roll: 3, fe: 5 }], [0.5, { roll: 6, fe: 9, glow: 0.12, pit: 4 }], [0.45, { fe: 3 }], END],
   // ask: a raised wing is a raised hand
   hand: [
-    [0.13, { sq: -0.24, sit: -0.03, ffa: 40, ffe: -50 }], [0.2, { hop: 2.7, sq: 0.18, ffa: -6, ffe: 14, glow: 0.4, flap: 0.5, ly: -0.4, dust: 2 }],
+    [0.13, { sq: -0.24, sit: -0.03, ffa: 40, ffe: -50 }], [0.2, { hop: 2.7, sq: 0.18, ffa: -6, ffe: 14, glow: 0.4, flap: 0.5, ly: -0.4 }],
     wave(-26), wave(14), wave(-24), wave(12), [0.4, { ffe: 4, glow: 0.15 }], [0.2, {}],
   ],
   // trouble
@@ -159,14 +159,14 @@ export const GESTURE = {
 /** She is glad: the hop of her greeting, then a bow. */
 GESTURE.celebrate = [...GESTURE.greet.slice(0, 2), ...GESTURE.bow];
 
-/** enter: the gesture when the mood begins. every: pause between habits in seconds, it grows with `slow`.
- *  list: [habit, weight]. A habit is a gesture, or 'write': she writes in the air. */
+/** enter: the gesture when the mood begins. list: [habit, weight], a habit is a gesture. every: pause between habits in seconds.
+ *  A mood without a list has no habits. */
 export const HABITS = {
-  rest: { enter: 'flick', every: [10, 16], slow: 1.16, list: [['look', 3], ['breath', 3], ['flick', 2], ['peek', 2], ['stretch', 1.6], ['curl', 1.6]] },
-  listen: { enter: 'perk', every: [2.6, 4.6], slow: 1.22, list: [['catch', 1]] },
-  think: { enter: null, every: [3.4, 5.2], slow: 1.28, list: [['write', 1]] },
-  ask: { enter: 'hand', every: [3, 4.2], slow: 1.55, list: [['hand', 3], ['peek', 1]] },
-  done: { enter: null, every: [3, 4], slow: 1, list: [['flick', 1]] },
-  trouble: { enter: 'drop', every: [16, 28], slow: 1.4, list: [['try', 2], ['sigh', 1]] },
-  sleep: { enter: 'nestle', every: [5, 8], slow: 1.05, list: [['slumber', 8], ['twitch', 1]] },
+  rest: { enter: 'flick', every: [10, 16], list: [['look', 3], ['breath', 3], ['flick', 2], ['peek', 2], ['stretch', 1.6], ['curl', 1.6]] },
+  listen: { enter: 'perk', every: [2.6, 4.6], list: [['catch', 1]] },
+  think: { enter: null },
+  ask: { enter: 'hand', every: [3, 4.2], list: [['hand', 3], ['peek', 1]] },
+  done: { enter: null, every: [3, 4], list: [['flick', 1]] },
+  trouble: { enter: 'drop', every: [16, 28], list: [['try', 2], ['sigh', 1]] },
+  sleep: { enter: 'nestle', every: [5, 8], list: [['slumber', 8], ['twitch', 1]] },
 };

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { GESTURE, HABITS, MOODS, POSE, css, drawBody, lightAt, mixLight } from './light-body.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { drawBody } from './light-body.js';
+import { GESTURE, HABITS, MOODS, POSE, css, lightAt, mixLight } from './light-moods.js';
 
 const SIZES = [24, 132];
 const THEMES = [false, true];
@@ -96,14 +97,14 @@ test('mixLight starts at the first light and ends at the second', () => {
   }
 });
 
-test('every gesture ends at the pose of its mood, and every habit is a gesture or writing', () => {
+test('every gesture ends at the pose of its mood, and every habit is a gesture', () => {
   for (const [name, keys] of Object.entries(GESTURE)) {
     assert.deepEqual(keys.at(-1)[1], {}, name);
     for (const [seconds] of keys) assert.ok(seconds >= 0, name);
   }
-  for (const [mood, { enter, list }] of Object.entries(HABITS)) {
+  for (const [mood, { enter, list = [] }] of Object.entries(HABITS)) {
     if (enter) assert.ok(GESTURE[enter], `${mood} enters with ${enter}`);
-    for (const [name] of list) assert.ok(name === 'write' || GESTURE[name], `${mood} has ${name}`);
+    for (const [name] of list) assert.ok(GESTURE[name], `${mood} has ${name}`);
   }
 });
 
@@ -137,20 +138,6 @@ test('beating wings stay four sharp wings, with a blur, inside the box', () => {
   }
 });
 
-test('drawBody lays her wisp along the tail the caller moves', () => {
-  const tail = Array.from({ length: 8 }, (_, i) => ({ x: 503.25 + 11 * i, y: 330 }));
-  /** The wisp has one outline point on each side of a tail point, at the same distance. */
-  const follows = ({ ctx }, { x, y }) => {
-    const sides = ctx.log.points.filter(([px]) => Math.abs(px - x) < 1e-6).map(([, py]) => py - y);
-    return sides.some((a) => a < 0 && sides.some((b) => Math.abs(a + b) < 1e-6));
-  };
-  const moved = drawn('rest', 132, false, { tail }), resting = drawn('rest', 132, false);
-  for (const point of tail.slice(1, -1)) {
-    assert.ok(follows(moved, point), `the wisp passes ${point.x}, ${point.y}`);
-    assert.ok(!follows(resting, point), `the resting wisp does not pass ${point.x}, ${point.y}`);
-  }
-});
-
 test('the speed of each wing on a seat bends it', () => {
   const still = drawn('rest', 132, false).ctx.log.points;
   for (const wing of ['fa0', 'fa1', 'ha0', 'ha1']) {
@@ -160,17 +147,17 @@ test('the speed of each wing on a seat bends it', () => {
   }
 });
 
-test('drawBody draws what she writes, and leaves out a line that starts anew', () => {
-  const ink = [{ x: 500, y: 400, t: 0.2 }, { x: 505, y: 402, t: 0.1 }, { x: 520, y: 400, t: 0, cut: true }];
-  const strokes = (extra) => {
-    const ctx = recorder(), glow = recorder();
-    let n = 0;
-    glow.stroke = () => { n++; };
-    drawBody(ctx, glow, { x: 500, y: 400, size: 64, face: 1, pose: POSE.think, light: lightAt('think', false), dark: false, ...extra });
-    return n;
-  };
-  assert.equal(strokes({ ink }), 1);
-  assert.equal(strokes({}), 0);
+test('a gesture moves only what her motion reads', () => {
+  const read = new Set([...Object.values(POSE).flatMap(Object.keys), 'hop', 'flap', 'lx', 'sq', 'nfa', 'nfe', 'nha', 'ffa', 'ffe']);
+  for (const [name, keys] of Object.entries(GESTURE)) for (const [, off] of keys) {
+    for (const channel of Object.keys(off)) assert.ok(read.has(channel), `${name} moves ${channel}`);
+  }
+});
+
+test('no name of a removed part is left in her modules', () => {
+  for (const file of readdirSync(new URL('.', import.meta.url)).filter((f) => /^light.*(?<!\.test)\.js$/.test(f))) {
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /drawInk|\bink\b|state\.tail|\barcs\b|\bdust\b|'write'|\bslow:/, file);
+  }
 });
 
 test('the modules have no page access and no clock', () => {

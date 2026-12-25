@@ -43,7 +43,7 @@ function card(spec) {
   let run = 0; // a new number stops the older test
   const testButton = btn('Test', () => press());
   testButton.id = `${spec.id}-test`;
-  const toggle = btn('Replace', () => open(form.hidden), 'set-replace quiet');
+  const toggle = btn('Replace', () => { if (form.hidden) lead(); open(form.hidden); }, 'set-replace quiet');
   toggle.setAttribute('aria-expanded', 'false');
   const actions = h('div', { className: 'set-test', hidden: true }, testButton, toggle);
   const del = btn(`Delete the ${spec.secret.toLowerCase()}`, async () => {
@@ -57,6 +57,12 @@ function card(spec) {
   root.append(h('div', { className: 'set-head' }, h('span', { className: 'set-icon' }, h('span', { className: `glyph g-${spec.icon}`, ariaHidden: 'true' })),
     h('div', { className: 'conn-name' }, h('h2', { textContent: spec.title }), h('p', { className: 'tattle', textContent: spec.tattle })), perch), current, row, why, warning, actions, form, status);
 
+  /** The form opened or changed last has the filled Save: settings.css reads the mark. */
+  function lead() {
+    root.parentElement?.querySelectorAll('[data-lead]').forEach((other) => other.removeAttribute('data-lead'));
+    root.setAttribute('data-lead', '');
+  }
+  form.addEventListener('input', lead);
   function open(on, focus = true) {
     form.hidden = !on;
     toggle.textContent = on ? 'Cancel' : 'Replace';

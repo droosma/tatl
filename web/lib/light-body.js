@@ -1,19 +1,17 @@
 /**
- * The Tatl fairy, the pure part: a small light with four wings. This module draws one state of her and gives out her moods (light-moods.js).
+ * The Tatl fairy, the pure part: a small light with four wings. This module draws one state of her; her moods are in light-moods.js.
  * No page access and no clock: the caller owns the canvases and the time. Ported from docs/design/one-light/js/fairy.js.
  * Lengths are in units of S, her size in pixels. Angles are in degrees.
  */
 import { css, mix } from './light-moods.js';
 import { WING, clamp, lay, lerp, makeView, restOn, small, smooth, stroke, wingNow } from './light-wing.js';
 
-export { GESTURE, HABITS, MOODS, POSE, css, lightAt, mixLight } from './light-moods.js';
-
 const { sin, cos, abs, max, min, exp, hypot, floor, PI } = Math;
 const TAU = PI * 2, DEG = PI / 180;
 
 /* drawing */
-/** tone -1 hot, 0 the mood, 1 where it runs out, 2 the fine line. */
-const hue = (l, tone) => (tone > 1 ? l.edge : tone < 0 ? mix(l.halo, l.core, -tone) : mix(l.halo, l.wing, tone));
+/** tone -1 hot, 0 the mood, 1 where it runs out. */
+const hue = (l, tone) => (tone < 0 ? mix(l.halo, l.core, -tone) : mix(l.halo, l.wing, tone));
 function radial(g, x, y, R, stops) {
   const gradient = g.createRadialGradient(x, y, 0, x, y, R);
   for (const [u, color, alpha] of stops) gradient.addColorStop(u, css(color, alpha));
@@ -177,25 +175,6 @@ function drawWisp(ctx, d, tail) {
   }
 }
 
-/** What she writes: broad and bright where it is fresh. ink: points { x, y, t: age in seconds, cut: a new line starts here }. */
-function drawInk(g, d, ink, soft) {
-  if (!ink || ink.length < 2) return;
-  g.save();
-  g.lineCap = 'round';
-  for (let i = 1; i < ink.length; i++) {
-    const a = ink[i - 1], b = ink[i];
-    if (b.cut) continue;
-    const u = clamp(b.t / 1.7), alpha = (1 - u) ** 1.3 * smooth(b.t * 20 + 0.4);
-    g.beginPath();
-    g.moveTo(a.x, a.y);
-    g.lineTo(b.x, b.y);
-    g.lineWidth = soft ? d.size * 0.075 : max(0.9, d.size * lerp(0.03, 0.01, u));
-    g.strokeStyle = css(hue(d.light, soft ? 0.2 : d.dark ? -0.55 : 0.12 + u * 0.8), alpha * (soft ? 0.16 : 0.95));
-    g.stroke();
-  }
-  g.restore();
-}
-
 /** Her halo: light at night, pigment on paper. It turns warmer or deeper as it runs out. */
 function drawHalo(g, d) {
   const { x, y, size: S, dark } = d;
@@ -244,12 +223,10 @@ function drawCore(ctx, d) {
  *   wings   how they move; empty or absent on a seat. { air 0..1, beat, amp, mean, speed } as in wingNow
  *   dark    night or paper
  *   roll?   the lean on the screen when the caller moves her (light-flight.js): the bank in a turn. Without it, the roll of the pose
- *   tail?   the points of her wisp when the caller moves it, in pixels
- *   ink?    what she writes, as in drawInk
  * }
  */
 export function drawBody(ctx, glowCtx, state) {
-  const { x, y, size, pose, light: colors, dark, face = 1, wings = {}, ink } = state;
+  const { x, y, size, pose, light: colors, dark, face = 1, wings = {} } = state;
   const air = clamp(wings.air ?? 0), sit = pose.sit ?? 0;
   const roll = state.roll ?? face * lerp(pose.roll ?? 0, 0, air);
   const d = {
@@ -259,10 +236,8 @@ export function drawBody(ctx, glowCtx, state) {
     view: makeView(lerp(pose.pit ?? 0, 6, air), face * (pose.yaw ?? 0), roll),
   };
   drawHalo(glowCtx, d);
-  drawInk(glowCtx, d, ink, true);
-  drawInk(ctx, d, ink, false);
   drawWings(ctx, d, false);
-  drawWisp(ctx, d, state.tail ?? restingTail(d));
+  drawWisp(ctx, d, restingTail(d));
   drawCore(ctx, d);
   drawWings(ctx, d, true);
 }
