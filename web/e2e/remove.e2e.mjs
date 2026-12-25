@@ -163,29 +163,92 @@ test('removing a file stops the service worker upload, and the next sync does no
   await context.close();
 });
 
-test('a restart stops the service worker upload, and the next sync starts it from the changed record', async () => {
+test('a restart stops the service worker upload, and the worker starts it again from the changed record', async () => {
   const { context, page, requests } = await held();
   const [lead, part] = await addFiles(page, ['One.m4a', 'Two.m4a']);
   await syncWorker(page);
   await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
   assert.match(requests[0].metadata, /(^|,)join /);
 
-  // Earlier runs, such as the page's own sync one second after load, have sent their result too: count from here. No
-  // run can end while the server holds the PATCH, so the next result is from the run that the restart stops.
-  const ended = await page.evaluate(() => window.results.length);
-  // Not through the bar: it starts the page uploader after a removal, and the worker must do the next upload.
+  // Not through the bar, so no page asks for a sync.
+  const count = requests.length;
   await page.evaluate(async (id) => (await import('/lib/discard.js')).discardUpload(id, await import('/lib/outbox.js'), 100), part);
-  // A sync before that result joins the stopped run and uploads nothing.
-  await until(() => page.evaluate((n) => window.results.length > n, ended), 'the worker run did not end');
+  await until(() => requests.slice(count).some((r) => r.method === 'PATCH'), 'the upload did not start again');
   assert.deepEqual(await records(page), [{ localId: lead, join: null, file: true, recordingId: null }]);
   assert.equal(await page.evaluate(() => window.messages.some((m) => m.failed)), false);
 
-  const count = requests.length;
-  await syncWorker(page);
-  await until(() => requests.slice(count).some((r) => r.method === 'PATCH'), 'the upload did not start again');
   const [created] = requests.slice(count);
   assert.equal(created.method, 'POST');
   assert.equal(created.worker, true);
   assert.doesNotMatch(created.metadata, /(^|,)join /);
+  await context.close();
+});
+
+// Settings has no tus, so only the service worker can upload there. Safari and Firefox have no Background Sync.
+for (const backgroundSync of [true, false]) {
+  test(`a removal on Settings restarts the upload of the other file at once, once${backgroundSync ? '' : ', without Background Sync'}`, async () => {
+    const { context, page, requests } = await held();
+    const worker = context.serviceWorkers()[0];
+    if (!backgroundSync) await worker.evaluate(() => Object.defineProperty(self.registration, 'sync', { value: undefined }));
+    const [lead] = await addFiles(page, ['One.m4a', 'Two.m4a']);
+    await page.goto(`${base}/settings.html`);
+    await page.locator('.upload-bar summary').click();
+    await syncWorker(page);
+    await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
+    await sleep(1500); // the sync that each page asks for a second after its load is over
+
+    const count = requests.length;
+    const created = () => requests.slice(count).filter((r) => r.method === 'POST');
+    await page.locator('.upload-bar').getByRole('button', { name: 'Remove Two.m4a' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    for (let i = 0; !created().length; i++) { assert.ok(i < 20, 'the upload did not start again within 2 s'); await sleep(100); }
+    await sleep(1500);
+    assert.equal(created().length, 1);
+    assert.equal(created()[0].worker, true);
+    assert.doesNotMatch(created()[0].metadata, /(^|,)join /);
+    assert.deepEqual(await records(page), [{ localId: lead, join: null, file: true, recordingId: null }]);
+    await context.close();
+  });
+}
+
+test('a removal on Settings starts the other file when no upload runs', async () => {
+  const { context, page, requests } = await held();
+  await context.serviceWorkers()[0].evaluate(() => Object.defineProperty(self.registration, 'sync', { value: undefined }));
+  let down = true; // the first run fails and ends
+  await context.route('**/api/uploads**', (route) => (down ? route.fulfill({ status: 500 }) : route.fallback()));
+  await addFiles(page, ['One.m4a']);
+  await addFiles(page, ['Two.m4a']);
+  await page.goto(`${base}/settings.html`);
+  await page.locator('.upload-bar summary').click();
+  await sleep(2000); // the sync of the page load is over
+  down = false;
+  assert.equal(requests.length, 0);
+
+  await page.locator('.upload-bar').getByRole('button', { name: 'Remove Two.m4a' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await until(() => requests.some((r) => r.method === 'PATCH'), 'the upload did not start');
+  assert.equal(requests.filter((r) => r.method === 'POST').length, 1);
+  await context.close();
+});
+
+test('after all files are removed no upload starts', async () => {
+  const { context, page, requests } = await held();
+  await addFiles(page, ['One.m4a', 'Two.m4a']);
+  await page.goto(`${base}/settings.html`);
+  await page.locator('.upload-bar summary').click();
+  await syncWorker(page);
+  await until(() => requests.some((r) => r.method === 'PATCH'), 'no PATCH');
+  const remove = async (name) => {
+    await page.locator('.upload-bar').getByRole('button', { name: `Remove ${name}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  };
+  await remove('One.m4a'); // the second file uploads now
+  await until(() => requests.filter((r) => r.method === 'POST').length === 2, 'the second file did not start');
+  await remove('Two.m4a');
+  await page.locator('.upload-bar').waitFor({ state: 'hidden' });
+  const count = requests.length;
+  await sleep(2000);
+  assert.equal(requests.length, count);
+  assert.deepEqual(await records(page), []);
   await context.close();
 });

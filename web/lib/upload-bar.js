@@ -118,7 +118,13 @@ export async function startUploadBar() {
     await refresh();
     if (removed === 'uploaded') await tellUploaded(name); // the bar hides when this was the last file
     $('summary').focus();
+    upload();
+  }
+
+  // Settings and Users have no tus: there the service worker uploads.
+  function upload() {
     if (window.tus) sync().then(refresh);
+    else navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'sync' }));
   }
 
   async function refresh() {
@@ -139,8 +145,7 @@ export async function startUploadBar() {
     state.running = true; state.auth = false;
     for (const f of files.values()) if (f.state === 'failed') f.state = 'waiting';
     render();
-    if (window.tus) sync().then(refresh);
-    else navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'sync' }));
+    upload();
   }
 
   const channel = new BroadcastChannel('tatl-upload'); // a separate instance: a channel does not hear its own posts
