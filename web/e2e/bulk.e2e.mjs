@@ -122,7 +122,7 @@ test('Delete: the question, the rows go, the open recording leaves the work area
   await select(page, 'Beta', 'Gamma');
   await page.locator('#bulkDelete').click();
   await page.getByText('Delete these 2 recordings?').waitFor();
-  await page.getByText('The audio, the transcript and the write-up go too.').waitFor();
+  await page.getByText('The audio, the transcript and the text go too.').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Keep them' }).isVisible(), true);
   await page.getByRole('button', { name: 'Delete 2' }).click();
   await page.locator('#status').getByText('2 recordings deleted.').waitFor();
