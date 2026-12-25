@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { marker, rowLine, tagBadges, startCard } from './row-text.js';
+import { marker, rowLine, tagBadges, stripText } from './row-text.js';
 
 const STATES = {
   Uploading: ['listen', 'bars', 'Uploading', 'Carrying it over'],
@@ -44,7 +44,7 @@ test('tags: two, then a count', () => {
   assert.deepEqual(tagBadges(['a', 'b', 'c', 'd', 'e']), ['a', 'b', '+3']);
 });
 test('start card', () => {
-  assert.equal(startCard(0), null);
-  assert.equal(startCard(2), '2 need you');
-  assert.equal(startCard(1), '1 needs you');
+  assert.equal(stripText(0), null);
+  assert.equal(stripText(2), '2 need you');
+  assert.equal(stripText(1), '1 needs you');
 });

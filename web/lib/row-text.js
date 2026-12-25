@@ -30,7 +30,8 @@ const MARKS = {
   BlockedQuota: mark('sleep', 'moon', 'Paused'),
 };
 
-const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
+/** A processed recording is a Done one with the owner's mark. */
+export const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
 
 /** { mood, shape, word } of a recording. A state this page does not know reads as work. */
 export const marker = (record) => {
@@ -65,7 +66,7 @@ export function tagBadges(tags = []) {
 }
 
 /** Words of the Start strip, or null when nobody needs the owner. */
-export function startCard(count) {
+export function stripText(count) {
   if (count === 0) return null;
   return count === 1 ? '1 needs you' : `${count} need you`;
 }

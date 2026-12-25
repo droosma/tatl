@@ -40,7 +40,7 @@ for (const size of SIZES) {
       await page.getByText(TITLE).waitFor();
       await page.getByText('Bring me a recording. I listen, then I tell you who said what.').waitFor();
       assert.deepEqual((await buttons(page)).map((t) => t.trim()), ['Add recordings']);
-      for (const hidden of ['#q', '#searchButton', '#pills', '#filterButton', '#pane', '#startCard', '#calmLine']) assert.equal(await page.locator(hidden).isVisible(), false, hidden);
+      for (const hidden of ['#q', '#searchButton', '#pills', '#filterButton', '#pane', '#needsStrip', '#calmLine']) assert.equal(await page.locator(hidden).isVisible(), false, hidden);
       assert.equal(await page.getByText(width < 700 ? 'm4a, mp3, wav or aac' : 'or drop audio files anywhere: m4a, mp3, wav, aac').isVisible(), true);
       const [seat, block, add] = await Promise.all(['#emptySeat', '#empty', '#add'].map((s) => page.locator(s).boundingBox()));
       assert.equal(seat.height, 88);

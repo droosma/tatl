@@ -14,7 +14,7 @@ import { mountSheet, listenForDrops, refusedText } from '/lib/add-sheet.js';
 import { acceptFiles } from '/lib/add-page.js';
 import { mountRecording } from '/lib/recording-view.js';
 import { createWorkPane, isPlainClick, LONG_TITLE, WIDE } from '/lib/work-pane.js';
-import { marker, rowLine, startCard } from '/lib/row-text.js';
+import { marker, rowLine, stripText, isProcessed } from '/lib/row-text.js';
 import { markerSvg } from '/lib/marker-svg.js';
 import { light } from '/lib/light-boot.js';
 import { firstToOpen, startTarget, nextNeeding, nextFinished, thanks, ALL_TOLD, LOSE_TEXT } from '/lib/walk.js';
@@ -45,9 +45,6 @@ function pick(id, range) {
   render();
   $('recordings').querySelector(`li[data-id="${CSS.escape(id)}"] .pick`)?.focus(); // a redraw must not drop the keyboard position
 }
-
-// A processed row is a Done row with the owner's mark.
-const isProcessed = (r) => r.state === 'Done' && !!r.processedAt;
 
 const glyph = (name) => {
   const e = el('span', `glyph g-${name}`);
@@ -533,8 +530,8 @@ let pickedKind = false;
 // The strip above the list: how many need the owner, and Start. With none, her line, which names a failed recording.
 function renderNeeds() {
   const total = needsOrder(records).length;
-  const text = startCard(total);
-  $('startCard').hidden = records.length === 0 || !text;
+  const text = stripText(total);
+  $('needsStrip').hidden = records.length === 0 || !text;
   $('calmLine').hidden = records.length === 0 || !!text;
   if (text) $('startText').textContent = text;
   const calm = calmLine(records);
@@ -554,7 +551,7 @@ function seatStrip() {
   let spot = null;
   if (!busy && !$('loadError').hidden) spot = 'errorSeat';
   else if (!sheet && !$('empty').hidden) spot = 'emptySeat';
-  else if (!busy && !selected.size && !$('startCard').hidden) spot = 'startSeat'; // while you select she is at home
+  else if (!busy && !selected.size && !$('needsStrip').hidden) spot = 'startSeat'; // while you select she is at home
   if (!spot && !asked) return;
   asked = !!spot;
   light.then(({ seat }) => (spot ? seat($(spot), ...SEATS[spot]) : seat(null)));

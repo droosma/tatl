@@ -501,11 +501,11 @@ The mood is the state. It means the same everywhere and always comes with a word
 
 ### Built from One light
 
-The pages have the colors, the controls, the header, the ground and the fairy of the reference. The screen layouts of [`AUDIT.md`](docs/design/one-light/AUDIT.md) are not built.
+The pages have the colors, the controls, the header, the ground and the fairy of the reference. Of the screen layouts of [`AUDIT.md`](docs/design/one-light/AUDIT.md), the home list is built (#627); do not read that file as the state of the other screens.
 
 **Tokens.** The token part of `web/app.css` holds the colors, type, space, radius and time for paper and night (#618). The product follows the system theme. The old token names take their values from the new ones. `web/lib/tokens.test.js` computes the contrast of the text tokens and the field edge in both themes.
 
-**Moods in styles.** Each mood has an ink, a tint and a light token. `data-mood="<mood>"` on an element sets `--m-ink`, `--m-tint` and `--m-light` for it. `--m-light` is for lines and decoration, never for text. No page sets `data-mood` yet. A connection in Settings shows its state with a shape, words and a tone color (#656).
+**Moods in styles.** Each mood has an ink, a tint and a light token. `data-mood="<mood>"` on an element sets `--m-ink`, `--m-tint` and `--m-light` for it. `--m-light` is for lines and decoration, never for text. The home page sets it on the strip, the rows, the empty list and a list that did not load (#627). A connection in Settings shows its state with a shape, words and a tone color (#656).
 
 **Controls.** `web/css/parts.css` holds the shared controls (#619): button, icon button, chip, tabs, field, select, switch, checkbox, card, notice, action bar, list row, menu, dialog, toast and skeleton. The pages link it before `app.css`, so that a rule of one place wins. The primary button is indigo on paper and moonlight at night. A selected chip or tab has a tint with a line or a check, never that fill (`web/e2e/parts.e2e.mjs`).
 
