@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { choose, split, TESTS } from './run.mjs';
 
 const files = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs'));
@@ -93,6 +93,12 @@ test('a change of one page runs the tests of that page', () => {
   assert.deepEqual(chosen('web/lib/settings-connections.js').run, ['settings.e2e.mjs', 'parts.e2e.mjs', 'settings-test-phone.e2e.mjs']);
 });
 
+test('a change of the drawing of Spark runs the test of the sign-in page', () => {
+  for (const module of ['light-body', 'light-flight', 'light-moods', 'light-wing']) {
+    assert.deepEqual(chosen(`web/lib/${module}.js`), { run: ['signin.e2e.mjs', 'light.e2e.mjs'], left: [] }, module);
+  }
+});
+
 test('over the limit, the changed test files stay, then the shortest', () => {
   assert.deepEqual(chosen('web/lib/settings-connections.js').left, ['settings-test-desktop.e2e.mjs']);
   assert.deepEqual(chosen('web/e2e/pages.e2e.mjs', 'web/lib/recording/read.js', 'web/lib/top-title.js'), {
@@ -148,4 +154,51 @@ test('no waitForFunction gets a function that returns a promise', () => {
   const bad = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.mjs'))
     .filter((f) => /waitForFunction\(\s*(async\b|(\(\)\s*=>\s*)?import\()/.test(readFileSync(join(import.meta.dirname, f), 'utf8')));
   assert.deepEqual(bad, []);
+});
+
+// The paths under web/ that a script loads at its start, and the ones that it loads later with import().
+function loads(web, file) {
+  const code = readFileSync(join(web, file), 'utf8');
+  const path = (spec) => (spec.startsWith('/') ? spec.slice(1) : posix.join(posix.dirname(file), spec));
+  const statics = [...code.matchAll(/^(?:import|export)\b(?:[^'";]*?\bfrom)?\s*['"]([./][^'"]+)['"]/gm)].map((m) => path(m[1]));
+  // `by` is the exported function that holds the import(), when one does: only its importers load the target.
+  const later = code.split('\n').flatMap((line) => {
+    const by = /^export const (\w+) = (?:async )?\([^)]*\) =>/.exec(line)?.[1];
+    return [...line.matchAll(/(?<!@type \{)\bimport\(\s*['"]([./][^'"]+)['"]\s*\)/g)].map((m) => ({ to: path(m[1]), by }));
+  });
+  return { code, statics, later };
+}
+
+test('a module that a page loads with import() names a test of that page', () => {
+  const web = join(import.meta.dirname, '..');
+  const pages = readdirSync(web).filter((f) => f.endsWith('.html')).map((page) => {
+    const scripts = [...readFileSync(join(web, page), 'utf8').matchAll(/<script type="module" src="\/([^"]+)"/g)].map((m) => m[1]);
+    const modules = new Map();
+    const queue = [...scripts];
+    for (const file of queue) {
+      if (modules.has(file)) continue;
+      const module = loads(web, file);
+      modules.set(file, module);
+      queue.push(...module.statics, ...module.later.map((l) => l.to));
+    }
+    const first = new Set(scripts);
+    for (const file of first) for (const to of modules.get(file).statics) first.add(to);
+    return { page, modules, first };
+  }).filter((p) => p.modules.size > 0);
+  const targets = new Map();
+  for (const { page, modules, first } of pages) {
+    for (const { later } of modules.values()) {
+      for (const { to, by } of later) {
+        if (by && ![...modules.values()].some((m) => new RegExp(`^import\\s*\\{[^}]*\\b${by}\\b`, 'm').test(m.code))) continue;
+        targets.set(to, (targets.get(to) ?? new Set()).add(page));
+      }
+    }
+  }
+  const missing = [];
+  for (const [to, askers] of targets) {
+    // A module that each page has, from its start or with import(), is not of one page: its own tests own it.
+    if (pages.every((p) => p.first.has(to) || askers.has(p.page))) continue;
+    for (const { page, first } of pages) if (askers.has(page) && !first.has(to) && !TESTS[page].some((t) => TESTS[to].includes(t))) missing.push(`${to}: no test of ${page}`);
+  }
+  assert.deepEqual(missing, [], 'add a test of the page to the entry in TESTS in e2e/run.mjs');
 });
