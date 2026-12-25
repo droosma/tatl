@@ -38,6 +38,8 @@ export async function open(o = {}) {
     if (m === 'PUT') return route.fulfill({ json: { requeued: 2 } });
     return state.claude ? route.fulfill({ json: state.claude }) : route.fulfill({ status: 404 });
   });
+  // A saved key is tested at once. The real host has nothing saved: its answer loads the card again and closes an open form.
+  await page.route('**/api/settings/*/test', (route) => route.fulfill({ status: 202 }));
   await page.route('**/api/settings/steps', (route) => route.fulfill({ json: state.steps }));
   await page.route('**/api/settings/steps/*', (route) => { calls.push(['PUT', route.request().url().split('/').pop(), body(route.request())]); route.fulfill({ status: 204 }); });
   for (const kind of ['attendees', 'tags']) {

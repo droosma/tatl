@@ -128,7 +128,9 @@ export async function startUploadBar() {
   }
 
   async function refresh() {
-    const lands = settle(files, await outbox.all());
+    const records = await outbox.all().catch(() => null);
+    if (!records) return; // storage that cannot be read: keep what shows, the next refresh reads again
+    const lands = settle(files, records);
     render();
     if (lands.length) dispatchEvent(new Event('tatl-uploaded')); // the home list adds each recording as its file lands
   }
