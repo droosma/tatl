@@ -183,7 +183,7 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
     await page.locator('#recordings li').first().waitFor();
     await page.locator('#filterButton').click(); // a sheet on a phone, a panel on a desktop
     const rows = await page.$$eval('#periodSet .seg button', (els) => els.map((e) => ({ t: e.textContent.trim(), clipped: e.scrollWidth > e.clientWidth, h: e.getBoundingClientRect().height })));
-    assert.deepEqual(rows.map((r) => r.t), ['Day', 'Week', 'Month']);
+    assert.deepEqual(rows.map((r) => r.t), ['Any time', 'Day', 'Week', 'Month']);
     for (const r of rows) assert.ok(!r.clipped && r.h === 44, `${r.t} clipped=${r.clipped} h=${r.h}`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal scroll');
     if (process.env.E2E_SHOTS) {
