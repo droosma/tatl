@@ -68,11 +68,15 @@ function leaveThen(move, done = () => {}) {
   else answer(confirm(UNSAVED));
 }
 
+// Under 700 px she sits at the row Users while somebody asks for access.
+const askSpot = h('span', { className: 'set-perch', ariaHidden: 'true', hidden: true });
+askSpot.dataset.perch = '';
+
 const links = new Map(sectionsFor(admin).map((s) => {
   const value = h('span', { className: 'set-value' });
   const mark = h('span', { className: 'set-dot', hidden: true });
-  const link = h('a', { className: 'set-link', href: own ? `/settings.html#${s.id}` : `#${s.id}` }, h('span', { className: `glyph g-${s.icon}`, ariaHidden: 'true' }),
-    h('span', { className: 'set-label' }, h('span', { textContent: s.title }), value), mark, h('span', { className: 'glyph g-chevron-right', ariaHidden: 'true' }));
+  const link = h('a', { className: 'set-link', href: own ? `/settings.html#${s.id}` : `#${s.id}` }, h('span', { className: 'set-icon' }, h('span', { className: `glyph g-${s.icon}`, ariaHidden: 'true' })),
+    h('span', { className: 'set-label' }, h('span', { textContent: s.title }), value), mark, ...(s.id === 'users' ? [askSpot] : []), h('span', { className: 'glyph g-chevron-right', ariaHidden: 'true' }));
   if (!own) link.addEventListener('click', (event) => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; // a new tab
     event.preventDefault();
@@ -86,7 +90,10 @@ nav.append(...[...links.values()].map((l) => l.link));
 const seatHer = seatKeeper(
   () => [...boxes.get(sectionIn(shown))?.querySelectorAll('.conn[data-state], .set-trial[data-state]:not([hidden])') ?? []]
     .map((el) => ({ id: el.id || 'trial', state: el.dataset.state, perch: el.querySelector('[data-perch]') })),
-  (row, mood) => light.then((l) => l.seat(row?.perch ?? null, mood)),
+  (row, mood) => light.then((l) => {
+    const asks = !row && !shown && phone.matches && !askSpot.hidden;
+    l.seat(row?.perch ?? (asks ? askSpot : null), asks ? 'ask' : mood);
+  }),
 );
 document.addEventListener('tatl:seat', seatHer);
 
@@ -109,9 +116,11 @@ async function readValues() {
     const alert = s.alert?.(data) ?? '';
     mark.textContent = alert;
     mark.hidden = !alert;
+    if (s.id === 'users') askSpot.hidden = !alert;
     if (alert) link.setAttribute('aria-description', 'needs you');
     else link.removeAttribute('aria-description');
   }
+  if (!shown) seatHer(); // the list: a section seats her by itself
 }
 
 function render() {

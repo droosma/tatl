@@ -382,9 +382,8 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       assert.equal(await page.locator('.sheet-note').innerText(), 'They keep uploading while you do something else.');
       assert.equal(await inView(page, '.sheet-row'), true, 'the first file is in view');
       assert.equal(await inView(page, 'button.start'), true, 'Start is in view');
-      const type = page.getByLabel('Type', { exact: true });
-      assert.equal(await type.inputValue(), '');
-      assert.equal(await type.locator('option:checked').innerText(), 'Choose later');
+      const type = page.getByRole('group', { name: 'Type', exact: true });
+      assert.deepEqual(await type.locator('button[aria-pressed="true"]').allInnerTexts(), ['Choose later']);
       await seated(page, 'sheet-perch');
       // The uploads are held back, so the progress comes over the channel that the uploaders report on.
       await page.evaluate(async () => {
@@ -412,7 +411,7 @@ test('one file: Title and people come first, Start is in view at 390 x 844, and 
   await page.getByLabel('Title', { exact: true }).waitFor();
   const y = async (locator) => (await locator.boundingBox()).y;
   assert.ok(await y(page.getByLabel('Title', { exact: true })) < await y(page.getByRole('heading', { name: 'Who was there?' })));
-  assert.ok(await y(page.getByRole('heading', { name: 'Who was there?' })) < await y(page.getByLabel('Type', { exact: true })));
+  assert.ok(await y(page.getByRole('heading', { name: 'Who was there?' })) < await y(page.getByRole('group', { name: 'Type', exact: true })));
   assert.equal(await inView(page, '.sheet-row'), true);
   assert.equal(await inView(page, 'button.start'), true);
   await seated(page, 'sheet-perch');
@@ -474,4 +473,133 @@ test('offline: the files and Start stay, and the upload goes on when the connect
   for (const deadline = Date.now() + 60000; got().length < 2 && Date.now() < deadline; await sleep(250));
   assert.equal(got().length, 2);
   await context.close();
+});
+
+// Her drawn body in window pixels, and what it lies over: each line of text and each button that is on screen.
+const covered = (page) => page.evaluate(() => {
+  const c = document.querySelector('canvas.light-body');
+  const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), k = c.width / c.clientWidth;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 64) continue;
+    const x = ((i - 3) / 4) % c.width, y = Math.floor((i - 3) / 4 / c.width);
+    left = Math.min(left, x / k); right = Math.max(right, (x + 1) / k); top = Math.min(top, y / k); bottom = Math.max(bottom, (y + 1) / k);
+  }
+  const her = { left, top, right, bottom };
+  const hits = (r) => r.width > 1 && r.height > 1 && r.left < right && r.right > left && r.top < bottom && r.bottom > top;
+  const foot = document.querySelector('.sheet-foot'), bar = foot.getBoundingClientRect();
+  const over = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let n; (n = walk.nextNode());) {
+    const el = n.parentElement;
+    if (!n.data.trim() || !el.checkVisibility() || el.closest('.vh, .menu, option')) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) {
+      // What the bar lies over is not seen.
+      const seenBottom = foot.contains(el) ? r.bottom : Math.min(r.bottom, bar.top);
+      if (hits({ left: r.left, right: r.right, top: r.top, bottom: seenBottom, width: r.width, height: seenBottom - r.top })) over.push(n.data.trim());
+    }
+  }
+  for (const b of document.querySelectorAll('button, a.btn')) {
+    const r = b.getBoundingClientRect(), seenBottom = foot.contains(b) ? r.bottom : Math.min(r.bottom, bar.top);
+    if (b.checkVisibility() && hits({ left: r.left, right: r.right, top: r.top, bottom: seenBottom, width: r.width, height: seenBottom - r.top })) over.push(`button ${b.textContent || b.ariaLabel}`);
+  }
+  return { her, over };
+});
+
+const stillCovers = async (page, what) => {
+  await seated(page, 'sheet-perch');
+  await sleep(1800); // she lands
+  const max = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  for (const y of [0, Math.round(max / 2), max]) {
+    await page.evaluate((to) => scrollTo(0, to), y);
+    await sleep(300);
+    const { her, over } = await covered(page);
+    assert.ok(Number.isFinite(her.left), `${what}: she is not drawn`);
+    assert.deepEqual(over, [], `${what}, scrolled to ${y}: she is at ${JSON.stringify(her)}`);
+  }
+};
+
+for (const [width, height] of [[390, 844], [320, 700], [700, 900], [1440, 900]]) {
+  for (const reducedMotion of ['reduce', 'no-preference']) {
+    test(`she covers no text and no button, before and after a file is removed (${width} x ${height}, ${reducedMotion})`, async () => {
+      const { context, page } = await signedIn({ viewport: { width, height }, reducedMotion });
+      await context.route('**/api/uploads**', () => {});
+      await page.goto(`${base}/`);
+      await page.locator('#add').waitFor();
+      await page.setInputFiles('#pick', [audio('recording-1.m4a'), audio('recording-2.m4a')]);
+      await page.locator('.sheet-row').nth(1).waitFor();
+      await page.getByRole('button', { name: 'Start both' }).waitFor();
+      const start = await page.locator('button.start').boundingBox(), seat = await page.locator('.sheet-perch').boundingBox();
+      assert.equal(await page.locator('button.start').evaluate((b) => getComputedStyle(b).borderRadius), '12px');
+      if (width < 700) {
+        const bar = await page.locator('.sheet-foot').boundingBox();
+        assert.ok(seat.x < start.x, 'her seat is at the left');
+        assert.ok(bar.x + bar.width - (start.x + start.width) <= 16 && start.width > bar.width - 100, `Start is over the rest of the width: ${JSON.stringify({ start, bar })}`);
+        assert.equal(await page.locator('.sheet-foot .sheet-note').count(), 0, 'the sentence is in the page');
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        const end = await page.locator('.sheet-note').boundingBox();
+        assert.ok(end.y + end.height <= (await page.locator('.sheet-foot').boundingBox()).y, 'the sentence stands above the bar');
+        await page.evaluate(() => scrollTo(0, 0));
+      }
+      await shot2(page, `add-cover-${width}-${reducedMotion}`);
+      await stillCovers(page, 'two files');
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.getByRole('button', { name: 'Remove recording-1.m4a' }).click();
+      await page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
+      await stillCovers(page, 'one file');
+      await context.close();
+    });
+  }
+}
+
+const TYPES = (n) => Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: ['Meeting', 'Interview', 'Lecture', 'Workshop', 'Memo', 'Call', 'Review'][i] }));
+
+async function sheetWithTypes(count, options = {}) {
+  const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, ...options });
+  await context.route('**/api/uploads/*', async (route) => { await sleep(1500); await route.continue(); });
+  await context.route('**/api/types', (route) => route.fulfill({ json: TYPES(count) }));
+  await page.goto(`${base}/`);
+  await page.locator('#add').waitFor();
+  await page.setInputFiles('#pick', [audio('recording-1.m4a'), audio('recording-2.m4a')]);
+  await page.locator('.sheet-row').nth(1).waitFor();
+  return { context, page };
+}
+const typeGroup = (page) => page.getByRole('group', { name: 'Type', exact: true });
+const pressed = (page) => typeGroup(page).locator('button[aria-pressed="true"]').allInnerTexts();
+
+for (const [how, options] of [['mouse', {}], ['touch', { isMobile: true, hasTouch: true }], ['keyboard', {}]]) {
+  test(`a type is chosen with one press by ${how}, and Start sends it`, async () => {
+    const { context, page } = await sheetWithTypes(6, options);
+    const got = patches(context);
+    await typeGroup(page).waitFor();
+    assert.deepEqual(await typeGroup(page).locator('button').allInnerTexts(), ['Choose later', ...TYPES(6).map((t) => t.name)]);
+    assert.deepEqual(await pressed(page), ['Choose later']);
+    assert.equal(await page.locator('.for-all select').count(), 0);
+    const chip = typeGroup(page).getByRole('button', { name: 'Interview' });
+    if (how === 'mouse') await chip.click();
+    else if (how === 'touch') await chip.tap();
+    else { await chip.focus(); await page.keyboard.press('Space'); }
+    assert.deepEqual(await pressed(page), ['Interview']);
+    assert.match(await chip.evaluate((b) => getComputedStyle(b, '::before').maskImage), /glyph-check/);
+    await page.getByRole('button', { name: 'Start both' }).click();
+    for (const deadline = Date.now() + 60000; got().length < 2 && Date.now() < deadline; await sleep(250));
+    assert.deepEqual(got().map((b) => b.typeId), ['t2', 't2']);
+    await context.close();
+  });
+}
+
+test('with one type it is chosen already, and with seven types the select shows', async () => {
+  const one = await sheetWithTypes(1);
+  await typeGroup(one.page).waitFor();
+  assert.deepEqual(await typeGroup(one.page).locator('button').allInnerTexts(), ['Meeting']);
+  assert.deepEqual(await pressed(one.page), ['Meeting']);
+  await one.context.close();
+  const seven = await sheetWithTypes(7);
+  const select = seven.page.locator('.for-all').getByLabel('Type', { exact: true });
+  await select.waitFor();
+  assert.equal(await select.locator('option').count(), 8);
+  assert.equal(await seven.page.locator('.for-all [data-type]').count(), 0);
+  await seven.context.close();
 });

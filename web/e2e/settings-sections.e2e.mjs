@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, until } from './harness.mjs';
+import { base, sleep, until } from './harness.mjs';
 import { open, ADMIN, PHONE, link, hash, shot, visible } from './settings-open.mjs';
 
 const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .type-row'],
@@ -217,3 +217,28 @@ test('the edit form opens under the row of the chosen chip, among 300 people; me
   assert.deepEqual(calls, [['tags', 'rename', { from: 'retro', to: 'budget' }]]);
   await context.close();
 });
+
+for (const requests of [[], [{ provider: 'github', id: '7', login: 'nia', name: 'Nia', date: '2026-12-01T10:00:00Z' }]]) {
+  test(`at 390 px the icons stand in a round tone, ${requests.length ? 'and she sits at Users while somebody asks' : 'and she is not at Users'}`, async () => {
+    const { context, page } = await open({ viewport: PHONE, me: ADMIN, requests });
+    await link(page, 'Users').locator('.set-value', { hasText: requests.length ? 'asks for access' : '2 people' }).waitFor();
+    const icons = await page.$$eval('#sections .set-icon', (els) => els.map((e) => {
+      const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+      return [r.width, r.height, s.borderRadius, s.backgroundColor !== 'rgba(0, 0, 0, 0)'];
+    }));
+    assert.deepEqual(icons, Array(6).fill([44, 44, '50%', true]));
+    const seat = () => page.evaluate(async () => (await import('/lib/light.js')).state().seat?.className ?? '');
+    if (requests.length) {
+      await until(async () => assert.equal(await seat(), 'set-perch'));
+      assert.equal(await link(page, 'Users').locator('.set-perch').isVisible(), true);
+      await link(page, 'Tags').click();
+      await until(async () => assert.notEqual(await seat(), 'set-perch'));
+    } else {
+      await sleep(800);
+      assert.notEqual(await seat(), 'set-perch');
+      assert.equal(await page.locator('.set-perch').isVisible(), false);
+    }
+    await shot(page, `settings-list-${requests.length}`);
+    await context.close();
+  });
+}
