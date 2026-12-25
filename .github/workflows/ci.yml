@@ -17,6 +17,10 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The Postgres image of the tests and the ryuk image of the Testcontainers package (change them together).
+      - run: >-
+          bash .github/scripts/pull-images.sh postgres:17-alpine
+          testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
       - run: dotnet build Tatl.slnx
       # Runs all traits except live Claude; Testcontainers uses the Docker on the runner.
       - run: dotnet test Tatl.slnx --no-build --filter "Backend!=Claude"
@@ -41,6 +45,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # web/e2e/harness.mjs starts Postgres with docker run.
+      - run: bash .github/scripts/pull-images.sh postgres:17-alpine
       - run: dotnet build Tatl.slnx
       - run: npm ci --prefix web
       - run: npx --prefix web playwright install --with-deps chromium
