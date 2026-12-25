@@ -7,7 +7,7 @@ const CODES = ['speech-not-configured', 'speech-auth', 'speech-unavailable', 'sp
   'claude-missing', 'claude-unavailable', 'claude-failed', 'internal'];
 
 test('Queued polls and shows no buttons', () => {
-  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, notice: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
+  assert.deepEqual(viewModel({ state: 'Queued' }), { ...stateView('Queued'), busy: true, reason: null, notice: null, showRetry: false, retryLabel: 'Try again', retryConfirm: null, showAccept: false, showRawDownload: false, showCorrectedDownload: false, showQuestions: false, showOutput: false, poll: true });
 });
 
 test('Failed shows retry with the reason view and does not poll', () => {
@@ -16,7 +16,7 @@ test('Failed shows retry with the reason view and does not poll', () => {
 });
 
 test('Done with both artifacts shows both downloads and does not poll', () => {
-  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, notice: null, showRetry: false, retryLabel: 'Retry', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showOutput: false, poll: false });
+  assert.deepEqual(viewModel({ state: 'Done', artifacts: { raw: true, corrected: true } }), { ...stateView('Done'), busy: false, reason: null, notice: null, showRetry: false, retryLabel: 'Try again', retryConfirm: null, showAccept: false, showRawDownload: true, showCorrectedDownload: true, showQuestions: false, showOutput: false, poll: false });
 });
 
 test('every reason code has a title, a text and a short text', () => {
@@ -129,14 +129,14 @@ test('Writing and Finalizing poll', () => {
   assert.equal(viewModel({ state: 'Finalizing' }).poll, true);
 });
 
-test('Done with an output shows it and no retry; without one it offers Write output', () => {
+test('Done with an output shows it and no retry; without one it offers Write it', () => {
   const withOutput = viewModel({ state: 'Done', artifacts: { output: true } });
   assert.equal(withOutput.showOutput, true);
   assert.equal(withOutput.showRetry, false);
   const without = viewModel({ state: 'Done', artifacts: { output: false } });
   assert.equal(without.showOutput, false);
   assert.equal(without.showRetry, true);
-  assert.equal(without.retryLabel, 'Write output');
+  assert.equal(without.retryLabel, 'Write it');
 });
 
 const TABLE = {
@@ -147,12 +147,12 @@ const TABLE = {
   Transcribing: ['Transcribing', 'Transcribing', 'Shh. I am listening to every word.', 'transcribing', 'work', 2],
   Correcting: ['Correcting', 'Correcting', 'Fixing the names the machine got wrong.', 'correcting', 'work', 3],
   AwaitingSpeakers: ['Waiting for speaker names', 'Needs you', 'Who is who? Tell me the names.', 'waiting', 'you', 3],
-  Writing: ['Writing', 'Tattling', 'Turning the transcript into your output.', 'tattling', 'work', 4],
+  Writing: ['Writing', 'Tattling', 'Turning the transcript into your text.', 'tattling', 'work', 4],
   AwaitingAnswers: ['Waiting for your answers', 'Needs you', 'Psst. I could not work these out alone.', 'waiting', 'attn', 4],
   AwaitingType: ['Waiting for a type', 'Needs you', 'Hey, listen!', 'waiting', 'you', 4],
   AwaitingDetails: ['Waiting for details', 'Needs you', 'I am waiting for you to save the details.', 'waiting', 'attn', 1],
   Finalizing: ['Writing it up', 'Writing up', 'Thanks. Writing the final tattle.', 'tattling', 'work', 4],
-  Done: ['Done', 'Done', 'All told. Your files are below.', 'done', 'ok', 5],
+  Done: ['Done', 'Done', 'All told.', 'done', 'ok', 5],
   Failed: ['Failed', 'Failed', 'That did not go well.', 'failed', 'bad', null],
   BlockedAuth: ['Waiting for a Claude token', 'Needs a token', 'I lost my voice. Give me a Claude token.', 'blocked', 'attn', null],
   BlockedQuota: ['Waiting for the Claude usage limit', 'Paused', 'Out of breath. I try again in about an hour.', 'blocked', 'attn', null],
@@ -220,10 +220,10 @@ test('AwaitingType has the fairy line and the you tone', () => {
   assert.equal(stateView('AwaitingType').tone, 'you');
 });
 
-test('Done with an outdated output offers Write output again', () => {
+test('Done with an outdated output offers Write it again', () => {
   const vm = viewModel({ state: 'Done', outputOutdated: true, artifacts: { output: true } });
   assert.equal(vm.showRetry, true);
-  assert.equal(vm.retryLabel, 'Write output again');
+  assert.equal(vm.retryLabel, 'Write it again');
 });
 
 test('fileLinks numbers the visible files, oldest first, and lists the most refined first', () => {

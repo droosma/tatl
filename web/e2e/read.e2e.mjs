@@ -289,11 +289,11 @@ for (const [size, path] of [[SIZES[0], '/?open=r1'], [SIZES[0], '/recording.html
   });
 }
 
-test('a finished recording without output says so and Write output starts the run', async () => {
+test('a finished recording without output says so and Write it starts the run', async () => {
   const { context, page, seen } = await open(SIZES[0], { artifacts: { raw: true, corrected: true, output: false } });
-  await page.getByText('This recording has no output.').waitFor();
+  await page.getByText('This recording has no text yet.').waitFor();
   assert.equal(await page.locator('#pipeline').isVisible(), false);
-  await page.getByRole('button', { name: 'Write output' }).click();
+  await page.getByRole('button', { name: 'Write it' }).click();
   await sleep(300);
   assert.deepEqual(seen.posts, ['retry']);
   await context.close();

@@ -23,7 +23,7 @@ export const readNotices = (record) => {
   const add = (mood, text, name, label) => out.push({ mood, text, action: { name, label } });
   const output = record.artifacts?.output === true;
   if (record.transcriptOutdated) add('ask', 'The language changed.', 'transcribe', 'Transcribe again');
-  else if (record.artifacts?.output === false) add('ask', 'This recording has no output.', 'write', 'Write output');
+  else if (record.artifacts?.output === false) add('ask', 'This recording has no text yet.', 'write', 'Write it');
   else if (record.outputOutdated) add('ask', 'The text is older than your last change.', 'write', 'Write it again');
   if (record.typeDeleted) add('rest', 'The type of this text is deleted. The text stays as it is.', 'details', 'Choose a type');
   if (output && record.outputEdited) add('rest', 'Edited by you.', 'revert', 'Back to Tatl’s version');
@@ -220,7 +220,7 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
     const text = res?.ok ? await res.text().catch(() => null) : null;
     if (mine !== seq) return;
     if (text !== null) draw(text);
-    else $('outputText').textContent = res?.status === 404 ? 'This recording has no output.' : 'I could not read this output. Try again.';
+    else $('outputText').textContent = res?.status === 404 ? 'This recording has no text yet.' : 'I could not read this text. Try again.';
   };
 
   const loadVoices = async (r, mine) => {
