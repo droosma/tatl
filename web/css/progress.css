@@ -59,7 +59,9 @@ html:has(.start-bar:not([hidden])), .pane[data-open]:has(.start-bar:not([hidden]
 .status .steps .now .label { font: var(--meta-strong); color: var(--m-ink); }
 .status .steps .past .label { color: var(--ink); }
 .step-now { display: none; }
-@media (max-width: 700px) {
+/* Five names do not fit next to each other in a narrow line, on a phone or in the work area: only the present one shows. */
+.status .line { container-type: inline-size; }
+@container (max-width: 519px) {
   .status .steps .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .step-now { display: block; margin: var(--s2) 0 0; font: var(--meta-strong); color: var(--m-ink); }
 }

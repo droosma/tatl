@@ -125,7 +125,7 @@
   .rec-bar .edit-confirm:not([hidden]) ~ * { display: none; }
   #processed { flex: 2 1 auto; }
   #processed .more { display: none; }
-  .tabs { gap: var(--s3); }
+  .tabs { gap: var(--s3); flex-wrap: wrap; } /* at 320 px Details goes to a second row */
   @media (max-width: 380px) { .tabs { gap: var(--s2); } } /* 360 px: Details stays in the window, also with a count */
   .tab { font-size: var(--size-meta); }
   #copyStatus { top: auto; bottom: 100%; white-space: normal; left: 0; right: 0; padding: var(--s1) var(--s2); text-align: center; background: var(--sheet); }

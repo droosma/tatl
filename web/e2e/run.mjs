@@ -16,7 +16,7 @@ const SECONDS = {
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
-  'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
+  'label-fit.e2e.mjs': 50, 'offline.e2e.mjs': 9, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
 };
 // A file that is not in the table yet.
 const OTHER_SECONDS = 15;
@@ -50,7 +50,7 @@ export const TESTS = {
   'css/index.css': ['empty', 'home-frame', 'list-fit', 'rows'],
   'css/menu.css': ['profile-menu'],
   'css/parts.css': SHARED,
-  'css/progress.css': ['progress'],
+  'css/progress.css': ['label-fit', 'progress'],
   'css/questions.css': ['questions'],
   'css/read.css': ['read'],
   'css/recording.css': ['layout', 'pages', 'read'],
@@ -59,7 +59,7 @@ export const TESTS = {
   'css/users.css': ['settings-sections', 'users'],
   'css/who.css': ['who'],
   'css/words.css': ['words'],
-  'css/work.css': ['pane', 'work'],
+  'css/work.css': ['label-fit', 'pane', 'work'],
 
   'lib/access.js': ['profile-menu', 'users'],
   'lib/add-boot.js': ['add'],
