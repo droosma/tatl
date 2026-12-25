@@ -9,10 +9,12 @@ body.selecting .list-head > :is(.pills, #filterButton) { display: none; }
 .bulk-panel[hidden], .bulk-part[hidden] { display: none; }
 .bulk-acts { display: grid; grid-template-columns: repeat(6, minmax(var(--touch), auto)); gap: 2px; padding: 5px; border-radius: 18px; background: var(--float); box-shadow: var(--sh-float); }
 .bulk-acts .act { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; height: 56px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--text); }
-.bulk-acts .act:hover:not(:disabled), .bulk-acts .act[aria-expanded="true"] { background: var(--pick); }
+.bulk-acts .act[aria-expanded="true"] { background: var(--pick); }
+@media (hover: hover) { .bulk-acts .act:hover:not(:disabled) { background: var(--pick); } }
 .bulk-acts .act:disabled { color: var(--muted); cursor: default; }
 .bulk-acts .act:disabled .glyph { opacity: .5; }
-.bulk-acts .bulk-del:hover:not(:disabled), .bulk-acts .bulk-del[aria-expanded="true"] { color: var(--danger); background: var(--danger-bg); }
+.bulk-acts .bulk-del[aria-expanded="true"] { color: var(--danger); background: var(--danger-bg); }
+@media (hover: hover) { .bulk-acts .bulk-del:hover:not(:disabled) { color: var(--danger); background: var(--danger-bg); } }
 .act .i { position: relative; display: flex; }
 .act .glyph { width: 20px; height: 20px; }
 .act .l { font: 600 12px/16px var(--sans); white-space: nowrap; }

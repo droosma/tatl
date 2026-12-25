@@ -213,12 +213,14 @@ test('Processed: two finished and one working recording; the toast counts, Undo 
   await context.close();
 });
 
-test('Processed with none finished: the toast says so and the selection stays', async () => {
+test('Processed with none to mark: the action is off and says why', async () => {
   const { context, page, calls } = await open({ width: 1024, height: 800 });
   await select(page, 'Working one');
-  await page.locator('#bulkProcessed').click();
-  await page.locator('#status').getByText('None of these are finished yet.').waitFor();
-  assert.equal(await page.locator('#bulkCount').innerText(), '1 selected');
+  assert.equal(await page.locator('#bulkProcessed').isDisabled(), true);
+  assert.equal(await page.locator('#bulkProcessed').getAttribute('title'), 'None of these is finished and still to be processed');
+  await select(page, 'Alpha');
+  assert.equal(await page.locator('#bulkProcessed').isEnabled(), true);
+  assert.equal(await page.locator('#bulkProcessed').getAttribute('title'), '');
   assert.equal(calls.length, 0);
   await context.close();
 });
@@ -395,5 +397,58 @@ test('People: the comma chips and the "On the selected recordings" line fit at 3
   await page.getByRole('button', { name: 'Take Peter off 2 recordings' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
   await shot(page, 'selection-comma-390');
+  await context.close();
+});
+
+const many = () => Array.from({ length: 14 }, (_, i) => rec(`r${i}`, `Row ${i}`, String(i + 1).padStart(2, '0')));
+const pick = (page, n) => page.locator('#recordings li').nth(n).locator('.pick').click();
+// Where the selected rows are, against the head of the list and the panel.
+const sight = (page) => page.evaluate(() => {
+  const r = (e) => e.getBoundingClientRect();
+  return {
+    head: r(document.querySelector('.list-head')).bottom,
+    panel: r(document.getElementById('bulkBar')).top,
+    rows: [...document.querySelectorAll('li.picked')].map((li) => ({ top: r(li).top, bottom: r(li).bottom })),
+    scroll: [scrollY, document.querySelector('.home-list').scrollTop],
+  };
+});
+
+for (const [w, h] of [[1440, 900], [390, 844]]) {
+  test(`at ${w} px a preview line that comes late leaves the selected rows in sight`, async () => {
+    const { context, page } = await open({ width: w, height: h }, many());
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route('**/api/recordings/speakers-unknown', async (route) => { await held; await route.fulfill({ json: { count: 1 } }); });
+    await pick(page, 6);
+    await pick(page, 7);
+    await page.locator('#bulkPeople').click();
+    await page.locator('#bulkPart').waitFor();
+    const before = await sight(page);
+    assert.ok(Math.abs(before.rows[1].bottom - before.panel) <= 20, `the last selected row is just above the part: ${before.rows[1].bottom} and ${before.panel}`);
+    answer();
+    await page.locator('#bulkPart .bulk-ask').waitFor();
+    await sleep(300);
+    const after = await sight(page);
+    assert.ok(after.panel < before.panel, 'the part grew');
+    for (const row of after.rows) assert.ok(row.top >= after.head - 1 && row.bottom <= after.panel + 1, `a selected row at ${row.top} to ${row.bottom}, free from ${after.head} to ${after.panel}`);
+    await context.close();
+  });
+}
+
+test('Delete open: one more selected row does not move the list back to the first one', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 }, many());
+  await pick(page, 0);
+  await page.locator('#bulkDelete').click();
+  await page.getByText('Delete this recording?').waitFor();
+  await page.evaluate(() => { document.querySelector('.home-list').scrollTop = 250; });
+  await sleep(300);
+  const before = await sight(page);
+  assert.ok(before.rows[0].top < before.head, 'the first selected row is above the head');
+  await pick(page, 5);
+  await page.getByText('Delete these 2 recordings?').waitFor();
+  await sleep(300);
+  const after = await sight(page);
+  assert.deepEqual(after.scroll, before.scroll);
+  assert.ok(after.rows[1].top >= after.head - 1 && after.rows[1].bottom <= after.panel + 1, 'the row just selected is in sight');
   await context.close();
 });
