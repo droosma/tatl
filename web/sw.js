@@ -124,7 +124,6 @@ export const SHELL_FILES = [
   '/icons/fairy-loop.svg',
   '/icons/fairy-scribble.svg',
   '/icons/fairy-scroll.svg',
-  '/icons/fairy-trail.svg',
   '/icons/fairy-wave.svg',
   '/icons/fairy.svg',
   '/icons/glyph-back.svg',

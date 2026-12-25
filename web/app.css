@@ -351,12 +351,6 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 #filters #periodSet input { width: 100%; margin-top: var(--s2); }
 #filters #periodSet [hidden] { display: none; }
 
-/* --- empty state --- */
-.empty { margin: var(--s5) 0; text-align: center; }
-.empty img { width: 168px; height: 168px; }
-.empty .tattle { font-size: var(--fs-h2); }
-.empty p { max-width: 30ch; margin-inline: auto; color: var(--muted); }
-
 /* --- the fairy's voice --- */
 .tattle { margin: 0; font: italic var(--fs-body)/1.4 var(--font-voice); color: var(--text); }
 
