@@ -9,12 +9,11 @@ import { loadSuggestions, normalizeAttendee, normalizeTag } from './chips.js';
 import { localeChoices } from './recording-form.js';
 import { savePayload, saveJoin, defaultTitle, joinOrder, move, joinBlock, cardModel, fileLine, sizeText, countWord, acceptFiles } from './add-page.js';
 import { resolve, peopleOf, togglePerson } from './add-resolve.js';
-import { saved } from './light-boot.js';
+import { light, saved } from './light-boot.js';
 
 const ACCEPT = '.m4a,.mp3,.wav,.aac,audio/mp4,audio/mpeg,audio/wav,audio/ogg,audio/opus,audio/aac,audio/webm';
 const STATE_TEXT = { waiting: 'Waiting', uploaded: 'Uploaded', failed: 'Upload failed' };
 const MOOD = { uploaded: ['done', 'g-check'], failed: ['trouble', 'g-failed'] }; // else listen, with sound bars
-const light = () => import('./light.js'); // on demand: the fairy is no part of the first paint
 const MOST_CHIPS = 6; // more types than this are a select
 const json = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
   .then((r) => { if (!r.ok) throw new Error(String(r.status)); });
@@ -57,7 +56,7 @@ export function listenForDrops(onFiles, takes = () => true) {
     const side = x < innerWidth / 2 ? '0' : '1';
     if (veil.dataset.side === side) return;
     veil.dataset.side = side;
-    light().then(({ moment }) => { if (veil?.dataset.side === side) moment(veil.children[side], 'listen', HOLD_MS, { size: 88 }); });
+    light.then(({ moment }) => { if (veil?.dataset.side === side) moment(veil.children[side], 'listen', HOLD_MS, { size: 88 }); });
   }
   document.addEventListener('dragover', (e) => {
     if (!hasFiles(e)) return;
@@ -443,12 +442,12 @@ export function mountSheet(host, { ids: first, onIds = () => {}, nav = (url) => 
     doneLink.hidden = !state.started || one;
     const seated = count > 0 && !state.started;
     const [at, mood, size] = !count ? [nonePerch, 'rest', 88] : seated ? [perch, 'ask'] : [null, 'rest'];
-    light().then(({ seat }) => { if (alive) seat(at, mood, size && { size }); });
+    light.then(({ seat }) => { if (alive) seat(at, mood, size && { size }); });
     refreshJoin();
   }
 
   function catchFile(id) {
-    light().then(({ moment }) => { const row = rows.get(id); if (alive && row && !state.started && !state.join) moment(row.spot, 'listen', CATCH_MS); });
+    light.then(({ moment }) => { const row = rows.get(id); if (alive && row && !state.started && !state.join) moment(row.spot, 'listen', CATCH_MS); });
   }
 
   // --- join: one recording from several parts, as before

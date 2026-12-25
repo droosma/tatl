@@ -254,12 +254,88 @@ test('every page with one seat: she loads after the first paint and sits at it: 
   await context.close();
 });
 
+const SPARK = /\/lib\/light(-body|-flight|-moods|-wing)?\.js$/;
+
+/** A page whose first paint is reported only when the test calls window.__paint(). sparks: the requests for her modules. */
+async function unpainted({ signedIn = true } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const page = await context.newPage(), sparks = [];
+  page.on('request', (request) => { if (SPARK.test(request.url())) sparks.push(new URL(request.url()).pathname); });
+  await page.addInitScript(() => {
+    const Real = window.PerformanceObserver, held = [];
+    window.__paint = () => held.splice(0).forEach((observe) => observe());
+    window.PerformanceObserver = class extends Real {
+      observe(options) {
+        if (options.type === 'paint') held.push(() => super.observe(options));
+        else super.observe(options);
+      }
+    };
+  });
+  if (signedIn) await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  sparks.length = 0;
+  return { context, page, sparks };
+}
+
+test('until the first paint is there, no page requests a module of Spark; then she comes to the last seat', async () => {
+  const { context, page, sparks } = await unpainted();
+  await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Done', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
+  await withRow(page);
+  for (const path of ['/', '/add.html', '/settings.html#tags', '/users.html', '/recording.html?id=r1']) {
+    sparks.length = 0;
+    await page.goto(base + path, { waitUntil: 'networkidle' });
+    await sleep(500);
+    assert.deepEqual(sparks, [], path);
+    await page.evaluate(() => window.__paint());
+    await page.locator('canvas.light-body').waitFor({ state: 'visible' });
+    if (path === '/add.html') await holds(page, async () => (await import('/lib/light.js')).state().seat?.closest('.add-none') != null);
+  }
+  await context.close();
+});
+
+test('until the first paint is there, the sign-in view works and requests no module of Spark', async () => {
+  const { context, page, sparks } = await unpainted({ signedIn: false });
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.locator('#signin .gate-button').waitFor({ state: 'visible' });
+  await sleep(500);
+  assert.deepEqual(sparks, []);
+  await page.evaluate(() => window.__paint());
+  await page.locator('canvas.gate-fairy').waitFor({ state: 'attached' });
+  await context.close();
+});
+
+test('when her module is refused, the add page still takes a file', async () => {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.route('**/lib/light.js', (route) => route.abort());
+  const refused = page.waitForEvent('requestfailed', (request) => SPARK.test(request.url()));
+  await page.goto(`${base}/add.html`);
+  await refused;
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('.add-none button').click();
+  await (await chooser).setFiles({ name: 'sync.m4a', mimeType: 'audio/mp4', buffer: Buffer.alloc(64) });
+  await page.locator('.sheet-row').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('canvas.light-body').count(), 0);
+  await context.close();
+});
+
+test('when her modules are refused, the sign-in view ends its show and keeps the button', async () => {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await page.route('**/lib/light-flight.js', (route) => route.abort());
+  await page.goto(`${base}/`);
+  await page.locator('#gate[data-show="done"]').waitFor();
+  assert.equal(await page.locator('#signin .gate-button').isVisible(), true);
+  assert.equal(await page.locator('canvas.gate-fairy').count(), 0);
+  await context.close();
+});
+
 // A page load moves some parts itself, by its own timing. So each page first settles without her, and then she comes.
 test('she moves nothing when she comes to a page', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
-  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {}); export const saved = () => {};', contentType: 'text/javascript' }));
+  await page.route('**/lib/light-boot.js', (route) => route.fulfill({ body: 'export const light = new Promise(() => {}); export const saved = () => {}; export const gateLight = () => light;', contentType: 'text/javascript' }));
   await page.route('**/api/recordings/r1', (route) => route.fulfill({ json: { id: 'r1', state: 'Queued', title: 't', attendees: [], tags: [], locales: 'nl-NL' } }));
   const rects = () => page.evaluate(() => [...document.querySelectorAll('body *:not(canvas)')].map((e) => {
     const r = e.getBoundingClientRect();
