@@ -1,5 +1,5 @@
 // Pure date groups for the home list. Local time zone. No DOM.
-import { formatWhen } from './status.js';
+import { formatWhen, formatSpan } from './status.js';
 
 /** @typedef {{ key: string, label: string, span: string, rows: Array<{ record: object, when: string }> }} DateGroup */
 
@@ -10,6 +10,7 @@ const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const monthIndex = (d) => d.getFullYear() * 12 + d.getMonth();
 const pad = (n) => String(n).padStart(2, '0');
 const time = { hour: '2-digit', minute: '2-digit' };
+const isYesterday = (d, now) => day(d).getTime() === addDays(now, -1).getTime();
 
 /** The one list date: recordedAt ?? uploadedAt, or uploadedAt with by 'uploaded'. */
 export const listDate = (r, by = 'recorded') => new Date(by === 'uploaded' ? r.uploadedAt : (r.recordedAt ?? r.uploadedAt));
@@ -39,26 +40,15 @@ export function groupKey(date, now) {
 }
 
 /** The time in a row: short, so that the state has room. The group head says the rest. */
-export function rowWhen(date, key) {
+export function rowWhen(date, key, now = new Date()) {
   const d = new Date(date);
   if (key === 'today') return d.toLocaleTimeString(undefined, time);
-  if (key === 'this-week' || key === 'last-week') return d.toLocaleString(undefined, { weekday: 'short', ...time });
-  if (key.startsWith('year-')) {
-    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  }
-  return formatWhen(d, false);
+  if (key.startsWith('year-')) return formatSpan(d, d, { now }); // no weekday: the row has no room for it beside the year
+  if ((key === 'this-week' || key === 'last-week') && !isYesterday(d, now)) return d.toLocaleString(undefined, { weekday: 'short', ...time });
+  return formatWhen(d, { time: key === 'this-week' || key === 'last-week', now });
 }
 
-const short = (d, o) => d.toLocaleDateString(undefined, o);
-const monthName = (d) => short(d, { month: 'long' });
-
-function range(from, to) {
-  if (from > to) return '';
-  const m = (d) => short(d, { month: 'short' });
-  if (from.getTime() === to.getTime()) return `${from.getDate()} ${m(from)}`;
-  if (monthIndex(from) === monthIndex(to)) return `${from.getDate()} to ${to.getDate()} ${m(to)}`;
-  return `${from.getDate()} ${m(from)} to ${to.getDate()} ${m(to)}`;
-}
+const monthName = (d) => d.toLocaleDateString(undefined, { month: 'long' });
 
 /** The span text of each fixed group, clipped by the groups before it. */
 function spans(now) {
@@ -78,9 +68,9 @@ function spans(now) {
   for (const [key, from, to] of raw) {
     const end = new Date(Math.min(to, addDays(covered, -1)));
     if (from <= end) covered = new Date(Math.min(covered, from));
-    if (key === 'today') out[key] = short(today, { weekday: 'short', day: 'numeric', month: 'short' });
+    if (key === 'today') out[key] = today.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); // the label says Today
     else if (key === 'last-month' && from <= end && end.getTime() === to.getTime()) out[key] = monthName(from);
-    else out[key] = range(from, end);
+    else out[key] = from > end ? '' : formatSpan(from, end, { now });
   }
   return out;
 }
@@ -102,7 +92,7 @@ export function dateGroups(records, { now, by = 'recorded', order = 'desc' }) {
   for (const { record, date } of sorted) {
     const key = groupKey(date, now);
     if (!groups.has(key)) groups.set(key, { key, label: label(key), span: span[key] ?? '', rows: [] });
-    groups.get(key).rows.push({ record, when: rowWhen(date, key) });
+    groups.get(key).rows.push({ record, when: rowWhen(date, key, now) });
   }
   return [...groups.values()];
 }

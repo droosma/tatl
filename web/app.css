@@ -11,6 +11,7 @@
   --sheet: #FFFDF8;           /* a sheet that lies on it */
   --sheet-top: #FFFFFF;       /* the upper edge catches the light */
   --float: #FFFEFB;           /* menus, toasts, sheets that slide in */
+  --toast-bg: #2A2454; --toast-ink: #F6F3FF; --toast-link: #CFC8FF;
   --tone: rgb(255 253 246 / .62);       /* tonal button, segment ground; a wash of ink on a sheet, see below */
   --tone-2: rgb(255 254 250 / .92);     /* the same under the pointer */
   --tone-3: #FFFFFF;                    /* and pressed */
@@ -124,6 +125,7 @@
     --sheet: #1D1A40;
     --sheet-top: #242150;
     --float: #2A2659;
+    --toast-bg: #ECE9FF; --toast-ink: #1B1838; --toast-link: #41389F;
     --tone: rgb(190 182 255 / .10);
     --tone-2: rgb(190 182 255 / .17);
     --tone-3: rgb(190 182 255 / .24);
@@ -493,5 +495,8 @@ body.booting > .card:not(.skeleton), body.booting .rec-view .card { display: non
 .card.pending > * { visibility: hidden; }
 /* The view until its first record (also in the work area): a quiet block of a fixed height, not the empty parts. It shows after 200 ms. */
 .rec-view.loading > *, .rec-view.failed #pipeline, .rec-view.failed #form { display: none; }
-.rec-view.loading::after { content: ''; display: block; height: 12rem; margin: var(--s4) 0; border-radius: var(--r-card); background: var(--surface-2); opacity: 0; animation: skel-in 0s linear 200ms forwards; }
+.rec-view.loading::after { content: ''; display: block; height: 12rem; margin: var(--s4) 0; opacity: 0;
+  /* the shape of the view: tabs and lines of text */
+  --line: linear-gradient(var(--hairline) 0 0) no-repeat;
+  background: var(--line) 0 0 / 40% 24px, var(--line) 0 40px / 100% 1px, var(--line) 0 64px / 96% 16px, var(--line) 0 92px / 88% 16px, var(--line) 0 120px / 93% 16px, var(--line) 0 148px / 61% 16px; animation: skel-in 0s linear 200ms forwards; }
 body.booting .rec-view::after { display: none; } /* the recording page has its own placeholder */

@@ -1,7 +1,7 @@
 // The Azure Speech and Claude rows: her word, what is saved, the state with a shape and words, Test and Replace. A connection that is
 // not set opens its form at once. Test asks the worker to try the saved connection; the row polls the GET call for the result. Typed values are never sent by a test.
 import { expiresSoon } from './claude-expiry.js';
-import { formatWhen, reasonSentence, recentWhen } from './status.js';
+import { reasonSentence, recentWhen } from './status.js';
 import { pollDelay } from './live.js';
 import { h, btn, field, json } from './settings-dom.js';
 
@@ -164,7 +164,7 @@ export function claudeCard() {
       if (!response.ok) return { text: 'Could not load the Claude settings.', set: false };
       const c = await response.json();
       const soon = expiresSoon(c.expiresAbout);
-      return { parts: [`•••• ${c.tokenLast4}`, `Expires about ${formatWhen(c.expiresAbout, false, true)}`], set: true, warning: soon ? 'The token expires soon. Run claude setup-token and save the new token.' : '', test: c.test ?? null };
+      return { parts: [`•••• ${c.tokenLast4}`, `Expires about ${recentWhen(c.expiresAbout, { time: false })}`], set: true, warning: soon ? 'The token expires soon. Run claude setup-token and save the new token.' : '', test: c.test ?? null };
     },
     async save() {
       const changed = token.value !== ''; // an empty field keeps the stored token

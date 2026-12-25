@@ -1,6 +1,6 @@
 // The details form (title, type, people, tags, recorded, language), the status line, the delete button and the Save bar.
 // Save shows when something changed. A recording that waits for details shows it always and seats her at the first empty field.
-import { viewModel } from '/lib/status.js';
+import { viewModel, NOT_SAVED } from '/lib/status.js';
 import { toPayload, toForm, fieldErrors, localeChoices, typeChoices, fillTypes } from '/lib/recording-form.js';
 import { formEditors } from '/lib/chip-editor.js';
 import { loadSuggestions } from '/lib/chips.js';
@@ -54,6 +54,7 @@ export const details = (ctx) => {
   const picked = (name) => { typed = true; changed.add(name); paint(); };
   let unsent = false; // the form shows kept values that are not on the server yet
   let startFailed = null; // saved, but the start failed: the state it failed in. Save stays there, to try again
+  let unsaved = false; // the last Save did not arrive: the button offers it again
   let filled = false; // the form has the recording's values: before that she cannot tell which field is empty
   let recordedIso = '', recordedText = ''; // the field has no seconds: an untouched time keeps them
   let storedLocales, seated = null;
@@ -70,7 +71,7 @@ export const details = (ctx) => {
     const changes = typed || unsent;
     saveRow.hidden = !(shown && (waits || changes || startFailed || saving));
     says.textContent = changes ? 'Not saved yet' : startFailed ? 'Saved, but not started.' : waits ? 'I start when you save.' : '';
-    button.textContent = waits ? 'Save and start' : 'Save';
+    button.textContent = unsaved ? 'Save again' : waits ? 'Save and start' : 'Save';
     $('localesHelp').textContent = state === 'Done' && storedLocales !== undefined && $('locales').value !== storedLocales
       ? 'After Save I ask if I should listen again in this language.' : 'Choose one when you know it. Else I find out by myself.';
     seat(!waits || !filled ? null : !$('title').value.trim() ? $('titlePerch') : !chips.peek().attendees.length ? $('peoplePerch') : savePerch);
@@ -152,18 +153,22 @@ export const details = (ctx) => {
     const clicked = values(), body = payload();
     typed = false; // before the write: what is typed during it stays unsaved
     writing = true;
+    unsaved = false;
     const failed = () => { held ||= typed && differs(clicked); typed = true; paint(); };
     // A recording on the server does not need the outbox: storage that fails must not stop the Save.
     const join = await pendingJoin(ctx.id(), outbox).catch(() => null);
     let waits = false; // a part of the join still uploads
     const confirm = join ? async () => { waits = !(await confirmJoin(join, outbox, ctx.api)); } : () => ctx.api.confirm(ctx.id());
-    const { res, saved, start } = await saveDetails({ state: was, payload: body, patch: ctx.patch, confirm }).catch((e) => { failed(); throw e; });
+    const notSaved = () => { unsaved = true; ctx.toast(NOT_SAVED); };
+    const answer = await saveDetails({ state: was, payload: body, patch: ctx.patch, confirm }).catch((e) => { console.error(e); return null; });
+    if (!answer) { failed(); writing = false; return notSaved(); } // no connection
+    const { res, saved, start } = answer;
     if (saved) { typed &&= differs(clicked); held = typed; } // typed and removed again is no change
     else failed();
     writing = false;
     const errors = res.status === 400 ? fieldErrors(await res.json()) : {};
     for (const f of FIELDS) if ($('e-' + f)) $('e-' + f).textContent = errors[f.toLowerCase()] ?? '';
-    if (!saved) return ctx.toast(res.status === 400 ? 'Fix the errors above.' : 'Save failed.');
+    if (!saved) return res.status === 400 ? ctx.toast('Fix the errors above.') : notSaved();
     await dropSent(ctx.id(), start, outbox).catch(() => {});
     sent = clicked;
     startFailed = start === 'failed' ? saved.state : null;
@@ -237,6 +242,7 @@ export const details = (ctx) => {
     barNode: () => ($('form').hidden ? null : saveRow),
     dirty: () => (typed || writing) && !$('form').hidden,
     focusAttendees: () => $('attendees').focus(),
+    notSaved: () => { unsaved = true; ctx.toast(NOT_SAVED); paint(); },
     setEnabled(on) { for (const f of $('form').elements) f.disabled = !on; },
   };
 };

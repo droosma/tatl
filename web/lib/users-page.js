@@ -3,7 +3,7 @@
 import { h, btn, json } from './settings-dom.js';
 import { pictureUrl, answerLine, PERSON_REFUSALS } from './profile-menu.js';
 import { ACCESS_CHANGED, REQUESTS, answerRequest, tellAccess } from './access.js';
-import { formatWhen } from './status.js';
+import { recentWhen } from './status.js';
 
 export const clearQuestion = (name) => `Delete all recordings, settings and keys of ${name}? You cannot undo it.`;
 
@@ -58,7 +58,7 @@ export function askModel(list) {
     provider: u.provider,
     id: u.id,
     name: nameOf(u),
-    meta: line(loginOf(u), u.date && `Asked ${formatWhen(u.date)}`),
+    meta: line(loginOf(u), u.date && `Asked ${recentWhen(u.date)}`),
   }));
 }
 

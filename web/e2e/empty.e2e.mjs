@@ -61,8 +61,7 @@ for (const size of SIZES) {
       let down = true;
       let calls = 0;
       const { context, page } = await open(size, (route) => { calls++; return down ? route.fulfill({ status: 500 }) : route.fulfill({ json: RECORDS }); }, { colorScheme: scheme });
-      await page.getByText('The recordings did not load.').waitFor();
-      await page.getByText('I try again.').waitFor();
+      await page.getByText('The recordings did not load, and I try again.').waitFor();
       assert.equal(await page.locator('#empty').isVisible(), false);
       await seated(page, 'errorSeat');
       assert.deepEqual(await serious(page), []);
@@ -82,7 +81,7 @@ for (const size of SIZES) {
   test(`${width}: Try now loads the list at once`, async () => {
     let down = true;
     const { context, page } = await open(size, (route) => (down ? route.abort() : route.fulfill({ json: [] })));
-    await page.getByText('The recordings did not load.').waitFor();
+    await page.getByText('No connection, I try again.').waitFor();
     down = false;
     const pressed = Date.now();
     await page.getByRole('button', { name: 'Try now' }).click();
@@ -96,7 +95,7 @@ for (const size of SIZES) {
   test(`${width}: an answer with an invalid body is a failed load, and Try now keeps the focus on the page`, async () => {
     let down = true;
     const { context, page } = await open(size, (route) => (down ? route.fulfill({ contentType: 'application/json', body: '[{"id":' }) : route.fulfill({ json: RECORDS })));
-    await page.getByText('The recordings did not load.').waitFor();
+    await page.getByText('The recordings did not load, and I try again.').waitFor();
     down = false;
     await page.getByRole('button', { name: 'Try now' }).press('Enter');
     await page.locator('#recordings li').first().waitFor();

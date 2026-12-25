@@ -1,7 +1,7 @@
 // Run: npm run e2e --prefix web. Real page behavior, replacing the old string checks of index.html: sign-in, list, sign-out, 404 stop, Delete confirm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { base, browser, sleep } from './harness.mjs';
+import { base, browser, sleep, until } from './harness.mjs';
 
 const pages = ['/', '/recording.html?id=r1', '/settings.html'];
 
@@ -1233,7 +1233,7 @@ test('the period filter shows one week as a flat list with a chip, keeps it in t
   const check = async () => {
     assert.deepEqual(await titles(page), ['Inside']);
     assert.equal(await page.locator('.day-head').count(), 0);
-    assert.match(await page.locator('#periodText').innerText(), /^Week 50 · 7 to 13 /);
+    assert.match(await page.locator('#periodText').innerText(), /^Week 50 · (7 to 13 Dec|Dec 7 to 13)/); // the order of the locale
   };
   await check();
   await page.reload();
@@ -1503,7 +1503,7 @@ const savePage = async (options, { status = 200 } = {}) => {
 };
 const save = async (page, title) => {
   await page.locator('#title').fill(title);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: /^Save( again)?$/ }).click();
 };
 const PHONE = { viewport: { width: 390, height: 844 } };
 
@@ -1561,8 +1561,8 @@ test('work pane at 1280 px: Save stays on the list with the pane open and shows 
 
 for (const [name, failing, toast, typed] of [
   ['confirm', 'confirm', 'The start failed. Press Save again.', 'Newer title'],
-  ['PATCH', 'PATCH', 'Save failed.', 'Newer title'],
-  ['PATCH', 'PATCH', 'Save failed.', null], // Save again without retyping
+  ['PATCH', 'PATCH', 'Not saved. What you typed is still here.', 'Newer title'],
+  ['PATCH', 'PATCH', 'Not saved. What you typed is still here.', null], // Save again without retyping
 ]) {
   test(`phone recording page: a failed ${name} after the upload is said, and the next Save ${typed ? 'wins over' : 'sends'} the kept details (#537)`, async () => {
     const { context, page } = await signedIn({ ...PHONE, serviceWorkers: 'block' });
@@ -1583,7 +1583,7 @@ for (const [name, failing, toast, typed] of [
     assert.equal(await page.inputValue('#title'), 'Kept title');
     broken = false;
     if (typed) await save(page, typed);
-    else await page.getByRole('button', { name: 'Save', exact: true }).click();
+    else await page.getByRole('button', { name: /^Save( again)?$/ }).click();
     await page.waitForURL(`${base}/`);
     await page.locator('#status', { hasText: 'Saved.' }).waitFor();
     assert.equal((await record()).metadata, null);
@@ -1700,7 +1700,7 @@ test('phone recording page: a failed held PATCH keeps the text typed during it a
   await waiting;
   await page.locator('#title').fill('Planning and budget');
   release();
-  await page.locator('#recStatus', { hasText: 'Save failed.' }).waitFor();
+  await page.locator('#recStatus', { hasText: 'Not saved. What you typed is still here.' }).waitFor();
   assert.equal(await page.inputValue('#title'), 'Planning and budget');
   await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
   for (let i = 0; i < 100 && !asked.length; i++) await sleep(50);
@@ -1899,3 +1899,58 @@ test('a joined row shows its parts, the view lists them, and a part links back; 
   assert.equal(await page.locator('#joined').isVisible(), false);
   await context.close();
 });
+
+test('Undo of a toast is still there for the keyboard after 6 s, and a second toast takes the place of the first', async () => {
+  const { context, page } = await signedIn({ viewport: { width: 1000, height: 800 } });
+  const rows = ['Alpha', 'Beta'].map((title, i) => ({ id: `u${i}`, title, state: 'Done', uploadedAt: '2026-12-01T10:05:00Z', processedAt: null }));
+  const sent = [];
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: rows }));
+  await page.route('**/api/recordings/u*', (route) => {
+    const row = rows.find((r) => route.request().url().endsWith(r.id));
+    sent.push([row.id, route.request().postDataJSON().processed]);
+    row.processedAt = sent.at(-1)[1] ? '2026-12-17T11:00:00Z' : null;
+    return route.fulfill({ json: row });
+  });
+  await page.clock.install();
+  await page.goto(`${base}/`);
+  const tick = async (title) => {
+    await page.locator('#recordings li', { hasText: title }).hover();
+    await page.getByRole('button', { name: `Mark ${title} as processed` }).click();
+    await page.mouse.move(0, 0);
+  };
+  await tick('Alpha');
+  await tick('Beta');
+  assert.equal(await page.locator('#status').textContent(), 'Beta is processed.Undo');
+  await page.clock.fastForward(6000);
+  await page.locator('#status').getByRole('button', { name: 'Undo' }).press('Enter');
+  await until(() => assert.deepEqual(sent, [['u0', true], ['u1', true], ['u1', false]]));
+  await context.close();
+});
+
+for (const [name, answer, sentence, button] of [
+  ['a recording that is not there', (route) => route.fulfill({ status: 404 }), 'This recording is not here.', 'All recordings'],
+  ['a server error', (route) => route.fulfill({ status: 500 }), 'The recording did not load.', 'Try again'],
+  ['no connection', (route) => route.abort(), 'No connection.', 'Try again'],
+]) {
+  test(`${name} gives one sentence and one button`, async () => {
+    const { context, page } = await signedIn({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    let down = true;
+    await page.route('**/api/recordings/gone', (route) => (down ? answer(route) : route.fulfill({ json: { id: 'gone', title: 'Back again', state: 'Queued', uploadedAt: '2026-12-01T10:05:00Z' } })));
+    await page.goto(`${base}/recording.html?id=gone`);
+    const box = page.locator('.load-fail');
+    await box.waitFor();
+    assert.equal(await box.locator('p').textContent(), sentence);
+    assert.deepEqual(await box.locator('a, button').allTextContents(), [button]);
+    await shot(page, `load-fail-${name.replaceAll(' ', '-')}`);
+    down = false;
+    if (button === 'Try again') {
+      await box.getByRole('button').click();
+      await page.getByRole('heading', { name: 'Back again' }).waitFor();
+      assert.equal(await box.count(), 0);
+    } else {
+      await box.getByRole('link').click();
+      await page.waitForURL(`${base}/`);
+    }
+    await context.close();
+  });
+}

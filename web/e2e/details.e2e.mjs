@@ -73,7 +73,8 @@ test('a failed save keeps Save and what was typed; leaving asks', async () => {
   await page.waitForFunction(() => document.getElementById('recordedAt')?.value);
   await page.locator('#title').fill('Typed');
   await page.locator('#save').click();
-  await page.getByText('Save failed.').waitFor();
+  await page.getByText('Not saved. What you typed is still here.').waitFor();
+  assert.equal(await page.locator('#save').textContent(), 'Save again');
   assert.equal(await page.locator('#save').isVisible(), true);
   assert.equal(await page.inputValue('#title'), 'Typed');
   await page.goto(`${base}/?open=f1`);

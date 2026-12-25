@@ -105,7 +105,7 @@ test('a 404 shows its message and a 401 goes to sign-in', async () => {
   const { page, context } = await open('d1');
   await page.route('**/api/recordings/gone', (route) => route.fulfill({ status: 404, json: {} }));
   await page.goto(base + '/recording.html?id=gone');
-  await page.locator('#recStatus', { hasText: /\S/ }).waitFor();
+  await page.locator('.load-fail', { hasText: 'This recording is not here.' }).waitFor();
   await page.unroute('**/.auth/me');
   await page.route('**/.auth/me', (route) => route.fulfill({ status: 401, body: '' }));
   await page.route('**/.auth/login/**', (route) => route.fulfill({ body: 'login' }));
@@ -114,7 +114,7 @@ test('a 404 shows its message and a 401 goes to sign-in', async () => {
   await context.close();
 });
 
-test('the placeholder shows after 150 ms and keeps the space', { skip: !process.env.E2E_SHOTS }, async () => {
+test('the placeholder shows after 200 ms and keeps the space', { skip: !process.env.E2E_SHOTS }, async () => {
   const { page, context } = await open('d1', { delays: { '': 3000 } });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.emulateMedia({ colorScheme: 'dark' });
