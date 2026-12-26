@@ -769,6 +769,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         var state = await Finished(client);
 
         Assert.Equal(("refused", "upload-expired"), (Text(state, "phase"), Text(state, "reason")));
+        for (var i = 0; i < 600 && tatl.ImportFiles().Length > 1; i++) await Task.Delay(50);
         Assert.EndsWith(".state", Assert.Single(tatl.ImportFiles()));
         Assert.Equal(HttpStatusCode.Created, (await Create(client, 10)).StatusCode);
     }
