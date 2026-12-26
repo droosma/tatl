@@ -25,7 +25,8 @@
 #                               come from TATL_OTLP_HEADERS (never an argument); without it the current headers stay.
 #   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
 #   tatl.sh restart             restarts both services and waits until they are healthy
-#   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
+#   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL (after the host name
+#                               is saved, for an install that is set up in the browser)
 #   tatl.sh setup [--reopen]    (tatl-setup) only for an install that is set up in the browser: makes a new key, valid for
 #                               24 hours, and prints the link. A setup that is done is opened again only after a question,
 #                               or with --reopen. --unless-done (the installer) leaves it closed without a question.
@@ -669,7 +670,17 @@ cmd_status() {
     echo "health:   $(curl -sS "http://127.0.0.1:${TATL_PORT:-8080}/health" || echo unreachable)"
     # shellcheck disable=SC2012 # ls -t sorts by time
     echo "backup:   $(ls -1t "$BACKUP_DIR" 2>/dev/null | head -n 1)"
-    echo "OAuth callback: https://${TATL_HOSTNAME:-<host>}/signin-github"
+    echo "OAuth callback: $(callback_url)"
+}
+
+# The host name of an install that is set up in the browser is in the database.
+callback_url() {
+    local host="${TATL_HOSTNAME:-}"
+    if [ -z "$host" ] && [ "${Setup__Enabled:-}" = true ]; then
+        host="$(su -s /bin/sh postgres -c "psql -d tatl -Atc \"select value from server_settings where name = 'AllowedHosts'\"")" \
+            || { echo "unknown: the database does not answer"; return; }
+    fi
+    if [ -n "$host" ]; then echo "https://$host/signin-github"; else echo "not known yet: finish the setup in the browser (tatl-setup)"; fi
 }
 
 main() {
