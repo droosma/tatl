@@ -15,15 +15,68 @@ Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 ## Install on Proxmox
 
 One line pasted in the shell of a Proxmox VE host creates an unprivileged Alpine LXC and installs
-Tatl in it. The line only installs:
+Tatl in it. You answer four questions there, and set up the rest in the browser.
+
+Have this ready:
+
+- A name, for example `tatl.example.com`, that points to your proxy.
+- A proxy (for example nginx) with a certificate for that name. It needs a private IPv4 address on your network.
+- A GitHub account.
+
+The line only installs:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
 ```
 
+1. Answer the four questions: container id, storage, network and backup job.
+2. Open the link that the install prints, on your home network. It works for 24 hours:
+   `http://<lxc ip>:8080/setup#key=...`
+3. Do the four steps in the browser:
+   1. **Address:** the public address, and the IP address of your proxy.
+   2. **GitHub:** make an OAuth app with the two addresses that the page shows, then enter its client id and secret.
+   3. **Does it arrive?** Tatl checks that the public address reaches it through your proxy.
+   4. **Sign in:** the person who signs in here is the admin.
+
+Then the key is dead, Tatl refuses direct visits, and you save the Speech key and the Claude token in Settings.
+
+To get a new link, or to change the address, the proxy or GitHub later, run `tatl-setup` in the container:
+`pct exec <ctid> -- /usr/local/bin/tatl-setup`.
+
+An example for nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name tatl.example.com;
+    ssl_certificate     /etc/letsencrypt/live/tatl.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tatl.example.com/privkey.pem;
+
+    client_max_body_size 8m;        # tus chunks are 5 MB
+    proxy_request_buffering off;
+
+    location / {
+        proxy_pass http://<lxc ip>:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+    }
+}
+```
+
+For an install without a browser (an answers file), give these five variables before the line. Here the
+admin is named by the numeric GitHub id, from `https://api.github.com/users/<name>`:
+
+```bash
+var_ctid=9201 TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.5 \
+  TATL_GH_CLIENT_ID=<client id> TATL_GH_CLIENT_SECRET=<client secret> TATL_ALLOWED_USERS=github:<numeric id> \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
+```
+
 To update Tatl, run `update` in the shell of the container (`pct enter <ctid>`).
 
-The prerequisites, the overrides and the offline `--tarball` route: [deploy/proxmox/README.md](deploy/proxmox/README.md).
+The setup, the overrides and the offline `--tarball` route: [deploy/proxmox/README.md](deploy/proxmox/README.md).
 
 ## Run locally
 
@@ -75,6 +128,7 @@ Config keys:
 | `Storage:DataRoot` | host, worker | Required, absolute path. Both processes fail at start when it is missing or relative. |
 | `Auth:AllowedUsers` | host | Comma-separated `provider:id` list, for example `github:123`. It only fills a user table without people (access requests do not count): the first entry becomes admin, the others user. After that, changes have no effect. |
 | `Auth:GitHub:ClientId`, `Auth:GitHub:ClientSecret` | host | GitHub sign-in. Not needed with the fake login. |
+| `Setup:Enabled` | host | `true` opens the setup in the browser until it is done. The installer writes it for an install without the five variables. It has no effect when `Auth:GitHub:ClientId` comes from the environment. The public host name, the proxy and GitHub are then in the database, and a value of the environment wins. See [DESIGN.md](DESIGN.md#setup-in-the-browser). |
 | `Auth:FakeLogin:Enabled` | host | Development and Debug build only. |
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |

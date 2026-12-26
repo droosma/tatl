@@ -106,6 +106,17 @@ The design is in [Obsidian inbox](../DESIGN.md#obsidian-inbox).
 - The person can set the place of the inbox inside the folder of Tatl, for example `Meetings/Inbox`, and can move that folder in OneDrive. It stays one inbox (#833).
 - A changed or moved note is normal. Tatl never overwrites a changed note; it writes a new one (#818, #822).
 
+## Setup in the browser
+
+The design is in [Setup in the browser](../DESIGN.md#setup-in-the-browser).
+
+- The install on the host asks only what the host needs, and the browser asks the rest. Reason: a typing error in the Proxmox window showed only when the sign-in failed, and the numeric GitHub id had to be looked up by hand. Owner, 2026-12-26 (#808).
+- The model is the setup of FreeRange: the key, the gate, the check at GitHub and the ticket for the first sign-in. Owner, 2026-12-26 (#808).
+- A key opens the setup, and it is invalid when the setup is done. Tatl itself refuses direct visits afterwards. Owner, 2026-12-26 (#808).
+- An install that exists never sees the setup, and anything unclear means closed (#808).
+- A value of the environment wins over a stored value, so an install with an answers file keeps working without the browser (#808).
+- Out of scope: other sign-in providers, a certificate or a proxy made by Tatl, a change of the address or of GitHub without `tatl-setup`, and the Speech and Claude steps. Date: 2026-12-26 (#808).
+
 ## Home list
 
 - Text search and saved filters are out of scope. Date: 2026-12-05 (#212).

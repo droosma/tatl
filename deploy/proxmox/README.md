@@ -35,12 +35,56 @@ Without the `--`, bash assigns `--dry-run` to `$0`, the script gets no arguments
 guided install. Prefix a line with `var_ctid=9201` to name the container, or with more `var_*` and
 `TATL_*` variables to skip their questions (see Defaults and overrides).
 
+## What to have ready
+
+- A name, for example `tatl.example.com`, that points to your proxy.
+- A proxy (for example nginx, see nginx and Cloudflare) with a certificate for that name. It needs a private IPv4
+  address (`10.x`, `172.16.x` to `172.31.x` or `192.168.x`): the firewall of the container lets no other address in.
+- A GitHub account.
+- A computer or phone on your home network, to open the link.
+
 ## Setup in the browser
 
 At the end the script prints a link such as `http://192.168.1.50:8080/setup#key=...`. Open it on your home
-network. The key works for 24 hours; `pct exec <ctid> -- /usr/local/bin/tatl-setup` makes a new one. With DHCP
-the script waits at most 60 seconds for the address of the container. The proxy needs a stable address: give the
-container a fixed address or a DHCP reservation.
+network. The key works for 24 hours. With DHCP the script waits at most 60 seconds for the address of the
+container. The proxy needs a stable address: give the container a fixed address or a DHCP reservation.
+
+The page is `http`, not encrypted, and you type the GitHub client secret in it. Use it only on a home network that
+you trust. It has four steps:
+
+1. **Your address:** the public address, for example `https://tatl.example.com` (https, a name, no port and no
+   path), and the IP address of your proxy. Tatl refuses the address of the computer that you use.
+2. **GitHub:** open the link to make a new OAuth app, copy the home address and the callback address
+   (`https://<host>/signin-github`) into it, then enter its client id and a new client secret. Tatl asks GitHub if
+   they are right.
+3. **Does it arrive?** The browser calls the public address, and Tatl checks that the call comes from your proxy,
+   with https and with the right name. When it does not, the page says why and shows an nginx example.
+4. **Sign in:** Tatl starts again to use the values, then you sign in with GitHub. That person becomes the admin.
+   The link to the sign-in works once, for 10 minutes.
+
+Then the key is dead, `/setup` is a 404, Tatl refuses direct visits and the page goes to Settings, Connections.
+
+A closed page goes on at the right step: open the link again. After five wrong keys from one address, that address
+must wait 1 minute, then 2, and so on up to 1 hour.
+
+### A new link, or a change later
+
+```bash
+pct exec <ctid> -- /usr/local/bin/tatl-setup
+```
+
+`tatl-setup` makes a new key and prints the link. The old key stops working. On a Tatl that is set up it asks
+first; without a terminal it needs `--reopen`:
+
+```bash
+pct exec <ctid> -- /usr/local/bin/tatl-setup --reopen
+```
+
+Use it to change the address, the proxy or GitHub: press **Change** at the step. Until you sign in again at the
+end, the public address does not work, only visits from your home network do. The person who signs in becomes an
+admin. Other people, recordings and settings stay.
+
+`tatl-setup` refuses an install that has its values in `/etc/tatl/tatl.env` (see Change the config).
 
 The release must have the setup in the browser. An older release (also with `--version` or `--tarball`) stops the
 script before anything is created: give a newer release, or the variables below.
@@ -56,7 +100,15 @@ Give all five variables to set the values during the install:
 | `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub OAuth app with the callback URL `https://<host name>/signin-github` |
 | `TATL_ALLOWED_USERS` | Immutable ids for a user table without people, `github:<numeric id>`, comma-separated: the first entry becomes admin. Find the numeric id at `https://api.github.com/users/<name>`. Access requests do not count. Once the table has a person with or without access, the value has no effect |
 
-Some of them without the others stop the script, and it names what is missing.
+Some of them without the others stop the script, and it names what is missing. The script hands the values to the
+installer in an answers file (see Questions). Such an install has no setup in the browser, keeps its values in
+`/etc/tatl/tatl.env`, and its firewall lets only the nginx address in:
+
+```bash
+var_ctid=9201 TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.5 \
+  TATL_GH_CLIENT_ID=<client id> TATL_GH_CLIENT_SECRET=<client secret> TATL_ALLOWED_USERS=github:<numeric id> \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --yes
+```
 
 A Claude token is not needed for the install. Save it in Settings after the install. Create one on a
 machine where you are logged in to Claude with `claude setup-token`; it is valid for **1 year**, so
@@ -81,7 +133,7 @@ note the expiry date.
 |---|---|---|
 | `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). On a terminal it first names the Tatl containers that exist and asks: cancel (the default) or install a second one. It never changes a container that exists |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
-| `install/tatl.sh` | the LXC | `update` (`tatl-update`), `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
+| `install/tatl.sh` | the LXC | `tatl-setup`, `update` (`tatl-update`), `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
 
 ## Install
@@ -95,8 +147,7 @@ var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/ta
 ```
 
 With a terminal the script asks the questions and shows a summary before it changes anything. For an unattended
-install without a terminal, give `--yes` and `var_ctid`; it ends with the setup link. With the five variables of
-Install without a browser it needs no browser:
+install without a terminal, give `--yes` and `var_ctid`; it ends with the setup link:
 
 ```bash
 var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --yes
@@ -208,7 +259,14 @@ var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.2.3-linux-musl-x64.tar.gz --dr
 
 See the header of `install/tatl-install.sh`. In short: packages (.NET runtime, PostgreSQL 18, nftables, Claude Code from Anthropic's signed apk repository),
 two system users without a login shell (`tatl` for the web host, `tatl-worker` for the worker), config in `/etc/tatl/`
-(`tatl.env`, `worker.env`, `migrate.env`), releases in `/opt/tatl/releases/<version>/`, and a firewall that lets only the nginx IP in.
+(`tatl.env`, `worker.env`, `migrate.env`), releases in `/opt/tatl/releases/<version>/`, and a firewall.
+
+Direct visits are refused in one of two ways:
+
+- **With the five variables**, the firewall lets only the nginx IP in.
+- **Set up in the browser**, the installer does not know the proxy address, so the firewall lets every private IPv4
+  address in, also after the setup. Tatl itself then answers only the saved proxy and the container, and gives
+  every other visit an empty 403. So `http://<lxc ip>:8080` does not work any more, also not for `/health`.
 
 ## Update and rollback
 
@@ -297,7 +355,11 @@ The checksum and the version checks run before this check and are never skipped.
 
 ## Change the config
 
-Run the installer again in the container with the changed values. Values you do not give stay as they are.
+On an install that was set up in the browser, change the address, the proxy and GitHub with `tatl-setup` (see Setup
+in the browser). Do not give `TATL_HOSTNAME`, `TATL_NGINX_IP` or the GitHub variables to its installer.
+
+For other values, and for an install with the five variables, run the installer again in the container with the
+changed values. Values you do not give stay as they are.
 
 ```bash
 pct exec <ctid> -- env TATL_NGINX_IP=192.168.1.11 bash /usr/local/lib/tatl/tatl-install.sh
@@ -344,7 +406,7 @@ is enough.
 Each person then opens Settings, Connections, and presses **Connect OneDrive**. The web host calls
 `login.microsoftonline.com` and `graph.microsoft.com`. To read back a note, it also calls the download host that
 Microsoft names, for example under `microsoftpersonalcontent.com`; the firewall of the container lets public addresses out.
-The notes take their `source` address from `TATL_HOSTNAME`.
+The notes take their `source` address from the public host name.
 
 ## Telemetry (OTLP)
 
@@ -363,7 +425,7 @@ The command restarts both services. The env files keep their owner and mode (`ro
 
 ## Backups
 
-- Inside the LXC: `tatl-backup` runs every night (cron, keeps 14 of each) in `/var/backups/tatl` (0700). It writes a `pg_dump` of the database and a tar of `/etc/tatl` (the env files and `dp.pfx`). Without `dp.pfx` the stored Speech keys, Claude tokens and sessions cannot be read.
+- Inside the LXC: `tatl-backup` runs every night (cron, keeps 14 of each) in `/var/backups/tatl` (0700). It writes a `pg_dump` of the database and a tar of `/etc/tatl` (the env files and `dp.pfx`). Without `dp.pfx` the stored Speech keys, Claude tokens, the GitHub client secret of a setup in the browser and sessions cannot be read.
 - The data root `/var/lib/tatl/data` (audio, transcripts, outputs) is **not** in these files. It is only in the vzdump archive of the host.
 - On the host: the vzdump job that `ct/tatl.sh` offers (`pvesh`, daily, keep 7 daily and 4 weekly). Or create one in Datacenter > Backup. The archives can fill a small storage: keep 7 daily and 4 weekly of the whole container disk, recordings included.
 - Dumps and vzdump archives hold the cookie keys, the OAuth secret and the database passwords. Store them like secrets.
@@ -443,7 +505,8 @@ nginx (TLS with Let's Encrypt):
 server {
     listen 443 ssl;
     server_name tatl.example.com;
-    # ssl_certificate / ssl_certificate_key: your Let's Encrypt files
+    ssl_certificate     /etc/letsencrypt/live/tatl.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tatl.example.com/privkey.pem;
 
     client_max_body_size 8m;        # tus chunks are 5 MB
     proxy_request_buffering off;
@@ -467,7 +530,7 @@ Check from outside: `https://<host>/health` returns 200.
 
 ## After the install
 
-1. Open `https://<host>` and sign in with GitHub.
+1. Open `https://<host>` and sign in with GitHub. After a setup in the browser you are signed in already.
 2. In Settings, save the Speech key and the Claude token.
 3. Install the PWA on the phone (browser menu, "Install app").
 4. Do the smoke check of #36 (share a recording, check the upload resumes, check the recording reaches `Done`).
