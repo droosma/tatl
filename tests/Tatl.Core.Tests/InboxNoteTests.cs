@@ -69,8 +69,13 @@ public class InboxNoteTests
     }
 
     [Fact]
-    public void Empty_lists_and_no_type_are_left_out_and_the_date_falls_back_to_the_upload() =>
-        Assert.Equal(["title", "date", "source", "tatl_id"], Properties(InboxNote.Build(Rec(), null, "text", Source)).Keys);
+    public void Empty_lists_and_no_type_are_left_out_and_the_date_falls_back_to_the_upload()
+    {
+        var properties = Properties(InboxNote.Build(Rec(), null, "text", Source));
+
+        Assert.Equal(["title", "date", "source", "tatl_id"], properties.Keys);
+        Assert.Equal("2026-12-16", properties["date"]);
+    }
 
     [Theory]
     [InlineData("")]
