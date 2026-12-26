@@ -346,9 +346,17 @@ and the version of each note that it wrote (table `inbox_notes`).
 | At the next save | Tatl |
 |---|---|
 | The note did not change | replaces it where it is |
-| The version of the note differs | writes a new note and says that the earlier one changed |
+| The version of the note differs, and the text is the text that Tatl wants to write | keeps that note and writes nothing |
+| The version of the note differs, and the text too | writes a new note and says that the earlier one changed |
 | The note is gone or out of reach | writes a new note and says that the earlier one was gone |
 | A file that Tatl did not write has the name | keeps that file. Microsoft gives the new note another name |
+
+The answer of a write can be lost: the network, a 5xx, a stop of the host or a database error. Before each write, Tatl
+stores what it sends (the hash, the name, the folder of a new note) in the row of the recording. At the next save it reads
+that note, by name or by id, and compares its text (#869). When it is equal, Tatl takes that note as its own, then saves as
+in the table. A new note can have a number after its name, so Tatl also reads the numbered names, up to 10. The text comes
+from a download address that Microsoft gives; Tatl follows it over HTTPS only, without a token, and keeps it out of the
+logs and the spans.
 
 A note that changed is never overwritten. The view of a recording has `inbox` (`name`, `date`, `changed`); `changed` is
 true when the note would now be different, and the button reads "Save again". The delete of a recording and the clear of a

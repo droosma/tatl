@@ -114,6 +114,22 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("saved_at");
 
+                    b.Property<string>("SentFolder")
+                        .HasColumnType("text")
+                        .HasColumnName("sent_folder");
+
+                    b.Property<string>("SentName")
+                        .HasColumnType("text")
+                        .HasColumnName("sent_name");
+
+                    b.Property<string>("SentOutcome")
+                        .HasColumnType("text")
+                        .HasColumnName("sent_outcome");
+
+                    b.Property<string>("SentSha256")
+                        .HasColumnType("text")
+                        .HasColumnName("sent_sha256");
+
                     b.HasKey("Provider", "UserId", "RecordingId")
                         .HasName("pk_inbox_notes");
 

@@ -28,6 +28,10 @@ public sealed class InboxNoteRow
     public string Name { get; set; } = "";
     public DateTimeOffset SavedAt { get; set; }
     public string ContentSha256 { get; set; } = "";
+    public string? SentFolder { get; set; }
+    public string? SentName { get; set; }
+    public string? SentSha256 { get; set; }
+    public string? SentOutcome { get; set; }
 }
 
 public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionProvider provider, ILogger<OneDriveConnectionStore> logger) : IOneDriveConnectionStore
@@ -97,23 +101,31 @@ public sealed class InboxEntries(TatlDbContext db) : IInboxEntries
 {
     public async Task<InboxEntry?> Get(TenantId tenant, Guid recordingId, CancellationToken ct) =>
         await Rows(tenant, recordingId).AsNoTracking().FirstOrDefaultAsync(ct) is { } r
-            ? new InboxEntry(r.RecordingId, r.ItemId, r.ETag, r.Name, r.SavedAt, r.ContentSha256)
+            ? new InboxEntry(r.RecordingId, r.ItemId, r.ETag, r.Name, r.SavedAt, r.ContentSha256, Unconfirmed(r))
             : null;
 
     public async Task<bool> Put(TenantId tenant, InboxEntry entry, CancellationToken ct)
     {
         var savedAt = entry.SavedAt.ToUniversalTime();
+        var sent = entry.Unconfirmed;
+        var outcome = sent?.Outcome.ToString();
         return await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO inbox_notes (provider, user_id, recording_id, item_id, e_tag, name, saved_at, content_sha256)
-            SELECT provider, user_id, id, {entry.ItemId}, {entry.ETag}, {entry.Name}, {savedAt}, {entry.ContentSha256}
+            INSERT INTO inbox_notes (provider, user_id, recording_id, item_id, e_tag, name, saved_at, content_sha256, sent_folder, sent_name, sent_sha256, sent_outcome)
+            SELECT provider, user_id, id, {entry.ItemId}, {entry.ETag}, {entry.Name}, {savedAt}, {entry.ContentSha256}, {sent?.Folder}, {sent?.Name}, {sent?.ContentSha256}, {outcome}
             FROM recordings WHERE id = {entry.RecordingId} AND provider = {tenant.Provider} AND user_id = {tenant.UserId}
             FOR KEY SHARE
             ON CONFLICT (provider, user_id, recording_id) DO UPDATE
-            SET item_id = excluded.item_id, e_tag = excluded.e_tag, name = excluded.name, saved_at = excluded.saved_at, content_sha256 = excluded.content_sha256
+            SET item_id = excluded.item_id, e_tag = excluded.e_tag, name = excluded.name, saved_at = excluded.saved_at, content_sha256 = excluded.content_sha256,
+                sent_folder = excluded.sent_folder, sent_name = excluded.sent_name, sent_sha256 = excluded.sent_sha256, sent_outcome = excluded.sent_outcome
             """, ct) > 0;
     }
 
     public Task Remove(TenantId tenant, Guid recordingId, CancellationToken ct) => Rows(tenant, recordingId).ExecuteDeleteAsync(ct);
+
+    private static InboxWrite? Unconfirmed(InboxNoteRow r) =>
+        r is { SentName: { } name, SentSha256: { } hash, SentOutcome: { } outcome }
+            ? new InboxWrite(r.SentFolder, name, hash, Enum.Parse<SaveOutcome>(outcome))
+            : null;
 
     private IQueryable<InboxNoteRow> Rows(TenantId tenant, Guid recordingId) =>
         db.InboxNotes.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.RecordingId == recordingId);

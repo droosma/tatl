@@ -80,6 +80,9 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
     /// <summary>Answers a request in place of this Microsoft. Null: the normal answer.</summary>
     public Func<Call, HttpResponseMessage?>? Instead { get; set; }
 
+    /// <summary>This Microsoft does what the request asks, and then this answers in place of it: an answer that is lost. Null: the normal answer.</summary>
+    public Func<Call, HttpResponseMessage?>? Lost { get; set; }
+
     /// <summary>Gives a refresh token without a sign-in, for a connection that exists.</summary>
     public string NewRefreshToken()
     {
@@ -125,7 +128,9 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         lock (Calls)
         {
             Calls.Add(call);
-            return Instead?.Invoke(call) ?? Answer(call);
+            if (Instead?.Invoke(call) is { } instead) return instead;
+            var answer = Answer(call);
+            return Lost?.Invoke(call) ?? answer;
         }
     }
 
@@ -133,8 +138,22 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
     {
         "login.microsoftonline.com" when call.Method == HttpMethod.Post => Login(call),
         "graph.microsoft.com" => Graph(call),
+        DownloadHost when call.Method == HttpMethod.Get => Download(call),
         var host => throw new InvalidOperationException($"A request to {host}."),
     };
+
+    /// <summary>The host that gives the text of a file. Its address is the only permission that it asks for.</summary>
+    public const string DownloadHost = "content.microsoftpersonalcontent.com";
+
+    private readonly Dictionary<string, string> downloads = [];
+
+    private HttpResponseMessage Download(Call call)
+    {
+        if (call.Bearer is not null) throw new InvalidOperationException("A token to the download host.");
+        return downloads.TryGetValue(call.Address.Query, out var id) && Files.FirstOrDefault(f => f.Id == id) is { } file
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file.Content) }
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
 
     private HttpResponseMessage Login(Call call)
     {
@@ -181,18 +200,35 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 
         if (call.Method == HttpMethod.Get && path.StartsWith(byId))
         {
-            var id = Uri.UnescapeDataString(path[byId.Length..]);
+            var rest = path[byId.Length..];
+            if (rest.EndsWith("/content"))
+            {
+                var wantedId = Uri.UnescapeDataString(rest[..^"/content".Length]);
+                if (Files.All(f => f.Id != wantedId)) return Error(HttpStatusCode.NotFound, "itemNotFound");
+                var key = $"?tempauth={Secret("download")}";
+                var address = new Uri($"https://{DownloadHost}/personal/download{key}");
+                downloads[address.Query] = wantedId;
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = address;
+                return redirect;
+            }
+
+            if (rest.IndexOf(":/", StringComparison.Ordinal) is >= 0 and var colon)
+            {
+                return FolderOf(Uri.UnescapeDataString(rest[..colon])) is { } parent
+                    ? Named(Full(parent, Uri.UnescapeDataString(rest[(colon + 2)..])))
+                    : Error(HttpStatusCode.NotFound, "itemNotFound");
+            }
+
+            var id = Uri.UnescapeDataString(rest);
             if (movedOut.Contains(id)) return Error(HttpStatusCode.Forbidden, "accessDenied");
+            if (Files.FirstOrDefault(f => f.Id == id) is { } item) return Item(HttpStatusCode.OK, item);
             return FolderOf(id) is { } known ? Folder(known) : Error(HttpStatusCode.NotFound, "itemNotFound");
         }
 
         if (call.Method == HttpMethod.Get && path.StartsWith(byName))
         {
-            var wanted = Uri.UnescapeDataString(path[byName.Length..]);
-            if (Folders.TryGetValue(wanted, out var folder)) return Folder(folder);
-            return Files.FirstOrDefault(f => Full(f).Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } file
-                ? Item(HttpStatusCode.OK, file)
-                : Error(HttpStatusCode.NotFound, "itemNotFound");
+            return Named(Uri.UnescapeDataString(path[byName.Length..]));
         }
 
         if (call.Method == HttpMethod.Post && path == approot + "/children") return MakeFolder("", call.Body);
@@ -242,9 +278,19 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         return Error(HttpStatusCode.NotFound, "itemNotFound");
     }
 
+    private HttpResponseMessage Named(string wanted)
+    {
+        if (Folders.TryGetValue(wanted, out var folder)) return Folder(folder);
+        return Files.FirstOrDefault(f => Full(f).Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } file
+            ? Item(HttpStatusCode.OK, file)
+            : Error(HttpStatusCode.NotFound, "itemNotFound");
+    }
+
     private static HttpResponseMessage Item(HttpStatusCode status, File f) => Json(status, new { id = f.Id, name = f.Name, eTag = f.ETag });
 
-    private static string Full(File f) => f.Folder.Length == 0 ? f.Name : $"{f.Folder}/{f.Name}";
+    private static string Full(File f) => Full(f.Folder, f.Name);
+
+    private static string Full(string folder, string name) => folder.Length == 0 ? name : $"{folder}/{name}";
 
     private string? FolderOf(string id) => folderIds.FirstOrDefault(p => p.Value == id).Key is { } path && Folders.Contains(path) ? path : null;
 

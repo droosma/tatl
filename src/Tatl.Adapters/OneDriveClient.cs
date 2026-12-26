@@ -47,7 +47,9 @@ public sealed class OneDriveClient(
     private const string Login = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     private const string Drive = "https://graph.microsoft.com/v1.0/me/drive/";
     private const string LostSignIn = "signed-out";
+    private const int MaxNumber = 10;
     private static readonly TimeSpan Margin = TimeSpan.FromMinutes(1);
+    internal static readonly HttpRequestOptionsKey<bool> Download = new("tatl.download");
 
     public async Task<DeviceCode> StartSignIn(CancellationToken ct)
     {
@@ -88,29 +90,105 @@ public sealed class OneDriveClient(
         return new SignInResult(SignInState.Done, await AccountName(access, ct), refresh);
     }
 
-    public async Task<SaveResult> Save(TenantId tenant, string name, byte[] content, InboxEntry? earlier, CancellationToken ct)
+    public async Task<SaveResult> Save(
+        TenantId tenant, Guid recordingId, string name, byte[] content, InboxEntry? earlier, Func<InboxEntry, Task> keep, CancellationToken ct)
     {
         var connection = await connections.Get(tenant, ct) ?? throw new OneDriveException(OneDriveFailure.SignedOut);
-        var outcome = SaveOutcome.Created;
-        if (earlier is not null)
+        var hash = Hash(content);
+        var entry = earlier;
+        SaveOutcome? untold = null;
+        if (entry?.Unconfirmed is { } sent && await Lost(connection, entry, sent, ct) is { } lost)
         {
-            using var replaced = await Put(connection, $"items/{Uri.EscapeDataString(earlier.ItemId)}/content", content, earlier.ETag, ct);
-            if (replaced.Ok) return Saved(SaveOutcome.Replaced, replaced, content);
-            outcome = replaced.Status switch
+            entry = lost.Entry(recordingId);
+            await keep(entry);
+            if (entry.ContentSha256 == hash) return lost;
+            if (sent.Outcome is SaveOutcome.ChangedInInbox or SaveOutcome.GoneFromInbox) untold = sent.Outcome;
+        }
+
+        var outcome = SaveOutcome.Created;
+        if (entry is { Confirmed: true })
+        {
+            var told = untold ?? SaveOutcome.Replaced;
+            await keep(entry with { Unconfirmed = new InboxWrite(null, entry.Name, hash, told) });
+            using var replaced = await Put(connection, $"{Item(entry.ItemId)}/content", content, entry.ETag, ct);
+            if (replaced.Ok) return Saved(told, replaced, content);
+            switch (replaced.Status)
             {
-                HttpStatusCode.PreconditionFailed => SaveOutcome.ChangedInInbox,
+                case HttpStatusCode.PreconditionFailed:
+                    // The version also changes without a change of the text.
+                    if ((await Read(connection, Item(entry.ItemId), hash, told, ct)).Same is { } same) return same;
+                    outcome = SaveOutcome.ChangedInInbox;
+                    break;
                 // A note that was moved out of the folder of Tatl can answer 403. A real refusal then also refuses the new file.
-                HttpStatusCode.NotFound or HttpStatusCode.Forbidden => SaveOutcome.GoneFromInbox,
-                _ => throw Failed(replaced, "replace"),
-            };
+                case HttpStatusCode.NotFound or HttpStatusCode.Forbidden:
+                    outcome = SaveOutcome.GoneFromInbox;
+                    break;
+                default:
+                    throw Failed(replaced, "replace");
+            }
         }
 
         var folder = await Target(connection, ct);
+        entry ??= new InboxEntry(recordingId, "", "", name, time.GetUtcNow(), "");
+        await keep(entry with { Unconfirmed = new InboxWrite(folder, name, hash, outcome) });
         var path = $"{folder}:/{Uri.EscapeDataString(name)}:/content?@microsoft.graph.conflictBehavior=rename";
         using var created = await Put(connection, path, content, null, ct);
         if (created.Ok) return Saved(outcome, created, content);
         if (created.Status == HttpStatusCode.NotFound) throw new OneDriveException(OneDriveFailure.Busy);
         throw Failed(created, "create");
+    }
+
+    /// <summary>The note of a write that Microsoft took without telling it. A note with another text is not that note.</summary>
+    private async Task<SaveResult?> Lost(OneDriveConnection connection, InboxEntry entry, InboxWrite sent, CancellationToken ct)
+    {
+        if (sent.Folder is null) return (await Read(connection, Item(entry.ItemId), sent.ContentSha256, sent.Outcome, ct)).Same;
+
+        // Microsoft gives a new note a number when another file has the name.
+        var stem = Path.GetFileNameWithoutExtension(sent.Name);
+        for (var number = 0; number <= MaxNumber; number++)
+        {
+            var name = number == 0 ? sent.Name : $"{stem} {number}{Path.GetExtension(sent.Name)}";
+            var (there, same) = await Read(connection, $"{sent.Folder}:/{Uri.EscapeDataString(name)}", sent.ContentSha256, sent.Outcome, ct);
+            if (same is not null) return same;
+            if (!there && number > 0) break;
+        }
+
+        return null;
+    }
+
+    private async Task<(bool There, SaveResult? Same)> Read(
+        OneDriveConnection connection, string path, string hash, SaveOutcome outcome, CancellationToken ct)
+    {
+        // The version is read before the text. A change in between then refuses the next write over it.
+        using var item = await Graph(connection, HttpMethod.Get, path, null, null, null, ct);
+        if (item.Status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) return (false, null);
+        if (!item.Ok) throw Failed(item, "note");
+        if (item.IsFolder) return (true, null);
+        if (item.Text("id") is not { } id || item.Text("eTag") is not { } eTag || item.Text("name") is not { } name)
+        {
+            throw Unreadable("note");
+        }
+
+        var content = await Content(connection, id, ct);
+        return content is not null && Hash(content) == hash
+            ? (true, new SaveResult(outcome, id, eTag, name, time.GetUtcNow(), hash))
+            : (true, null);
+    }
+
+    /// <summary>Microsoft answers with the address of the text. That address needs no token and gets none. Null: the note is gone.</summary>
+    private async Task<byte[]?> Content(OneDriveConnection connection, string id, CancellationToken ct)
+    {
+        using var answer = await Graph(connection, HttpMethod.Get, $"{Item(id)}/content", null, null, null, ct);
+        if (answer.Status == HttpStatusCode.NotFound) return null;
+        if (answer.Ok) return answer.Body;
+        if (answer.Status != HttpStatusCode.Found) throw Failed(answer, "note text");
+        if (answer.Location is not { IsAbsoluteUri: true } address || address.Scheme != Uri.UriSchemeHttps) throw Unreadable("note text");
+
+        var request = new HttpRequestMessage(HttpMethod.Get, address);
+        request.Options.Set(Download, true);
+        using var text = await Send(request, ct);
+        if (text.Status == HttpStatusCode.NotFound) return null;
+        return text.Ok ? text.Body : throw Failed(text, "note text");
     }
 
     public async Task<FolderPlace> EnsureFolder(TenantId tenant, string folder, CancellationToken ct)
@@ -232,9 +310,10 @@ public sealed class OneDriveClient(
             throw Unreadable("write");
         }
 
-        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
-        return new SaveResult(outcome, id, eTag, name, time.GetUtcNow(), hash);
+        return new SaveResult(outcome, id, eTag, name, time.GetUtcNow(), Hash(content));
     }
+
+    private static string Hash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     private Task<Answer> Put(OneDriveConnection connection, string path, byte[] content, string? eTag, CancellationToken ct) =>
         Graph(connection, HttpMethod.Put, path, content, "text/plain", eTag, ct);
@@ -356,7 +435,7 @@ public sealed class OneDriveClient(
                 }
 
                 var after = response.Headers.RetryAfter;
-                return new Answer(response.StatusCode, json, after?.Delta ?? after?.Date - time.GetUtcNow());
+                return new Answer(response.StatusCode, json, after?.Delta ?? after?.Date - time.GetUtcNow(), body, response.Headers.Location);
             }
             catch (Exception e) when (e is HttpRequestException or IOException || e is OperationCanceledException && !ct.IsCancellationRequested)
             {
@@ -385,7 +464,7 @@ public sealed class OneDriveClient(
         return new OneDriveException(OneDriveFailure.OutOfReach);
     }
 
-    private sealed record Answer(HttpStatusCode Status, JsonDocument? Json, TimeSpan? RetryAfter) : IDisposable
+    private sealed record Answer(HttpStatusCode Status, JsonDocument? Json, TimeSpan? RetryAfter, byte[] Body, Uri? Location) : IDisposable
     {
         public bool Ok => (int)Status is >= 200 and < 300;
 
@@ -430,7 +509,7 @@ public static class OneDriveClientExtensions
         ActivityHeadersPropagator = new NoNoteInSpans(DistributedContextPropagator.Current),
     };
 
-    /// <summary>A Graph address holds the name of the note and of the folder, which never go into a span. The handler calls this after it set the tags of the span.</summary>
+    /// <summary>A Graph address holds the name of the note and of the folder, and the address of a text gives access to it. They never go into a span. The handler calls this after it set the tags of the span.</summary>
     private sealed class NoNoteInSpans(DistributedContextPropagator inner) : DistributedContextPropagator
     {
         private const string Drive = "/me/drive";
@@ -441,6 +520,8 @@ public static class OneDriveClientExtensions
         {
             if (activity?.GetTagItem("url.full") is string full && full.IndexOf(Drive + "/", StringComparison.Ordinal) is >= 0 and var at)
                 activity.SetTag("url.full", full[..(at + Drive.Length)]);
+            if (carrier is HttpRequestMessage { RequestUri: { } address } request && request.Options.TryGetValue(OneDriveClient.Download, out _))
+                activity?.SetTag("url.full", address.GetLeftPart(UriPartial.Authority));
             inner.Inject(activity, carrier, setter);
         }
 
