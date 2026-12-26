@@ -652,7 +652,7 @@ check "the printed key unlocks the setup" is 204 unlock "$FIRST_KEY"
 # status_says <text>: the callback line of tatl-status.
 status_says() {
     local out
-    out="$(lxc "tatl-status" 2>&1)" || { echo "$out"; return 1; }
+    out="$(lxc "/usr/local/bin/tatl-status" 2>&1)" || { echo "$out"; return 1; }
     [[ "$out" == *"OAuth callback: $1"* ]] || { echo "$out"; return 1; }
 }
 check "tatl-status without a saved host name says that the setup is not finished" status_says "not known yet: finish the setup in the browser (tatl-setup)"

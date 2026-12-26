@@ -654,7 +654,7 @@ cmd_setup() {
         status=0
         key="$(new_setup_key --reopen)" || status=$?
     fi
-    if [ "$status" != 0 ] || [ -z "$key" ]; then die "no setup key was made. Check 'tatl-status', then run tatl-setup again"; fi
+    if [ "$status" != 0 ] || [ -z "$key" ]; then die "no setup key was made. Check '/usr/local/bin/tatl-status', then run tatl-setup again"; fi
     echo
     echo "Open this on your home network to finish (the key works for 24 hours):"
     echo
