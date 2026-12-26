@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -518,6 +519,195 @@ public sealed class SetupGateTests(SetupPostgres postgres, Xunit.Abstractions.IT
         var used = await UseCookie(host, cookie);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, used.StatusCode);
         Assert.Contains("cannot reach its database", await used.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_read_that_ran_into_the_time_limit_is_cached_from_its_end()
+    {
+        var reads = 0;
+        var host = Host(settings: _ => new Scripted
+        {
+            OnSetup = _ =>
+            {
+                reads++;
+                time.Advance(SetupMode.CacheFor);
+                throw new TimeoutException("The database hangs.");
+            },
+        });
+        var mode = host.Services.GetRequiredService<SetupMode>();
+
+        Assert.False(await mode.IsOpen(default));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(host, "/setup")).StatusCode);
+
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public async Task A_read_that_takes_too_long_is_cancelled()
+    {
+        var cancelled = new TaskCompletionSource();
+        var host = Host(settings: _ => new Scripted
+        {
+            OnSetup = async ct =>
+            {
+                ct.Register(() => cancelled.SetResult());
+                await Task.Delay(Timeout.Infinite, ct);
+                return new SetupState(false, "1", null);
+            },
+        });
+
+        Assert.False(await host.Services.GetRequiredService<SetupMode>().IsOpen(default).WaitAsync(TimeSpan.FromSeconds(30)));
+
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task A_read_that_started_before_the_end_of_the_setup_is_not_cached()
+    {
+        var first = new TaskCompletionSource<SetupState>();
+        var done = false;
+        var host = Host(settings: _ => new Scripted
+        {
+            OnSetup = _ => done ? Task.FromResult(new SetupState(true, "2", null)) : first.Task,
+        });
+        var mode = host.Services.GetRequiredService<SetupMode>();
+        var slow = mode.IsOpen(default);
+
+        done = true;
+        mode.Invalidate();
+        first.SetResult(new SetupState(false, "1", null));
+
+        Assert.True(await slow);
+        Assert.False(await mode.IsOpen(default));
+    }
+
+    [Fact]
+    public async Task Parallel_requests_of_one_address_try_no_more_than_five_keys()
+    {
+        var checks = 0;
+        var release = new TaskCompletionSource<SetupKeyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = Host(settings: _ => new Scripted
+        {
+            OnCheckKey = () =>
+            {
+                Interlocked.Increment(ref checks);
+                return release.Task;
+            },
+        });
+
+        var burst = Enumerable.Range(0, 20).Select(_ => Unlock(host, "wrong")).ToList();
+        while (burst.Count(t => t.IsCompleted) < 15)
+        {
+            await Task.WhenAny(burst.Where(t => !t.IsCompleted));
+        }
+
+        release.SetResult(SetupKeyResult.Wrong);
+        var answers = await Task.WhenAll(burst);
+
+        Assert.Equal(5, checks);
+        Assert.All(answers, a => Assert.Contains(a.StatusCode, new[] { HttpStatusCode.TooManyRequests, HttpStatusCode.BadRequest }));
+    }
+
+    [Fact]
+    public async Task A_database_failure_and_an_old_key_do_not_count_as_wrong_keys()
+    {
+        var key = await NewKey();
+        var host = Host();
+        Assert.Equal(HttpStatusCode.OK, (await Get(host, "/setup")).StatusCode);
+
+        database.Down = true;
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Unlock(host, key)).StatusCode);
+        }
+
+        database.Down = false;
+        Assert.Equal(HttpStatusCode.NoContent, (await Unlock(host, key)).StatusCode);
+
+        time.Advance(TimeSpan.FromHours(24));
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.Equal(HttpStatusCode.Gone, (await Unlock(host, key)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_saved_proxy_that_changes_after_the_start_replaces_the_old_one()
+    {
+        const string next = "10.0.0.207";
+        await Save((ServerSettingNames.KnownProxy, Proxy));
+        var host = Host();
+        host.CreateClient();
+        await Save((ServerSettingNames.KnownProxy, next));
+
+        await Complete(host);
+
+        Assert.Equal(HttpStatusCode.OK, (await Get(host, "/", next, Name)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(host, "/", Proxy, Name)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_proxy_of_the_start_still_passes_when_the_database_fails_later()
+    {
+        await Save((ServerSettingNames.KnownProxy, Proxy));
+        var host = Host();
+        await Complete(host);
+
+        database.Down = true;
+
+        Assert.Equal(HttpStatusCode.OK, (await Get(host, "/", Proxy, Name)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(host, "/", Lan, Name)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("xn--mller-kva.example")]
+    [InlineData("m\u00fcller.example")]
+    public async Task A_public_name_with_other_letters_is_a_valid_host(string saved)
+    {
+        await Save((ServerSettingNames.PublicHost, saved), (ServerSettingNames.KnownProxy, Proxy));
+        var host = Host();
+        await Complete(host);
+
+        Assert.Equal(HttpStatusCode.OK, (await Get(host, "/", Proxy, "xn--mller-kva.example")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Get(host, "/", Proxy, "xn--mller-kva.invalid")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_failure_of_a_protected_endpoint_is_not_reported_as_a_database_failure()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddSingleton<TimeProvider>(time);
+        builder.Services.AddSingleton<SetupMode>();
+        builder.Services.AddSingleton<SetupLockout>();
+        builder.Services.AddScoped<IServerSettings>(_ => new Scripted());
+        await using var app = builder.Build();
+        app.MapSetupUnlock();
+        app.MapGet("/setup/fail", IResult () => throw new InvalidOperationException("A bug.")).RequireSetupCookie();
+        await app.StartAsync();
+        var client = app.GetTestClient();
+        var cookie = Cookie(await client.PostAsJsonAsync("/setup/unlock", new { key = "right" }));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/setup/fail");
+        request.Headers.Add("Cookie", cookie);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.SendAsync(request));
+
+        Assert.Equal("A bug.", failure.Message);
+    }
+
+    private sealed class Scripted : IServerSettings
+    {
+        public Func<CancellationToken, Task<SetupState>> OnSetup { get; init; } = _ => Task.FromResult(new SetupState(false, "1", null));
+        public Func<Task<SetupKeyResult>> OnCheckKey { get; init; } = () => Task.FromResult(SetupKeyResult.Ok);
+        public Task<IReadOnlyDictionary<string, string>> Load(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+        public Task Save(IReadOnlyDictionary<string, string> values, CancellationToken ct) => Task.CompletedTask;
+        public Task<SetupState> Setup(CancellationToken ct) => OnSetup(ct);
+        public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Task.FromResult("");
+        public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => OnCheckKey();
+        public Task CompleteSetup(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class Switch
