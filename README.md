@@ -8,6 +8,8 @@ Pipeline: Convert, Transcribe, Correct, Output, then `AwaitingAnswers` (a pause 
 
 A finished recording can go as one note to an Obsidian inbox in your own OneDrive (**Save to Obsidian**), when `OneDrive:ClientId` is set.
 
+Each person can take all their own data as one zip and add it to another Tatl (**Export and import**; the keys are not in it): `GET /api/export` (and `/api/export/size`), the resumable upload `/api/import/upload`, and `/api/import` (`GET` for the progress, `DELETE` to stop). See [DESIGN.md](DESIGN.md#export-and-import).
+
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
 ## Install on Proxmox
@@ -77,6 +79,7 @@ Config keys:
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
+| `Import:DiskReserveBytes` | host | Free disk space that an import leaves. Default: 1 GiB. |
 | `OneDrive:ClientId` | host | Client id of the app at Microsoft, not a secret. Empty: no OneDrive card and no **Save to Obsidian**. See [deploy/proxmox/README.md](deploy/proxmox/README.md#onedrive-save-to-obsidian). |
 | `AllowedHosts` | host | Its first host name without `*` is the address in the `source` property of a saved note. With `*` only (the default), a save gives `409 no-address`. |
 

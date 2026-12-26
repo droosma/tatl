@@ -22,6 +22,15 @@ Sources: the plan files in `.factory/plans/`, the mockups `docs/design/mockup-da
 - The delete message on the home page is a bottom toast that hides after 4 seconds. The first version wrote it at the top of the page, and it stayed there. Owner report, 2026-12-06 (#312).
   - Rejected option: the inline status line at the top of the home page.
 
+## Export and import
+
+The rules are in [Export and import](../DESIGN.md#export-and-import).
+
+- An export is per person: one zip with `settings` and `items`, and a folder per item with a small JSON file and its files. The Speech key and the Claude token are not in it. Owner, 2026-12-26 (#799).
+- The import only adds. It never changes or deletes what is there, so a file can be imported again. Date: 2026-12-26 (#799).
+- The step records go with the recording, so a step with a valid artifact does not run again after an import. Date: 2026-12-26 (#799).
+- Out of scope: an export of all people by an admin, a password on the file, scheduled exports, an export of selected recordings, other formats, and a sync between two Tatls. Date: 2026-12-26 (#799).
+
 ## Pipeline and Claude steps
 
 - Prompts from the CLI are ported word for word. The English section headings stay, because the question parser depends on the heading "Clarification Questions". Date: 2026-12-04 (#86).
