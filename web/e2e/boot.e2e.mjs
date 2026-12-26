@@ -6,6 +6,7 @@ const open = async () => {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  await page.evaluate(() => sessionStorage.clear());
   let loads = 0;
   page.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads++; });
   return { context, page, loads: () => loads };
