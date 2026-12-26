@@ -601,7 +601,7 @@ again. All need the setup cookie, apart from the probe code address and the sign
 
 | Step | Calls | Check |
 |---|---|---|
-| Address | `PUT /setup/address` | `https` and a host name; the proxy is an IP address, not the address of the visitor |
+| Address | `PUT /setup/address` | `https` and a host name; the proxy is a private IPv4 address or loopback, not the address of the visitor |
 | GitHub | `PUT /setup/github` | Tatl trades a false code at GitHub. GitHub out of reach is a warning, not an error |
 | Does it arrive? | `POST /setup/probe`, then the browser calls `https://<host>/setup/probe/<code>` | The call comes from the proxy, with `https` and the public name. The code works once, for 2 minutes |
 | Sign in | `POST /setup/finish`, `POST /setup/ticket`, `GET /setup/signin?ticket=...` | See "The ticket" |

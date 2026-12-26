@@ -92,6 +92,7 @@ test('the nginx example has the name and the address of this Tatl', () => {
   assert.match(example, /server_name tatl\.example\.com;/);
   assert.match(example, /proxy_pass http:\/\/192\.168\.1\.20:8080;/);
   assert.match(example, /X-Forwarded-Proto \$scheme;/);
+  assert.match(example, /proxy_http_version 1\.1;\s+proxy_set_header Upgrade\s+\$http_upgrade;\s+proxy_set_header Connection\s+\$http_connection;/);
 });
 
 test('the done steps are the ones above the shown step, with their value', () => {
