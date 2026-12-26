@@ -188,6 +188,7 @@ Lease and retry rules (slice 1 code, `PostgresJobQueue` and `Worker`):
 
 Notes:
 
+- A new artifact must be in `ExportFormat.Includes` or be left out of the export on purpose (see "Export and import"). The test `Every_artifact_constant_is_included_or_left_out_on_purpose` holds this.
 - "Improve transcription" and "Output" must be replaceable per owner (prompts, models). A prompt change invalidates only the steps after it.
 - A rerun of one step from the task page is useful when you tweak a prompt. Proposed: a "rerun from here" action per state.
 - Fast transcription accepts files up to about 5 hours and 500 MB (source: CLI `transcriber.py` comment, Standard S0). 16 kHz mono 16-bit WAV is about 1.9 MB per minute (computed: 16000 × 2 bytes × 60 s), so about 4.55 hours fits in 500 MB.
@@ -404,7 +405,7 @@ person remove the rows in Tatl, not the notes in OneDrive.
 
 ## Settings page
 
-**Decided (owner, #617), built (#655):** `web/settings.html` shows one section at a time: Connections, How carefully I work, What I write, People, Tags, and Users for an admin (`SECTIONS` in `web/lib/settings-sections.js`). The list is at the left. A row has a mark when its section needs the owner: a Speech or Claude connection is missing or failed its test, the OneDrive sign-in broke, the Claude token expires soon, or somebody asks for access. Under 700 px the list is the page, each row with its present value, and a section opens with Back. The section is in the address (`#people`) and is built when it opens the first time. Leaving it with unsaved text asks first. A card keeps its stored text in `defaultValue`; that is how unsaved text is seen. `users.html` is this frame with Users selected (#658).
+**Decided (owner, #617), built (#655):** `web/settings.html` shows one section at a time: Connections, How carefully I work, What I write, People, Tags, Export and import, and Users for an admin (`SECTIONS` in `web/lib/settings-sections.js`). The list is at the left. A row has a mark when its section needs the owner: a Speech or Claude connection is missing or failed its test, the OneDrive sign-in broke, the Claude token expires soon, or somebody asks for access. Under 700 px the list is the page, each row with its present value, and a section opens with Back. The section is in the address (`#people`) and is built when it opens the first time. Leaving it with unsaved text asks first. A card keeps its stored text in `defaultValue`; that is how unsaved text is seen. `users.html` is this frame with Users selected (#658).
 
 | Section | Shows |
 |---|---|
@@ -412,11 +413,112 @@ person remove the rows in Tatl, not the notes in OneDrive.
 | How carefully I work (#656) | One row for each step: Correct, Who is who, Write it up. A step that can be off has a switch. The model is Quick (`haiku`), Careful (`sonnet`), Thorough (`opus`) or Other, which takes a model name. |
 | What I write (#657) | The list of types with the first line of their instructions, and "Add a type". One editor at a time, at `#types/<id>` or `#types/new`, so that Back closes it: Name, "What should be in it?", "What I say while I write" and "Try it". The bar has Save when something changed, "Make a copy" and Delete, which asks in place. Leaving a changed type asks "Leave without saving?". |
 | People, Tags (#656) | Each value as a chip with its count, and a filter. One chosen chip opens Rename (Merge when the name exists) and Remove. Two chosen chips offer to make them one. The form opens under the row of chips. |
+| Export and import (#804, #805) | The Export card and the Import card. See "Export and import". |
 | Users | See "Login". |
 
 **Decided (owner, 2026-12-17, #457).** `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
 
 **Decided (owner, 2026-12-22, #540).** A connection test runs on a press and after a change, never on a schedule. The host stores the request (`POST /api/settings/speech/test` and `.../claude/test`; the client asks for it), the worker runs it with the saved connection, and the settings GET calls show the result in `test`. Saving or deleting a connection removes its result. Only a reason code is stored, never a key, a token or a service reply.
+
+## Export and import
+
+A person can take all their own data out of Tatl as one zip, and add such a zip to this or another Tatl. Built (#799).
+Code: `ExportFormat` (Core), `TatlExport` and `TatlImport` (Host), `IImportStore` (`PostgresImport`), and
+`web/lib/settings-data.js`. The profile menu has **Export and import**, which opens the section `data` of Settings
+(`/settings.html#data`) with one card for each.
+
+### Owner decisions
+
+Decided (owner, 2026-12-26):
+
+- An export is for one person. It holds only the data of the signed-in person.
+- It is one zip with a folder `settings` and a folder `items`.
+- Each item has its own folder with a small JSON file and the files of the recording.
+- The Speech key and the Claude token are not in it.
+
+### Layout of the zip
+
+`GET /api/export` gives `Tatl export <yyyy-MM-dd>.zip` (the date in UTC):
+
+```
+tatl-export.json                  format, version of Tatl, date, number of recordings and types
+settings/types.json               output types
+settings/steps.json               "How carefully I work": the switches and the models
+settings/speech.json              the Speech address, never the key
+items/2026-12-16 John overleg (1a2b3c4d)/
+    original.m4a, transcript.raw.txt, output.md, ...    the files of the recording
+    recording.json                                      details, state, type, parts, steps, joined from, files
+```
+
+- The folder name is the date, the title (60 characters at most) and the first 8 characters of the id. It is for people
+  only, and it is unique in the zip. `recording.json` holds the id.
+- Each JSON file has `format` (now 1). Tatl refuses a higher format and ignores fields that it does not know.
+- `recording.json` gives the size and the SHA-256 of each file. It is the last entry of its folder, and
+  `tatl-export.json` is the last entry of the zip.
+- The export is written while it is read: no temporary file and no whole file in memory. Audio is not compressed. The
+  zip uses Zip64 when it needs it.
+- A recording that is deleted during the export is left out. A recording that is being worked on goes with the files
+  that it has.
+- A failure halfway cuts the connection, so the browser shows a failed download and not a zip that looks complete.
+- One export at a time runs for a person. A second one gets 409 `export-running`.
+- `GET /api/export/size` gives `{recordings, bytes}` for the card.
+
+### Which files go along
+
+`ExportFormat.Includes(name)` is the one rule, for the export and for the import. It takes the known artifact names,
+`original.<ext>`, `original.<n>.<ext>` and `audio.wav`. It leaves out the clip caches (`clip.*`), a trial of a type
+(`trial.*`) and temporary files.
+
+Also not in the zip: the Claude token and the Speech key, sessions, the user and the role, the OneDrive connection with
+its folder, and the record of a note that was saved to the Obsidian inbox.
+
+### Rules of the import
+
+The page sends the zip with a resumable (tus) upload to `/api/import/upload`. It goes to the folder `.imports` under the
+data root. The host then reads it in the background. `GET /api/import` gives the phase (`uploading`, `reading`, `done`
+or `refused`), the counts, the items that it could not read, the Speech address of the file, and whether the Speech key
+and the Claude token are missing. `DELETE /api/import` stops the import: what is added stays.
+
+**Only adds.** An import never changes or deletes a recording, a type or a setting that exists. The same file again adds
+no recording and no type a second time. The signed-in person is the owner of all that is added. Nothing in the file sets
+an owner, a job, a lease or a path.
+
+**Ids.** A recording keeps the id of the file when that id is free. When this person has it, it is "already there" and
+nothing changes. When another person has it, the recording gets a new id that follows from the person and the id of the
+file, so a second import finds it again. The answer says nothing about the other person. A joined recording is linked to
+its parts with the new ids, and `join.json` gets them too. A missing part, or a part that is already in a join, leaves
+the recording without the link.
+
+**Types.** A type with the same name and the same instructions is the type that exists. The same name with other
+instructions is added as `<name> (imported)`, then `<name> (imported 2)`. The type ids of the recordings follow. A type
+over the limits of `OutputTypeValidator` is not added.
+
+**Step settings.** A setting is written only when the person never saved that step.
+
+**Speech address.** It is shown, so that the person can copy it. It is not saved.
+
+**States.** `Done`, `Failed`, `BlockedAuth` and each `Awaiting...` state stay. Each other state becomes `Queued` with a
+job, or `Uploaded` without a job when a part is not uploaded, and loses its failure reason. The step records go with the
+recording, so a step with a valid artifact does not run again.
+
+**The file is untrusted.** Before the first write the host reads the whole zip. It refuses the file for a name that it
+does not know, a bad path, a duplicate entry, a link, content that does not agree with the zip, no `tatl-export.json`, a
+newer format, a JSON file over 5 MB, or a title, locale, tag or attendee over the limits of the normal endpoints. A
+refused file leaves no zip behind.
+
+**One bad item** (damaged details, a missing file, a wrong hash, a value that Tatl does not take) is not added and leaves
+no files. The other items are added.
+
+**Interruptions.** The state is a file next to the zip. After a restart of the host the import goes on without doubles.
+The zip must leave `Import:DiskReserveBytes` (1 GiB) free. A full disk refuses the import, and what is added stays. An
+upload that is not finished expires after `Uploads:Expiration` (24 hours). After three tries without progress the import
+is refused as `failed`. One import at a time exists for a person, and the host reads one zip at a time. Clear data of a
+person stops the import first.
+
+### Out of scope
+
+An export of all people by an admin, a password on the file, scheduled exports, an export of selected recordings, other
+formats, and a sync between two Tatls.
 
 ## Identity, tenancy and Azure access
 
