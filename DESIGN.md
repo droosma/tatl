@@ -497,8 +497,13 @@ an owner, a job, a lease or a path.
 **Ids.** A recording keeps the id of the file when that id is free. When this person has it, it is "already there" and
 nothing changes. When another person has it, the recording gets a new id that follows from the person and the id of the
 file, so a second import finds it again. The answer says nothing about the other person. A joined recording is linked to
-its parts with the new ids, and `join.json` gets them too. A missing part, or a part that is already in a join, leaves
-the recording without the link.
+its parts with the new ids, and `join.json` gets them too.
+
+**Joins.** A join hides its parts, so an import links a joined recording only when this import added the joined
+recording and every one of its parts. When one of them was there already, or is missing, there is no link and no
+problem in the result. So a second import that brings a missing part does not link it, and an old file does not bring
+back a join that the person removed. The state file keeps the ids that the import added, so the rule holds after a
+restart.
 
 **Types.** A type with the same name and the same instructions is the type that exists. The same name with other
 instructions is added as `<name> (imported)`, then `<name> (imported 2)`. The type ids of the recordings follow. A type
