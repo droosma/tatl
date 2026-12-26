@@ -1,0 +1,23 @@
+namespace Tatl.Core;
+
+/// <summary><see cref="Refused"/>: nothing was written, because the id is taken or the parts or steps of the file repeat.</summary>
+public enum ImportOutcome { Added, AlreadyThere, Refused }
+
+/// <summary>Adds exported data to one tenant. It changes nothing that exists, so an import can run again.</summary>
+public interface IImportStore
+{
+    /// <summary>The id that the recording <paramref name="source"/> of a file gets for this tenant. It never tells whether another tenant has a recording.</summary>
+    Task<Guid> TargetId(TenantId tenant, Guid source, CancellationToken ct);
+
+    /// <summary>File type id to tenant type id. A type over the limits of <see cref="OutputTypeValidator"/> is not added and has no entry.</summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct);
+
+    /// <summary>Writes each valid setting of a step that the tenant never saved. Returns the count.</summary>
+    Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct);
+
+    /// <summary>Adds the recording, its parts, its step records and its job, all or nothing. Write the files of the recording first.</summary>
+    Task<ImportOutcome> Add(TenantId tenant, Guid id, ExportedRecording recording, IReadOnlyDictionary<Guid, Guid> types, CancellationToken ct);
+
+    /// <summary>Links a joined recording to its parts. It links nothing when a recording is missing or a part is already in a join.</summary>
+    Task Join(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct);
+}
