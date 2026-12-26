@@ -1,0 +1,338 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { oneDriveCard } from './settings-onedrive.js';
+import { recentWhen } from './status.js';
+
+// Just enough DOM for the card: properties, children, focus and lookup by id.
+class Element {
+  constructor(tagName) { Object.assign(this, { tagName, children: [], attributes: {}, hidden: false, textContent: '', isConnected: true }); }
+  append(...kids) { this.children.push(...kids); }
+  replaceChildren(...kids) { this.children = kids; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  focus() { document.activeElement = this; }
+  contains(el) { return all(this).includes(el); }
+}
+const all = (e) => [e, ...e.children.filter((k) => k instanceof Element).flatMap(all)];
+const listeners = {};
+globalThis.document = { createElement: (tag) => new Element(tag), addEventListener: (type, fn) => { listeners[type] = fn; }, hidden: false, activeElement: null };
+
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const CONNECTED = { available: true, connected: true, account: 'Mara Lind', date: '2026-12-02T10:00:00Z', trouble: null };
+const NONE = { available: true, connected: false, account: null, date: null, trouble: null };
+const view = (more = {}) => ({ state: 'waiting', code: 'ABCD1234', address: 'https://www.microsoft.com/link', expiresAt: new Date(900_000).toISOString(), pause: 5, trouble: null, ...more });
+
+// A card with a fake server. `server.status`, `.start` and `.poll` are answers [status, body]; null is no network, 'never' no answer.
+async function setup(t, server = {}) {
+  const s = { status: [200, NONE], start: [200, view()], poll: [200, { state: 'too-late' }], cancel: [204], remove: [204], ...server, asked: [] };
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  document.hidden = false;
+  document.activeElement = null;
+  t.mock.method(globalThis, 'fetch', (path, { method, signal }) => {
+    s.asked.push(`${method} ${path.replace('/api/settings/onedrive', '') || '/'}`);
+    const signIn = path.endsWith('/connect');
+    const answer = method === 'GET' ? (signIn ? s.poll : s.status) : method === 'POST' ? s.start : signIn ? s.cancel : s.remove;
+    if (answer === 'never') return new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
+    if (!answer) return Promise.reject(new TypeError('offline'));
+    const [status, body] = answer;
+    return Promise.resolve({ status, ok: status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError()) : body) });
+  });
+  const root = oneDriveCard();
+  await flush();
+  const loaded = s.asked.splice(0); // what the load asked
+  const find = (id) => all(root).find((e) => e.id === id);
+  const button = (name) => all(root).find((e) => e.tagName === 'button' && e.textContent === name);
+  return {
+    s, root, find, button, loaded,
+    say: () => find('onedrive-state').textContent,
+    press: async (name) => { button(name).onclick(); await flush(); },
+    tick: async (ms) => { for (let left = ms; left > 0; left -= 1000) { t.mock.timers.tick(Math.min(left, 1000)); await flush(); } },
+    polls: () => s.asked.filter((a) => a === 'GET /connect').length,
+    shown: () => ['Connect OneDrive', 'Disconnect', 'Try again'].filter((n) => !button(n).hidden),
+    signing: () => !all(root).find((e) => e.className === 'od-sign').hidden,
+  };
+}
+
+test('without a client id the card is not there', async (t) => {
+  const c = await setup(t, { status: [200, { available: false, connected: false }] });
+  assert.equal(c.root.hidden, true);
+  assert.deepEqual(c.loaded, ['GET /']);
+});
+
+test('not connected: what it does, what it may see, and one button', async (t) => {
+  const c = await setup(t);
+  assert.equal(c.root.hidden, false);
+  assert.equal(c.say(), 'Not connected');
+  assert.equal(c.root.attributes['data-state'], 'off');
+  assert.match(c.find('onedrive-sees').textContent, /I get my own folder, Apps\/Tatl\. I cannot see your other files\./);
+  assert.deepEqual(c.shown(), ['Connect OneDrive']);
+  assert.equal(c.signing(), false);
+});
+
+test('connected: the account, since when and the folder', async (t) => {
+  const c = await setup(t, { status: [200, CONNECTED] });
+  assert.equal(c.say(), 'Connected');
+  assert.deepEqual(c.find('onedrive-current').children.map((e) => e.textContent), ['Mara Lind', `Connected since ${recentWhen(CONNECTED.date, { time: false })}`, 'Folder Apps/Tatl']);
+  assert.deepEqual(c.shown(), ['Disconnect']);
+  assert.deepEqual(c.loaded, ['GET /']);
+});
+
+test('an account without a name is your Microsoft account', async (t) => {
+  const c = await setup(t, { status: [200, { ...CONNECTED, account: '' }] });
+  assert.equal(c.find('onedrive-current').children[0].textContent, 'Your Microsoft account');
+});
+
+test('a broken connection asks to sign in again, with the same button', async (t) => {
+  const c = await setup(t, { status: [200, { ...CONNECTED, trouble: 'signed-out' }] });
+  assert.equal(c.say(), 'Microsoft wants you to sign in again');
+  assert.equal(c.root.attributes['data-state'], 'rejected');
+  assert.deepEqual(c.shown(), ['Connect OneDrive', 'Disconnect']);
+});
+
+test('connecting: the code, the link, a spoken code and the focus on Copy', async (t) => {
+  const c = await setup(t);
+  c.button('Connect OneDrive').focus();
+  await c.press('Connect OneDrive');
+  assert.equal(c.say(), 'Waiting for Microsoft');
+  assert.equal(c.find('onedrive-code').textContent, 'ABCD1234');
+  assert.equal(c.find('onedrive-open').href, 'https://www.microsoft.com/link');
+  assert.equal(c.find('onedrive-open').target, '_blank');
+  assert.equal(c.find('onedrive-spoken').textContent, 'Your code is A B C D 1 2 3 4.');
+  assert.equal(document.activeElement, c.button('Copy'));
+  assert.deepEqual(c.shown(), []);
+});
+
+test('the clock counts down', async (t) => {
+  const c = await setup(t, { poll: [200, view()] });
+  await c.press('Connect OneDrive');
+  assert.equal(c.find('onedrive-left').textContent, 'Time left: 15:00');
+  await c.tick(61_000);
+  assert.equal(c.find('onedrive-left').textContent, 'Time left: 13:59');
+});
+
+test('the card asks at the pause of the API, and goes on by itself when Microsoft says yes', async (t) => {
+  const c = await setup(t, { poll: [200, view({ pause: 10 })] });
+  await c.press('Connect OneDrive');
+  await c.tick(4000);
+  assert.equal(c.polls(), 0);
+  await c.tick(1000);
+  assert.equal(c.polls(), 1);
+  await c.tick(9000);
+  assert.equal(c.polls(), 1, 'the answer made the pause longer');
+  c.s.poll = [200, { state: 'done' }];
+  c.s.status = [200, CONNECTED];
+  await c.tick(1000);
+  assert.equal(c.say(), 'Connected');
+  assert.equal(c.signing(), false);
+  await c.tick(60_000);
+  assert.equal(c.polls(), 2);
+});
+
+test('nothing is asked while the page is hidden; the return asks at once', async (t) => {
+  const c = await setup(t, { poll: [200, view()] });
+  await c.press('Connect OneDrive');
+  document.hidden = true;
+  await c.tick(30_000);
+  assert.equal(c.polls(), 0);
+  document.hidden = false;
+  listeners.visibilitychange();
+  await flush();
+  assert.equal(c.polls(), 1);
+  await c.tick(5000);
+  assert.equal(c.polls(), 2);
+});
+
+test('a card that left the page asks no more', async (t) => {
+  const c = await setup(t, { poll: [200, view()] });
+  await c.press('Connect OneDrive');
+  c.root.isConnected = false;
+  await c.tick(30_000);
+  assert.equal(c.polls(), 0);
+});
+
+test('a reload during the code shows the code again', async (t) => {
+  const c = await setup(t, { poll: [200, view()] });
+  assert.equal(c.say(), 'Waiting for Microsoft');
+  assert.equal(c.find('onedrive-code').textContent, 'ABCD1234');
+});
+
+test('a code that the server still calls done does not load again and again', async (t) => {
+  const c = await setup(t, { status: [200, { ...CONNECTED, trouble: 'signed-out' }], poll: [200, { state: 'done' }] });
+  assert.equal(c.say(), 'Microsoft wants you to sign in again');
+  assert.equal(c.loaded.filter((a) => a === 'GET /connect').length, 2);
+});
+
+for (const [state, line] of [['refused', 'Microsoft said no. Press Connect OneDrive to try again.'], ['too-late', 'The code was too old. Press Connect OneDrive for a new one.']]) {
+  test(`the end of a sign-in: ${state}`, async (t) => {
+    const c = await setup(t);
+    await c.press('Connect OneDrive');
+    c.s.poll = [200, { state }];
+    c.button('Copy').focus();
+    await c.tick(5000);
+    assert.equal(c.say(), line);
+    assert.equal(c.signing(), false);
+    assert.equal(document.activeElement, c.button('Connect OneDrive'));
+  });
+}
+
+for (const [name, start, line] of [
+  ['busy', [503, { reason: 'busy' }], 'Microsoft is busy. Try again in a moment.'],
+  ['out of reach', [502, { reason: 'out-of-reach' }], 'I could not reach Microsoft. Try again in a moment.'],
+  ['refused', [502, { reason: 'refused' }], 'Microsoft gave no code. Try again later.'],
+  ['401', [401], 'Sign in on the home page first.'],
+  ['403', [403], 'This user is not allowed.'],
+  ['500 with an empty body', [500], 'Connecting did not start. Try again later.'],
+  ['a 200 that says nothing', [200, {}], 'Connecting did not start. Try again later.'],
+  ['no network', null, 'I could not reach Tatl. Check your connection, then try again.'],
+]) {
+  test(`a start that does not give a code says why: ${name}`, async (t) => {
+    const c = await setup(t, { start });
+    await c.press('Connect OneDrive');
+    assert.equal(c.say(), line);
+    assert.equal(c.signing(), false);
+    assert.deepEqual(c.shown(), ['Connect OneDrive']);
+  });
+}
+
+test('a start that never answers ends after 30 seconds', async (t) => {
+  const c = await setup(t, { start: 'never' });
+  await c.press('Connect OneDrive');
+  assert.equal(c.say(), 'Asking Microsoft for a code…');
+  await c.tick(30_000);
+  assert.equal(c.say(), 'I could not reach Tatl. Check your connection, then try again.');
+});
+
+for (const [name, poll, line] of [
+  ['Microsoft out of reach', [200, view({ trouble: 'out-of-reach' })], 'I cannot reach Microsoft now. I keep trying.'],
+  ['Microsoft busy', [200, view({ trouble: 'busy' })], 'Microsoft is busy. I keep trying.'],
+  ['no network', null, 'I cannot reach Tatl now. I keep trying.'],
+  ['500', [500], 'I cannot reach Tatl now. I keep trying.'],
+  ['an unknown state', [200, { state: 'other' }], 'I cannot reach Tatl now. I keep trying.'],
+]) {
+  test(`trouble during the code keeps the card waiting: ${name}`, async (t) => {
+    const c = await setup(t);
+    await c.press('Connect OneDrive');
+    c.s.poll = poll;
+    await c.tick(5000);
+    assert.equal(c.say(), 'Waiting for Microsoft');
+    assert.equal(c.find('onedrive-trouble').textContent, line);
+    await c.tick(5000);
+    assert.equal(c.polls(), 2);
+  });
+}
+
+test('a poll that never answers is tried again', async (t) => {
+  const c = await setup(t);
+  await c.press('Connect OneDrive');
+  c.s.poll = 'never';
+  await c.tick(35_000);
+  assert.equal(c.find('onedrive-trouble').textContent, 'I cannot reach Tatl now. I keep trying.');
+});
+
+test('without answers the clock ends the code', async (t) => {
+  const c = await setup(t, { start: [200, view({ expiresAt: new Date(8000).toISOString() })] });
+  await c.press('Connect OneDrive');
+  c.s.poll = null;
+  await c.tick(10_000);
+  assert.equal(c.say(), 'The code was too old. Press Connect OneDrive for a new one.');
+  assert.equal(c.signing(), false);
+});
+
+for (const [status, line] of [[401, 'Sign in on the home page first.'], [403, 'This user is not allowed.']]) {
+  test(`a session that ends during the code stops the questions: ${status}`, async (t) => {
+    const c = await setup(t);
+    await c.press('Connect OneDrive');
+    c.s.poll = [status];
+    await c.tick(20_000);
+    assert.equal(c.say(), line);
+    assert.equal(c.polls(), 1);
+  });
+}
+
+test('a client id that goes away during the code takes the card away', async (t) => {
+  const c = await setup(t);
+  await c.press('Connect OneDrive');
+  c.s.poll = [404];
+  c.s.status = [200, { available: false }];
+  await c.tick(5000);
+  assert.equal(c.root.hidden, true);
+});
+
+test('Cancel forgets the code and keeps a broken connection', async (t) => {
+  const c = await setup(t, { status: [200, { ...CONNECTED, trouble: 'signed-out' }] });
+  await c.press('Connect OneDrive');
+  c.s.asked.length = 0;
+  await c.press('Cancel');
+  assert.equal(c.s.asked[0], 'DELETE /connect');
+  assert.ok(!c.s.asked.includes('DELETE /'), 'the connection stays');
+  assert.equal(c.say(), 'Cancelled. OneDrive is not connected.');
+  assert.equal(c.signing(), false);
+  const polls = c.polls();
+  await c.tick(30_000);
+  assert.equal(c.polls(), polls);
+});
+
+test('a Cancel that fails keeps the code and says so', async (t) => {
+  const c = await setup(t, { cancel: [500], poll: [200, view()] });
+  await c.press('Connect OneDrive');
+  await c.press('Cancel');
+  assert.equal(c.signing(), true);
+  assert.equal(c.find('onedrive-trouble').textContent, 'I could not cancel. Try again.');
+  await c.tick(5000);
+  assert.ok(c.polls() > 0, 'it goes on asking');
+});
+
+test('Disconnect asks first and says that the notes stay', async (t) => {
+  const c = await setup(t, { status: [200, CONNECTED] });
+  let asked = '';
+  globalThis.confirm = (text) => { asked = text; return false; };
+  await c.press('Disconnect');
+  assert.match(asked, /notes that I saved stay in your OneDrive/);
+  assert.ok(!c.s.asked.includes('DELETE /'));
+  globalThis.confirm = () => true;
+  c.s.status = [200, NONE];
+  await c.press('Disconnect');
+  assert.equal(c.say(), 'Disconnected. Your notes stay in your OneDrive.');
+  assert.deepEqual(c.shown(), ['Connect OneDrive']);
+});
+
+for (const [name, remove, line] of [['500', [500], 'Disconnect failed. Try again.'], ['no network', null, 'Disconnect failed. Try again.'], ['401', [401], 'Sign in on the home page first.']]) {
+  test(`a Disconnect that fails keeps the connection: ${name}`, async (t) => {
+    const c = await setup(t, { status: [200, CONNECTED], remove });
+    globalThis.confirm = () => true;
+    await c.press('Disconnect');
+    assert.equal(c.find('onedrive-note').textContent, line);
+    assert.equal(c.say(), 'Connected');
+  });
+}
+
+for (const [name, status, line] of [
+  ['no network', null, 'I could not load OneDrive.'],
+  ['500', [500], 'I could not load OneDrive.'],
+  ['an empty answer', [200], 'I could not load OneDrive.'],
+  ['401', [401], 'Sign in on the home page first.'],
+  ['403', [403], 'This user is not allowed.'],
+]) {
+  test(`a card that does not load says so and can try again: ${name}`, async (t) => {
+    const c = await setup(t, { status });
+    assert.equal(c.say(), line);
+    assert.deepEqual(c.shown(), ['Try again']);
+    c.s.status = [200, NONE];
+    await c.press('Try again');
+    assert.equal(c.say(), 'Not connected');
+  });
+}
+
+test('Copy puts the code on the clipboard, and says when it cannot', async (t) => {
+  const c = await setup(t, { poll: [200, view()] });
+  let copied = '';
+  const writeText = t.mock.fn(async (text) => { copied = text; });
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText } } });
+  t.after(() => Object.defineProperty(globalThis, 'navigator', before));
+  await c.press('Copy');
+  assert.equal(copied, 'ABCD1234');
+  assert.equal(c.find('onedrive-copied').textContent, 'Copied.');
+  writeText.mock.mockImplementation(async () => { throw new Error('not allowed'); });
+  await c.press('Copy');
+  assert.equal(c.find('onedrive-copied').textContent, 'I could not copy. Select the code and copy it.');
+});

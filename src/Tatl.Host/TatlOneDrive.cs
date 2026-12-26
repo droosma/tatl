@@ -63,6 +63,7 @@ public static class TatlOneDrive
 
         connected.MapPost("/connect", StartSignIn);
         connected.MapGet("/connect", PollSignIn);
+        connected.MapDelete("/connect", CancelSignIn);
 
         app.MapPost("/api/recordings/{id:guid}/inbox", Save).RequireAuthorization(TatlAuth.AllowedPolicy);
     }
@@ -159,6 +160,18 @@ public static class TatlOneDrive
             signIns.Attempts[tenant] = attempt;
             return attempt.State == Waiting ? View(attempt) : Ended(attempt.State);
         }
+    }
+
+    /// <summary>Forgets the open code only: a connection that needs a new sign-in stays.</summary>
+    private static async Task<IResult> CancelSignIn(HttpContext context, [FromServices] SignIns signIns)
+    {
+        var tenant = Tenant(context);
+        using (await signIns.Lock(tenant, context.RequestAborted))
+        {
+            signIns.Attempts.TryRemove(tenant, out _);
+        }
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Save(Guid id, HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] SaveGates gates)

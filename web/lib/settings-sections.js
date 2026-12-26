@@ -1,5 +1,6 @@
 // The sections of Settings: their address, their title, their icon, what builds them and what the phone list says about them.
 import { speechCard, claudeCard } from './settings-connections.js';
+import { oneDriveCard } from './settings-onedrive.js';
 import { modelCard, CHOICES } from './settings-model-card.js';
 import { peopleCard, tagsCard } from './settings-labels.js';
 import { typesCard } from './settings-types.js';
@@ -13,18 +14,20 @@ const NO_ANSWER = 'Could not load';
 const testing = (c) => ['pending', 'running'].includes(c.test?.status);
 
 // data.speech and data.claude: the answer of the API, false when not set, null when it did not load.
+// data.onedrive is a choice: only a connection that broke needs you.
 const needs = (data) => [
   (data.speech === false || data.speech?.test?.status === 'failed') && 'Azure Speech',
   (data.claude === false || data.claude?.test?.status === 'failed' || (data.claude && expiresSoon(data.claude.expiresAbout))) && 'Claude',
+  data.onedrive?.trouble && 'OneDrive',
 ].filter(Boolean);
 
 // `value` is the line of the phone list, `alert` the mark on the row (nothing: no mark), `reads` what both need.
 // `build` gives the parts of the section; `start` runs when they are on the page.
 export const SECTIONS = [
-  { id: 'connections', title: 'Connections', icon: 'key', reads: ['speech', 'claude'], build: () => [speechCard(), claudeCard()],
+  { id: 'connections', title: 'Connections', icon: 'key', reads: ['speech', 'claude', 'onedrive'], build: () => [speechCard(), claudeCard(), oneDriveCard()],
     value: (data) => {
       const bad = needs(data);
-      if (bad.length) return `${bad.join(' and ')} ${bad.length > 1 ? 'need' : 'needs'} you`;
+      if (bad.length) return `${bad.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${bad.length > 1 ? 'need' : 'needs'} you`;
       const both = [data.speech, data.claude];
       if (!both.every(Boolean)) return NO_ANSWER;
       if (both.every((c) => c.test?.status === 'passed')) return 'Both work';

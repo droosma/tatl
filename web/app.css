@@ -251,6 +251,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-check { mask-image: url(/icons/glyph-check.svg); }
 .g-join { mask-image: url(/icons/glyph-join.svg); }
 .g-copy { mask-image: url(/icons/glyph-copy.svg); }
+.g-cloud { mask-image: url(/icons/glyph-cloud.svg); }
 .g-expand { mask-image: url(/icons/glyph-expand.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
