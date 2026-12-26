@@ -230,6 +230,50 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
     }
 
     [Fact]
+    public async Task A_name_is_not_cut_inside_a_surrogate_pair()
+    {
+        var types = new PostgresOutputTypeRepository(db);
+        var cut = OutputTypeValidator.MaxName - " (imported)".Length;
+        var name = new string('x', cut - 1) + "\U0001F600" + new string('x', OutputTypeValidator.MaxName - cut - 1);
+        await types.Add(One, name, "mine", default);
+        var renamed = Type(name, "theirs");
+
+        var ids = await import.AddTypes(One, [renamed], default);
+
+        Assert.Equal(new string('x', cut - 1) + " (imported)", (await types.Get(One, ids[renamed.Id], default))!.Name);
+    }
+
+    [Fact]
+    public async Task Two_type_imports_at_the_same_time_add_each_type_once()
+    {
+        ExportedType[] list = [Type("Meeting", "one"), Type("Interview", "two")];
+        await using var other = Context();
+        await using var blocker = Context();
+        await using var held = await blocker.Database.BeginTransactionAsync();
+        await new PostgresOutputTypeRepository(blocker).Add(One, "Meeting", "never committed", default);
+
+        var first = import.AddTypes(One, list, default);
+        var second = new PostgresImport(other).AddTypes(One, list, default);
+        // Both calls saw no type and now wait to insert it, so one of them gets the name conflict.
+        await Blocked(2);
+        await held.RollbackAsync();
+        var both = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(both[0], both[1]);
+        Assert.Equal(["Interview", "Meeting"], (await new PostgresOutputTypeRepository(db).List(One, default)).Select(t => t.Name).Order(StringComparer.Ordinal));
+    }
+
+    private async Task Blocked(int sessions)
+    {
+        await using var watch = Context();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (await watch.Database
+            .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            .SingleAsync(limit.Token) < sessions)
+            await Task.Delay(20, limit.Token);
+    }
+
+    [Fact]
     public async Task Only_a_step_that_was_never_saved_is_taken_over()
     {
         var store = new PostgresStepSettingsStore(db);
@@ -265,6 +309,22 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
         await import.Join(One, joined, [b, a], default);
 
         Assert.Equal([b, a], await new PostgresRecordingJoins(db).PartsOf(One, joined, default));
+    }
+
+    [Fact]
+    public async Task A_join_that_another_import_links_first_links_nothing_more()
+    {
+        var (joined, a) = (await Added(One), await Added(One));
+        await using var other = Context();
+        await using var held = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlAsync($"INSERT INTO recording_joins (joined_id, part_id, position) VALUES ({joined}, {a}, 1)");
+
+        var join = import.Join(One, joined, [a], default);
+        await Blocked(1);
+        await held.CommitAsync();
+        await join.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal([a], await new PostgresRecordingJoins(db).PartsOf(One, joined, default));
     }
 
     [Fact]
