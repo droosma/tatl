@@ -72,6 +72,52 @@ test('at 390 px the title comes into the header after a scroll and goes away at 
   await context.close();
 });
 
+const twoFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+async function settingsAtPhoneBeforeTheFairy() {
+  const { context, page } = await open(390, 500);
+  await visit(page, '/settings.html');
+  await page.locator('#settings h1').waitFor();
+  await page.evaluate(() => { document.body.style.minHeight = '2000px'; });
+  await page.evaluate(() => { document.styleSheets[0].insertRule('.title-perch { position: absolute !important; }', document.styleSheets[0].cssRules.length); });
+  await twoFrames(page);
+  return { context, page };
+}
+
+const heading = (page, text) => page.evaluate((words) => { document.querySelector('#settings h1').textContent = words; }, text);
+
+test('at 390 px a title that is written after the scroll shows in the header', async () => {
+  const { context, page } = await settingsAtPhoneBeforeTheFairy();
+  await heading(page, '');
+  await twoFrames(page);
+  await page.evaluate(() => scrollTo(0, 600));
+  await twoFrames(page);
+  assert.equal(await page.locator('.top .top-title').getAttribute('data-shown'), null, 'no title to show');
+  await heading(page, 'Written late');
+  await page.locator('.top .top-title[data-shown]').filter({ hasText: 'Written late' }).waitFor({ timeout: 5000 });
+  await context.close();
+});
+
+test('at 390 px a title that is emptied and written again out of sight leaves and comes back', async () => {
+  const { context, page } = await settingsAtPhoneBeforeTheFairy();
+  await page.evaluate(() => scrollTo(0, 600));
+  await page.locator('.top .top-title[data-shown]').waitFor({ timeout: 5000 });
+  await heading(page, '');
+  await page.locator('.top .top-title:not([data-shown])').waitFor({ state: 'attached', timeout: 5000 });
+  await heading(page, 'Written again');
+  await page.locator('.top .top-title[data-shown]').filter({ hasText: 'Written again' }).waitFor({ timeout: 5000 });
+  await context.close();
+});
+
+test('at 390 px a page that shows and scrolls in one frame names itself in the header', async () => {
+  const { context, page } = await settingsAtPhoneBeforeTheFairy();
+  await page.evaluate(() => { document.querySelector('#settings').hidden = true; });
+  await twoFrames(page);
+  await page.evaluate(() => { document.querySelector('#settings').hidden = false; scrollTo(0, 600); });
+  await page.locator('.top .top-title[data-shown]').waitFor({ timeout: 5000 });
+  await context.close();
+});
+
 test('the back link keeps its name and works with the keyboard on a phone', async () => {
   const { context, page } = await open(390, 844);
   for (const [name, path] of PAGES.slice(1)) {
