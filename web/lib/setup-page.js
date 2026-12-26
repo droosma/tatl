@@ -58,6 +58,7 @@ export async function call(path, { method = 'GET', body } = {}, fetchFn = fetch,
   return { status, error: answer?.title ?? `Tatl answered with an error (${status}). Try again in a moment.` };
 }
 
+const NO_COOKIE = 'The setup is still locked. Allow cookies for this page and try again.';
 const ODD = 'Tatl gave an answer that I do not understand. Load the page again; if it stays, update Tatl in the container.';
 
 /** What went wrong with the probe, and how to fix it. `here` is the address of Tatl on the home network. */
@@ -122,6 +123,7 @@ export const RESTART_MS = 60000;
 const POLL_MS = 1000;
 const LATE = 'Tatl did not come back within a minute. Look in the container: run "rc-service tatl-web status", '
   + 'and read /var/log/tatl/web.log. Then press the button again.';
+const LATE_BY_HAND = 'Tatl did not come back within a minute. When it runs again, press the button again.';
 
 /** Draws the page in `doc` and follows the person through the steps. */
 export async function startSetup({ doc = document, win = window, fetchFn = (...args) => fetch(...args) } = {}) {
@@ -157,7 +159,7 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
     const back = section(view).querySelector('.back');
     const current = STEPS.indexOf(state?.next);
     if (!back) return;
-    back.hidden = !(current > STEPS.indexOf(view));
+    back.hidden = !(current > STEPS.indexOf(view)) || (view === 'probe' && state.probe?.result === 'arrived');
     back.textContent = back.hidden ? '' : `Keep it and go back to step ${current + 1}`;
   }
 
@@ -242,7 +244,7 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
   async function unlock(key) {
     const answer = await api('/setup/unlock', { method: 'POST', body: { key } });
     // A key that does not work does not matter while the page is still unlocked.
-    await load(answer.error ?? '');
+    await load(answer.error ?? NO_COOKIE);
   }
 
   /** Disables the button of a form while its call runs, so that it goes once. */
@@ -273,7 +275,7 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
     const answer = await api('/setup/unlock', { method: 'POST', body: { key } });
     if (answer.error) return refused(answer, 'key');
     $('#key').value = '';
-    await load('The setup is still locked. Allow cookies for this page and try again.');
+    await load(NO_COOKIE);
   });
   onSubmit('#addressForm', () => save('/setup/address', { publicAddress: $('#publicAddress').value, proxyAddress: $('#proxyAddress').value }));
   onSubmit('#githubForm', () => save('/setup/github', { clientId: $('#clientId').value, clientSecret: $('#clientSecret').value }));
@@ -281,6 +283,8 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
   async function arrive() {
     const mine = turn;
     const button = $('#probeGo');
+    state = { ...state, probe: null };
+    drawBack();
     button.hidden = true;
     $('#problem').hidden = true;
     say($('#probeSaid'), 'I call your public address…');
@@ -362,7 +366,8 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
       if (mine !== turn) return;
       // No answer can mean that Tatl already stops: then the wait tells.
       if (finish.error && finish.status !== 0) return finish.status === 409 ? load() : stop(finish);
-      say(said, finish.body?.restart === 'manual'
+      const byHand = finish.body?.restart === 'manual';
+      say(said, byHand
         ? 'Stop Tatl and start it again. I wait here.'
         : 'I start again, so that the new settings count. This takes a moment.');
       sit('think');
@@ -374,7 +379,7 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
         if (mine !== turn) return;
         if (now.status === 401) return stop(now);
         if (now.body?.active) break;
-        if (Date.now() >= end) return stop({ error: LATE });
+        if (Date.now() >= end) return stop({ error: byHand ? LATE_BY_HAND : LATE });
       }
     }
     const ticket = await api('/setup/ticket', { method: 'POST' });
@@ -417,6 +422,8 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
   }
   // A new link in the same tab changes only the part after #: the page does not load again.
   win.addEventListener('hashchange', takeKey);
+  // Back from GitHub can bring the page from the memory of the browser, with the button still off.
+  win.addEventListener('pageshow', (event) => { if (event.persisted) load(); });
   await (takeKey() ?? load());
 }
 
