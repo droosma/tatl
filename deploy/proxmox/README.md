@@ -1,14 +1,10 @@
 # Tatl on Proxmox (self-hosted target)
 
-One line pasted in the shell of a Proxmox VE host installs Tatl in a new unprivileged Alpine LXC,
-and the same line updates an existing Tatl container:
+One line pasted in the shell of a Proxmox VE host installs Tatl in a new unprivileged Alpine LXC.
+The line only installs. To update Tatl, run `update` inside the container (see Update and rollback):
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
-```
-
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --update 9201   # update the container 9201
 ```
 
 Two architectures are supported. Each release holds one file for each, and the host script picks it by `uname -m`:
@@ -70,7 +66,7 @@ note the expiry date.
 
 | File | Runs on | Does |
 |---|---|---|
-| `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). Without `--update` on a terminal it offers to update a running Tatl container; `--update` (or that choice) updates the release in the LXC safely: quiet wait, backup, snapshot, `release`, snapshot cleanup |
+| `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). On a terminal it first names the Tatl containers that exist and asks: cancel (the default) or install a second one. It never changes a container that exists |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
 | `install/tatl.sh` | the LXC | `update` (`tatl-update`), `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
@@ -166,7 +162,7 @@ newest in the stable channel.
 
 The answers go into the container in a file with mode 0600, by `pct push`. They are never a command argument. The installer reads the file and deletes it.
 
-## Offline install and update (`--tarball`)
+## Offline install (`--tarball`)
 
 An offline install copies a release tarball to the host, so the host skips the release download. It
 still needs network access: the host downloads the Alpine template with `pveam`, and the container
@@ -193,12 +189,11 @@ tar -xzf tatl-0.2.3-linux-musl-x64.tar.gz deploy/proxmox/ct/tatl.sh
 scp deploy/proxmox/ct/tatl.sh root@<proxmox host>:/root/
 ```
 
-On the host, install, print the commands only, or update:
+On the host, install or print the commands only:
 
 ```bash
 var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.2.3-linux-musl-x64.tar.gz                  # install
 var_ctid=9201 bash tatl.sh --tarball /root/tatl-0.2.3-linux-musl-x64.tar.gz --dry-run        # print the commands only
-bash tatl.sh --update 9201 --tarball /root/tatl-0.2.3-linux-musl-x64.tar.gz                  # offline update
 ```
 
 ## What the installer does
@@ -223,7 +218,7 @@ It asks no question. It does these steps:
 4. It runs the `release` command of the `tatl.sh` in the new release. That command switches back when the new release is not healthy.
 5. It shows the release that runs. To go back, run `/usr/local/bin/tatl-rollback`.
 
-A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end, also after Ctrl-C. The output is also in `/var/log/tatl/update.log`. Only root can run it. A second `update` in the container stops while one runs. The update from the host does not see it: do not run both at the same time.
+A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end, also after Ctrl-C. The output is also in `/var/log/tatl/update.log`. Only root can run it. A second `update` in the container stops while one runs.
 
 `update --version v1.2.3` installs that release instead of the newest one. Releases up to v0.2.2 carry no `.sigstore.json`: add `--skip-provenance` for them. A release from before the `update` command has a script that does not know it: after such a step back, use the line below to come back.
 
@@ -235,47 +230,26 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy
 
 The `update` command comes with the release that the line installs, so the newest release must have it.
 
-An update in the container makes no Proxmox snapshot. The update from the host does.
+### No snapshot from the host
 
-From the Proxmox host, without a PC, with the same pasted line: the host downloads the newest
-release, pushes the `tatl.sh` of the new release and runs its `release` command, so a container with
-an older `tatl-update` also gets the provenance check:
+The host makes no snapshot any more. `update` makes a database backup, and it switches back when the new release is not healthy. To have a snapshot too, make one on the host before the update:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --update 9201
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --update 9201 --version v0.2.3
+pct snapshot <ctid> <name>
 ```
 
-The pasted form runs the script from `main` every time; it never saves `tatl.sh` on the host. A
-download names a release tag: releases up to v0.2.2 carry no `.sigstore.json`, and with
-`--skip-provenance` they install. They cannot be an update target, though: the update stops with
-"too old" for a release whose container script has no `wait-quiet` command, which is every release up
-to v0.2.2.
+When the container is still broken after the update, `pct rollback <ctid> <name> && pct start <ctid>` goes back. A rollback removes everything recorded after the snapshot. Delete a snapshot that you do not need with `pct delsnapshot <ctid> <name>`.
 
-Without `--update` and with a terminal, the script finds the running containers with the tag `tatl` that hold
-Tatl and offers to update one (the default), to install a new one or to cancel; a stopped container with the tag
-is named, with the `pct start` command. Without a terminal, `--update <ctid>` stays required for an update.
+### Offline update
 
-Every update refuses a container without `/opt/tatl/current` before it writes anything in it, says so and exits 0
-when the release is already current, and shows the old and the new release and asks `Continue?` (`--yes` skips
-it). `--update <ctid>` reads `pct status` first: a stopped container is named with the `pct start` command, and a
-wrong id is told it does not exist, so neither is reported as a container that holds no Tatl. Then, in order:
+Copy the three release files to the Proxmox host (see Offline install). Push them into the container and run `tatl-update --from`:
 
-1. It waits up to 500 s until no recording, pipeline job or side request runs (`tatl-wait-quiet` in the
-   container, with a progress line). A target release published before `tatl-wait-quiet` has no `wait-quiet`
-   command: the update stops before it writes anything in the container and says the release is too old; use
-   a newer release. Still busy: it lists the recordings and exits 1, change nothing. A quiet check that fails
-   as a command, not as a busy container, stops the update with its own message.
-2. It runs `tatl-backup`, then checks again that it is quiet.
-3. It makes a snapshot `tatl_<yyyymmddHHMMSS>`. A storage that cannot do it only gets a warning: the update goes
-   on, the database backup exists.
-4. It runs the `release` command of the new `tatl.sh`. It switches back when the new release is not healthy.
-5. Healthy: it deletes the snapshot and prints the release and `tatl-rollback`. Failed: it keeps the snapshot and
-   says the release failed. The release command can fail before it changes anything (the checksum, the version and
-   the provenance checks) and it switches back by itself when the new release is not healthy, so check the state
-   with `pct exec <ctid> -- /usr/local/bin/tatl-status` first, and roll back only when the container is still
-   broken: `pct rollback <ctid> <snap> && pct start <ctid>` (a rollback leaves the container stopped and removes
-   everything recorded after the snapshot).
+```bash
+for f in tatl-0.2.3-linux-musl-x64.tar.gz{,.sha256,.sigstore.json}; do pct push <ctid> "/root/$f" "/root/$f"; done
+pct exec <ctid> -- /usr/local/bin/tatl-update --from /root/tatl-0.2.3-linux-musl-x64.tar.gz
+```
+
+`tatl-update --from` checks the release, installs it and switches back when it is not healthy. It does not wait until Tatl is quiet and it makes no backup: run `pct exec <ctid> -- /usr/local/bin/tatl-wait-quiet` and `pct exec <ctid> -- /usr/local/bin/tatl-backup` first.
 
 An update from a release that reads the allow-list at every start keeps every person: the first start of the new
 release copies `Auth:AllowedUsers` into the user table. The first entry becomes admin, so check the order before the
@@ -283,11 +257,15 @@ update with `pct exec <ctid> -- grep Auth__AllowedUsers /etc/tatl/tatl.env`. Aft
 app; the setting has no effect. A return to such an older release reads the setting again, so changes made in the
 app do not count there.
 
-The container checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
+The `release` command checks the checksum, the version and the build provenance, migrates the database, switches to the new release and waits for `/health`.
 If the new release is not healthy, the container switches back to the old release and the command exits 1. Look in `/var/log/tatl/web.log` and `/var/log/tatl/worker.log`.
 The container keeps the last releases in `/opt/tatl/releases/`. To go back, run `pct exec 9201 -- /usr/local/bin/tatl-rollback`. Run it again to switch forward.
 A rollback does not undo migrations. The quiet check reads the database tables (the three tables and states of
 `tatl-wait-quiet` in `install/tatl.sh`), so change it when those tables change.
+
+### The host line
+
+The host line does not update. On a terminal, when a container with the tag `tatl` holds Tatl, the script names each one with its id, name and release, says how to update it, and asks `[1] cancel, [2] install a second Tatl`. Enter cancels. A stopped container with the tag is named with the `pct start` command, because the script cannot read it. `--update <ctid>`, as in an old note, changes nothing, says how to update and exits 1. With `--yes` the script installs and does not ask.
 
 ### Release signatures
 
@@ -323,7 +301,7 @@ People are not part of the config: add them in the app (see After the install).
 
 With an endpoint, the installer writes `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` and, when you give headers, `OTEL_EXPORTER_OTLP_HEADERS`
 to `/etc/tatl/tatl.env` and `/etc/tatl/worker.env`. The service files set `OTEL_SERVICE_NAME` (`tatl-web`, `tatl-worker`). Without an endpoint, no `OTEL_` line exists and telemetry is off.
-An update (`--update`) does not touch these files, so the values stay. An IPv4 endpoint gets a firewall rule (`/etc/nftables.d/tatl-otel.nft`), because the container blocks private addresses.
+An update (`update`) does not touch these files, so the values stay. An IPv4 endpoint gets a firewall rule (`/etc/nftables.d/tatl-otel.nft`), because the container blocks private addresses.
 
 Change it later, without a file edit. The headers go in the environment, never in an argument; without them the current headers stay:
 

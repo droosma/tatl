@@ -211,7 +211,7 @@ only_allowed_users_changed() {
 check "the second run changes only Auth__AllowedUsers (database passwords and PFX are the same)" only_allowed_users_changed
 check "/health is 200 after the second run" healthy
 
-echo "== wait-quiet (the host update runs it before and after the backup)"
+echo "== wait-quiet (update runs it before and after the backup)"
 psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Transcribing', '{}', 'wait-quiet-busy', now(), '42')" >/dev/null
 wait_quiet_busy() {
     local out status=0
