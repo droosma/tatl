@@ -23,6 +23,19 @@ public sealed class ImportDatabase : IAsyncLifetime
 
     public string New() => new Npgsql.NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = "t" + Guid.NewGuid().ToString("N") }.ConnectionString;
 
+    public async Task Reachable(string database, bool reachable)
+    {
+        var name = new Npgsql.NpgsqlConnectionStringBuilder(database).Database;
+        await using var admin = new Npgsql.NpgsqlConnection(container.GetConnectionString());
+        await admin.OpenAsync();
+        await using var command = admin.CreateCommand();
+        command.CommandText = $"ALTER DATABASE {name} ALLOW_CONNECTIONS {(reachable ? "true" : "false")}";
+        await command.ExecuteNonQueryAsync();
+        if (reachable) return;
+        command.CommandText = $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'";
+        await command.ExecuteNonQueryAsync();
+    }
+
     public Task InitializeAsync() => container.StartAsync();
     public Task DisposeAsync() => container.DisposeAsync().AsTask();
 }
@@ -482,6 +495,8 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         { "says 1 KB, unpacks to more", "content-mismatch" },
         { "stored with more bytes", "content-mismatch" },
         { "large json", "json-too-large" },
+        { "large join of the second item", "json-too-large" },
+        { "nul in type name", "value-over-limit" },
         { "long title", "value-over-limit" },
         { "long tag", "value-over-limit" },
         { "long person", "value-over-limit" },
@@ -518,6 +533,8 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
             "says 1 KB, unpacks to more" => SaysSize(With("items/good/audio.wav", new byte[64 * 1024 * 1024]), 64 * 1024 * 1024, 1024),
             "stored with more bytes" => SaysSize(Zip(entries.Append(new("items/good/audio.wav", new byte[70_001])), CompressionLevel.NoCompression), 70_001, 1024)[..],
             "large json" => With(ExportFormat.TypesEntry, Utf8(new string(' ', 5 * 1024 * 1024 + 1))),
+            "large join of the second item" => Zip(Entries(Two("first"), Two("x")).Append(new("items/x/join.json", new byte[5 * 1024 * 1024 + 1]))),
+            "nul in type name" => With(ExportFormat.TypesEntry, ExportFormat.Write(new ExportedTypes(ExportFormat.Current, [new ExportedType(Guid.NewGuid(), "a\0b", "Write it.", null, T0)]))),
             "long title" => Value(Two("x") with { Title = new string('t', 201) }),
             "long tag" => Value(Two("x") with { Tags = [new string('t', 51)] }),
             "long person" => Value(Two("x") with { Attendees = [new string('p', 51)] }),
@@ -568,12 +585,14 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
             "damaged join" => bad with { Files = [.. bad.Files, new ExportedFile(JoinManifest.Name, 1, Sha(Utf8("{")))] },
             _ => bad,
         };
-        var entries = Entries(Two("before"), Two("after"));
+        var entries = Entries(Two("before"));
         entries[ExportFormat.ManifestEntry] = ExportFormat.Write(new ExportManifest(ExportFormat.Current, "dev", T0, 3, 0));
         entries["items/bad/original.m4a"] = Utf8("bad audio");
         entries["items/bad/output.md"] = Utf8("bad text");
         entries["items/bad/join.json"] = Utf8("{");
         if (kind != "no description") entries["items/bad/recording.json"] = kind == "description" ? Utf8("{\"format\":1}") : ExportFormat.Write(bad);
+        foreach (var (name, content) in Entries(Two("after")))
+            if (name.StartsWith(ExportFormat.ItemsFolder, StringComparison.Ordinal)) entries.Add(name, content);
         var tatl = Start();
 
         var state = await Import(await tatl.As("1"), Zip(entries));
@@ -625,6 +644,60 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         var state = await Import(await tatl.As("1"), Zip(Entries(Two("one"))));
 
         Assert.Equal(("refused", "failed"), (Text(state, "phase"), Text(state, "reason")));
+    }
+
+    [Fact]
+    public async Task A_database_that_goes_down_after_a_file_write_leaves_no_loose_files_when_it_is_back()
+    {
+        var database = databases.New();
+        var tatl = Start(database);
+        var down = 0;
+        tatl.Store.OnWrite = async (_, _, _) =>
+        {
+            if (Interlocked.Exchange(ref down, 1) == 0) await databases.Reachable(database, false);
+        };
+        var client = await tatl.As("1");
+        await Upload(client, Zip(Entries(Two("one"))));
+        string State() => File.ReadAllText(Directory.GetFiles(Path.Combine(tatl.Root, ".imports"), "*.state").Single());
+
+        await Until(() => State().Contains("\"refused\"", StringComparison.Ordinal));
+        Assert.Contains("\"failed\"", State());
+        Assert.Single(tatl.RecordingFolders("1"));
+
+        await databases.Reachable(database, true);
+
+        await Until(() => tatl.RecordingFolders("1").Length == 0 && tatl.ImportFiles().Length == 1);
+        var state = await Finished(client);
+        Assert.Equal(("refused", "failed", 0), (Text(state, "phase"), Text(state, "reason"), Number(state, "added")));
+        Assert.Empty(await tatl.Recordings("1"));
+    }
+
+    [Fact]
+    public async Task Short_faults_with_progress_between_them_do_not_refuse_the_import()
+    {
+        var tatl = Start();
+        var writes = 0;
+        tatl.Store.OnWrite = (_, _, _) => ++writes is 3 or 6 or 9 ? throw new InvalidOperationException("A short fault.") : Task.CompletedTask;
+
+        var state = await Import(await tatl.As("1"), Zip(Entries(Two("one"), Two("two"), Two("three"), Two("four"))));
+
+        Assert.Equal(("done", 4, 4), (Text(state, "phase"), Number(state, "done"), Number(state, "added")));
+    }
+
+    [Fact]
+    public async Task A_tag_with_upper_case_is_imported()
+    {
+        var tatl = Start();
+
+        var state = await Import(await tatl.As("1"), Zip(Entries(Two("one") with { Tags = ["Team"] })));
+
+        Assert.Equal(("done", 1), (Text(state, "phase"), Number(state, "added")));
+    }
+
+    private static async Task Until(Func<bool> met)
+    {
+        for (var i = 0; i < 600 && !met(); i++) await Task.Delay(50);
+        Assert.True(met());
     }
 
     [Fact]
