@@ -196,7 +196,6 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
   });
 }
 
-// For a wait that can fail on a busy machine: the failure tells what the page showed, the last answer and the console errors.
 const watch = (page) => {
   const errors = [], open = new Set();
   let answer = 'none';
@@ -232,7 +231,6 @@ const signIn = async (colorScheme) => {
 for (const scheme of ['light', 'dark']) {
   test(`the current step label stays readable and no animation runs without an end in ${scheme} mode`, async () => {
     const { context, page, shows } = await signIn(scheme);
-    // E2E_CPU=<rate> slows the processor of the page, to show that the waits hold on a busy machine.
     if (process.env.E2E_CPU) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU) });
     for (const state of ['Transcribing', 'Correcting', 'Writing']) {
       await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...WORKING, state } }));
