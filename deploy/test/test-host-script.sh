@@ -68,7 +68,27 @@ case "$(basename "$0") $1" in
         if printf '%s\n' "$*" | grep -Eq '(^|[ ;"'"'"'])tatl-(status|update|rollback|backup)( |$)'; then
             echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
         fi
+        # The installer of a browser install ends with the link of tatl-setup. The key is a false one.
+        # STUB_NO_INSTALL_LINK: it has no link to print. STUB_INSTALL_FAIL: it fails before the end.
+        # STUB_ADDRESS: the address of the container, "none" for a DHCP server that gives none.
+        # STUB_SETUP_FAIL and STUB_SETUP_EMPTY: tatl-setup fails or prints no link.
+        link="    http://${STUB_ADDRESS:-192.168.1.77}:8080/setup#key=FALSE-KEY-0000"
         case "$*" in
+            *tatl-install.sh*)
+                if [ -n "${STUB_INSTALL_FAIL:-}" ]; then echo "error: apk failed (stub)" >&2; exit 1; fi
+                if grep -q "^TATL_HOSTNAME=''" "$LOG.answers"; then
+                    if [ -n "${STUB_NO_INSTALL_LINK:-}" ] || [ "${STUB_ADDRESS:-}" = none ]; then
+                        echo "error: Tatl is installed, but there is no setup link. Run tatl-setup in the container" >&2
+                        exit 1
+                    fi
+                    printf 'Open this on your home network to finish (the key works for 24 hours):\n\n%s\n\n' "$link"
+                fi ;;
+            *" -- ip -4 -o addr show"*)
+                [ "${STUB_ADDRESS:-}" = none ] \
+                    || printf '2: eth0    inet %s/24 brd 192.168.1.255 scope global eth0\n' "${STUB_ADDRESS:-192.168.1.77}" ;;
+            *" -- /usr/local/bin/tatl-setup")
+                if [ -n "${STUB_SETUP_FAIL:-}" ]; then echo "error: no setup key was made (stub)" >&2; exit 1; fi
+                [ -n "${STUB_SETUP_EMPTY:-}" ] || printf '%s\n' "$link" ;;
             *"test -L /opt/tatl/current"*)
                 # The real pct exec forwards its standard input into the container: read it here, so a
                 # caller in a while-read loop without </dev/null loses the rows that are left. Not on a
@@ -170,11 +190,12 @@ export PATH="$T/bin:$PATH"
 
 # A release tarball that holds the install scripts, with a checksum and a provenance bundle. Like a real
 # release it has a VERSION file at the root.
-mkdir -p "$T/rel/stage/deploy/proxmox/install"
+mkdir -p "$T/rel/stage/deploy/proxmox/install" "$T/rel/stage/app/web"
+echo '<!doctype html>' > "$T/rel/stage/app/web/setup.html"
 cp deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh "$T/rel/stage/deploy/proxmox/install/"
 echo 0.1.0 > "$T/rel/stage/VERSION"
 tgz="$T/rel/tatl-0.1.0-linux-musl-x64.tar.gz"
-tar -C "$T/rel/stage" -czf "$tgz" VERSION deploy
+tar -C "$T/rel/stage" -czf "$tgz" VERSION app/web/setup.html deploy
 (cd "$T/rel" && sha256sum "$(basename "$tgz")" > "$(basename "$tgz").sha256")
 echo '{"stub":true}' > "$tgz.sigstore.json"
 
@@ -183,10 +204,11 @@ make_release() {
     local v="$1" dir stage
     dir="$STUB_ROOT/v$v"; stage="$T/rel/stage-$v"
     rm -rf "$stage"
-    mkdir -p "$dir" "$stage/deploy/proxmox/install" "$STUB_RAW/v$v/deploy/proxmox/install"
+    mkdir -p "$dir" "$stage/deploy/proxmox/install" "$stage/app/web" "$STUB_RAW/v$v/deploy/proxmox/install"
+    cp "$T/rel/stage/app/web/setup.html" "$stage/app/web/"
     cp deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh "$stage/deploy/proxmox/install/"
     echo "$v" > "$stage/VERSION"
-    tar -C "$stage" -czf "$dir/tatl-$v-linux-musl-x64.tar.gz" VERSION deploy
+    tar -C "$stage" -czf "$dir/tatl-$v-linux-musl-x64.tar.gz" VERSION app deploy
     (cd "$dir" && sha256sum "tatl-$v-linux-musl-x64.tar.gz" > "tatl-$v-linux-musl-x64.tar.gz.sha256")
     echo '{"stub":true}' > "$dir/tatl-$v-linux-musl-x64.tar.gz.sigstore.json"
     cp deploy/proxmox/install/tatl.sh deploy/proxmox/install/tatl-install.sh "$STUB_RAW/v$v/deploy/proxmox/install/"
@@ -465,20 +487,41 @@ echo "ok: backup job"
 
 # Enter on each default, then y: pct create with the next free id and the default storage
 answers_file "$T/answers-defaults" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-defaults" --tarball "$tgz" || fail "guided install failed: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
 grep -q -- "--rootfs local-lvm:32" "$LOG" || fail "pct create lacks the default storage: $(cat "$LOG")"
 grep -q "local-lvm (213 GiB free)" "$T/out" || fail "the storage list does not offer local-lvm with 213 GiB free under the PVE 9 header: $(cat "$T/out")"
 grep -q "Container id \[9202\]" "$T/out" || fail "the container id question lacks the next free id: $(cat "$T/out")"
 grep -q "Continue? \[y/N\]" "$T/out" || fail "no Continue question: $(cat "$T/out")"
-grep -q "warning: the allow-list is empty" "$T/out" || fail "no warning for an empty allow-list: $(cat "$T/out")"
-echo "ok: guided install with the defaults"
+# The four questions and no other: every other line between the start of the configuration and the summary
+# belongs to the storage list.
+asked="$(tr -d '\r' < "$T/out" | sed -n '/Configuration (/,/Summary: only/p' | grep -vE '==>|^Storages with|^  [0-9]+\) ')"
+# shellcheck disable=SC2001 # one cut per line
+[ "$(sed 's/ *[[(:].*//' <<< "$asked")" = "$(printf 'Container id\nStorage\nNetwork\nCreate a daily vzdump backup job')" ] \
+    || fail "the guided install does not ask exactly four questions: $asked"
+grep -q "bridge vmbr0, dhcp$(printf '\r')\?$" "$T/out" || fail "the default network is not dhcp: $(cat "$T/out")"
+grep -q "backup:        no" "$T/out" || fail "the default backup is not no: $(cat "$T/out")"
+grep -q "app port:      8080" "$T/out" || fail "the summary lacks port 8080: $(cat "$T/out")"
+grep -q "setup:         in the browser" "$T/out" || fail "the summary lacks the browser setup: $(cat "$T/out")"
+for var in TATL_HOSTNAME TATL_NGINX_IP TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_ALLOWED_USERS; do
+    grep -qx "$var=''" "$LOG.answers" || fail "$var is not empty in the answers: $(cat "$LOG.answers")"
+done
+grep -qx "TATL_PORT=8080" "$LOG.answers" || fail "the port is not 8080: $(cat "$LOG.answers")"
+ends_with_link() { [ "$(tr -d '\r' < "$T/out" | grep -v '^ *$' | tail -n 1)" = "    http://$1:8080/setup#key=FALSE-KEY-0000" ] || fail "$2: the output does not end with the link: $(cat "$T/out")"; }
+ends_with_link 192.168.1.77 "guided dhcp install"
+grep -q "Open this on your home network to finish (the link works for 24 hours):" "$T/out" || fail "no home network line"
+[ "$(grep -c "fixed address or a DHCP reservation" "$T/out")" = 1 ] || fail "no line about a stable address: $(cat "$T/out")"
+grep -q "Steps that are left" "$T/out" && fail "the list of steps is still there"
+grep -q "to update Tatl: pct enter 9202, then type: update" "$T/out" || fail "no line names update: $(cat "$T/out")"
+grep -q "FALSE-KEY" "$LOG" && fail "the key is in a pct argument"
+grep -q "pct exec 9202 -- /usr/local/bin/tatl-setup" "$LOG" && fail "a second key was made after the installer's link"
+# With PROOF_SESSION set, the whole session is saved there: the proof of the pull request is this text.
+if [ -n "${PROOF_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_SESSION"; fi
+echo "ok: guided install asks four questions and ends with the link"
 
 # --yes on a terminal: no question, and no pct exec gets the terminal (#520)
-RUN_TTY_ENV=(var_ctid=9201 var_backup=no TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10)
+RUN_TTY_ENV=(var_ctid=9201 var_backup=no)
 run_tty "$T/answers-none" --tarball "$tgz" --yes || fail "--yes on a terminal failed: $(cat "$T/out")"
 RUN_TTY_ENV=()
 grep -q "Tatl is installed in LXC 9201" "$T/out" || fail "--yes on a terminal did not finish: $(cat "$T/out")"
@@ -501,9 +544,7 @@ echo "ok: a failed create or start names the hints"
 
 # Answer n at "Continue?": exit 0 and no changing pct, pveam or pvesh call
 answers_file "$T/answers-no" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\t' 'Continue? [y/N]\tn'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\tn'
 run_tty "$T/answers-no" --tarball "$tgz" || fail "answering n must exit 0: $(cat "$T/out")"
 grep -q "Nothing changed" "$T/out" || fail "no message after 'n': $(cat "$T/out")"
 if grep -Eq 'pct (create|start|push|exec|stop|destroy)|pveam |pvesh create' "$LOG"; then
@@ -511,54 +552,149 @@ if grep -Eq 'pct (create|start|push|exec|stop|destroy)|pveam |pvesh create' "$LO
 fi
 echo "ok: answering n changes nothing"
 
-# A bad proxy IP is asked again with the reason, then the install goes on
+# A bad gateway is asked again with the reason, then the install goes on
 answers_file "$T/answers-badip" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t999.1.1.1' 'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' \
-    'Allowed users: \t' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
-run_tty "$T/answers-badip" --tarball "$tgz" || fail "guided install with a bad IP failed: $(cat "$T/out")"
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t192.168.1.50/24' \
+    'Gateway for 192.168.1.50/24\t999.1.1.1' 'Gateway for 192.168.1.50/24\t192.168.1.1' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
+run_tty "$T/answers-badip" --tarball "$tgz" || fail "guided install with a bad gateway failed: $(cat "$T/out")"
 grep -q "999 is above 255" "$T/out" || fail "the reason for 999.1.1.1 is not shown: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "the install did not go on: $(cat "$LOG")"
-echo "ok: a bad proxy IP is asked again"
+echo "ok: a bad gateway is asked again"
 
-# The guided install with a GitHub login: the secret input is hidden, the summary and the log hold no secret
-answers_file "$T/answers-secret" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\tguided-client-id' \
-    'GitHub client secret\tguided-secret-42' 'Allowed users: \tgithub:12345678' \
+# All variables given: the same four questions, no browser, no link, no secret in the output or the arguments
+answers_file "$T/answers-all" \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' \
     'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
-run_tty "$T/answers-secret" --tarball "$tgz" || fail "guided install with a secret failed: $(cat "$T/out")"
-grep -q "pct create 9202" "$LOG" || fail "pct create lacks the next free id: $(cat "$LOG")"
-grep -q "guided-secret-42" "$T/out" && fail "the session shows the secret"
-grep -q "guided-secret-42" "$LOG" && fail "the command log holds the secret"
-grep -q "guided-secret-42" "$LOG.answers" || fail "the answers file lacks the secret"
+all_vars=(TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10 TATL_GH_CLIENT_ID=cid
+    TATL_GH_CLIENT_SECRET=given-secret-42 TATL_ALLOWED_USERS=github:12345678)
+RUN_TTY_ENV=("${all_vars[@]}")
+run_tty "$T/answers-all" --tarball "$tgz" || fail "guided install with all variables failed: $(cat "$T/out")"
+RUN_TTY_ENV=()
+grep -q "given-secret-42" "$T/out" && fail "the session shows the secret"
+grep -q "given-secret-42" "$LOG" && fail "the command log holds the secret"
+grep -q "given-secret-42" "$LOG.answers" || fail "the answers file lacks the secret"
+grep -q "host name:     tatl.example.com" "$T/out" || fail "the summary lacks the host name: $(cat "$T/out")"
 grep -q "https://tatl.example.com/signin-github" "$T/out" || fail "the callback URL is not shown"
-grep -q "Summary" "$T/out" || fail "no summary: $(cat "$T/out")"
 grep -q "no other guest or host setting changes" "$T/out" || fail "the summary does not say what changes"
-grep -q "Steps that are left" "$T/out" || fail "no steps that are left: $(cat "$T/out")"
-tail -n 1 "$T/out" | grep -q "to update Tatl: pct enter 9202, then type: update" || fail "the last line does not name update: $(cat "$T/out")"
-# With PROOF_SESSION set, the whole session is saved there: the proof of the pull request is this text.
-if [ -n "${PROOF_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_SESSION"; fi
-echo "ok: guided install hides the secret"
+grep -q "/setup#key=" "$T/out" && fail "an install with all variables shows a setup link: $(cat "$T/out")"
+grep -q "bin/tatl-setup$" "$LOG" && fail "an install with all variables runs tatl-setup: $(cat "$LOG")"
+grep -q "fixed address or a DHCP reservation" "$T/out" || fail "no line about a stable address: $(cat "$T/out")"
+echo "ok: all variables install without a browser"
+
+# Some of the five without the others: the error names what is missing, before any call or download
+for var in "${all_vars[@]}"; do
+    name="${var%%=*}"
+    rc=0
+    env -u TATL_HOSTNAME -u TATL_NGINX_IP -u TATL_GH_CLIENT_ID -u TATL_GH_CLIENT_SECRET -u TATL_ALLOWED_USERS \
+        "$var" var_ctid=9201 bash "$script" --yes > "$T/out" 2>&1 < /dev/null || rc=$?
+    [ "$rc" != 0 ] || fail "$name alone was accepted"
+    missing="$(grep -o 'missing: [^.]*\.' "$T/out")" || fail "$name alone: no missing list: $(cat "$T/out")"
+    for other in "${all_vars[@]%%=*}"; do
+        if [ "$other" = "$name" ]; then
+            grep -qw "$other" <<< "$missing" && fail "$name is given but named as missing"
+        else
+            grep -qw "$other" <<< "$missing" || fail "$name alone: $other is not named: $(cat "$T/out")"
+        fi
+    done
+    grep -q "given-secret-42" "$T/out" && fail "the error shows the secret"
+done
+: > "$LOG"; : > "$CURL_LOG"
+TATL_GH_CLIENT_SECRET='' var_ctid=9201 bash "$script" --yes > "$T/out" 2>&1 < /dev/null && fail "four of five were accepted"
+grep -q "missing: TATL_GH_CLIENT_SECRET\." "$T/out" || fail "the one missing variable is not named: $(cat "$T/out")"
+if [ -s "$LOG" ] || [ -s "$CURL_LOG" ]; then fail "a part of the variables still called a stub or downloaded"; fi
+RUN_TTY_ENV=(TATL_HOSTNAME=tatl.example.com)
+run_tty "$T/answers-none" --tarball "$tgz" && fail "one variable on a terminal was accepted"
+RUN_TTY_ENV=()
+grep -q "missing: TATL_NGINX_IP" "$T/out" || fail "no missing list on a terminal: $(cat "$T/out")"
+grep -q "Container id" "$T/out" && fail "a question came before the error"
+echo "ok: some variables without the others are an error that names what is missing"
+
+# --- A browser install without a terminal ---
+run_browser() { env -u TATL_HOSTNAME -u TATL_NGINX_IP -u TATL_PORT -u TATL_GH_CLIENT_ID -u TATL_GH_CLIENT_SECRET -u TATL_ALLOWED_USERS \
+    var_ctid=9201 bash "$script" --tarball "$tgz" --yes "$@" > "$T/out" 2>&1 < /dev/null; }
+: > "$LOG"
+run_browser || fail "--yes without the values failed: $(cat "$T/out")"
+ends_with_link 192.168.1.77 "--yes"
+grep -q "FALSE-KEY" "$LOG" && fail "the key is in a pct argument"
+: > "$LOG"
+TATL_PORT=9000 var_ctid=9201 env -u TATL_HOSTNAME -u TATL_NGINX_IP -u TATL_GH_CLIENT_ID -u TATL_GH_CLIENT_SECRET -u TATL_ALLOWED_USERS \
+    bash "$script" --tarball "$tgz" --yes > "$T/out" 2>&1 < /dev/null || fail "TATL_PORT alone was refused: $(cat "$T/out")"
+grep -qx "TATL_PORT=9000" "$LOG.answers" || fail "TATL_PORT is not kept"
+run_browser --dry-run || fail "browser dry run failed: $(cat "$T/out")"
+grep -q "A real run ends with the setup link." "$T/out" || fail "the dry run does not name the link: $(cat "$T/out")"
+echo "ok: --yes without the values ends with the link"
+
+# The installer had no link: the host waits for the address and asks tatl-setup, the key in no argument
+: > "$LOG"
+STUB_NO_INSTALL_LINK=1 run_browser || fail "the late link failed: $(cat "$T/out")"
+ends_with_link 192.168.1.77 "late link"
+grep -q "pct exec 9201 -- /usr/local/bin/tatl-setup" "$LOG" || fail "tatl-setup did not run"
+grep -q "FALSE-KEY" "$LOG" && fail "the key is in a pct argument"
+echo "ok: a missing link of the installer is asked again"
+
+# An installer that fails for another reason stops the install
+STUB_INSTALL_FAIL=1 run_browser && fail "a failed install was accepted"
+grep -q "the install in LXC 9201 failed" "$T/out" || fail "no message for a failed install: $(cat "$T/out")"
+
+# DHCP that gives no address, and a pct exec that never answers. The stub sleep and timeout make no wait.
+mkdir "$T/fast"
+# shellcheck disable=SC2016 # the stubs expand their variables when they run
+printf '#!/bin/sh\necho "sleep $*" >> "$LOG.wait"\n' > "$T/fast/sleep"
+# shellcheck disable=SC2016 # the stubs expand their variables when they run
+printf '#!/bin/sh\necho "timeout $1" >> "$LOG.wait"\nshift\n[ -z "$STUB_HANG" ] || exit 124\nexec "$@"\n' > "$T/fast/timeout"
+chmod +x "$T/fast/"*
+for hang in "" 1; do
+    : > "$LOG.wait"; : > "$LOG"
+    STUB_ADDRESS=none STUB_NO_INSTALL_LINK=1 STUB_HANG="$hang" PATH="$T/fast:$PATH" run_browser && fail "no address was accepted"
+    grep -q "Tatl is installed in LXC 9201, but it has no IPv4 address after 60 seconds" "$T/out" || fail "no message for no address: $(cat "$T/out")"
+    grep -q "run: pct exec 9201 -- /usr/local/bin/tatl-setup" "$T/out" || fail "the message does not say how to get the link"
+    grep -q "bin/tatl-setup$" "$LOG" && fail "tatl-setup ran without an address"
+    [ "$(grep -c '^sleep 2$' "$LOG.wait")" = 29 ] || fail "the wait is not 29 pauses of 2 seconds: $(cat "$LOG.wait")"
+    awk '$1 == "timeout" && ($2 < 1 || $2 > 60) { exit 1 }' "$LOG.wait" || fail "a call may take more than 60 seconds: $(cat "$LOG.wait")"
+done
+echo "ok: no address after 60 seconds says how to get the link"
+
+STUB_NO_INSTALL_LINK=1 STUB_SETUP_FAIL=1 run_browser && fail "a failed tatl-setup was accepted"
+grep -q "no setup key was made (stub)" "$T/out" || fail "the reason of tatl-setup is not shown: $(cat "$T/out")"
+grep -q "there is no setup link (see above). Run: pct exec 9201" "$T/out" || fail "no message for a failed tatl-setup"
+STUB_NO_INSTALL_LINK=1 STUB_SETUP_EMPTY=1 run_browser && fail "an empty tatl-setup answer was accepted"
+grep -q "tatl-setup gave no link" "$T/out" || fail "no message for an empty answer: $(cat "$T/out")"
+echo "ok: a tatl-setup that fails or says nothing is named"
+
+# A release without the setup page, or with an install script from before it: stop before anything is made
+rm -rf "$T/rel/nopage"; mkdir -p "$T/rel/nopage"
+tar -xzf "$tgz" -C "$T/rel/nopage"
+tar -C "$T/rel/nopage" -czf "$T/rel/nopage.tar.gz" VERSION deploy
+echo 'echo old' > "$T/rel/nopage/deploy/proxmox/install/tatl-install.sh"
+tar -C "$T/rel/nopage" -czf "$T/rel/oldinstall.tar.gz" VERSION app deploy
+for old in nopage oldinstall; do
+    (cd "$T/rel" && sha256sum "$old.tar.gz" > "$old.tar.gz.sha256")
+    echo '{"stub":true}' > "$T/rel/$old.tar.gz.sigstore.json"
+    : > "$LOG"
+    env -u TATL_HOSTNAME -u TATL_NGINX_IP -u TATL_GH_CLIENT_ID -u TATL_GH_CLIENT_SECRET -u TATL_ALLOWED_USERS \
+        var_ctid=9201 bash "$script" --tarball "$T/rel/$old.tar.gz" --yes > "$T/out" 2>&1 < /dev/null && fail "$old was accepted"
+    grep -q "the release $old.tar.gz cannot be set up in the browser. Nothing changed. Give a newer release, or give TATL_HOSTNAME" "$T/out" \
+        || fail "$old: no message: $(cat "$T/out")"
+    grep -Eq 'pct (create|push|exec)' "$LOG" && fail "$old changed something"
+    var_ctid=9201 run --tarball "$T/rel/$old.tar.gz" --yes || fail "$old with all variables failed: $(cat "$T/out")"
+done
+echo "ok: a release without the browser setup needs the variables"
 
 # A static address asks for the gateway; the summary, pct create and the final message carry the network
 answers_file "$T/answers-static" \
     'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t192.168.1.50/24' \
-    'Gateway for 192.168.1.50/24\t192.168.1.1' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
+    'Gateway for 192.168.1.50/24\t192.168.1.1' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-static" --tarball "$tgz" || fail "guided static install failed: $(cat "$T/out")"
 grep -q "Gateway for 192.168.1.50/24" "$T/out" || fail "no gateway question: $(cat "$T/out")"
 grep -q "bridge vmbr0, 192.168.1.50/24, gateway 192.168.1.1" "$T/out" || fail "the summary lacks the network: $(cat "$T/out")"
 grep -q -- "ip=192.168.1.50/24,gw=192.168.1.1" "$LOG" || fail "pct create lacks the static network: $(cat "$LOG")"
-grep -q "Container address: 192.168.1.50:8080" "$T/out" || fail "the final message lacks the container address: $(cat "$T/out")"
+ends_with_link 192.168.1.77 "static install"
 echo "ok: guided static network"
 
 # Yes at the backup job: a numbered list of the backup storages, without a default, and the job on the choice
 answers_file "$T/answers-backup" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\ty' 'backup-nas (921 GiB free)\t1' 'Continue? [y/N]\ty'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\ty' 'backup-nas (921 GiB free)\t1' 'Continue? [y/N]\ty'
 run_tty "$T/answers-backup" --tarball "$tgz" || fail "guided backup install failed: $(cat "$T/out")"
 grep -q "backup-nas (921 GiB free)" "$T/out" || fail "the backup storage list is wrong: $(cat "$T/out")"
 grep -q "pvesh create /cluster/backup --vmid 9202" "$LOG" || fail "no backup job created: $(cat "$LOG")"
@@ -570,9 +706,7 @@ echo "ok: guided backup job"
 # instead of ending the guided install and losing every answer.
 STUB_PVESM_NOBACKUP=1
 answers_file "$T/answers-nobackup" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\ty' 'Continue? [y/N]\ty'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\ty' 'Continue? [y/N]\ty'
 run_tty "$T/answers-nobackup" --tarball "$tgz" || fail "guided install without a backup storage failed: $(cat "$T/out")"
 grep -q "no storage with 'backup' content" "$T/out" || fail "the reason for the missing backup storage is not shown: $(cat "$T/out")"
 grep -q "the install goes on without a backup job" "$T/out" || fail "the message does not say the install goes on: $(cat "$T/out")"
@@ -598,9 +732,7 @@ echo "ok: the template fallback takes amd64 only"
 
 # A bad answer to the backup question is asked again with the reason, and the install goes on
 answers_file "$T/answers-badbackup" \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\tx' 'Create a daily vzdump backup job\tn' 'Continue? [y/N]\ty'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\tx' 'Create a daily vzdump backup job\tn' 'Continue? [y/N]\ty'
 run_tty "$T/answers-badbackup" --tarball "$tgz" || fail "guided install with a bad backup answer failed: $(cat "$T/out")"
 grep -q "'x' is not yes or no" "$T/out" || fail "the reason for the bad backup answer is not shown: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "the install did not go on after a bad backup answer: $(cat "$LOG")"
@@ -728,9 +860,7 @@ echo "ok: a stopped Tatl container is named with pct start"
 
 # 3. 2 installs a second Tatl: the questions go on as on an empty host. A bad answer is asked again first.
 answers_file "$T/answers-second" 'What now?\t3' 'What now?\t2' \
-    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
-    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
-    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
 run_tty "$T/answers-second" --tarball "$tgz" || fail "the second install failed: $(cat "$T/out")"
 grep -q "'3' is not 1 or 2" "$T/out" || fail "a bad answer is not explained: $(cat "$T/out")"
 grep -q "pct create 9202" "$LOG" || fail "2 did not install: $(cat "$LOG")"
