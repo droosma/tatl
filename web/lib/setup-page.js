@@ -11,10 +11,13 @@ export function stepOf(state) {
   return STEPS.includes(state.next) ? state.next : 'trouble';
 }
 
-/** The setup key of an address like /setup#KEY, else ''. */
-export function keyOf(hash) {
-  const raw = (hash ?? '').replace(/^#/, '');
-  try { return decodeURIComponent(raw).trim(); } catch { return raw.trim(); }
+const decoded = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
+
+/** The setup key in '#key=KEY' (as the install prints it), '#KEY', a whole link or the key itself, else ''. */
+export function keyOf(text) {
+  const raw = (text ?? '').trim();
+  const [part] = raw.slice(raw.indexOf('#') + 1).split('&');
+  return decoded(part).trim().replace(/^key=/i, '').trim();
 }
 
 export const PROBE_MS = 15000;
@@ -270,7 +273,7 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
   }
 
   onSubmit('#keyForm', async () => {
-    const key = $('#key').value.trim();
+    const key = keyOf($('#key').value);
     if (!key) return say(errorOf('key'), 'Enter the setup key.');
     const answer = await api('/setup/unlock', { method: 'POST', body: { key } });
     if (answer.error) return refused(answer, 'key');

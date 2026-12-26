@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { STEPS, call, doneSteps, keyOf, nginxExample, probe, problemOf, stepOf } from './setup-page.js';
 
 const STATE = { next: 'signin', publicAddress: 'https://tatl.example.com', proxyAddress: '192.168.1.5', clientId: 'Iv1.abc' };
@@ -17,6 +18,24 @@ test('the key is the part after #', () => {
   assert.equal(keyOf('#100%'), '100%');
   assert.equal(keyOf('#'), '');
   assert.equal(keyOf(''), '');
+});
+
+test('the key of a printed link, a pasted link and a typed key', () => {
+  const key = 'AB12-CD34-EF56-GH78';
+  for (const text of [
+    `#key=${key}`, `#${key}`, `#key=${key}&x=1`, `#${key}&x=1`, `http://192.168.1.77:8080/setup#key=${key}`,
+    `  http://192.168.1.77:8080/setup#key=${key}  `, ` # key=${key} `, `#%20key=${key}%20`, `#key%3D${key}`, key, ` ${key} `, `key=${key}`,
+  ]) assert.equal(keyOf(text), key, text);
+  for (const text of ['#key=', '#key=&x=1', 'http://192.168.1.77:8080/setup#key=', '   ', undefined]) assert.equal(keyOf(text), '', String(text));
+  assert.equal(keyOf('#key=100%'), '100%');
+});
+
+test('the link that the install prints gives the page its key', () => {
+  const script = readFileSync(new URL('../../deploy/proxmox/install/tatl.sh', import.meta.url), 'utf8');
+  const lines = [...script.matchAll(/^ *echo " *(http:\/\/[^"]*\/setup#[^"]*)"\r?$/gm)];
+  assert.equal(lines.length, 1, 'cmd_setup prints one link');
+  const [, hash] = lines[0][1].replace('$key', 'AB12-CD34-EF56-GH78').split('/setup');
+  assert.equal(keyOf(hash), 'AB12-CD34-EF56-GH78');
 });
 
 test('the probe calls the public name without asking to read the answer', async () => {

@@ -10,6 +10,8 @@ const root = new URL('../../', import.meta.url).pathname;
 // The Host chooses its own port, so no other run can take it. `before` sets the address, so read `base` in a hook or a test only.
 export let base;
 export let browser;
+// The connection string of the Postgres of this run.
+export let database;
 let host, container, dataDir;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,6 +32,40 @@ export const holds = (page, fn, arg) => until(async () => {
   if (!await page.evaluate(fn, arg)) throw new Error(`not true in the page: ${fn}`);
 });
 
+const environment = (env) => ({
+  ...process.env,
+  ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: 'http://127.0.0.1:0', 'Database:MigrateOnStart': 'true', 'Web:Dir': `${root}web`,
+  ...env,
+});
+
+/** A Tatl.Host with `env` on top of the shared settings, once it is healthy. The caller kills `host`. */
+export async function startHost(env) {
+  const host = spawn('dotnet', ['run', '--project', 'src/Tatl.Host', '--no-launch-profile'], {
+    cwd: root, env: environment(env), stdio: ['inherit', 'pipe', 'inherit'],
+  });
+  let address;
+  createInterface({ input: host.stdout }).on('line', (line) => {
+    process.stdout.write(`${line}\n`);
+    address ??= /Now listening on: (http:\S+)/.exec(line)?.[1];
+  });
+  try {
+    for (let i = 0; ; i++) {
+      assert.equal(host.exitCode, null, 'host exited before it was healthy');
+      try { if (address && (await fetch(`${address}/health`)).ok) return { host, address }; } catch {}
+      assert.ok(i < 120, 'host did not start');
+      await sleep(500);
+    }
+  } catch (error) {
+    host.kill();
+    throw error;
+  }
+}
+
+/** A new setup key from a host that runs with `env`, as tatl-setup asks for it. */
+export const setupKey = (env) => execFileSync('dotnet', ['run', '--project', 'src/Tatl.Host', '--no-build', '--no-launch-profile', '--', 'setup-key'], {
+  cwd: root, env: environment(env),
+}).toString().trim().split('\n').pop();
+
 before(async () => {
   let connection = process.env.E2E_PG;
   if (!connection) {
@@ -41,26 +77,11 @@ before(async () => {
     connection = `Host=127.0.0.1;Port=${hostPort};Username=postgres;Password=pw;Database=postgres`;
   }
   dataDir = execFileSync('mktemp', ['-d']).toString().trim();
-  host = spawn('dotnet', ['run', '--project', 'src/Tatl.Host', '--no-launch-profile'], {
-    cwd: root,
-    env: {
-      ...process.env,
-      ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: 'http://127.0.0.1:0',
-      'Auth:FakeLogin:Enabled': 'true', 'Auth:AllowedUsers': 'github:1', 'Database:MigrateOnStart': 'true',
-      'ConnectionStrings:Tatl': connection, 'Storage:DataRoot': dataDir, 'Web:Dir': `${root}web`,
-    },
-    stdio: ['inherit', 'pipe', 'inherit'],
-  });
-  createInterface({ input: host.stdout }).on('line', (line) => {
-    process.stdout.write(`${line}\n`);
-    base ??= /Now listening on: (http:\S+)/.exec(line)?.[1];
-  });
-  for (let i = 0; ; i++) {
-    assert.equal(host.exitCode, null, 'host exited before it was healthy');
-    try { if (base && (await fetch(`${base}/health`)).ok) break; } catch {}
-    assert.ok(i < 120, 'host did not start');
-    await sleep(500);
-  }
+  database = connection;
+  ({ host, address: base } = await startHost({
+    'Auth:FakeLogin:Enabled': 'true', 'Auth:AllowedUsers': 'github:1',
+    'ConnectionStrings:Tatl': connection, 'Storage:DataRoot': dataDir,
+  }));
   browser = await chromium.launch();
 });
 
