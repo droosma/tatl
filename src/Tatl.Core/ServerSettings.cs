@@ -7,7 +7,13 @@ public static class ServerSettingNames
     public const string GitHubClientId = "Auth:GitHub:ClientId";
     public const string GitHubClientSecret = "Auth:GitHub:ClientSecret";
 
-    public static readonly IReadOnlyList<string> All = [PublicHost, KnownProxy, GitHubClientId, GitHubClientSecret];
+
+    /// <summary>How far the browser setup is. "true", or empty when the step is open again.</summary>
+    public const string SetupGitHubSaved = "Setup:GitHubSaved";
+    public const string SetupProbeArrived = "Setup:ProbeArrived";
+
+    public static readonly IReadOnlyList<string> All =
+        [PublicHost, KnownProxy, GitHubClientId, GitHubClientSecret, SetupGitHubSaved, SetupProbeArrived];
 
     public static bool IsSecret(string name) => name == GitHubClientSecret;
 }
