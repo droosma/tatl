@@ -12,7 +12,8 @@ const open = async () => {
   return { context, page, loads: () => loads };
 };
 const lose = (page, module, when) => page.route(`**${module}`, (route) => (when() ? route.abort('failed') : route.continue()));
-const shown = (page) => page.evaluate(() => !document.body.hidden && document.body.dataset.view !== 'wait' && !document.body.classList.contains('booting'));
+const shown = (page) => page.evaluate(() => !document.body.hidden && !document.body.classList.contains('booting')
+  && !document.querySelector('[data-view="wait"]:not([hidden]), #settings[hidden], #sheet:empty'));
 const LOST = 'The page did not load.';
 
 for (const [path, module] of [
@@ -21,7 +22,10 @@ for (const [path, module] of [
   ['/recording.html?id=none', '/lib/recording-view.js'],
   ['/add.html?local=none', '/lib/session.js'],
   ['/settings.html', '/lib/settings-page.js'],
+  ['/add.html?local=none', '/lib/add-run.js'],
   ['/users.html', '/lib/session.js'],
+  ['/users.html', '/lib/settings-page.js'],
+  ['/setup.html', '/lib/setup-page.js'],
 ]) {
   test(`${path} loads again by itself when ${module} is cut off once`, async () => {
     const { context, page, loads } = await open();
@@ -51,15 +55,32 @@ test('a module that stays lost ends in a message after one reload, and Reload br
   await context.close();
 });
 
-test('a part that does not load after the person used the page does not reload it', async () => {
+test('a key press on a page that is still blank does not stop the reload of a boot module', async () => {
+  const { context, page, loads } = await open();
+  let cut;
+  const asked = new Promise((resolve) => { cut = resolve; });
+  await page.route('**/lib/profile-menu.js', (route) => (loads() === 1 ? cut(route) : route.continue()));
+  await page.goto(`${base}/settings.html`, { waitUntil: 'commit' });
+  const held = await asked;
+  assert.equal(await page.evaluate(() => document.body.hidden), true);
+  await page.keyboard.press('Tab');
+  await held.abort('failed');
+  await until(async () => {
+    assert.equal(loads(), 2);
+    assert.equal(await shown(page), true);
+  });
+  await context.close();
+});
+
+test('a part that does not load on a shown page does not reload or replace it', async () => {
   const { context, page, loads } = await open();
   await page.goto(`${base}/settings.html`);
   await until(async () => assert.equal(await shown(page), true));
-  await page.keyboard.press('Tab');
   await lose(page, '/lib/nothing.js', () => true);
   await page.evaluate(() => { import('/lib/nothing.js'); });
   await sleep(1500);
   assert.equal(loads(), 1);
   assert.equal(await page.getByText(LOST).count(), 0);
+  assert.equal(await shown(page), true);
   await context.close();
 });
