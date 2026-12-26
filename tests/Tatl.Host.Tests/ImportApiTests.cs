@@ -537,7 +537,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
 
         Assert.Equal(("refused", reason, 0), (Text(state, "phase"), Text(state, "reason"), Number(state, "added")));
         for (var i = 0; i < 100 && tatl.ImportFiles().Length > 1; i++) await Task.Delay(50);
-        Assert.EndsWith(".state.json", Assert.Single(tatl.ImportFiles()));
+        Assert.EndsWith(".state", Assert.Single(tatl.ImportFiles()));
         Assert.Empty(await tatl.Recordings("1"));
         Assert.Empty(tatl.RecordingFolders("1"));
         Assert.Empty(await tatl.With<IOutputTypeRepository, IReadOnlyList<OutputType>>(t => t.List(TenantOf("1"), default)));
@@ -696,7 +696,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         var state = await Finished(client);
 
         Assert.Equal(("refused", "upload-expired"), (Text(state, "phase"), Text(state, "reason")));
-        Assert.EndsWith(".state.json", Assert.Single(tatl.ImportFiles()));
+        Assert.EndsWith(".state", Assert.Single(tatl.ImportFiles()));
         Assert.Equal(HttpStatusCode.Created, (await Create(client, 10)).StatusCode);
     }
 
