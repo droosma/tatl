@@ -143,6 +143,7 @@ internal sealed record ImportJob(string Owner, string FileId, ImportState State,
 internal sealed class Imports : IImportStopper
 {
     private const string StateSuffix = ".state";
+    private const string LooseSuffix = ".loose";
     private const long DefaultReserve = 1L << 30;
 
     private sealed record Run(TenantId Tenant, CancellationTokenSource Stop, TaskCompletionSource Ended);
@@ -174,8 +175,17 @@ internal sealed class Imports : IImportStopper
 
     public string ZipPath(ImportJob job) => Path.Combine(Directory, job.FileId);
 
-    private string StatePath(TenantId tenant) =>
-        Path.Combine(Directory, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(tenant.ToString())).AsSpan(0, 16)) + StateSuffix);
+    private static string Key(TenantId tenant) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(tenant.ToString())).AsSpan(0, 16));
+
+    private string StatePath(TenantId tenant) => Path.Combine(Directory, Key(tenant) + StateSuffix);
+
+    private string LoosePath(TenantId tenant, Guid id) => Path.Combine(Directory, $"{Key(tenant)}.{id:N}{LooseSuffix}");
+
+    public void MayBeLoose(TenantId tenant, Guid id) => File.WriteAllText(LoosePath(tenant, id), tenant.ToString());
+
+    public IReadOnlyList<(TenantId Tenant, Guid Id)> Loose() =>
+        [.. System.IO.Directory.GetFiles(Directory, "*" + LooseSuffix)
+            .Select(f => (TenantId.Parse(File.ReadAllText(f)), Guid.Parse(Path.GetFileNameWithoutExtension(f).Split('.')[1])))];
 
     private ImportJob? Read(string path) => File.Exists(path) ? JsonSerializer.Deserialize<ImportJob>(File.ReadAllBytes(path)) : null;
 
@@ -318,10 +328,11 @@ internal sealed class Imports : IImportStopper
         await TatlUploads.DeleteUploads(tenant, Store, Directory, ct);
     }
 
-    public static async Task RemoveLooseFiles(IServiceProvider services, TenantId tenant, Guid id, CancellationToken ct)
+    public async Task RemoveLooseFiles(IServiceProvider services, TenantId tenant, Guid id, CancellationToken ct)
     {
         if (await services.GetRequiredService<IRecordingRepository>().Get(tenant, id, ct) is null)
             await services.GetRequiredService<IArtifactStore>().DeleteAll(tenant, id, ct);
+        File.Delete(LoosePath(tenant, id));
     }
 }
 
@@ -330,7 +341,7 @@ internal sealed class ImportRunner(Imports imports, IServiceScopeFactory scopes,
     private const int Attempts = 3;
     private const int DiskFullError = 28;
 
-    private readonly Dictionary<string, int> failures = [];
+    private readonly Dictionary<string, (int Done, int Count)> failures = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -362,7 +373,24 @@ internal sealed class ImportRunner(Imports imports, IServiceScopeFactory scopes,
             if (await imports.Current(TenantId.Parse(found.Owner), ct) is { State.Phase: ImportPhases.Reading } job) await Process(job, ct);
         }
 
+        await RemoveLooseFiles(ct);
         await imports.DeleteLeftovers(ct);
+    }
+
+    private async Task RemoveLooseFiles(CancellationToken ct)
+    {
+        foreach (var (tenant, id) in imports.Loose())
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                await imports.RemoveLooseFiles(scope.ServiceProvider, tenant, id, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(e, "The removal of loose files of user {UserId} failed.", tenant.UserId);
+            }
+        }
     }
 
     private async Task Process(ImportJob found, CancellationToken host)
@@ -393,8 +421,10 @@ internal sealed class ImportRunner(Imports imports, IServiceScopeFactory scopes,
             catch (Exception e)
             {
                 logger.LogError(e, "The import of user {UserId} failed.", tenant.UserId);
-                failures[job.FileId] = failures.GetValueOrDefault(job.FileId) + 1;
-                if (failures[job.FileId] < Attempts) return;
+                var done = imports.Update(tenant, job.FileId, j => j)?.State.Done ?? 0;
+                var before = failures.GetValueOrDefault(job.FileId);
+                failures[job.FileId] = (done, done > before.Done ? 1 : before.Count + 1);
+                if (failures[job.FileId].Count < Attempts) return;
                 imports.Finish(tenant, job.FileId, ImportPhases.Refused, ImportReasons.Failed);
             }
 
@@ -507,6 +537,11 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
         var steps = Json<ExportedStepSettings>(entries, ExportFormat.StepsEntry);
         var speech = Json<ExportedSpeech>(entries, ExportFormat.SpeechEntry);
 
+        if (types?.Types.Any(t => new[] { t.Name, t.Instructions, t.StatusLine }.Any(v => v?.Contains('\0') == true)) == true)
+            throw new ImportRefusedException(ImportReasons.ValueOverLimit);
+        if (entries.Any(e => e.Key.EndsWith("/" + JoinManifest.Name, StringComparison.Ordinal) && e.Value.Length > MaxJsonBytes))
+            throw new ImportRefusedException(ImportReasons.JsonTooLarge);
+
         var items = new List<Item>();
         foreach (var folder in entries.Keys.Where(n => !n.EndsWith('/') && n.StartsWith(ExportFormat.ItemsFolder, StringComparison.Ordinal))
             .Select(n => n.Split('/')[1]).Distinct(StringComparer.Ordinal))
@@ -580,7 +615,7 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
             .. r.Attendees.Chunk(joined ? MaxAttendees : int.MaxValue).Select(a => new RecordingPatch(null, false, null, a, null, null)),
             .. r.Tags.Chunk(joined ? MaxTags : int.MaxValue).Select(t => new RecordingPatch(null, false, null, null, t, null)),
         ];
-        if (patches.Any(p => RecordingValidator.Validate(p).Any(error => !error.Contains("lower-case", StringComparison.Ordinal))))
+        if (patches.Any(p => RecordingValidator.Validate(p, anyTagCase: true).Count > 0))
             throw new ImportRefusedException(ImportReasons.ValueOverLimit);
     }
 
@@ -599,6 +634,7 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
             }
             else
             {
+                imports.MayBeLoose(tenant, id);
                 Set(j => j with { Adding = id });
                 try
                 {
@@ -609,7 +645,7 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
                 }
                 finally
                 {
-                    await Imports.RemoveLooseFiles(services, tenant, id, CancellationToken.None);
+                    await imports.RemoveLooseFiles(services, tenant, id, CancellationToken.None);
                 }
             }
         }
@@ -655,7 +691,6 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
             return;
         }
 
-        if (entry.Length > MaxJsonBytes) throw new ImportRefusedException(ImportReasons.JsonTooLarge);
         var copy = new MemoryStream();
         await content.CopyToAsync(copy, ct);
         await artifacts.Write(tenant, id, file.Name, new MemoryStream(await WithTargetIds(copy.ToArray(), ct)), ct);
