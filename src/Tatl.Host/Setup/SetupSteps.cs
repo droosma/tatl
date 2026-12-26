@@ -446,7 +446,7 @@ internal static partial class SetupAddress
         if (!IPAddress.TryParse(typed, out var address) || typed.StartsWith('[')
             || (address.AddressFamily == AddressFamily.InterNetwork && address.ToString() != typed))
         {
-            reason = "Enter the IP address of your proxy, for example 192.168.1.5 or fd00::5, without a port or a name.";
+            reason = "Enter the IPv4 address of the proxy, for example 192.168.1.5, without a port or a name.";
             return false;
         }
 
@@ -464,8 +464,26 @@ internal static partial class SetupAddress
             return false;
         }
 
+        if (address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            reason = "Tatl takes visits over IPv4 only. Enter the IPv4 address of the proxy, for example 192.168.1.5.";
+            return false;
+        }
+
+        if (!FirewallLetsIn(address))
+        {
+            reason = "The firewall of Tatl lets only home network addresses in. Enter the IPv4 address of the proxy that starts with 10., 192.168. or 172.16. to 172.31.";
+            return false;
+        }
+
         proxy = address.ToString();
         reason = "";
         return true;
+    }
+
+    private static bool FirewallLetsIn(IPAddress address)
+    {
+        var b = address.GetAddressBytes();
+        return IPAddress.IsLoopback(address) || b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168);
     }
 }

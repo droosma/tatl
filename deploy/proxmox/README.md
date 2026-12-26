@@ -42,6 +42,10 @@ network. The key works for 24 hours; `pct exec <ctid> -- /usr/local/bin/tatl-set
 the script waits at most 60 seconds for the address of the container. The proxy needs a stable address: give the
 container a fixed address or a DHCP reservation.
 
+At step 1 give the IPv4 address of the proxy. Tatl listens on IPv4 only, and the firewall lets in only
+`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and the container itself (`127.0.0.0/8`). The step refuses
+other addresses. It stores `::ffff:192.168.1.5` as `192.168.1.5`.
+
 The release must have the setup in the browser. An older release (also with `--version` or `--tarball`) stops the
 script before anything is created: give a newer release, or the variables below.
 

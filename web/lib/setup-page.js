@@ -69,7 +69,7 @@ export function problemOf(probed, { here, publicAddress }) {
         what: probed.reason,
         fix: probed.from
           ? `If ${probed.from} is your proxy, save it as the proxy address. After that, enter the client secret once more.`
-          : 'Check the IP address of your proxy at step 1.',
+          : 'Check the IPv4 address of the proxy at step 1.',
         from: probed.from ?? null,
       };
     case 'no-https':

@@ -146,7 +146,7 @@ for (const size of [PHONE, DESK]) {
     await until(async () => assert.equal(await heard(page), 'Step 1 of 4 Where will you find me?'));
     await check(page, 'address');
     await write(page, /Public address/, `https://${NAME}`);
-    await write(page, 'IP address of your proxy', '192.168.1.5');
+    await write(page, 'IPv4 address of the proxy', '192.168.1.5');
     await page.keyboard.press('Enter');
 
     await at(page, 'github');
@@ -238,11 +238,25 @@ test('a key that is refused or not answered says why, and stays on the key', asy
   await context.close();
 });
 
+test('a proxy address that cannot reach Tatl is refused at the field, on a phone', async () => {
+  const { context, page, s } = await open({ size: PHONE });
+  const said = 'Tatl takes visits over IPv4 only. Enter the IPv4 address of the proxy, for example 192.168.1.5.';
+  s.answers['PUT /setup/address'] = () => problem(400, said);
+  await at(page, 'address');
+  await page.getByLabel(/Public address/).fill(`https://${NAME}`);
+  await page.getByLabel('IPv4 address of the proxy').fill('fd00::5');
+  await page.getByRole('button', { name: 'Save and go on' }).click();
+  await until(async () => assert.equal(await page.locator('[data-view="address"] [role="alert"]').innerText(), said));
+  assert.equal(await page.getByLabel('IPv4 address of the proxy').inputValue(), 'fd00::5');
+  await check(page, 'refused-proxy');
+  await context.close();
+});
+
 test('a refused save keeps what was typed and says why; a warning goes to the next step', async () => {
   const { context, page, s } = await open();
   await at(page, 'address');
   await page.getByLabel(/Public address/).fill(`http://${NAME}`);
-  await page.getByLabel('IP address of your proxy').fill('192.168.1.5');
+  await page.getByLabel('IPv4 address of the proxy').fill('192.168.1.5');
   await page.getByRole('button', { name: 'Save and go on' }).click();
   await until(async () => assert.match(await page.locator('[data-view="address"] [role="alert"]').innerText(), /must start with https/));
   assert.equal(await page.getByLabel(/Public address/).inputValue(), `http://${NAME}`);
@@ -311,7 +325,7 @@ test('the other proxy address goes to step 1, filled in', async () => {
   const { context, page } = await open({ state: { address: `https://${NAME}`, proxy: '192.168.1.5', clientId: 'Iv1.abc', saved: true, probe: PROBES[0][1] } });
   await page.getByRole('button', { name: 'Use 192.168.1.9 as the proxy address' }).click();
   await at(page, 'address');
-  assert.equal(await page.getByLabel('IP address of your proxy').inputValue(), '192.168.1.9');
+  assert.equal(await page.getByLabel('IPv4 address of the proxy').inputValue(), '192.168.1.9');
   await page.getByRole('button', { name: 'Save and go on' }).click();
   await at(page, 'github');
   await context.close();
