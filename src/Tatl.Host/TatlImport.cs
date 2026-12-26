@@ -142,7 +142,7 @@ internal sealed record ImportJob(string Owner, string FileId, ImportState State,
 
 internal sealed class Imports : IImportStopper
 {
-    private const string StateSuffix = ".state.json";
+    private const string StateSuffix = ".state";
     private const long DefaultReserve = 1L << 30;
 
     private sealed record Run(TenantId Tenant, CancellationTokenSource Stop, TaskCompletionSource Ended);
