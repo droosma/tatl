@@ -1,6 +1,6 @@
 # Handoff: Tatl — self-hosted meeting transcription and output
 
-> **Last updated:** 2026-12-25
+> **Last updated:** 2026-12-26
 > **Iteration:** 1
 > **Written by:** Claude Code
 
@@ -8,7 +8,7 @@
 
 ## Next action
 
-Run the smoke runbook below with a real phone and a real Azure Speech key (issues #31 and #36). Check that Correct works with a real Claude token. Then resolve the open questions in `DESIGN.md` and design the group flow and context correction.
+Run the smoke runbook below with a real phone and a real Azure Speech key (issues #31 and #36). Check that Correct works with a real Claude token. Then resolve the open questions in `DESIGN.md` and design the group flow and context correction. For the Obsidian inbox: register the app at Microsoft (`deploy/proxmox/README.md`, "OneDrive") and test with the real Microsoft, after the slice audit (#827).
 
 ---
 
@@ -50,6 +50,7 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
 - **Code (slice 1):** slice 1 and its hardening (#38, audit #50) are complete. The end-to-end smoke run is pending the operator. The Host has GitHub login, tus upload, recording list and edit API, per-user Speech key, a PWA with a task page, and a raw transcript download. The Worker runs Convert then Transcribe through `PipelineRunner`.
 - **Speaker naming (#237 audit):** done in code. Details: `DESIGN.md`, "Pipeline as a state machine". Order: convert, transcribe, correct, speakers, output, finalize. `Speakers.Pick` in Core is the one excerpt picker (worker and Host). The Host makes no Claude call. The carousel (`web/lib/speakers.js`) has its own small `nav` helper; `questions.js` has `slideState` with a different shape. Not merged: the two differ in shape and merging gains little. The step fingerprint includes `speakers.ask.json`, so Ask Claude again after a reopen is not skipped as valid (review M1). The live proposal test (`Speakers_step_reply_parses`, `Backend=Claude`) did not run in the audit: `TATL_LIVE_CLAUDE` is not set here.
 - **Joined recordings (#421, slice #490):** done in code. The owner selects recordings in the home list and presses Join (`POST /api/recordings/join`). The relation is in the table `recording_joins`, the new recording holds `join.json`, and the Speakers step takes names from the parts by time overlap. The parts are hidden in the list, and deleting the joined recording un-joins them. Details: `DESIGN.md`, "Pipeline as a state machine", "Joined recordings". Audit (#498): no large finding. The real join run (two recordings to `Done` with names from the parts) did not run: the environment had no ffmpeg, Speech key or Claude token.
+- **Obsidian inbox (slice #818):** done in code. Settings, Connections has a OneDrive card (device code sign-in, permission `Files.ReadWrite.AppFolder` and `offline_access`, folder of the inbox). A finished recording has **Save to Obsidian**, which puts one note with properties in the inbox. Without `OneDrive:ClientId` neither shows. A release takes the id from the repository variable `ONEDRIVE_CLIENT_ID`. Code: `TatlOneDrive`, `OneDriveClient`, `InboxNote`, `web/lib/settings-onedrive.js`, `web/lib/recording/inbox.js`. The tests use a fake Microsoft (`FakeMicrosoft`); no run against the real Microsoft is recorded. The slice audit (#827) is not done. Details: `DESIGN.md`, "Obsidian inbox".
 - **Step names:** `convert`, `transcribe`, `correct`, `speakers`, `output` and `finalize`. Steps with settings (model, enabled): `correct`, `speakers`, `output`, from `PipelineStepCatalog`. `TranscriptChain` picks the newest transcript: named, corrected, raw (#230 audit). **Artifact names:** `original.<ext>`, `audio.wav`, `transcript.raw.txt`, `correct.state.json`, `transcript.corrections.json`, `transcript.corrected.txt`, `transcript.named.txt`, `output.state.json`, `output.draft.md`, `answers.json`, `output.md`. Legacy names `summary.draft.md` and `summary.md` are still read. The download name is `<date> - <title> - <type>.md`. An output type has an optional status line, shown as `writingLine` in state `Writing` (#222). The rename audit is #223: `git grep -i summar` lists only the allowed leftovers.
 - **Smoke runbook** (owner):
   1. Follow `README.md`: `.env`, `docker compose up -d`, a Data Protection PFX, `Storage__DataRoot`, GitHub OAuth app with the tunnel callback URL. Before the first start, set `Auth__AllowedUsers=github:<your numeric id>`: that person becomes the first admin.
@@ -61,7 +62,7 @@ Run the smoke runbook below with a real phone and a real Azure Speech key (issue
   7. Check a failure: remove the key and retry. The recording page shows `speech-not-configured` or `speech-auth` with the Settings link. Fix it and Retry.
   8. Check the database dump holds no readable Speech key or cookie key.
   Report any reason `internal`: the worker log has the detail.
-- **Not done:** tags and the vault (the named transcript is `transcript.named.txt`, built). A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
+- **Not done:** tag context from the vault (how Tatl reads the vault is open). A real-phone and real-Azure smoke run needs the owner's key and ffmpeg. The tests cover it with a fake HTTP handler and a fake process runner, plus the `Ffmpeg` and `Postgres` suites.
 - **Files:**
   - `src/Tatl.Core`: records, ports and `PipelineRunner`. `src/Tatl.Adapters`: Postgres and disk. `src/Tatl.Pipeline`: steps. `src/Tatl.Host`, `src/Tatl.Worker`, `web/`.
   - `DESIGN.md`: the design draft, the pipeline state machine, options per open question.

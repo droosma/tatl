@@ -6,6 +6,8 @@ Self-hosted meeting transcription. Share a recording from your phone, answer a f
 
 Pipeline: Convert, Transcribe, Correct, Output, then `AwaitingAnswers` (a pause for your answers), Finalize and `Done`. Recording states: `Uploaded`, `Queued`, `Converting`, `Transcribing`, `Correcting`, `Writing`, `AwaitingAnswers`, `Finalizing`, `Done`, `Failed`, `BlockedAuth`, `BlockedQuota`.
 
+A finished recording can go as one note to an Obsidian inbox in your own OneDrive (**Save to Obsidian**), when `OneDrive:ClientId` is set.
+
 Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 
 ## Install on Proxmox
@@ -75,6 +77,8 @@ Config keys:
 | `ForwardedHeaders:KnownProxies` | host | Proxy IPs whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. Default: loopback. The fake login refuses to start when a non-loopback address is listed. |
 | `Database:MigrateOnStart` | host | Default `true` in Development, `false` elsewhere. |
 | `Web:Dir` | host | Set to `../../web` in `appsettings.Development.json`. |
+| `OneDrive:ClientId` | host | Client id of the app at Microsoft, not a secret. Empty: no OneDrive card and no **Save to Obsidian**. See [deploy/proxmox/README.md](deploy/proxmox/README.md#onedrive-save-to-obsidian). |
+| `AllowedHosts` | host | Its first host name without `*` is the address in the `source` property of a saved note. With `*` only (the default), a save gives `409 no-address`. |
 
 ### Web design
 
@@ -82,10 +86,11 @@ The pages use the night fairy design: `docs/design/one-light/` is the reference 
 
 ## Settings page
 
-Each user opens Settings after sign-in. It shows one section at a time (on a phone, a list of the sections first). The section Connections has two cards:
+Each user opens Settings after sign-in. It shows one section at a time (on a phone, a list of the sections first). The section Connections has these cards:
 
 - **Azure Speech:** the endpoint and the key.
 - **Claude Code:** the token from `claude setup-token`, and the model (default `haiku`). Tatl stores the token encrypted per user and never shows it again, only its last 4 characters and an expiry estimate. Delete removes it. When you save a token, Tatl queues your blocked recordings again.
+- **OneDrive** (only with `OneDrive:ClientId`): connect a personal Microsoft account with a code, and set the folder of the inbox. Tatl can use only its own folder.
 
 Tatl runs a user's jobs only with that user's own token.
 

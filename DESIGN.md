@@ -8,7 +8,7 @@ Status: draft, 2026-12-02. Nothing in this file is decided unless a row says "De
 Tatl is self-hosted software that turns a meeting recording into a clean transcript and an output.
 You share a recording from your Android phone to the Tatl PWA. Tatl uploads it, queues the work,
 and runs a pipeline: convert, transcribe, correct, write the output, ask questions, finalize.
-You answer the clarification questions on the recording page. You then download the results or copy them into your Obsidian vault.
+You answer the clarification questions on the recording page. You then download the results, or save a note to your Obsidian inbox.
 
 Tatl follows the model of Squirrel (`~/vibecode/squirrel`, https://github.com/droosma/squirrel):
 a PWA with a share target, a self-hosted web host with GitHub login, and a background worker.
@@ -260,14 +260,99 @@ Tension with the CLI lesson: the owner removed a hardcoded glossary because one 
 A per-tag glossary is different: the owner curates it on purpose for one customer. Proposed rule:
 tag context is a hint for the correction model, and a low-confidence match still becomes a `[TERM]` question.
 
-How Tatl reads the vault is open:
+Decided (owner, 2026-12-26, #818): the vault is in OneDrive, not in Git. Tatl does not write in the vault. It puts notes
+in an inbox (see "Obsidian inbox").
+
+How Tatl reads the vault stays open. Reading is a later step with its own permission.
 
 | Option | Notes |
 |--------|-------|
-| The vault is a Git repo (Obsidian Git plugin). Tatl clones it read-only per user. | Works with a headless server. Needs a deploy key or token per user. Writing results back is a commit. |
+| Tatl reads the vault in OneDrive through Microsoft Graph. | Works with a headless server. Needs a permission that is wider than the one of the inbox. |
 | The owner uploads or pastes context per tag in Tatl. | Simplest. The context lives in Tatl, not in the vault. |
 | Obsidian Local REST API plugin. | Needs the PC with Obsidian to be on. Bad fit for a server. |
 | Obsidian Sync. | No public API known. Unverified. |
+
+## Obsidian inbox
+
+A finished recording can go as one note to an inbox in the OneDrive of the person. Built (#818). The vault needs work, so
+Tatl must not write in it. Another app of the owner takes the notes from the inbox, and files, links and enriches them.
+Tatl only delivers.
+
+**Decided (owner, 2026-12-26):**
+
+- There is one inbox for each person, and always the same one. One recording gives one note.
+- There is no choice of a folder for each note, and no suggestion from tags. The person can set where the inbox is, inside
+  the folder of Tatl (#833).
+- The person presses a button. Tatl saves nothing by itself.
+- Reading the vault to improve the texts is a later step with its own permission.
+
+Out of scope: saving by itself, saving many at once, the full transcript in the note, attachments, reading the vault,
+other clouds, and OneDrive for a work account.
+
+### Permission and sign-in
+
+- The permission is `Files.ReadWrite.AppFolder`, with `offline_access` so that the person signs in once.
+- No wider permission: Tatl only delivers. With this one, Tatl can use only its own folder and cannot see the rest of the
+  OneDrive. A fault or a stolen token in Tatl cannot reach the vault. The price: the inbox must be the folder of Tatl or
+  inside it. The person can move the folder of Tatl in OneDrive, also into the vault, and Tatl still finds it.
+- The sign-in uses a device code. A Tatl at home has its own address, so there is no fixed return address to register at
+  Microsoft. Only personal Microsoft accounts can sign in. The app at Microsoft is a public client without a secret.
+- The client id is not a secret. It is the setting `OneDrive:ClientId`. Without it there is no card and no button.
+  Registration: [`deploy/proxmox/README.md`](deploy/proxmox/README.md), "OneDrive".
+- The connection is per person. The refresh token is stored with Data Protection (purpose `Tatl.OneDriveToken.v1`, per
+  tenant). The access token stays in memory. No token is in a log, an answer or an export. The host makes the calls to
+  Microsoft, not the worker.
+- When Microsoft ends the sign-in, the connection is marked. Settings and the recording page ask for a new sign-in.
+- Disconnect forgets the connection. The notes stay in OneDrive.
+
+### The folder
+
+`PUT /api/settings/onedrive/folder` takes a path inside the folder of Tatl, for example `Meetings/Inbox`: at most 4
+folders and 200 characters, and no name that OneDrive refuses (`InboxFolder`). Empty, the default, is the folder of Tatl
+itself. Tatl makes the folder at Microsoft before it stores the choice. It keeps the id of the folder, so a folder that the
+person moved still gets the notes, also outside the folder of Tatl while Microsoft lets Tatl reach it. When Tatl cannot
+reach it by that id, the next note that is new makes the folder again at its path inside the folder of Tatl. A changed
+folder is for new notes: the notes that are there do not move.
+
+### The note
+
+`POST /api/recordings/{id}/inbox` saves a recording in `Done` (`TatlOneDrive`, `InboxNote`). One save at a time runs for
+each recording. The name is the download name, `<date> - <title> - <type>.md`, at most 200 characters, with `_vti_`
+written as `-vti-`. The note is UTF-8 with LF line endings: properties for Obsidian, then the current text
+(`CurrentOutput`) without a change.
+
+```
+---
+title: "Weekly sync"
+date: 2026-12-16
+type: "Meeting"
+people: ["John", "Duncan"]
+tags: ["vertimart"]
+source: "https://tatl.example.com/recording.html?id=<recording id>"
+tatl_id: "<recording id>"
+---
+```
+
+- `date` is the recorded date, else the upload date. Text values are quoted. `type`, `people` and `tags` are left out when
+  empty. A space in a tag becomes `-`.
+- `source` comes from the first host name of `AllowedHosts`, never from a request header. Without such a name, the save
+  gives 409 `no-address`.
+
+### A note that changed or moved
+
+The other app can change, move, rename or delete a note at any time. That is normal and not an error. Tatl keeps the id
+and the version of each note that it wrote (table `inbox_notes`).
+
+| At the next save | Tatl |
+|---|---|
+| The note did not change | replaces it where it is |
+| The version of the note differs | writes a new note and says that the earlier one changed |
+| The note is gone or out of reach | writes a new note and says that the earlier one was gone |
+| A file that Tatl did not write has the name | keeps that file. Microsoft gives the new note another name |
+
+A note that changed is never overwritten. The view of a recording has `inbox` (`name`, `date`, `changed`); `changed` is
+true when the note would now be different, and the button reads "Save again". The delete of a recording and the clear of a
+person remove the rows in Tatl, not the notes in OneDrive.
 
 ## Clarification questions
 
@@ -299,7 +384,7 @@ How Tatl reads the vault is open:
   - The request uses the `output` step model.
   - A fixed template replaces Claude only if it always renders any output correctly.
 - Status line: an output type has an optional status line (80 characters at most). The recording view returns it as `writingLine` while the state is `Writing`. Without one it reads `Writing <type name>`. The seeded `Meeting` type has "Summarizing".
-- Delivery: download, and copy to the clipboard. Later: write to the vault (needs the vault option above).
+- Delivery: download, copy to the clipboard, and save as a note to the Obsidian inbox (see "Obsidian inbox").
 - Transcript with names: built as `transcript.named.txt` (the corrected transcript with `Guest-N` labels mapped to names, #237 audit). The file name `transcript.md` is not used. The recording page labels the downloads "Web page", "Markdown", "Transcript with names" (`transcript.named.txt`), "Transcript, corrected" (`transcript.corrected.txt`) and "Transcript, as I heard it" (`transcript.raw.txt`). A link shows only when its file exists.
 - **Decided (owner, 2026-12-17, #453):** the read view. A Done recording shows, in the recording view (`web/lib/recording/read.js`, in the work area from 1024 px and on `recording.html`; `?open=<id>` in the URL): Copy, Edit and "Processed, next one", three tabs (What was said, Word for word, Details), the formatted output, a side with who spoke (a play button per named speaker, Change who is who), the tags and Take it with you. The side drops under the text when the view is narrower than 820 px. Before Done there is no What was said tab and no output: with a transcript the view has the tabs Word for word and Details, without one it shows the transcript and details parts flat. Under 700 px the bar at the bottom holds the actions of the tab that shows (#639, `ctx.bar` in `recording-view.js`): Copy, Edit and Processed on What was said (Save and Cancel while the field is open), the answers of the open possible error and the update bar on Word for word, Save on Details when it shows. The server renders the output: `GET /api/recordings/{id}/output-view` returns an HTML fragment (`no-store`, 404 without an output). Markdig with raw HTML off, pipe tables and task lists, no Claude call. Links allow `http`, `https` and `mailto` only, open in a new tab with `noopener noreferrer`. Images show as their alt text. Headings start at `h3`. The page puts the fragment in one element with `innerHTML`, and the CSP stays `default-src 'self'`.
 - **Decided (owner, 2026-12-23, #561 to #564; replaces #456):** the owner works through the possible errors one by one, and an answer is never asked twice. Tatl remembers for each possible error whether the owner changed or kept it (#561, built: the server only). Built (#562): the Word for word tab (`web/lib/recording/corrections.js`, `word-list.js`) opens with a numbered list with the filters "Not sure", "Corrected" and "Whole transcript". Built (#563): the filter "Whole transcript" shows the best transcript as lines with play, speaker and text, with the marks and numbers of the lists (from `wordItems`). A press on a mark shows the buttons of the list under the line. Find does not search the crossed out words.
@@ -315,15 +400,15 @@ How Tatl reads the vault is open:
 - **Above the content** (`status.js`): `AwaitingType` shows its question without a frame. `AwaitingDetails` shows a small card with the state above the tabs. `AwaitingAnswers`, `AwaitingSpeakers` and a Done recording show nothing there: the questions, the voices or the text are the page.
 - **Decided (owner, 2026-12-17, #454; changed by #648):** `AwaitingType` asks "What should I write?" with one row per type (name and first line of its instructions) and the button "Start with <type>". The only type is chosen already.
 - **Details form** (built, #648): Title, Type, People, Tags, Recorded and Language in one form. Save shows when something changed. A recording in `AwaitingDetails` opens this tab and always shows "Save and start".
-- Front matter for Obsidian (date, attendees, tags) is a cheap addition. Open.
+- Front matter: only the note for the Obsidian inbox has properties (Decided, 2026-12-26; see "Obsidian inbox"). `output.md` and the downloads have none.
 
 ## Settings page
 
-**Decided (owner, #617), built (#655):** `web/settings.html` shows one section at a time: Connections, How carefully I work, What I write, People, Tags, and Users for an admin (`SECTIONS` in `web/lib/settings-sections.js`). The list is at the left. A row has a mark when its section needs the owner: a connection is missing or failed its test, the Claude token expires soon, or somebody asks for access. Under 700 px the list is the page, each row with its present value, and a section opens with Back. The section is in the address (`#people`) and is built when it opens the first time. Leaving it with unsaved text asks first. A card keeps its stored text in `defaultValue`; that is how unsaved text is seen. `users.html` is this frame with Users selected (#658).
+**Decided (owner, #617), built (#655):** `web/settings.html` shows one section at a time: Connections, How carefully I work, What I write, People, Tags, and Users for an admin (`SECTIONS` in `web/lib/settings-sections.js`). The list is at the left. A row has a mark when its section needs the owner: a Speech or Claude connection is missing or failed its test, the OneDrive sign-in broke, the Claude token expires soon, or somebody asks for access. Under 700 px the list is the page, each row with its present value, and a section opens with Back. The section is in the address (`#people`) and is built when it opens the first time. Leaving it with unsaved text asks first. A card keeps its stored text in `defaultValue`; that is how unsaved text is seen. `users.html` is this frame with Users selected (#658).
 
 | Section | Shows |
 |---|---|
-| Connections (#656) | One card for Azure Speech ("My ears.") and one for Claude ("My voice."): the host and the last four characters of the secret, the expiry date of the Claude token, the state with a shape and words, Test and Replace. A connection that is not set shows its form. A saved change is tested at once. |
+| Connections (#656) | One card for Azure Speech ("My ears.") and one for Claude ("My voice."): the host and the last four characters of the secret, the expiry date of the Claude token, the state with a shape and words, Test and Replace. A connection that is not set shows its form. A saved change is tested at once. With a client id there is a third card, OneDrive (#824, #834): connect with a code, the account, the place of the inbox with Change, and Disconnect. It has no Test. |
 | How carefully I work (#656) | One row for each step: Correct, Who is who, Write it up. A step that can be off has a switch. The model is Quick (`haiku`), Careful (`sonnet`), Thorough (`opus`) or Other, which takes a model name. |
 | What I write (#657) | The list of types with the first line of their instructions, and "Add a type". One editor at a time, at `#types/<id>` or `#types/new`, so that Back closes it: Name, "What should be in it?", "What I say while I write" and "Try it". The bar has Save when something changed, "Make a copy" and Delete, which asks in place. Leaving a changed type asks "Leave without saving?". |
 | People, Tags (#656) | Each value as a chip with its count, and a filter. One chosen chip opens Rename (Merge when the name exists) and Remove. Two chosen chips offer to make them one. The form opens under the row of chips. |
@@ -396,7 +481,7 @@ Shared tenants (a team) are not in scope now.
 
 Decided (owner, 2026-12-02): start with option B (per-user key, stored encrypted). Option C can follow later.
 Decided (owner, 2026-12-03): option A is a Data Protection purpose per tenant. Tatl encrypts each tenant's secrets with a purpose string
-and the tenant id (`TenantProtector`, purposes `Tatl.SpeechKey.v2` and `Tatl.ClaudeToken.v1`). Option B, a host that cannot decrypt the secrets, is not built. The deployment target is closed (see "Hosting and stack").
+and the tenant id (`TenantProtector`, purposes `Tatl.SpeechKey.v2`, `Tatl.ClaudeToken.v1` and `Tatl.OneDriveToken.v1`). Option B, a host that cannot decrypt the secrets, is not built. The deployment target is closed (see "Hosting and stack").
 Note: the table below names the Speech auth options A, B and C. The two "option A" and "option B" in this paragraph are about secret storage.
 
 The CLI uses `DefaultAzureCredential` on the PC (`az login`). A self-hosted server has no managed identity, and each user has their own Foundry resource. Options (open):
@@ -450,7 +535,7 @@ flowchart LR
 - **Rules first.** Deterministic code checks each action against a fixed list of action types and the tenant's scope (for example: only inside the vault, only in folders the tag allows). This is the main fence.
 - **Danger check.** A second, separate Claude call rates each action: can it be undone, does it delete or overwrite, does it leave Tatl (mail, chat, an external API), does it touch data outside the tag. It sees only the action and its target, not the transcript, so meeting text cannot steer it directly. The check can only raise the approval level, never lower it. The transcript can contain injected text, so this check is the second fence, not the only one.
 - **Approve.** The task page shows each action with its rating and a diff of what changes. You approve or reject each one.
-- **Execute.** Tatl code runs only approved actions, of the fixed types, and logs each one. Proposed: vault changes are Git commits, so you can undo them.
+- **Execute.** Tatl code runs only approved actions, of the fixed types, and logs each one. Proposed: each vault change can be undone. How is open, because the vault is in OneDrive, not in Git.
 - **Auto-approve.** Open. Possible later: auto-approve one action type per tenant when the danger check rates it safe and the change can be undone. Delete, overwrite and outward-facing actions always need approval.
 
 ## Observability
