@@ -540,6 +540,114 @@ person stops the import first.
 An export of all people by an admin, a password on the file, scheduled exports, an export of selected recordings, other
 formats, and a sync between two Tatls.
 
+## Setup in the browser
+
+A new Tatl is set up in the browser. Built (#808). The install on the Proxmox host asks only what the host needs:
+container id, storage, network and backup job. It ends with a link for the home network,
+`http://<address>:8080/setup#key=...`. The browser asks the rest in four steps: the public address and the proxy,
+GitHub, "does it arrive", and the sign-in. Nobody looks up a numeric id. Code: `src/Tatl.Host/Setup/`,
+`web/setup.html`, `web/lib/setup-page.js`; the user steps are in
+[`deploy/proxmox/README.md`](deploy/proxmox/README.md), "Setup in the browser".
+
+**Decided (owner, 2026-12-26):**
+
+- The setup is in the browser. The model is the setup of FreeRange: the key, the gate, the check at GitHub and the
+  ticket for the first sign-in.
+- A key opens the setup. It is invalid when the setup is done.
+- Tatl itself refuses direct visits after the setup.
+
+Out of scope: other sign-in providers, a certificate or a proxy made by Tatl, a change of the address or of GitHub
+without a new setup, and steps for Speech and Claude (they are in Settings).
+
+### When the setup is open
+
+All of these must be true (`SetupMode`):
+
+- `Setup:Enabled=true`. The installer writes it when it got no host name, proxy address or GitHub app.
+- No `Auth:GitHub:ClientId` comes from the environment.
+- The database does not say that the setup is done.
+
+A state that cannot be read keeps the setup closed. So an install with an env file never shows the setup, also with
+an empty user table, and its behavior does not change.
+
+While the setup is open, only a direct visit with the key can set up Tatl. A direct visit to a page goes to
+`/setup`. `/health`, the setup addresses and the files of the setup page answer. Every other address answers 503
+"setup not finished", and so does a visit through a proxy, with these exceptions: `/health`, the probe code that is
+waiting, and the sign-in of the setup from the saved proxy.
+
+### What a direct visit is
+
+`SetupGate.IsDirect`, all of these:
+
+- The other side has a private, link-local or loopback address.
+- It is not the proxy.
+- The request has no `Forwarded`, `X-Real-IP`, `X-Forwarded-*` or `X-Original-*` header.
+- The `Host` is `localhost` or an address of this machine.
+
+### The key
+
+- 80 random bits, 16 characters in groups of four, without 0, O, 1 and I.
+- The database holds only its SHA-256 hash, and the compare takes constant time.
+- It works until the setup is done, or for 24 hours. A new key (`tatl-setup`) ends the old one.
+- It is in the part of the link after `#`, which the browser does not send. The page takes it out of the address bar.
+- `POST /setup/unlock` gives a cookie for it: `HttpOnly`, `SameSite=Strict`, path `/setup`, 1 hour. The cookie
+  belongs to the epoch of the key, so a new key ends it.
+- Five wrong keys from one address lock that address for 1 minute, then 2, and so on up to 1 hour.
+
+### The steps
+
+`GET /setup/state` says which step is next. The steps go in order, and a changed earlier step opens the later ones
+again. All need the setup cookie, apart from the probe code address and the sign-in address.
+
+| Step | Calls | Check |
+|---|---|---|
+| Address | `PUT /setup/address` | `https` and a host name; the proxy is an IP address, not the address of the visitor |
+| GitHub | `PUT /setup/github` | Tatl trades a false code at GitHub. GitHub out of reach is a warning, not an error |
+| Does it arrive? | `POST /setup/probe`, then the browser calls `https://<host>/setup/probe/<code>` | The call comes from the proxy, with `https` and the public name. The code works once, for 2 minutes |
+| Sign in | `POST /setup/finish`, `POST /setup/ticket`, `GET /setup/signin?ticket=...` | See "The ticket" |
+
+The running host uses the stored values only after a restart. So `finish` stops the host and the service manager
+starts it again (in Development the person does that).
+
+### The ticket
+
+`POST /setup/ticket` gives the address of one sign-in at the public address. The ticket works once, for 10 minutes,
+in the epoch of the key. The host keeps it in memory, and it travels in the protected state of the sign-in, not in
+the callback address. The request log of the host is off below a warning while the setup applies, because the query
+has the ticket.
+
+When the sign-in comes back with a good ticket, the person becomes an active admin (`github:<numeric id>`) and the
+setup is done, in one transaction. A sign-in without a ticket while the setup is open makes nobody anything. A
+cancelled or failed sign-in goes back to the setup page with the reason. After `tatl-setup` on a Tatl that is set
+up, the person who signs in becomes an admin; other people and their data do not change.
+
+### How direct visits are refused
+
+After the setup the key, the cookies and the tickets are dead and `/setup` is a 404. Direct visits are refused in
+one of two ways:
+
+| Install | Refused by |
+|---|---|
+| With an env file (the five variables) | The firewall of the container: only the nginx address reaches the app port |
+| Set up in the browser | Tatl: only the saved proxy and loopback get an answer, every other visit gets an empty 403 |
+
+The firewall of an install that is set up in the browser lets every private IPv4 address in, because the installer
+does not know the proxy. The `Host` must then be the public name, `localhost` or `127.0.0.1`.
+
+### Settings in the database
+
+| Setting (`server_settings`) | Value |
+|---|---|
+| `AllowedHosts` | The public host name; the host adds `localhost` and `127.0.0.1` |
+| `ForwardedHeaders:KnownProxies:0` | The address of the proxy |
+| `Auth:GitHub:ClientId` | The client id of the GitHub app |
+| `Auth:GitHub:ClientSecret` | The client secret, protected with Data Protection (purpose `Tatl.ServerSetting.v1`) |
+| `Setup:GitHubSaved`, `Setup:ProbeArrived` | How far the setup is |
+
+The table `setup_state` holds the hash of the key, its end time, the epoch and the time that the setup was done. The
+host reads the settings at the start, under the same names as in the configuration. A value of the environment wins.
+A secret that does not decrypt is left out, and the log names the setting, not the value.
+
 ## Identity, tenancy and Azure access
 
 ### Login
@@ -548,7 +656,7 @@ formats, and a sync between two Tatls.
 
 **Decided (owner, 2026-12-23, #567).** Tatl keeps the list of people who may enter:
 
-1. The list is in the database. On an existing server the first start copies the setting `Auth:AllowedUsers`; the first entry becomes admin, the others user. After that the setting has no effect.
+1. The list is in the database. On an existing server the first start copies the setting `Auth:AllowedUsers`; the first entry becomes admin, the others user. After that the setting has no effect. A Tatl that is set up in the browser gets its first admin from the sign-in at the end of the setup (see "Setup in the browser").
 2. There is always at least one admin who can sign in. The server enforces it.
 3. Remove blocks the person at once and keeps the data; the person stays in the list, greyed out, and can be let in again. Clear data deletes recordings, settings and saved keys after a question; then the person leaves the list.
 4. An admin never sees the recordings of another user.
@@ -707,6 +815,8 @@ Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as S
 Decided (owner, 2026-12-21, #507): install with one pasted line on the Proxmox host. The host script downloads the newest release itself from the public repository and checks it; the release workflow signs every tarball with a build provenance attestation, and the container checks the bundle with `cosign` before anything runs. This replaces the download rule of 2026-12-04 (#96, when the repository was private): install from a release tarball copied to the host. The `--tarball` route stays for an offline install; releases up to v0.2.2 carry no bundle and need `--skip-provenance`.
 
 Decided (owner, 2026-12-26, #798): install on the host, update in the container. The pasted host line only installs and never changes a container that exists. The command `update` in the container installs a new release, and the host makes no snapshot. This replaces the update part of the decision of 2026-12-21 (#507).
+
+Decided (owner, 2026-12-26, #808): the host script asks only what the host needs, and the rest of a new install is set up in the browser (see "Setup in the browser"). An install with all the values stays possible without a browser.
 
 ## Look and voice
 
