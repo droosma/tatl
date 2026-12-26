@@ -1,9 +1,8 @@
 (() => {
   const KEY = 'tatl.reloaded';
   const AGAIN_AFTER_MS = 60_000;
-  const BOOT_MS = 30_000;
-  let used = false, lost = false;
-  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { used = true; }, { capture: true, once: true });
+  const NOT_SHOWN = 'body[hidden], body.booting, [data-view="wait"]:not([hidden]), #settings[hidden], #sheet:empty';
+  let lost = false;
 
   const reloadOnce = () => {
     try {
@@ -37,7 +36,7 @@
   };
 
   const part = (reason) => {
-    if (!used && performance.now() < BOOT_MS && /dynamically imported module|module script failed/i.test(reason?.message ?? '')) recover();
+    if (document.querySelector(NOT_SHOWN) && /dynamically imported module|module script failed/i.test(reason?.message ?? '')) recover();
   };
 
   addEventListener('error', (e) => { if (e.target instanceof HTMLScriptElement) recover(); else part(e.error); }, true);
