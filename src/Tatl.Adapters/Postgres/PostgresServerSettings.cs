@@ -117,6 +117,26 @@ public sealed class PostgresServerSettings(TatlDbContext db, IDataProtectionProv
             $"INSERT INTO setup_state (id, key_hash, key_expires_at, epoch, done_at) VALUES (1, NULL, NULL, 1, {now}) ON CONFLICT (id) DO UPDATE SET key_hash = NULL, key_expires_at = NULL, epoch = setup_state.epoch + 1, done_at = excluded.done_at", ct);
     }
 
+    public async Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct)
+    {
+        var expected = long.Parse(epoch, System.Globalization.CultureInfo.InvariantCulture);
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The row lock makes a second sign-in wait, and then it finds the setup done.
+        if (await db.Database.ExecuteSqlAsync(
+            $"UPDATE setup_state SET key_hash = NULL, key_expires_at = NULL, epoch = epoch + 1, done_at = {now} WHERE id = 1 AND done_at IS NULL AND epoch = {expected}", ct) == 0)
+        {
+            return false;
+        }
+
+        var role = nameof(UserRole.Admin);
+        var status = nameof(UserStatus.Active);
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO users (provider, user_id, login, display_name, role, status, created_at) VALUES ({admin.Provider}, {admin.UserId}, {admin.Login}, {admin.DisplayName}, {role}, {status}, {now}) ON CONFLICT (provider, user_id) DO UPDATE SET role = excluded.role, status = excluded.status, login = excluded.login, display_name = excluded.display_name", ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
     private Task<SetupStateRow?> Row(CancellationToken ct) => db.SetupStates.AsNoTracking().SingleOrDefaultAsync(ct);
 
     private IDataProtector Protector(string name) => provider.CreateProtector(Purpose, name);

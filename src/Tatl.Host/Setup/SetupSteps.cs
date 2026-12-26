@@ -12,7 +12,7 @@ public sealed record SetupAddressBody(string? PublicAddress, string? ProxyAddres
 public sealed record SetupGitHubBody(string? ClientId, string? ClientSecret);
 public sealed record SetupProbeView(string Result, string? From = null, string? Name = null, string? Reason = null);
 public sealed record SetupStateView(string Next, string? PublicAddress, string? ProxyAddress, string? HomeAddress, string? CallbackAddress,
-    string? ClientId, string? ClientSecret, SetupProbeView? Probe, string? Warning = null);
+    string? ClientId, string? ClientSecret, SetupProbeView? Probe, string? Warning = null, bool Active = false, string? SignIn = null);
 
 /// <summary>
 /// The steps of the browser setup: the address, GitHub and "does it arrive". The values and how far the setup is live in the
@@ -165,7 +165,7 @@ public static class SetupSteps
 
     private static IResult Refuse(int status, string reason) => Results.Problem(statusCode: status, title: reason);
 
-    private static async Task<IResult> Guard(HttpContext http, Func<IServerSettings, CancellationToken, Task<IResult>> run)
+    internal static async Task<IResult> Guard(HttpContext http, Func<IServerSettings, CancellationToken, Task<IResult>> run)
     {
         try
         {
@@ -193,6 +193,7 @@ public static class SetupSteps
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => settings.NewKey(lifetime, ct).WaitAsync(limit, ct);
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => settings.CheckKey(key, ct).WaitAsync(limit, ct);
         public Task CompleteSetup(CancellationToken ct) => settings.CompleteSetup(ct).WaitAsync(limit, ct);
+        public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => settings.FinishSetup(admin, epoch, ct).WaitAsync(limit, ct);
     }
 }
 
@@ -200,7 +201,7 @@ public static class SetupSteps
 /// The writes of the setup, one at a time, and the probe: a one-time code that the browser asks for at the public address.
 /// The code and a failed result are kept in memory only.
 /// </summary>
-public sealed class SetupProgress(TimeProvider time, IServiceScopeFactory scopes, ILogger<SetupProgress> logger)
+public sealed class SetupProgress(TimeProvider time, IServiceScopeFactory scopes, IConfiguration config, ILogger<SetupProgress> logger)
 {
     public const string ProbePath = SetupGate.Path + "/probe";
     public static readonly TimeSpan ProbeLifetime = TimeSpan.FromMinutes(2);
@@ -208,6 +209,7 @@ public sealed class SetupProgress(TimeProvider time, IServiceScopeFactory scopes
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile Waiting? waiting;
     private SetupProbeView? failed;
+    private volatile string? signIn;
 
     private sealed record Waiting(string Code, DateTimeOffset Until);
 
@@ -216,6 +218,9 @@ public sealed class SetupProgress(TimeProvider time, IServiceScopeFactory scopes
         await gate.WaitAsync(ct);
         return new Release(gate);
     }
+
+    /// <summary>Why the last sign-in of the setup did not work, or null. The page reads it with the state.</summary>
+    internal void SignInFailed(string? reason) => signIn = reason;
 
     /// <summary>Call it inside Enter.</summary>
     internal string NewProbe()
@@ -261,8 +266,15 @@ public sealed class SetupProgress(TimeProvider time, IServiceScopeFactory scopes
             host is null ? null : $"https://{host}/signin-github",
             values.GetValueOrDefault(ServerSettingNames.GitHubClientId),
             string.IsNullOrEmpty(values.GetValueOrDefault(ServerSettingNames.GitHubClientSecret)) ? null : "set",
-            probe);
+            probe, Active: HasGitHub(values) && IsActive(values), SignIn: signIn);
     }
+
+    /// <summary>True when this process started with the stored values. Until then a sign-in would use old ones.</summary>
+    internal bool IsActive(IReadOnlyDictionary<string, string> values) =>
+        ((IConfigurationRoot)config).Providers.OfType<TatlStoredSettings.Provider>().FirstOrDefault() is { } started
+        && new[] { ServerSettingNames.PublicHost, ServerSettingNames.KnownProxy, ServerSettingNames.GitHubClientId, ServerSettingNames.GitHubClientSecret }
+            .All(name => started.TryGet(name, out var used)
+                && used == (name == ServerSettingNames.PublicHost ? TatlStoredSettings.Hosts(values[name]) : values[name]));
 
     /// <summary>
     /// Answers GET /setup/probe/{code} for the code that is waiting, and only for it. The gate calls it before the forwarded

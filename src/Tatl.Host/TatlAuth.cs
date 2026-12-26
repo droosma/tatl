@@ -211,6 +211,12 @@ public static class TatlAuth
     {
         if (context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value is not { Length: > 0 } userId)
         {
+            if (await SetupFinish.Failed(context.HttpContext, context.Properties, SetupFinish.GitHubFailed))
+            {
+                context.HandleResponse();
+                return;
+            }
+
             context.Fail("The github login returned no user id.");
             return;
         }
@@ -221,6 +227,7 @@ public static class TatlAuth
         await StoreNames(context.HttpContext, GitHubProvider, userId, login, displayName);
         context.Principal = Principal(GitHubProvider, userId, login, displayName);
         context.Properties!.IsPersistent = true;
+        await SetupFinish.SignedIn(context, new CallerIdentity(GitHubProvider, userId, login), displayName);
     }
 
     /// <summary>Stores the names of a known user, for display only. An unknown user gets no row, and a failure does not stop the sign-in.</summary>
@@ -242,13 +249,20 @@ public static class TatlAuth
         }
     }
 
-    private static Task LoginFailed(RemoteFailureContext context)
+    private static async Task LoginFailed(RemoteFailureContext context)
     {
         context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(TatlAuth))
             .LogWarning(context.Failure, "Login with {Scheme} failed.", context.Scheme.Name);
-        context.Response.Redirect("/");
+        // A failure after the code exchange comes without the properties, so they are read from the state again.
+        var properties = context.Properties
+            ?? (context.Options as OAuthOptions)?.StateDataFormat.Unprotect(context.Request.Query["state"]);
+        var reason = context.Request.Query["error"] == "access_denied" ? SetupFinish.Cancelled : SetupFinish.GitHubFailed;
+        if (!await SetupFinish.Failed(context.HttpContext, properties, reason))
+        {
+            context.Response.Redirect("/");
+        }
+
         context.HandleResponse();
-        return Task.CompletedTask;
     }
 
     private static Task SetStatus(HttpResponse response, int status)

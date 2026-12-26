@@ -38,4 +38,10 @@ public interface IServerSettings
     Task<SetupKeyResult> CheckKey(string key, CancellationToken ct);
 
     Task CompleteSetup(CancellationToken ct);
+
+    /// <summary>
+    /// Ends the setup of this epoch and stores <paramref name="admin"/> as an active admin, in one transaction.
+    /// False, with nothing stored, when the setup is done or has another epoch.
+    /// </summary>
+    Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct);
 }
