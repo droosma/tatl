@@ -44,6 +44,32 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenant
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<ArtifactFile>> List(TenantId tenant, Guid recordingId, CancellationToken ct)
+    {
+        var folder = new DirectoryInfo(Path.GetDirectoryName(LocalPath(tenant, recordingId, "x"))!);
+        var files = new List<ArtifactFile>();
+        try
+        {
+            foreach (var file in folder.EnumerateFiles())
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (file.LinkTarget is null) files.Add(new ArtifactFile(file.Name, file.Length));
+                }
+                catch (FileNotFoundException)
+                {
+                }
+            }
+        }
+        catch (DirectoryNotFoundException)
+        {
+            files.Clear();
+        }
+
+        return Task.FromResult<IReadOnlyList<ArtifactFile>>([.. files.OrderBy(f => f.Name, StringComparer.Ordinal)]);
+    }
+
     public Task DeleteTenant(TenantId tenant, CancellationToken ct)
     {
         var dir = Path.Combine(Root(dataRoot), Segment(tenant.Provider), Segment(tenant.UserId));

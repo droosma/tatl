@@ -52,6 +52,7 @@ public class PipelineTests
 
     private sealed class Artifacts : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => throw new NotSupportedException();
         public int Deletes;
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) { Deletes++; Names.Clear(); return Task.CompletedTask; }
         public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) { Names.RemoveWhere(n => n.StartsWith(prefix)); return Task.CompletedTask; }
