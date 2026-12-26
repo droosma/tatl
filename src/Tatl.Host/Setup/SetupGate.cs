@@ -61,6 +61,15 @@ public static class SetupGate
         builder.Services.TryAddSingleton<IOwnAddresses, OwnAddresses>();
         builder.Services.AddSingleton<SetupMode>();
         builder.Services.AddSingleton<SetupLockout>();
+        builder.Services.AddSingleton<SetupProgress>();
+        builder.Services.AddHttpClient<IGitHubAppCheck, GitHubAppCheck>(http =>
+            {
+                http.Timeout = GitHubAppCheck.Timeout;
+                http.MaxResponseContentBufferSize = 64 * 1024;
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Tatl");
+                http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
         // The gate checks the host itself, because the address of this machine is a valid host only while the setup is open.
         var config = builder.Configuration;
@@ -82,6 +91,7 @@ public static class SetupGate
 
         var mode = app.Services.GetRequiredService<SetupMode>();
         var own = app.Services.GetRequiredService<IOwnAddresses>();
+        var progress = app.Services.GetRequiredService<SetupProgress>();
         var webDir = WebDir(app);
         IFileProvider files = Directory.Exists(webDir) ? new PhysicalFileProvider(webDir) : new NullFileProvider();
 
@@ -102,6 +112,12 @@ public static class SetupGate
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return;
                 }
+            }
+
+            // The one setup address that may come through the proxy.
+            if (open && await progress.TryArrive(context))
+            {
+                return;
             }
 
             var direct = open && IsDirect(request, peer, own.Get(),
@@ -150,6 +166,7 @@ public static class SetupGate
             ? Results.File(page, "text/html; charset=utf-8")
             : Results.NotFound());
         app.MapSetupUnlock();
+        app.MapSetupSteps();
     }
 
     /// <summary>The folder of the static files: web/, or Web:Dir.</summary>

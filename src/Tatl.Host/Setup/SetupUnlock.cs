@@ -193,7 +193,7 @@ public static class SetupUnlock
         return Problem(StatusCodes.Status429TooManyRequests, $"Too many wrong setup keys. Try again in {seconds} seconds.");
     }
 
-    private static IResult Unavailable(HttpContext http, Exception e)
+    internal static IResult Unavailable(HttpContext http, Exception e)
     {
         http.RequestServices.GetRequiredService<ILogger<SetupMode>>().LogWarning(e, "The setup cannot reach the database.");
         return Problem(StatusCodes.Status503ServiceUnavailable, "Tatl cannot reach its database. Try again in a moment.");
