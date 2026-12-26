@@ -19,6 +19,8 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddTatlDataProtection(builder.Configuration, builder.Environment);
     builder.Services.AddScoped<ISpeechConnectionStore, SpeechConnectionStore>();
     builder.Services.AddScoped<IClaudeConnectionStore, ClaudeConnectionStore>();
+    builder.Services.AddScoped<IOneDriveConnectionStore, OneDriveConnectionStore>();
+    builder.Services.AddScoped<IInboxEntries, InboxEntries>();
     builder.Services.AddScoped<IStepSettingsStore, PostgresStepSettingsStore>();
     builder.Services.AddScoped<IWorkerHeartbeat, PostgresWorkerHeartbeat>();
     builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();

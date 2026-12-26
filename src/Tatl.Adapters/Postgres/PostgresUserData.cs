@@ -15,6 +15,7 @@ public sealed class PostgresUserData(TatlDbContext db) : IUserDataStore
     [
         Of<RecordingRow>(), Of<RecordingPartRow>(), Of<StepRecordRow>(), Of<PipelineJobRow>(), Of<SideRequestRow>(),
         Of<SpeechConnectionRow>(), Of<ClaudeConnectionRow>(), Of<ConnectionTestRow>(), Of<OutputTypeRow>(), Of<StepSettingRow>(),
+        Of<OneDriveConnectionRow>(), Of<InboxNoteRow>(),
     ];
 
     public static IReadOnlyList<Type> Covered { get; } = [.. Tables.Select(t => t.Row)];

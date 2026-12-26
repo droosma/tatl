@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins, users, server_settings, setup_state.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, onedrive_connections, inbox_notes, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins, users, server_settings, setup_state.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -20,6 +20,10 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
     public DbSet<SpeechConnectionRow> SpeechConnections => Set<SpeechConnectionRow>();
 
     public DbSet<ClaudeConnectionRow> ClaudeConnections => Set<ClaudeConnectionRow>();
+
+    public DbSet<OneDriveConnectionRow> OneDriveConnections => Set<OneDriveConnectionRow>();
+
+    public DbSet<InboxNoteRow> InboxNotes => Set<InboxNoteRow>();
 
     public DbSet<ConnectionTestRow> ConnectionTests => Set<ConnectionTestRow>();
 
@@ -39,6 +43,14 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
         modelBuilder.Entity<ClaudeConnectionRow>().ToTable("claude_connections").HasKey(r => new { r.Provider, r.UserId });
+        modelBuilder.Entity<OneDriveConnectionRow>().ToTable("onedrive_connections").HasKey(r => new { r.Provider, r.UserId });
+        modelBuilder.Entity<InboxNoteRow>(e =>
+        {
+            e.ToTable("inbox_notes");
+            e.HasKey(r => new { r.Provider, r.UserId, r.RecordingId });
+            e.HasIndex(r => r.RecordingId).IsUnique();
+            e.HasOne<RecordingRow>().WithMany().HasForeignKey(r => r.RecordingId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<ConnectionTestRow>().ToTable("connection_tests").HasKey(r => new { r.Provider, r.UserId, r.Service });
         modelBuilder.Entity<StepSettingRow>().ToTable("step_settings").HasKey(r => new { r.Provider, r.UserId, r.Step });
         modelBuilder.Entity<WorkerHeartbeatRow>().ToTable("worker_heartbeats").HasKey(r => r.Worker);

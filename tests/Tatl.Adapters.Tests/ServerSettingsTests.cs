@@ -182,7 +182,7 @@ public class ServerSettingsTests(PostgresTests.Server server) : IClassFixture<Po
         await old.Database.ExecuteSqlRawAsync("INSERT INTO worker_heartbeats (worker, seen_at) VALUES ('w', now())");
         var before = await Columns();
 
-        await old.Database.MigrateAsync();
+        await old.GetService<IMigrator>().MigrateAsync(old.Database.GetMigrations().Single(m => m.EndsWith("_ServerSettings", StringComparison.Ordinal)));
 
         var after = await Columns();
         Assert.Empty(before.Except(after));
