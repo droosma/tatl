@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Tatl.Adapters.Postgres;
 
-/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins, users.</summary>
+/// <summary>The Postgres schema (EF Core migrations). Tables: data_protection_keys (cookie keys), speech_connections, claude_connections, output_types, step_settings, recordings, pipeline_jobs, side_requests, connection_tests, step_records, recording_parts, recording_joins, users, server_settings, setup_state.</summary>
 public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -31,6 +31,10 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
 
     public DbSet<UserRow> Users => Set<UserRow>();
 
+    public DbSet<ServerSettingRow> ServerSettings => Set<ServerSettingRow>();
+
+    public DbSet<SetupStateRow> SetupStates => Set<SetupStateRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SpeechConnectionRow>().ToTable("speech_connections").HasKey(r => new { r.Provider, r.UserId });
@@ -38,6 +42,13 @@ public sealed class TatlDbContext(DbContextOptions<TatlDbContext> options) : DbC
         modelBuilder.Entity<ConnectionTestRow>().ToTable("connection_tests").HasKey(r => new { r.Provider, r.UserId, r.Service });
         modelBuilder.Entity<StepSettingRow>().ToTable("step_settings").HasKey(r => new { r.Provider, r.UserId, r.Step });
         modelBuilder.Entity<WorkerHeartbeatRow>().ToTable("worker_heartbeats").HasKey(r => r.Worker);
+        modelBuilder.Entity<ServerSettingRow>().ToTable("server_settings").HasKey(r => r.Name);
+        modelBuilder.Entity<SetupStateRow>(e =>
+        {
+            e.ToTable("setup_state");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).ValueGeneratedNever();
+        });
         modelBuilder.Entity<OutputTypeRow>().ToTable("output_types").HasKey(r => new { r.Provider, r.UserId, r.Id });
         modelBuilder.Entity<UserRow>(e =>
         {

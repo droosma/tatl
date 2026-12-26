@@ -10,6 +10,7 @@ using OpenTelemetry.Trace;
 using Tatl.Host;
 
 var builder = WebApplication.CreateBuilder(args);
+await builder.AddTatlStoredSettings();
 
 // Cookie keys must survive restarts. They go to Postgres when ConnectionStrings:Tatl is set.
 if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connectionString)
