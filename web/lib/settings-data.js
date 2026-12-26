@@ -92,6 +92,8 @@ const PROBLEMS = {
 };
 const SIGNED_OUT = 'You are signed out. Sign in on the home page, then come back.';
 const NOT_ALLOWED = 'This user is not allowed to import. Ask an admin of this Tatl for access, or sign out and sign in as another user.';
+const UNREADABLE = 'I can no longer read the file. Choose it again.';
+const ACCESS = { 401: SIGNED_OUT, 403: NOT_ALLOWED };
 const OTHER_UPLOAD = 'Another upload is waiting. Choose that same file on the device that sent it, or press Stop first.';
 const NO_ANSWER = 'I could not reach Tatl. I try again by itself.';
 const NOT_STOPPED = 'I could not stop the import. It goes on. Press Stop again.';
@@ -138,7 +140,7 @@ export function importCard() {
   const say = (text) => { if (heard.textContent !== text) heard.textContent = text; };
   const active = () => job?.phase === 'uploading' || job?.phase === 'reading';
 
-  async function read() {
+  async function read(back) {
     const mine = ++reads;
     clearTimeout(poll);
     const response = await fetch(IMPORT).catch(() => null);
@@ -152,6 +154,10 @@ export function importCard() {
     else unread = NO_ANSWER;
     if (!unread && job?.phase !== 'uploading' && refused === OTHER_UPLOAD) refused = '';
     if (!unread && !job && !local) unstopped = '';
+    if (back === true && !unread) { // the person can have signed in meanwhile
+      if (Object.values(ACCESS).includes(refused)) refused = '';
+      if (Object.values(ACCESS).includes(unstopped)) unstopped = '';
+    }
     draw();
     const again = unread ? unread === NO_ANSWER : active() && !local;
     if (again && !document.hidden) poll = setTimeout(read, POLL);
@@ -214,7 +220,8 @@ export function importCard() {
     const bad = job.problems.length;
     if (bad) {
       result.append(h('p', { textContent: `${recordings(bad)} could not be read:` }),
-        h('ul', {}, ...job.problems.map((p) => h('li', { textContent: `${p.folder}: ${PROBLEMS[p.reason] ?? 'it could not be read'}` }))));
+        h('ul', {}, ...job.problems.map((p) => h('li', { textContent: `${p.folder}: ${PROBLEMS[p.reason] ?? 'it could not be read'}` }))),
+        h('p', { textContent: 'To get them, make a new export and import it again. Recordings that are already there are skipped.' }));
     }
     result.append(h('p', {}, h('a', { className: 'btn', href: '/', textContent: 'See your recordings' })));
   }
@@ -265,16 +272,29 @@ export function importCard() {
       onError: (failure) => {
         if (local !== mine) return;
         const [status, body] = answerOf(failure);
-        if (passing(status, body)) return later(mine, status);
-        local = null;
-        unstopped = '';
-        refused = status === 413 ? DISK_FULL : status === 409 ? OTHER_UPLOAD : status === 401 ? SIGNED_OUT : status === 403 ? NOT_ALLOWED
-          : status === 404 || status === 410 ? 'The upload was stopped or is too old. Choose the file again.' : 'Tatl did not take the file. Try again in a moment.';
-        draw();
-        read();
+        if (passing(status, body)) {
+          later(mine, status);
+          // A file that was moved or changed also gives no answer. No retry can send it.
+          if (!status) chosen.slice(0, 1).arrayBuffer().catch(() => giveUp(mine, UNREADABLE));
+          return;
+        }
+        giveUp(mine, status === 413 ? DISK_FULL : status === 409 ? OTHER_UPLOAD : ACCESS[status]
+          ?? (status === 404 || status === 410 ? 'The upload was stopped or is too old. Choose the file again.' : 'Tatl did not take the file. Try again in a moment.'));
       },
     }, () => local === mine);
     draw();
+  }
+
+  function giveUp(mine, why) {
+    if (local !== mine) return;
+    clearTimeout(retry);
+    local = null;
+    mine.upload.abort().catch(() => {});
+    unstopped = '';
+    refused = why;
+    running = false; // a read during this upload can have brought an earlier end back
+    draw();
+    read();
   }
 
   function later(mine, status) {
@@ -304,7 +324,7 @@ export function importCard() {
     clearTimeout(poll);
     const response = await fetch(IMPORT, { method: 'DELETE' }).catch(() => null);
     if (!response?.ok) {
-      unstopped = NOT_STOPPED;
+      unstopped = ACCESS[response?.status] ?? NOT_STOPPED;
       if (mine) {
         local = mine;
         mine.waiting = '';
@@ -315,7 +335,7 @@ export function importCard() {
     }
     job = null;
     running = false;
-    refused = '';
+    refused = unread = '';
     stopped = 'Import stopped. The recordings that are already added stay.';
     say(stopped);
     draw();
@@ -328,7 +348,7 @@ export function importCard() {
     if (chosen) send(chosen);
   });
   addEventListener('online', goOn);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) read(); else clearTimeout(poll); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) read(true); else clearTimeout(poll); });
   document.addEventListener('tatl:settings', read); // a key was saved
   read();
   return root;

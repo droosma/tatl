@@ -134,7 +134,8 @@ async function imports(t, answer = 404, { remove = 204, yes = true, previous = [
   const button = (label) => nodes().find((e) => e.tagName === 'button' && e.textContent === label);
   const shown = (e) => !!e && !e.hidden;
   const input = nodes().find((e) => e.tagName === 'input');
-  const choose = async (file = { name: 'x.zip', size: 100 }) => { input.files = [file]; input.listeners.change(); await flush(); };
+  const readable = { slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) };
+  const choose = async (file = { name: 'x.zip', size: 100, ...readable }) => { input.files = [file]; input.listeners.change(); await flush(); };
   const tick = async (ms) => { t.mock.timers.tick(ms); await flush(); };
   const seen = () => {
     const walk = (e) => (e.hidden || e.className === 'vh' ? '' : e.textContent + e.children.map((k) => (k instanceof Element ? walk(k) : k)).join(' '));
@@ -211,6 +212,7 @@ test('import: the end lists what could not be read, with the reason', async (t) 
   const reasons = ['damaged', 'missing-file', 'hash-mismatch', 'bad-value', 'not-added', 'new-reason'];
   const c = await imports(t, job({ total: 6, problems: reasons.map((reason) => ({ folder: `<b>${reason}</b>`, reason })) }));
   assert.match(c.seen(), /6 recordings could not be read:/);
+  assert.match(c.seen(), /To get them, make a new export and import it again\. Recordings that are already there are skipped\./);
   assert.deepEqual(all(c.root).filter((e) => e.tagName === 'li').map((e) => e.textContent.split('</b>: ')[1]),
     ['its details are damaged', 'one of its files is missing', 'one of its files is damaged', 'it has a value that Tatl does not take', 'its parts or steps repeat, or its id is in use', 'it could not be read']);
 });
@@ -499,4 +501,74 @@ test('import: a new choice takes the failed Stop away', async (t) => {
   assert.match(c.find('import-error').textContent, notStopped);
   await c.choose();
   assert.equal(c.find('import-error').textContent, '');
+});
+
+for (const [status, words] of [[401, /^You are signed out\. Sign in on the home page/], [403, /^This user is not allowed to import\. Ask an admin/]]) {
+  for (const [name, before] of [['a good read', job({ phase: 'reading', total: 3 })], ['a refused read', status]]) {
+    test(`import: a Stop of the reading that is refused with ${status} after ${name} says what to do`, async (t) => {
+      const c = await imports(t, job({ phase: 'reading', total: 3 }), { remove: status });
+      c.server.answer = before;
+      await c.tick(2000);
+      c.server.answer = status;
+      await c.button('Stop').onclick();
+      assert.match(c.find('import-error').textContent, words);
+      c.server.answer = job({ phase: 'reading', total: 3 });
+      c.listeners.visibilitychange();
+      await flush();
+      assert.equal(c.find('import-error').textContent, '', 'back and signed in');
+    });
+  }
+
+  test(`import: a Stop of the upload that is refused with ${status} says what to do`, async (t) => {
+    const c = await imports(t, 404, { remove: status });
+    await c.choose();
+    await c.button('Stop').onclick();
+    assert.match(c.find('import-error').textContent, words);
+  });
+
+  test(`import: an upload refused with ${status} is not said after the person is back with access`, async (t) => {
+    const c = await imports(t);
+    await c.choose();
+    c.server.answer = status;
+    c.uploads[0].options.onError(failure(status));
+    await flush();
+    c.listeners.visibilitychange();
+    await flush();
+    assert.match(c.find('import-error').textContent, words);
+    c.server.answer = 404;
+    c.listeners.visibilitychange();
+    await flush();
+    assert.equal(c.find('import-error').textContent, '');
+  });
+}
+
+test('import: a Stop that works takes away that the last read gave no answer', async (t) => {
+  const c = await imports(t, job({ phase: 'reading', total: 3 }));
+  c.server.answer = null;
+  await c.tick(2000);
+  assert.match(c.find('import-error').textContent, /^I could not reach Tatl/);
+  await c.button('Stop').onclick();
+  assert.equal(c.find('import-error').textContent, '');
+});
+
+test('import: a refusal after a read during the upload does not say an earlier import as finished', async (t) => {
+  const c = await imports(t, job({ total: 3, added: 3 }));
+  await c.choose();
+  c.listeners.visibilitychange();
+  await flush();
+  c.uploads[0].options.onError(failure(413));
+  await flush();
+  assert.equal(c.find('import-heard').textContent, 'Import started.');
+});
+
+test('import: a file that can no longer be read asks to choose it again, and is not sent again', async (t) => {
+  const c = await imports(t);
+  await c.choose({ name: 'x.zip', size: 100, slice: () => ({ arrayBuffer: async () => { throw new Error('NotReadableError'); } }) });
+  c.uploads[0].options.onError(failure(0));
+  await flush();
+  assert.equal(c.find('import-error').textContent, 'I can no longer read the file. Choose it again.');
+  assert.equal(c.shown(c.button('Choose a file')), true);
+  c.listeners.online();
+  await c.tick(60000);
+  assert.equal(c.uploads[0].starts, 1);
 });
