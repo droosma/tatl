@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http.Features;
 using Tatl.Core;
 
 namespace Tatl.Host;
@@ -40,7 +41,8 @@ public sealed class SetupTickets(TimeProvider time)
 
 /// <summary>
 /// The last step of the browser setup. POST /setup/finish starts the host again, so that GitHub, the proxy and the host name
-/// are active. POST /setup/ticket gives the address of a sign-in that makes its person the admin and ends the setup.
+/// are active. POST /setup/ticket gives a ticket and the address
+/// that takes it in a form POST. That sign-in makes its person the admin and ends the setup.
 /// </summary>
 public static class SetupFinish
 {
@@ -57,12 +59,13 @@ public static class SetupFinish
     private const string TicketItem = "tatl/setup-ticket";
     private const string PageItem = "tatl/setup-page";
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    private const long LargestForm = 4096;
 
     public static void MapSetupFinish(this WebApplication app)
     {
         app.MapPost("/setup/finish", Finish).RequireSetupCookie();
         app.MapPost("/setup/ticket", Ticket).RequireSetupCookie();
-        app.MapGet(SignInPath, SignIn);
+        app.MapPost(SignInPath, SignIn);
     }
 
     private static Task<IResult> Finish(HttpContext http, SetupProgress progress, IHostApplicationLifetime lifetime, IHostEnvironment environment) =>
@@ -100,13 +103,14 @@ public static class SetupFinish
             var ticket = tickets.Issue(state.Epoch!, $"{http.Request.Scheme}://{http.Request.Host}{SetupGate.Path}");
             progress.SignInFailed(null);
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(new { address = $"{view.PublicAddress}{SignInPath}?ticket={ticket}" });
+            return Results.Ok(new { address = $"{view.PublicAddress}{SignInPath}", ticket });
         });
 
-    private static Task<IResult> SignIn(HttpContext http, string? ticket, SetupTickets tickets, IAuthenticationSchemeProvider schemes) =>
+    private static Task<IResult> SignIn(HttpContext http, SetupTickets tickets, IAuthenticationSchemeProvider schemes) =>
         SetupSteps.Guard(http, async (settings, ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
+            var ticket = await PostedTicket(http, ct);
             if (ticket is null || (await settings.Setup(ct)).Epoch is not { } epoch || tickets.Page(ticket, epoch) is not { } page
                 || await schemes.GetSchemeAsync(TatlAuth.GitHubProvider) is null)
             {
@@ -117,8 +121,38 @@ public static class SetupFinish
             var properties = new AuthenticationProperties { RedirectUri = "/" };
             properties.Items[TicketItem] = ticket;
             properties.Items[PageItem] = page;
-            return Results.Challenge(properties, [TatlAuth.GitHubProvider]);
+            await http.ChallengeAsync(TatlAuth.GitHubProvider, properties);
+            if (http.Response.StatusCode == StatusCodes.Status302Found)
+            {
+                // The browser leaves the POST behind: it asks for the next address with GET.
+                http.Response.StatusCode = StatusCodes.Status303SeeOther;
+            }
+
+            return Results.Empty;
         });
+
+    /// <summary>The field "ticket" of the posted form, or null. Anybody can post here, so the form is small.</summary>
+    private static async Task<string?> PostedTicket(HttpContext http, CancellationToken ct)
+    {
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
+        {
+            body.MaxRequestBodySize = LargestForm;
+        }
+
+        if (!http.Request.HasFormContentType)
+        {
+            return null;
+        }
+
+        try
+        {
+            return (await http.Request.ReadFormAsync(ct))["ticket"].FirstOrDefault();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Called when GitHub says who signed in. Without a ticket nothing happens. With a good ticket the person becomes the admin

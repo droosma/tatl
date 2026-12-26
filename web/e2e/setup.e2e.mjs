@@ -6,21 +6,34 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
+import { chromium } from 'playwright';
 import { base, browser, database, setupKey, sleep, startHost, until } from './harness.mjs';
 
 const HTML = readFileSync(new URL('../setup.html', import.meta.url), 'utf8');
-// As src/Tatl.Host/Setup/SetupGate.cs sends it, so that the page runs under the same rules.
-const POLICY = "default-src 'self'; connect-src 'self' https:; frame-ancestors 'none'";
 const NAME = 'tatl.example.com';
+const SIGN_IN = `https://${NAME}/setup/signin`;
+// As src/Tatl.Host/Setup/SetupGate.cs sends it, so that the page runs under the same rules.
+const headers = (address) => ({
+  'Content-Security-Policy': `default-src 'self'; connect-src 'self' https:; form-action ${address ? `${address} https://github.com` : "'none'"}; frame-ancestors 'none'`,
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+});
 const KEY = 'GOOD-KEY';
 const PHONE = { width: 390, height: 844 }, DESK = { width: 1440, height: 900 };
+
+/** The sign-in left as one form POST from this page, and no address had the ticket. */
+async function signedInByPost(page, s) {
+  await page.waitForURL(SIGN_IN);
+  assert.deepEqual(s.posts, [{ method: 'POST', body: 'ticket=t1', origin: base }]);
+  assert.deepEqual(s.addresses.filter((a) => a.includes('t1') || a.includes('ticket=')), []);
+  s.posts.length = 0;
+}
 
 /** The setup API as SetupSteps.cs and SetupFinish.cs answer it. `s` is what a test may change at any time. */
 function server(o = {}) {
   const s = {
     unlocked: false, address: null, proxy: null, clientId: null, saved: false, arrived: false, active: false,
     probed: null, signIn: null, warning: null, calls: [], restartPolls: 2, finished: false,
-    probe: { result: 'arrived' }, answers: {}, ...o,
+    probe: { result: 'arrived' }, answers: {}, posts: [], addresses: [], ...o,
   };
   s.view = () => {
     const next = !s.address ? 'address' : !s.saved ? 'github' : !s.arrived ? 'probe' : 'signin';
@@ -36,7 +49,7 @@ function server(o = {}) {
 const problem = (status, title) => ({ status, contentType: 'application/problem+json', body: JSON.stringify({ status, title }) });
 
 async function fake(page, s) {
-  await page.route(`${base}/setup`, (route) => route.fulfill({ contentType: 'text/html', body: HTML, headers: { 'Content-Security-Policy': POLICY } }));
+  await page.route(`${base}/setup`, (route) => route.fulfill({ contentType: 'text/html', body: HTML, headers: headers(s.address) }));
   await page.route(new RegExp(`^${base}/setup/`), async (route) => {
     const request = route.request(), method = request.method();
     const what = `${method} ${new URL(request.url()).pathname}`;
@@ -74,11 +87,14 @@ async function fake(page, s) {
       s.finished = true;
       return route.fulfill({ json: { restart: 'automatic' } });
     }
-    if (what === 'POST /setup/ticket') return route.fulfill({ json: { address: `https://${NAME}/setup/signin?ticket=t1` } });
+    if (what === 'POST /setup/ticket') return route.fulfill({ json: { address: SIGN_IN, ticket: 't1' } });
     return route.fulfill({ status: 500 });
   });
-  await page.route(`https://${NAME}/**`, (route) => {
-    const url = new URL(route.request().url());
+  page.on('request', (request) => s.addresses.push(request.url()));
+  await page.route(`https://${NAME}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/setup/signin') s.posts.push({ method: request.method(), body: request.postData(), origin: (await request.allHeaders()).origin });
     if (!url.pathname.startsWith('/setup/probe/')) return route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>Sign in at GitHub' });
     s.calls.push('arrival');
     if (s.probe === 'none') return route.abort();
@@ -230,7 +246,7 @@ for (const size of [PHONE, DESK]) {
     await until(async () => assert.match(await page.locator('#signinSaid').innerText(), /I start again/));
     assert.equal(await page.locator('#signinGo').isDisabled(), true);
     await check(page, 'restart');
-    await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`); // it goes on by itself
+    await signedInByPost(page, s); // it goes on by itself
     assert.equal(s.calls.filter((c) => c === 'POST /setup/finish').length, 1);
     assert.deepEqual(errors, []);
     await context.close();
@@ -459,7 +475,7 @@ test('a page that comes back from GitHub out of the memory of the browser works 
     state: { ...READY, active: true },
   });
   // An answer without content keeps the page where it is, as a page from the memory of the browser is.
-  await page.route(`https://${NAME}/setup/signin*`, (route) => route.fulfill({ status: 204 }));
+  await page.route(SIGN_IN, (route) => route.fulfill({ status: 204 }));
   await at(page, 'signin');
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
   await until(async () => assert.equal(await page.locator('#signinSaid').innerText(), 'Off to GitHub…'));
@@ -491,7 +507,7 @@ test('a closed or reloaded page goes on at the right step', async () => {
   await again.goto(`${base}/setup`);
   await at(again, 'signin');
   await again.getByRole('button', { name: 'Sign in with GitHub' }).click();
-  await again.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await signedInByPost(again, s);
   assert.ok(!s.calls.includes('POST /setup/finish'), 'an active Tatl does not start again');
   await context.close();
 });
@@ -528,7 +544,7 @@ test('a restart by hand says what to do, waits, and goes on to GitHub', async ()
   delete s.answers['GET /setup/state'];
   s.active = true;
   await page.clock.runFor(1000);
-  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await signedInByPost(page, s);
   await context.close();
 });
 
@@ -546,7 +562,7 @@ test('a restart by hand that takes longer than a minute says so, and the button 
   assert.equal(await sign.isEnabled(), true);
   s.active = true;
   await sign.click();
-  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await signedInByPost(page, s);
   await context.close();
 });
 
@@ -557,7 +573,7 @@ test('a finish call without an answer waits for Tatl and goes on', async () => {
   await at(page, 'signin');
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
   await until(async () => assert.match(await page.locator('#signinSaid').innerText(), /I start again/));
-  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await signedInByPost(page, s);
   await context.close();
 });
 
@@ -576,6 +592,51 @@ test('a failed sign-in shows its reason, and a refused finish or ticket too', as
   await sign.click();
   await until(async () => assert.match(await said.innerText(), /database/));
   assert.equal(await sign.isEnabled(), true);
+  await context.close();
+});
+
+test('a ticket answer without a ticket says so, and posts nothing', async () => {
+  const s = server({ ...READY, active: true });
+  s.answers['POST /setup/ticket'] = () => ({ json: { address: SIGN_IN } });
+  const { context, page } = await open({ server: s });
+  await at(page, 'signin');
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await until(async () => assert.match(await page.locator('[data-view="signin"] [role="alert"]').innerText(), /do not understand/));
+  assert.equal(await page.locator('#signinGo').isEnabled(), true);
+  assert.deepEqual(s.posts, []);
+  await context.close();
+});
+
+test('the page policy lets the sign-in form follow the redirect to GitHub', async (t) => {
+  // GitHub has no address in this browser, so that nothing leaves this machine.
+  const offline = await chromium.launch({ args: ['--host-resolver-rules=MAP github.com ~NOTFOUND'] });
+  t.after(() => offline.close());
+  const page = await offline.newPage({ serviceWorkers: 'block' });
+  const said = [], s = server({ ...READY, active: true, unlocked: true });
+  page.on('console', (m) => said.push(m.text()));
+  await fake(page, s);
+  await page.route(SIGN_IN, (route) => route.fulfill({ status: 303, headers: { Location: 'https://github.com/login/oauth/authorize' } }));
+  await page.goto(`${base}/setup`);
+  const toGitHub = page.waitForEvent('requestfailed', (r) => r.url().startsWith('https://github.com/'));
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  assert.match((await toGitHub).failure().errorText, /NAME_NOT_RESOLVED/);
+  assert.deepEqual(said.filter((m) => /Content Security Policy/.test(m)), []);
+});
+
+test('a public address that another tab changed loads the page again, and the next press signs in', async () => {
+  const s = server({ ...READY, address: 'https://old.example.com', active: true });
+  const { context, page } = await open({ server: s });
+  await at(page, 'signin');
+  s.address = `https://${NAME}`;
+  const loaded = page.waitForEvent('load');
+  const sign = page.getByRole('button', { name: 'Sign in with GitHub' });
+  await sign.click();
+  await loaded;
+  await at(page, 'signin');
+  assert.deepEqual(s.posts, []);
+  s.addresses.length = 0;
+  await sign.click();
+  await signedInByPost(page, s);
   await context.close();
 });
 

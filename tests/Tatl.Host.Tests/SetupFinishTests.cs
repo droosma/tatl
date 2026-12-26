@@ -1,11 +1,13 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using AspNet.Security.OAuth.GitHub;
 using Tatl.Core;
@@ -57,6 +59,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     : SetupHostTest(postgres, output), IClassFixture<SetupPostgres>
 {
     private const string ClientId = "Iv1.abc123", Secret = "s3cr3t-value-0123456789";
+    private const string Home = "http://" + Machine;
 
     private readonly FakeGitHub gitHub = new();
 
@@ -64,6 +67,8 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
 
     private WebApplicationFactory<Program> NewHost() => Host(services: s =>
     {
+        // The request log has the address of each request, so that a test can search it for the ticket.
+        s.AddLogging(l => l.AddFilter<CapturedLog>("Microsoft.AspNetCore", LogLevel.Trace));
         s.AddHttpClient<IGitHubAppCheck, GitHubAppCheck>().ConfigurePrimaryHttpMessageHandler(() => gitHub);
         s.PostConfigure<GitHubAuthenticationOptions>(TatlAuth.GitHubProvider, o => o.Backchannel = new HttpClient(gitHub, disposeHandler: false));
     });
@@ -72,7 +77,8 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     {
         var response = await Send(setup.Host, method, path, body: body, headers: ("Cookie", setup.Cookie));
         var text = await response.Content.ReadAsStringAsync();
-        Output.WriteLine($"{method} {path}: {(int)response.StatusCode} {(path == "/setup/ticket" ? text.Split("?ticket=")[0] : text)}".TrimEnd());
+        var shown = path == "/setup/ticket" ? Regex.Replace(text, "[0-9a-f]{64}", "<ticket>") : text;
+        Output.WriteLine($"{method} {path}: {(int)response.StatusCode} {shown}".TrimEnd());
         return (response.StatusCode, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement.Clone() : default);
     }
 
@@ -112,9 +118,22 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     {
         var (status, body) = await Call(setup, HttpMethod.Post, "/setup/ticket");
         Assert.Equal(HttpStatusCode.OK, status);
-        var address = new Uri(Text(body, "address")!);
-        Assert.Equal($"https://{Name}/setup/signin", address.GetLeftPart(UriPartial.Path));
-        return address.PathAndQuery;
+        Assert.Equal($"https://{Name}/setup/signin", Text(body, "address"));
+        var ticket = Text(body, "ticket")!;
+        Assert.Matches("^[0-9a-f]{64}$", ticket);
+        return ticket;
+    }
+
+    private static FormUrlEncodedContent Form(string ticket) => new([new("ticket", ticket)]);
+
+    /// <summary>The form that the setup page posts, as the proxy passes it on.</summary>
+    private async Task<HttpResponseMessage> Post(Setup setup, string ticket, string? origin = Home, HttpContent? content = null, string peer = Proxy)
+    {
+        (string, string)[] headers = [("X-Forwarded-Proto", "https"), ("X-Forwarded-For", Public)];
+        var response = await Send(setup.Host, HttpMethod.Post, "/setup/signin", peer, Name, content ?? Form(ticket),
+            origin is null ? headers : [.. headers, ("Origin", origin)]);
+        Output.WriteLine($"POST /setup/signin (Origin: {origin ?? "none"}): {(int)response.StatusCode} {response.Headers.Location?.GetLeftPart(UriPartial.Path)}".TrimEnd());
+        return response;
     }
 
     private Task<HttpResponseMessage> Through(Setup setup, string path, params (string, string)[] headers) =>
@@ -122,9 +141,9 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
 
     private sealed record Started(string State, string Cookies);
 
-    private static Started Challenge(HttpResponseMessage response)
+    private static Started Challenge(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.SeeOther)
     {
-        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        Assert.Equal(status, response.StatusCode);
         var to = response.Headers.Location!;
         Assert.Equal("github.com", to.Host);
         var query = QueryHelpers.ParseQuery(to.Query);
@@ -147,9 +166,9 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     private async Task<HttpResponseMessage> SignIn(Setup setup, int id) =>
         await SignIn(setup, id, await Ticket(setup));
 
-    private async Task<HttpResponseMessage> SignIn(Setup setup, int id, string link)
+    private async Task<HttpResponseMessage> SignIn(Setup setup, int id, string ticket)
     {
-        var started = Challenge(await Through(setup, link));
+        var started = Challenge(await Post(setup, ticket));
         gitHub.User = id;
         return await Return(setup, started);
     }
@@ -181,10 +200,13 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         var setup = await AtTheSignIn();
         var state = (await Call(setup, HttpMethod.Get, "/setup/state")).Body;
         Assert.True(state.GetProperty("active").GetBoolean());
-        var link = await Ticket(setup);
+        var ticket = await Ticket(setup);
         var spare = await Ticket(setup);
 
-        var signedIn = await SignIn(setup, 4711, link);
+        var posted = await Post(setup, ticket);
+        var started = Challenge(posted);
+        gitHub.User = 4711;
+        var signedIn = await Return(setup, started);
 
         Assert.Equal("/settings.html#connections", signedIn.Headers.Location!.ToString());
         var session = Session(signedIn)!;
@@ -198,18 +220,21 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
 
         Assert.Equal(HttpStatusCode.Forbidden, await Show("a direct visit of /setup", Page(setup.Host, "/setup")));
         Assert.Equal(HttpStatusCode.NotFound, await Show("/setup through the proxy", Through(setup, "/setup/state", ("Cookie", setup.Cookie))));
-        Assert.Equal(HttpStatusCode.NotFound, await Show("the other ticket", Through(setup, spare)));
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(setup, spare)).StatusCode);
         await Settings(async (s, _) => Assert.Null((await s.Setup(default)).KeyExpiresAt));
-        var tickets = link.Split('=')[1];
-        Assert.DoesNotContain(log.Lines, l => l.Contains(tickets) || l.Contains(Secret));
+        Assert.DoesNotContain(ticket, posted.Headers.Location!.ToString());
+        Assert.DoesNotContain(ticket, signedIn.Headers.Location!.ToString());
+        Assert.Contains(log.Lines, l => l.Contains("/setup/signin"));
+        Assert.Contains(log.Lines, l => l.Contains("/signin-github"));
+        Assert.DoesNotContain(log.Lines, l => l.Contains(ticket) || l.Contains(spare) || l.Contains(Secret));
     }
 
     [Fact]
     public async Task Two_people_with_two_tickets_give_one_admin_and_the_other_asks_for_access()
     {
         var setup = await AtTheSignIn();
-        var first = Challenge(await Through(setup, await Ticket(setup)));
-        var second = Challenge(await Through(setup, await Ticket(setup)));
+        var first = Challenge(await Post(setup, await Ticket(setup)));
+        var second = Challenge(await Post(setup, await Ticket(setup)));
         gitHub.UserOfCode = new() { ["one"] = 1, ["two"] = 2 };
 
         var both = await Task.WhenAll(Return(setup, first, "code=one"), Return(setup, second, "code=two"));
@@ -229,7 +254,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         await Save((ServerSettingNames.PublicHost, Name), (ServerSettingNames.KnownProxy, Proxy),
             (ServerSettingNames.GitHubClientId, ClientId), (ServerSettingNames.GitHubClientSecret, Secret));
         var setup = new Setup(NewHost(), "");
-        var started = Challenge(await Through(setup, "/.auth/login/github"));
+        var started = Challenge(await Through(setup, "/.auth/login/github"), HttpStatusCode.Found);
         await NewKey();
         setup.Host.Services.GetRequiredService<SetupMode>().Invalidate();
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Through(setup, "/.auth/login/github")).StatusCode);
@@ -243,9 +268,11 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     }
 
     [Fact]
-    public async Task A_link_that_was_used_is_too_old_of_an_older_epoch_or_changed_starts_no_sign_in()
+    public async Task A_ticket_that_was_used_is_too_old_of_an_older_epoch_or_changed_starts_no_sign_in()
     {
         var setup = await AtTheSignIn();
+        var used = await Ticket(setup);
+        Assert.True(setup.Host.Services.GetRequiredService<SetupTickets>().Take(used, "1"));
         var changed = await Ticket(setup) + "0";
         var old = await Ticket(setup);
         time.Advance(SetupTickets.Lifetime);
@@ -253,12 +280,78 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         await NewKey();
         setup.Host.Services.GetRequiredService<SetupMode>().Invalidate();
 
-        foreach (var link in new[] { changed, old, older, "/setup/signin" })
+        foreach (var ticket in new[] { used, changed, old, older, "" })
         {
-            var response = await Through(setup, link);
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Contains("does not work any more", await response.Content.ReadAsStringAsync());
+            await AssertDoesNotWork(await Post(setup, ticket));
         }
+    }
+
+    [Theory]
+    [InlineData("not a form")]
+    [InlineData("a form without the field")]
+    [InlineData("a form that is too large")]
+    [InlineData("a form that is cut off")]
+    public async Task A_post_without_a_readable_ticket_starts_no_sign_in(string what)
+    {
+        var setup = await AtTheSignIn();
+        var ticket = await Ticket(setup);
+        HttpContent content = what switch
+        {
+            "not a form" => new StringContent($"{{\"ticket\":\"{ticket}\"}}", Encoding.UTF8, "application/json"),
+            "a form without the field" => new FormUrlEncodedContent([new("other", ticket)]),
+            "a form that is too large" => new FormUrlEncodedContent([new("ticket", ticket), new(new string('k', 3000), "v")]),
+            _ => new StringContent("--x\r\nContent-Disposition: form-data; name=\"ticket\"\r\n\r\n" + ticket,
+                Encoding.UTF8, System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=x")),
+        };
+
+        await AssertDoesNotWork(await Post(setup, ticket, content: content));
+
+        Challenge(await Post(setup, ticket));
+    }
+
+    [Theory]
+    [InlineData("https://evil.example")]
+    [InlineData("https://" + Name)]
+    [InlineData("null")]
+    [InlineData(null)]
+    [InlineData("http://192.168.1.99:8080")]
+    [InlineData("https://" + Machine)]
+    [InlineData(Home + ".evil.example")]
+    [InlineData(Home + "/setup")]
+    public async Task A_post_that_is_not_from_the_setup_page_of_this_machine_is_forbidden_and_keeps_the_ticket(string? origin)
+    {
+        var setup = await AtTheSignIn();
+        var ticket = await Ticket(setup);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(setup, ticket, origin)).StatusCode);
+
+        Challenge(await Post(setup, ticket));
+    }
+
+    [Fact]
+    public async Task The_home_address_gets_no_other_post_through_the_origin_check()
+    {
+        var setup = await AtTheSignIn();
+        var other = await Send(setup.Host, HttpMethod.Post, "/setup/ticket", body: new { },
+            headers: [("Cookie", setup.Cookie), ("Origin", "http://192.168.1.10:9999")]);
+        Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_get_with_a_ticket_is_refused_and_leaves_the_ticket_unused()
+    {
+        var setup = await AtTheSignIn();
+        var ticket = await Ticket(setup);
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, await Show("GET with a ticket", Through(setup, "/setup/signin?ticket=" + ticket)));
+
+        Challenge(await Post(setup, ticket));
+    }
+
+    private static async Task AssertDoesNotWork(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("does not work any more", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]
@@ -267,7 +360,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_ticket_that_ends_during_the_sign_in_leads_back_to_the_page(string how)
     {
         var setup = await AtTheSignIn();
-        var started = Challenge(await Through(setup, await Ticket(setup)));
+        var started = Challenge(await Post(setup, await Ticket(setup)));
         gitHub.User = 4711;
         if (how == "too old")
         {
@@ -289,7 +382,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_cancelled_sign_in_leads_back_with_a_reason_and_the_next_one_works()
     {
         var setup = await AtTheSignIn();
-        var started = Challenge(await Through(setup, await Ticket(setup)));
+        var started = Challenge(await Post(setup, await Ticket(setup)));
 
         AssertBackAtThePage(await Return(setup, started, "error=access_denied"));
 
@@ -308,7 +401,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_failed_sign_in_leads_back_with_a_reason(string failure)
     {
         var setup = await AtTheSignIn();
-        var started = Challenge(await Through(setup, await Ticket(setup)));
+        var started = Challenge(await Post(setup, await Ticket(setup)));
         gitHub.Failure = failure;
         if (failure == "the sign-in cookie is gone")
         {
@@ -324,10 +417,10 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_database_that_fails_at_the_last_step_makes_no_admin_and_keeps_the_setup_open()
     {
         var setup = await AtTheSignIn();
-        var link = await Ticket(setup);
+        var ticket = await Ticket(setup);
         await Settings((_, db) => db.Database.ExecuteSqlRawAsync("ALTER TABLE users ADD CONSTRAINT broken CHECK (false) NOT VALID"));
 
-        AssertBackAtThePage(await SignIn(setup, 4711, link));
+        AssertBackAtThePage(await SignIn(setup, 4711, ticket));
 
         await AssertStillOpen(setup, "could not reach its database");
         await Settings((_, db) => db.Database.ExecuteSqlRawAsync("ALTER TABLE users DROP CONSTRAINT broken"));
@@ -338,10 +431,10 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_database_that_is_down_when_the_link_opens_gives_a_reason()
     {
         var setup = await AtTheSignIn();
-        var link = await Ticket(setup);
+        var ticket = await Ticket(setup);
         database.Down = true;
 
-        var response = await Through(setup, link);
+        var response = await Post(setup, ticket);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Contains("cannot reach its database", await response.Content.ReadAsStringAsync());
@@ -351,7 +444,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task A_cancel_after_somebody_else_finished_goes_to_the_start_page()
     {
         var setup = await AtTheSignIn();
-        var other = Challenge(await Through(setup, await Ticket(setup)));
+        var other = Challenge(await Post(setup, await Ticket(setup)));
         await SignIn(setup, 1);
 
         var response = await Return(setup, other, "error=access_denied");
@@ -363,12 +456,12 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task Users_that_cannot_be_read_right_after_the_setup_do_not_undo_it()
     {
         var setup = await AtTheSignIn();
-        var link = await Ticket(setup);
+        var ticket = await Ticket(setup);
         await Settings((_, db) => db.Database.ExecuteSqlRawAsync(
             "CREATE FUNCTION spoil() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.created_at = 'infinity'; NEW.role = 'Nonsense'; RETURN NEW; END $$; "
             + "CREATE TRIGGER spoil BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION spoil()"));
 
-        var signedIn = await SignIn(setup, 4711, link);
+        var signedIn = await SignIn(setup, 4711, ticket);
 
         Assert.Equal("/settings.html#connections", signedIn.Headers.Location!.ToString());
         Assert.True(await Done());
@@ -420,9 +513,9 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     public async Task Only_the_proxy_reaches_the_sign_in_while_the_setup_is_open()
     {
         var setup = await AtTheSignIn();
-        var link = await Ticket(setup);
+        var ticket = await Ticket(setup);
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get(setup.Host, link, "10.0.0.99", Name)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Post(setup, ticket, peer: "10.0.0.99")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get(setup.Host, "/signin-github", Public, Name)).StatusCode);
     }
 

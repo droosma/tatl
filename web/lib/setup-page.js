@@ -269,10 +269,12 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
 
   /** Saves a step. The answer is the new state. */
   async function save(path, body) {
-    const mine = turn, name = view;
+    const mine = turn, name = view, address = state?.publicAddress;
     const answer = await api(path, { method: 'PUT', body });
     if (mine !== turn) return;
     if (answer.error) return refused(answer, name);
+    // The policy of this page names the public address that was saved when it was loaded.
+    if (answer.body?.publicAddress && answer.body.publicAddress !== address) return win.location.reload();
     follow(answer.body ?? {});
   }
 
@@ -392,10 +394,21 @@ export async function startSetup({ doc = document, win = window, fetchFn = (...a
     const ticket = await api('/setup/ticket', { method: 'POST' });
     if (mine !== turn) return;
     if (ticket.error) return stop(ticket);
-    if (!ticket.body?.address) return stop({ error: ODD });
+    if (!ticket.body?.address || !ticket.body.ticket) return stop({ error: ODD });
     say(said, 'Off to GitHub…');
-    win.location.assign(ticket.body.address);
+    post(ticket.body.address, { ticket: ticket.body.ticket });
   }
+
+  /** Leaves with a form POST, so that the values are in no address. */
+  function post(address, values) {
+    const form = Object.assign(doc.createElement('form'), { method: 'post', action: address, hidden: true });
+    for (const [name, value] of Object.entries(values)) form.append(Object.assign(doc.createElement('input'), { type: 'hidden', name, value }));
+    doc.body.append(form);
+    form.submit();
+    form.remove();
+  }
+  // Another tab can change the address: the policy then blocks the form, and only a new load has the new one.
+  doc.addEventListener('securitypolicyviolation', (event) => { if (event.effectiveDirective === 'form-action') win.location.reload(); });
   $('#signinGo').addEventListener('click', signIn);
 
   for (const back of doc.querySelectorAll('.back')) back.addEventListener('click', () => go(state.next));
