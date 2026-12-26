@@ -137,7 +137,7 @@ internal sealed record ImportState(string Phase, int Done, int Total, int Added,
     public static ImportState New => new(ImportPhases.Uploading, 0, 0, 0, 0, [], null, null);
 }
 
-internal sealed record ImportJob(string Owner, string FileId, ImportState State, Guid? Adding = null);
+internal sealed record ImportJob(string Owner, string FileId, ImportState State, Guid? Adding = null, IReadOnlyList<Guid>? AddedIds = null);
 
 internal sealed class Imports : IImportStopper
 {
@@ -458,9 +458,11 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
     private readonly IImportStore import = services.GetRequiredService<IImportStore>();
     private readonly IRecordingRepository recordings = services.GetRequiredService<IRecordingRepository>();
     private readonly IArtifactStore artifacts = services.GetRequiredService<IArtifactStore>();
+    private readonly HashSet<Guid> added = [];
 
     public async Task Run(ImportJob job, CancellationToken ct)
     {
+        added.UnionWith(job.AddedIds ?? []);
         using var zip = Open(job);
         var entries = Names(zip);
         var contents = await Inspect(entries, ct);
@@ -478,7 +480,9 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
         {
             var parts = new List<Guid>();
             foreach (var part in item.JoinedFrom) parts.Add(await import.TargetId(tenant, part, ct));
-            await import.Join(tenant, await import.TargetId(tenant, item.Id!.Value, ct), parts, ct);
+            var joined = await import.TargetId(tenant, item.Id!.Value, ct);
+            // A join hides its parts and changes the joined recording, so a file must not link what was there before.
+            if (added.Contains(joined) && parts.All(added.Contains)) await import.Join(tenant, joined, parts, ct);
         }
     }
 
@@ -619,11 +623,13 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
     {
         var outcome = ImportOutcome.Refused;
         string? problem = null;
+        Guid? target = null;
         try
         {
             var recording = Recording(entries, item.Folder) ?? throw new ImportItemException(ImportReasons.Damaged);
             Check(recording);
             var id = await import.TargetId(tenant, recording.Id, ct);
+            target = id;
             if (await recordings.Get(tenant, id, ct) is not null)
             {
                 outcome = id == interrupted ? ImportOutcome.Added : ImportOutcome.AlreadyThere;
@@ -654,9 +660,11 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
             problem = ImportReasons.BadValue;
         }
 
+        if (problem is null && outcome == ImportOutcome.Added) added.Add(target!.Value);
         Set(j => j with
         {
             Adding = null,
+            AddedIds = [.. added],
             State = j.State with
             {
                 Done = j.State.Done + 1,

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -416,6 +417,115 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         var copy = new MemoryStream();
         await manifest.CopyToAsync(copy);
         Assert.Equal(parts, JoinManifest.Parse(copy.ToArray()).Select(p => p.RecordingId));
+    }
+
+    private static Task<IReadOnlySet<Guid>> Hidden(Tatl tatl, string user) =>
+        tatl.With<IRecordingJoins, IReadOnlySet<Guid>>(j => j.AllParts(TenantOf(user), default));
+
+    private static ExportedRecording Joined(ExportedRecording item, params ExportedRecording[] parts) =>
+        item with { JoinedFrom = [.. parts.Select(p => p.Id)] };
+
+    private void NoJoin(string what, JsonElement state, IReadOnlySet<Guid> hidden)
+    {
+        Assert.Equal("done", Text(state, "phase"));
+        Assert.Empty(state.GetProperty("problems").EnumerateArray());
+        Assert.Empty(hidden);
+        output.WriteLine($"{what}: added {Number(state, "added")}, already there {Number(state, "alreadyThere")}, hidden parts {hidden.Count}");
+    }
+
+    [Theory]
+    [InlineData("three that are there")]
+    [InlineData("new joined, parts that are there")]
+    [InlineData("joined that is there, new parts")]
+    [InlineData("one part that is there")]
+    [InlineData("missing part")]
+    public async Task No_join_is_made_unless_the_import_added_all_of_it(string kind)
+    {
+        var (whole, a, b) = (Two("whole"), Two("a"), Two("b"));
+        ExportedRecording[] there = kind switch
+        {
+            "three that are there" => [whole, a, b],
+            "new joined, parts that are there" => [a, b],
+            "joined that is there, new parts" => [whole],
+            "one part that is there" => [a],
+            _ => [],
+        };
+        ExportedRecording[] file = kind == "missing part" ? [a, Joined(whole, a, b)] : [a, b, Joined(whole, a, b)];
+        var tatl = Start();
+        var client = await tatl.As("1");
+        if (there.Length > 0) await Import(client, Zip(Entries(there)));
+
+        var state = await Import(client, Zip(Entries(file)));
+
+        NoJoin(kind, state, await Hidden(tatl, "1"));
+        Assert.Equal(there.Union(file).Select(r => r.Id).Distinct().Count(), (await tatl.Recordings("1")).Count);
+    }
+
+    [Fact]
+    public async Task A_join_that_the_person_removed_does_not_come_back_with_the_old_file()
+    {
+        var (a, b) = (Two("a"), Two("b"));
+        var whole = Joined(Two("whole"), a, b);
+        var zip = Zip(Entries(a, b, whole));
+        var tatl = Start();
+        var client = await tatl.As("1");
+        await Import(client, zip);
+        Assert.Equal(2, (await Hidden(tatl, "1")).Count);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/recordings/{whole.Id}")).StatusCode);
+
+        var state = await Import(client, zip);
+
+        NoJoin("removed join, old file again", state, await Hidden(tatl, "1"));
+        Assert.Equal((1, 2), (Number(state, "added"), Number(state, "alreadyThere")));
+    }
+
+    private sealed class StopsAfterAdd(IImportStore store, Guid stopAt, TaskCompletionSource stopped) : IImportStore
+    {
+        public Task<Guid> TargetId(TenantId tenant, Guid source, CancellationToken ct) => store.TargetId(tenant, source, ct);
+        public Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct) => store.AddTypes(tenant, types, ct);
+        public Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct) => store.AddStepSettings(tenant, settings, ct);
+        public Task Join(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct) => store.Join(tenant, joinedId, partIds, ct);
+
+        public async Task<ImportOutcome> Add(TenantId tenant, Guid id, ExportedRecording recording, IReadOnlyDictionary<Guid, Guid> types, CancellationToken ct)
+        {
+            var outcome = await store.Add(tenant, id, recording, types, ct);
+            if (id != stopAt) return outcome;
+            stopped.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return outcome;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_whole_new_join_is_linked_after_a_restart_halfway(bool stateWithoutAddedIds)
+    {
+        var (a, b) = (Two("a"), Two("b"));
+        var whole = Joined(Two("whole"), a, b);
+        var stopped = new TaskCompletionSource();
+        var first = Start(services: s => s.AddScoped<IImportStore>(p =>
+            new StopsAfterAdd(new PostgresImport(p.GetRequiredService<TatlDbContext>()), b.Id, stopped)));
+        await Upload(await first.As("1"), Zip(Entries(a, b, whole)));
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        first.Host.Dispose();
+        if (stateWithoutAddedIds)
+        {
+            var path = Directory.GetFiles(Path.Combine(first.Root, ".imports"), "*.state").Single();
+            var json = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+            Assert.True(json.Remove("AddedIds"));
+            await File.WriteAllTextAsync(path, json.ToJsonString());
+        }
+
+        var second = Start(first.Database, first.Root);
+        var state = await Finished(await second.As("1"));
+
+        Assert.Equal(("done", 3, 3), (Text(state, "phase"), Number(state, "done"), Number(state, "added")));
+        Assert.Empty(state.GetProperty("problems").EnumerateArray());
+        var parts = await second.With<IRecordingJoins, IReadOnlyList<Guid>>(j => j.PartsOf(TenantOf("1"), whole.Id, default));
+        // A state from before this rule does not say what the import added, so the safe answer is no link.
+        Assert.Equal(stateWithoutAddedIds ? [] : [a.Id, b.Id], parts);
+        output.WriteLine($"restart halfway, state without added ids {stateWithoutAddedIds}: added {Number(state, "added")}, linked parts {parts.Count}");
     }
 
     [Fact]
