@@ -18,8 +18,8 @@ test('no hash is the list on a phone and the first section on a wide screen', ()
 });
 
 test('Users is only there for an admin', () => {
-  assert.deepEqual(sectionsFor(false).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags']);
-  assert.deepEqual(sectionsFor(true).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'users']);
+  assert.deepEqual(sectionsFor(false).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'data']);
+  assert.deepEqual(sectionsFor(true).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'data', 'users']);
   assert.equal(sectionOf('#users', { admin: false }), 'connections');
   assert.equal(sectionOf('#users', { admin: true }), 'users');
 });

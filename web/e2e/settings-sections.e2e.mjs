@@ -6,7 +6,7 @@ import { base, faults, sleep, until } from './harness.mjs';
 import { open, ADMIN, PHONE, link, hash, shot, visible } from './settings-open.mjs';
 
 const SECTION = [['connections', 'Connections', '#speech'], ['care', 'How carefully I work', '#steps .set-step'], ['types', 'What I write', '#types .type-row'],
-  ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['users', 'Users', '#user-list .user']];
+  ['people', 'People', '#people .set-chip'], ['tags', 'Tags', '#tags .set-chip'], ['data', 'Export and import', '#export'], ['users', 'Users', '#user-list .user']];
 
 test('each section opens by press, by keyboard and by its address; one at a time; Back and Forward', async () => {
   const { context, page } = await open({ me: ADMIN });
@@ -66,7 +66,7 @@ test('390 px: the list shows each value; a section opens alone and Back goes to 
     const rows = () => page.$$eval('#sections a', (els) => els.map((a) => [a.querySelector('.set-label > span').textContent, a.querySelector('.set-value').textContent]));
     await link(page, 'Users').getByText(/asks for access/).waitFor();
     assert.deepEqual(await rows(), [['Connections', 'Both set, not tested'], ['How carefully I work', 'Write it up: my-own-model'], ['What I write', 'Meeting, Interview'],
-      ['People', '4 names'], ['Tags', '2 tags'], ['Users', '2 people, 1 asks for access']]);
+      ['People', '4 names'], ['Tags', '2 tags'], ['Export and import', 'Everything in one file'], ['Users', '2 people, 1 asks for access']]);
     assert.equal(await page.locator('#cards > div:not([hidden])').count(), 0);
     await shot(page, `settings-list-390-${scheme}`);
     const axe = async () => assert.deepEqual((await new AxeBuilder({ page }).include('#settings').analyze()).violations.map((v) => v.id), []);
@@ -226,7 +226,7 @@ for (const requests of [[], [{ provider: 'github', id: '7', login: 'nia', name: 
       const r = e.getBoundingClientRect(), s = getComputedStyle(e);
       return [r.width, r.height, s.borderRadius, s.backgroundColor !== 'rgba(0, 0, 0, 0)'];
     }));
-    assert.deepEqual(icons, Array(6).fill([44, 44, '50%', true]));
+    assert.deepEqual(icons, Array(7).fill([44, 44, '50%', true]));
     const seat = () => page.evaluate(async () => (await import('/lib/light.js')).state().seat?.className ?? '');
     if (requests.length) {
       await until(async () => assert.equal(await seat(), 'set-perch'));

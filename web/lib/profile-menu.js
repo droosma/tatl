@@ -179,6 +179,11 @@ export function initProfileMenu({ details, doc = document, win = window, me }) {
   for (const box of details.querySelectorAll('summary .avatar, .who .avatar')) drawPicture(box, pictureUrl(me?.provider, me?.userId));
   details.querySelector('form')?.addEventListener('submit', forgetKept);
   startRequests(details, doc, win);
+  // On Settings this line only changes the section: no new page closes the menu.
+  details.querySelector('a[href="/settings.html#data"]')?.addEventListener('click', () => {
+    details.open = false;
+    details.querySelector('summary').focus();
+  });
   const close = () => { details.open = false; };
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !details.open) return;
