@@ -273,6 +273,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         var setup = await AtTheSignIn();
         var used = await Ticket(setup);
         Assert.True(setup.Host.Services.GetRequiredService<SetupTickets>().Take(used, "1"));
+        await AssertDoesNotWork(await Post(setup, used));
         var changed = await Ticket(setup) + "0";
         var old = await Ticket(setup);
         time.Advance(SetupTickets.Lifetime);
@@ -280,7 +281,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         await NewKey();
         setup.Host.Services.GetRequiredService<SetupMode>().Invalidate();
 
-        foreach (var ticket in new[] { used, changed, old, older, "" })
+        foreach (var ticket in new[] { changed, old, older, "" })
         {
             await AssertDoesNotWork(await Post(setup, ticket));
         }
@@ -289,7 +290,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
     [Theory]
     [InlineData("not a form")]
     [InlineData("a form without the field")]
-    [InlineData("a form that is too large")]
+    [InlineData("a form with a key that is too long")]
     [InlineData("a form that is cut off")]
     public async Task A_post_without_a_readable_ticket_starts_no_sign_in(string what)
     {
@@ -299,7 +300,7 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         {
             "not a form" => new StringContent($"{{\"ticket\":\"{ticket}\"}}", Encoding.UTF8, "application/json"),
             "a form without the field" => new FormUrlEncodedContent([new("other", ticket)]),
-            "a form that is too large" => new FormUrlEncodedContent([new("ticket", ticket), new(new string('k', 3000), "v")]),
+            "a form with a key that is too long" => new FormUrlEncodedContent([new("ticket", ticket), new(new string('k', 3000), "v")]),
             _ => new StringContent("--x\r\nContent-Disposition: form-data; name=\"ticket\"\r\n\r\n" + ticket,
                 Encoding.UTF8, System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=x")),
         };
@@ -307,6 +308,40 @@ public sealed class SetupFinishTests(SetupPostgres postgres, Xunit.Abstractions.
         await AssertDoesNotWork(await Post(setup, ticket, content: content));
 
         Challenge(await Post(setup, ticket));
+    }
+
+    [Fact]
+    public async Task A_form_of_more_than_4096_bytes_starts_no_sign_in()
+    {
+        var host = (await AtTheSignIn()).Host;
+        host.UseKestrel(0);
+        host.StartServer();
+        using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+        {
+            BaseAddress = host.CreateClient().BaseAddress,
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+        var ticket = host.Services.GetRequiredService<SetupTickets>().Issue("1");
+
+        async Task<HttpResponseMessage> PostPadded(int padding)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/setup/signin")
+            {
+                Content = new FormUrlEncodedContent([new("ticket", ticket), new("pad", new string('v', padding))]),
+            };
+            request.Headers.Host = Name;
+            request.Headers.Add("X-Test-Remote", Proxy);
+            request.Headers.Add("X-Forwarded-Proto", "https");
+            request.Headers.Add("X-Forwarded-For", Public);
+            request.Headers.Add("Origin", Home);
+            var response = await client.SendAsync(request);
+            Output.WriteLine($"POST /setup/signin with {padding} bytes of padding: {(int)response.StatusCode}");
+            return response;
+        }
+
+        await AssertDoesNotWork(await PostPadded(4096));
+
+        Challenge(await PostPadded(3000));
     }
 
     [Theory]
