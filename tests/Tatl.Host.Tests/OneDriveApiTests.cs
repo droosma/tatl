@@ -183,6 +183,23 @@ public sealed class OneDriveApiTests : IDisposable
     private async Task<JsonElement> View(HttpClient client, Recording r) => (await Get(client, $"/api/recordings/{r.Id}")).Json;
 
     [Fact]
+    public async Task A_cancel_forgets_the_code_and_keeps_a_connection_that_needs_a_sign_in()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        Assert.True(await connections.MarkTrouble((await connections.Get(Tenant("1"), default))!, "signed-out", default));
+        await Post(client, Connect);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(client, HttpMethod.Delete, Connect)).Status);
+
+        var settings = (await Get(client, Settings)).Json;
+        Assert.True(settings.GetProperty("connected").GetBoolean());
+        Assert.Equal("signed-out", Text(settings, "trouble"));
+        Assert.Equal("too-late", Text((await Get(client, Connect)).Json, "state"));
+        Assert.Equal(0, Polls);
+    }
+
+    [Fact]
     public async Task A_whole_run_connects_saves_one_note_and_disconnects()
     {
         var client = await SignedIn();
@@ -528,6 +545,7 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await Send(client, HttpMethod.Delete, Settings)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(client, Connect)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Get(client, Connect)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(client, HttpMethod.Delete, Connect)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(client, Inbox(recording))).Status);
         Assert.False((await View(client, recording)).TryGetProperty("inbox", out _));
         Assert.Empty(microsoft.Calls);
@@ -557,6 +575,7 @@ public sealed class OneDriveApiTests : IDisposable
     [InlineData("DELETE", Settings)]
     [InlineData("GET", Connect)]
     [InlineData("POST", Connect)]
+    [InlineData("DELETE", Connect)]
     [InlineData("POST", "/api/recordings/00000000-0000-0000-0000-000000000001/inbox")]
     public async Task Without_a_session_401(string method, string path) =>
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Anonymous(), new HttpMethod(method), path)).Status);

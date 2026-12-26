@@ -41,3 +41,16 @@ test('a row of the list says the present value', () => {
   assert.equal(value('tags', { tags: [{}, {}] }), '2 tags');
   assert.equal(value('users', { users: [{ status: 'active' }, { status: 'blocked' }], requests: [{}] }), '1 person, 1 asks for access');
 });
+
+test('OneDrive is a choice: only a broken connection needs you', () => {
+  const alert = (data) => SECTIONS.find((s) => s.id === 'connections').alert(data);
+  const ok = { speech: { test: { status: 'passed' } }, claude: { expiresAbout: later, test: { status: 'passed' } } };
+  for (const onedrive of [false, null, undefined, { available: false, trouble: null }, { connected: false, trouble: null }, { connected: true, trouble: null }]) {
+    assert.equal(value('connections', { ...ok, onedrive }), 'Both work');
+    assert.equal(alert({ ...ok, onedrive }), '');
+  }
+  const broken = { connected: true, trouble: 'signed-out' };
+  assert.equal(value('connections', { ...ok, onedrive: broken }), 'OneDrive needs you');
+  assert.equal(alert({ ...ok, onedrive: broken }), '!');
+  assert.equal(value('connections', { speech: false, claude: false, onedrive: broken }), 'Azure Speech, Claude and OneDrive need you');
+});

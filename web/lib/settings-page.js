@@ -98,7 +98,7 @@ const seatHer = seatKeeper(
 document.addEventListener('tatl:seat', seatHer);
 
 // What the rows and the marks say now. Only the newest read is drawn.
-const PATHS = { speech: '/api/settings/speech', claude: '/api/settings/claude', steps: '/api/settings/steps', types: '/api/types', attendees: '/api/attendees', tags: '/api/tags', users: '/api/users', requests: '/api/access-requests' };
+const PATHS = { speech: '/api/settings/speech', claude: '/api/settings/claude', onedrive: '/api/settings/onedrive', steps: '/api/settings/steps', types: '/api/types', attendees: '/api/attendees', tags: '/api/tags', users: '/api/users', requests: '/api/access-requests' };
 let reads = 0;
 async function readValues() {
   const mine = ++reads;
