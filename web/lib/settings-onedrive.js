@@ -14,6 +14,9 @@ const failed = (text) => off(text, 'bad', 'failed', 'failed');
 const WAITING = off('Waiting for Microsoft', 'work', 'waiting', 'connecting');
 const CONNECTED = off('Connected', 'ok', 'done', 'ok');
 const BROKEN = off('Microsoft wants you to sign in again', 'attn', 'key', 'rejected');
+const cancelled = (broken) => (broken
+  ? { ...BROKEN, text: 'Cancelled. Microsoft still wants you to sign in again.' }
+  : off('Cancelled. OneDrive is not connected.'));
 const ENDS = {
   refused: failed('Microsoft said no. Press Connect OneDrive to try again.'),
   'too-late': failed('The code was too old. Press Connect OneDrive for a new one.'),
@@ -101,7 +104,7 @@ export function oneDriveCard() {
     root.dispatchEvent?.(new Event('tatl:seat', { bubbles: true }));
   }
 
-  /** The card without an open code. `end` says how a sign-in or a connection ended. */
+  /** The card without an open code. `end` says how a sign-in or a connection ended; as a function it gets whether the connection is broken. */
   function rest(end) {
     const focused = holdsFocus();
     const { connected, account, date } = connection;
@@ -114,7 +117,7 @@ export function oneDriveCard() {
     connectButton.hidden = connected && !broken;
     disconnectButton.hidden = !connected;
     retry.hidden = true;
-    show(end ?? (broken ? BROKEN : connected ? CONNECTED : off()));
+    show((typeof end === 'function' ? end(broken) : end) ?? (broken ? BROKEN : connected ? CONNECTED : off()));
     if (focused) (connectButton.hidden ? disconnectButton : connectButton).focus();
     root.dispatchEvent?.(new Event('tatl:settings', { bubbles: true })); // the list marks what needs you
   }
@@ -197,6 +200,7 @@ export function oneDriveCard() {
     if (answer?.status === 404) return load();
     const state = answer?.ok ? answer.body?.state : undefined;
     if (state === 'waiting') {
+      if (answer.body.code !== sign.code) return connecting(answer.body); // another page started a new sign-in
       sign = answer.body;
       trouble.textContent = POLL_TROUBLE[sign.trouble] ?? '';
       return later(mine);
@@ -216,7 +220,7 @@ export function oneDriveCard() {
     const mine = run;
     const answer = await call('DELETE', CONNECT);
     if (mine !== run) return;
-    if (answer?.ok) return load(off('Cancelled. OneDrive is not connected.'));
+    if (answer?.ok) return load(cancelled);
     connecting(view);
     trouble.textContent = 'I could not cancel. Try again.';
   }
