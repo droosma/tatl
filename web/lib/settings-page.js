@@ -127,6 +127,7 @@ function render() {
   const route = current();
   const id = sectionIn(route);
   const section = SECTIONS.find((s) => s.id === id);
+  const reopened = sectionIn(shown) !== id;
   shown = route;
   frame.dataset.view = section ? 'section' : 'list';
   title.textContent = section?.title ?? 'Settings';
@@ -138,6 +139,8 @@ function render() {
     boxes.set(id, box);
     cards.append(box);
     section.start?.();
+  } else if (section && reopened) {
+    for (const card of boxes.get(id).children) card.reopen?.();
   }
   const part = route?.split('/')[1] ?? '';
   const heading = section && boxes.get(id).firstElementChild.route?.(part);
