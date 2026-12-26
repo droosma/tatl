@@ -115,6 +115,24 @@ test('a lost sign-in gives one sentence and a button to Settings, which takes th
   await context.close();
 });
 
+for (const [reason, sentence] of [['signed-out', 'Microsoft wants you to sign in to OneDrive again.'], ['not-connected', 'OneDrive is not connected any more.']]) {
+  test(`after a ${reason} answer a new text brings no button back`, async () => {
+    const { context, page, drive } = await open();
+    drive.answer = (route) => route.fulfill({ status: 409, json: { reason } });
+    await button(page).click();
+    await reads(says(page), new RegExp(`^${sentence}$`));
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Text in Markdown' }).fill('My own words.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await reads(page.locator('#outputText'), /My own words\./);
+    assert.equal(await button(page).isVisible(), false);
+    assert.equal(await page.getByRole('link', { name: 'Open Settings' }).isVisible(), true);
+    assert.equal(await says(page).innerText(), sentence);
+    assert.equal(drive.saves, 1);
+    await context.close();
+  });
+}
+
 test('a broken connection shows that at once, with no button that fails', async () => {
   const { context, page, drive } = await open({ status: { ...CONNECTED, trouble: 'signed-out' } });
   await page.getByRole('link', { name: 'Open Settings' }).waitFor();
@@ -127,6 +145,7 @@ test('without a network it says why and offers Try again, which works once the n
   const { context, page, drive } = await open();
   drive.answer = (route) => route.abort('internetdisconnected');
   await button(page).focus();
+  assert.equal(await says(page).evaluate((n) => getComputedStyle(n).display !== 'none'), true, 'the live region is there before its text');
   await page.keyboard.press('Enter');
   await reads(says(page), /^I could not reach Tatl\. Check your connection\.$/);
   await reads(button(page), /^Try again$/);
