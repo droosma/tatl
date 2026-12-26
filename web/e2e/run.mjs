@@ -1,10 +1,11 @@
 // Runs every *.e2e.mjs in this folder, one after the other, each in its own node process. A failed file does not stop
 // the run: the failed files are listed at the end.
+// Each file runs in a network of its own where the machine allows it, so Chromium sees no change of the machine.
 // `--shard 2/4` runs one of four parts, split by time. CI runs the parts side by side.
 // `--changed origin/main` runs only the tests of the files that differ from the merge base with that
 // branch, committed or not: the verify step. `--list` prints that choice and runs nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Seconds of each file, from `# duration_ms` in the log of a green run on main.
@@ -212,6 +213,28 @@ function select(files, args) {
   return split(files, Number(count))[part - 1];
 }
 
+const NAMESPACE = ['--map-current-user', '--keep-caps', '--net', 'sh', '-c',
+  'ip link set lo up && ip link add e2e0 type dummy && ip addr add 10.255.255.1/32 dev e2e0 && ip link set e2e0 up && exec setpriv --inh-caps=-all --ambient-caps=-all "$@"', 'sh'];
+const NO_BUILD_SERVERS = { DOTNET_CLI_USE_MSBUILD_SERVER: '0', MSBUILDDISABLENODEREUSE: '1', UseSharedCompilation: 'false' };
+
+function isolation(web) {
+  const direct = { command: process.execPath, args: [], env: process.env };
+  if (process.env.E2E_PG) {
+    console.log('# no private network: E2E_PG is set, and its server is on the network of this machine');
+    return direct;
+  }
+  const probe = spawnSync('unshare', [...NAMESPACE, 'true'], { encoding: 'utf8' });
+  if (probe.status !== 0) {
+    console.log(`# no private network here, so a network change on this machine can fail a test: ${(probe.error?.message ?? probe.stderr).trim()}`);
+    return direct;
+  }
+  const project = join(web, '..', 'src', 'Tatl.Host');
+  if (existsSync(project) && spawnSync('dotnet', ['build', project], { stdio: 'inherit' }).status !== 0) {
+    throw new Error('the build of Tatl.Host failed, so no browser test ran');
+  }
+  return { command: 'unshare', args: [...NAMESPACE, process.execPath], env: { ...process.env, ...NO_BUILD_SERVERS } };
+}
+
 function main() {
   const all = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs')).sort();
   const args = process.argv.slice(2);
@@ -230,9 +253,11 @@ function main() {
     if (files.length === 0) throw new Error('no browser test to run');
   }
   const failed = [];
+  const web = join(import.meta.dirname, '..');
+  const { command, args: before, env } = isolation(web);
   for (const file of files) {
     console.log(`# file ${file}`);
-    const { status } = spawnSync(process.execPath, [join('e2e', file)], { cwd: join(import.meta.dirname, '..'), stdio: 'inherit' });
+    const { status } = spawnSync(command, [...before, join('e2e', file)], { cwd: web, env, stdio: 'inherit' });
     if (status !== 0) failed.push(file);
   }
   if (failed.length === 0) return;
