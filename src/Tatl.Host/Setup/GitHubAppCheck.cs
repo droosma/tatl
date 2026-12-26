@@ -53,7 +53,7 @@ public sealed class GitHubAppCheck(HttpClient http, ILogger<GitHubAppCheck> logg
                     return AppCheck.Unreachable;
             }
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or IOException or JsonException or InvalidOperationException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(e, "The app cannot be checked at GitHub.");
             return AppCheck.Unreachable;

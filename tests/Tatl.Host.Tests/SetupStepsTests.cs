@@ -214,6 +214,60 @@ public sealed class SetupStepsTests(SetupPostgres postgres, Xunit.Abstractions.I
     }
 
     [Theory]
+    [InlineData(200, "{\"error\":\"incorrect_client_credentials\"}")]
+    [InlineData(404, "{\"error\":\"Not Found\"}")]
+    public async Task A_refusal_of_values_that_were_saved_unchecked_opens_the_GitHub_step_again(int status, string answer)
+    {
+        gitHub.Fail(new HttpRequestException("No route."));
+        var setup = await AtTheProbe();
+        var waiting = await NewProbe(setup);
+        gitHub.Answer(status, answer);
+
+        var other = await Call(setup, HttpMethod.Put, "/setup/github", new { clientId = "Iv1.other", clientSecret = Secret });
+        Assert.Equal(HttpStatusCode.BadRequest, other.Status);
+        Assert.Equal("probe", Text(await State(setup), "next"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Call(setup, HttpMethod.Put, "/setup/github", App)).Status);
+
+        var state = await State(setup);
+        Assert.Equal("github", Text(state, "next"));
+        Assert.Null(Result(state));
+        Assert.Equal(HttpStatusCode.Conflict, (await Call(setup, HttpMethod.Post, "/setup/probe")).Status);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Arrive(setup.Host, waiting)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_address_that_changes_during_the_check_at_GitHub_refuses_the_save()
+    {
+        var setup = await Unlocked();
+        await Call(setup, HttpMethod.Put, "/setup/address", Address);
+        gitHub.Before = () => Call(setup, HttpMethod.Put, "/setup/address",
+            new { publicAddress = "https://other.example.com", proxyAddress = Proxy });
+
+        var refused = await Call(setup, HttpMethod.Put, "/setup/github", App);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+        Assert.Contains("address changed in the meantime", Text(refused.Body, "title"));
+        var state = await State(setup);
+        Assert.Equal("github", Text(state, "next"));
+        Assert.Null(state.GetProperty("clientId").GetString());
+        Assert.Null(state.GetProperty("clientSecret").GetString());
+    }
+
+    [Fact]
+    public async Task An_answer_of_GitHub_in_an_unknown_charset_is_a_warning()
+    {
+        gitHub.Charset("nonsense");
+        var setup = await Unlocked();
+        await Call(setup, HttpMethod.Put, "/setup/address", Address);
+
+        var saved = await Call(setup, HttpMethod.Put, "/setup/github", App);
+
+        Assert.Equal(HttpStatusCode.OK, saved.Status);
+        Assert.Contains("not checked", Text(saved.Body, "warning"));
+    }
+
+    [Theory]
     [InlineData("down")]
     [InlineData("slow")]
     [InlineData("html")]
@@ -299,7 +353,7 @@ public sealed class SetupStepsTests(SetupPostgres postgres, Xunit.Abstractions.I
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Arrive(setup.Host, replaced)).StatusCode);
         time.Advance(SetupProgress.ProbeLifetime);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Arrive(setup.Host, old)).StatusCode);
-        Assert.Equal("arrived", Result(await State(setup)));
+        Assert.Equal("no-answer", Result(await State(setup)));
     }
 
     [Fact]
@@ -313,6 +367,20 @@ public sealed class SetupStepsTests(SetupPostgres postgres, Xunit.Abstractions.I
         var state = await State(setup);
         Assert.Equal("no-answer", Result(state));
         Assert.Contains("name points to your proxy", Text(state.GetProperty("probe"), "reason"));
+    }
+
+    [Fact]
+    public async Task A_new_probe_that_never_arrives_after_one_that_did_opens_the_step_again()
+    {
+        var setup = await AtTheProbe();
+        await Arrive(setup.Host, await NewProbe(setup));
+
+        await NewProbe(setup);
+        time.Advance(SetupProgress.ProbeLifetime);
+
+        var state = await State(setup);
+        Assert.Equal("no-answer", Result(state));
+        Assert.Equal("probe", Text(state, "next"));
     }
 
     [Fact]
@@ -381,6 +449,31 @@ public sealed class SetupStepsTests(SetupPostgres postgres, Xunit.Abstractions.I
         Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.Status);
     }
 
+    [Fact]
+    public async Task A_failure_that_is_not_of_the_database_is_not_reported_as_one()
+    {
+        var key = await NewKey();
+        var broken = false;
+        var host = Host(settings: _ => new Scripted
+        {
+            OnLoad = () => broken
+                ? throw new NotSupportedException("A programming error.")
+                : Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()),
+        });
+        var cookie = Cookie(await Unlock(host, key));
+        broken = true;
+
+        var thrown = await Record.ExceptionAsync(async () =>
+        {
+            var answer = await Send(host, HttpMethod.Get, "/setup/state", headers: ("Cookie", cookie));
+            Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
+            Assert.DoesNotContain("cannot reach its database", await answer.Content.ReadAsStringAsync());
+        });
+
+        Assert.True(thrown is null or NotSupportedException, thrown?.ToString());
+        Assert.DoesNotContain(log.Lines, l => l.Contains("cannot reach the database"));
+    }
+
     private sealed class FakeGitHub : HttpMessageHandler
     {
         private Func<HttpResponseMessage> next = () => Json(200, "{\"error\":\"bad_verification_code\"}");
@@ -392,11 +485,25 @@ public sealed class SetupStepsTests(SetupPostgres postgres, Xunit.Abstractions.I
 
         public void Fail(Exception e) => next = () => throw e;
 
+        public Func<Task>? Before { get; set; }
+
+        public void Charset(string charset) => next = () =>
+        {
+            var response = Json(200, "{}");
+            response.Content.Headers.ContentType!.CharSet = charset;
+            return response;
+        };
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
             Assert.Equal("https://github.com/login/oauth/access_token", request.RequestUri!.ToString());
             Sent = await request.Content!.ReadAsStringAsync(cancellationToken);
+            if (Before is not null)
+            {
+                await Before();
+            }
+
             return next();
         }
 

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -82,6 +83,7 @@ public static class SetupSteps
             var result = await check.Check(id, secret, http.RequestAborted);
             if (result == AppCheck.Wrong)
             {
+                await Reopen(settings, progress, id, secret);
                 return Refuse(StatusCodes.Status400BadRequest,
                     "GitHub does not accept this client id and secret. Copy both again, or make a new client secret on the page of your app.");
             }
@@ -123,6 +125,25 @@ public static class SetupSteps
         });
     }
 
+    private static async Task Reopen(IServerSettings settings, SetupProgress progress, string id, string secret)
+    {
+        using var later = new CancellationTokenSource(Limit);
+        using var entered = await progress.Enter(later.Token);
+        var values = await settings.Load(later.Token);
+        if (values.GetValueOrDefault(ServerSettingNames.GitHubClientId) != id
+            || values.GetValueOrDefault(ServerSettingNames.GitHubClientSecret) != secret)
+        {
+            return;
+        }
+
+        await settings.Save(new Dictionary<string, string>
+        {
+            [ServerSettingNames.SetupGitHubSaved] = "",
+            [ServerSettingNames.SetupProbeArrived] = "",
+        }, later.Token);
+        progress.ForgetProbe();
+    }
+
     private static Task<IResult> StartProbe(HttpContext http, SetupProgress progress) =>
         Guard(http, async (settings, ct) =>
         {
@@ -134,6 +155,7 @@ public static class SetupSteps
                     return Refuse(StatusCodes.Status409Conflict, "Finish the steps before this one first: your address, then GitHub.");
                 }
 
+                await settings.Save(new Dictionary<string, string> { [ServerSettingNames.SetupProbeArrived] = "" }, ct);
                 var code = progress.NewProbe();
                 return Results.Ok(new { code, address = $"https://{values[ServerSettingNames.PublicHost]}{SetupProgress.ProbePath}/{code}" });
             }
@@ -152,11 +174,15 @@ public static class SetupSteps
             var settings = new BoundedSettings(http.RequestServices.GetRequiredService<IServerSettings>(), Limit);
             return await run(settings, limit.Token);
         }
-        catch (Exception e) when (!http.RequestAborted.IsCancellationRequested)
+        catch (Exception e) when (!http.RequestAborted.IsCancellationRequested && IsDatabaseFailure(e))
         {
             return SetupUnlock.Unavailable(http, e);
         }
     }
+
+    private static bool IsDatabaseFailure(Exception e) =>
+        e is DbException or TimeoutException or OperationCanceledException
+        || (e.InnerException is { } inner && IsDatabaseFailure(inner));
 
     /// <summary>A database that never answers ends in a time-out, not in a page that waits for ever.</summary>
     internal sealed class BoundedSettings(IServerSettings settings, TimeSpan limit) : IServerSettings
