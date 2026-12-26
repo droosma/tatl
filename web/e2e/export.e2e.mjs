@@ -323,11 +323,12 @@ test('another device sees how far the reading is', async () => {
 
 test('keyboard only: choose a file, and the end is said', async () => {
   const { context, page } = await openImport();
+  const chosen = page.waitForEvent('filechooser'); // listens early: a press right after the first listener can miss it
   await button(page).focus();
   for (let i = 0; i < 10 && !await choose(page).evaluate((e) => e === document.activeElement); i++) await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.outerHTML), '<button type="button" class="primary">Choose a file</button>');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
-  await chooser.setFiles(saved('keys.zip', exportFile()));
+  await page.keyboard.press('Enter');
+  await (await chosen).setFiles(saved('keys.zip', exportFile()));
   await says(page, '#import-heard', 'Import finished. 1 recording added.');
   await choose(page).focus();
   await page.keyboard.press('Shift+Tab');
