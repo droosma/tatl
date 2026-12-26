@@ -11,8 +11,10 @@
 #
 # Config, first match wins: environment variables or the answers file (KEY='value' lines, deleted after reading),
 # then the values in the current env files, then a prompt (only on a terminal), then the default.
-#   TATL_HOSTNAME        public host name, for example tatl.example.com (required). Also the only allowed Host header
-#   TATL_NGINX_IP        nginx address: the only source the firewall lets in, and ForwardedHeaders:KnownProxies (required)
+# Without TATL_HOSTNAME, TATL_NGINX_IP and both GitHub values, the install is set up in the browser: it asks none of
+# them, writes Setup__Enabled='true' and ends with the link of tatl-setup.
+#   TATL_HOSTNAME        public host name, for example tatl.example.com. Also the only allowed Host header
+#   TATL_NGINX_IP        nginx address: the only source the firewall lets in, and ForwardedHeaders:KnownProxies
 #   TATL_PORT            app port (default 8080)
 #   TATL_ALLOWED_USERS   comma-separated immutable ids, for example github:12345678; empty denies everyone
 #   TATL_GH_CLIENT_ID, TATL_GH_CLIENT_SECRET   GitHub login
@@ -87,25 +89,37 @@ remember() {
     [ -n "${TATL_OTLP_HEADERS:-}" ] || TATL_OTLP_HEADERS="$(existing OTEL_EXPORTER_OTLP_HEADERS)"
 }
 
-configure() {
-    remember
+# The address, the proxy and GitHub. An install without all of them is set up in the browser.
+configure_values() {
     ask TATL_HOSTNAME "Public host name (for example tatl.example.com)"
     ask TATL_NGINX_IP "nginx IP address (the only allowed source)"
-    ask TATL_PORT "App port" 8080
     ask TATL_ALLOWED_USERS "Allowed users, comma-separated provider:userId (empty: nobody can log in)"
     ask TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)"
     if [ -n "$TATL_GH_CLIENT_ID" ]; then ask TATL_GH_CLIENT_SECRET "GitHub client secret" "" secret; fi
     TATL_GH_CLIENT_SECRET="${TATL_GH_CLIENT_SECRET:-}"
+    [[ "$TATL_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "TATL_HOSTNAME must be a host name, for example tatl.example.com"
+    [[ "$TATL_NGINX_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "TATL_NGINX_IP must be an IPv4 address"
+    if [ -z "$TATL_GH_CLIENT_ID" ]; then echo "warning: no login provider configured, nobody can log in" >&2; fi
+    if [ -z "$TATL_ALLOWED_USERS" ]; then echo "warning: the allow-list is empty, every login gets 403 until you set it" >&2; fi
+}
+
+configure() {
+    remember
+    BROWSER_SETUP=0
+    if [ -z "${TATL_HOSTNAME:-}${TATL_NGINX_IP:-}${TATL_GH_CLIENT_ID:-}${TATL_GH_CLIENT_SECRET:-}" ]; then
+        BROWSER_SETUP=1
+        TATL_HOSTNAME="" TATL_NGINX_IP="" TATL_GH_CLIENT_ID="" TATL_GH_CLIENT_SECRET=""
+        TATL_ALLOWED_USERS="${TATL_ALLOWED_USERS:-}"
+    else
+        configure_values
+    fi
+    ask TATL_PORT "App port" 8080
     ask TATL_OTLP_ENDPOINT "OTLP endpoint, for example http://192.168.1.60:4318 (empty = off)"
     if [ -n "$TATL_OTLP_ENDPOINT" ]; then ask TATL_OTLP_HEADERS "OTLP headers (empty = none)" "" secret; else TATL_OTLP_HEADERS=""; fi
     TATL_CLAUDE_VERSION="${TATL_CLAUDE_VERSION:-}"
 
-    [[ "$TATL_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "TATL_HOSTNAME must be a host name, for example tatl.example.com"
-    [[ "$TATL_NGINX_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "TATL_NGINX_IP must be an IPv4 address"
     [[ "$TATL_PORT" =~ ^[0-9]+$ ]] || die "TATL_PORT must be a number"
     if [ -n "$TATL_OTLP_ENDPOINT" ]; then [[ "$TATL_OTLP_ENDPOINT" =~ ^https?://[^[:space:]]+$ ]] || die "TATL_OTLP_ENDPOINT must be an http:// or https:// URL"; fi
-    if [ -z "$TATL_GH_CLIENT_ID" ]; then echo "warning: no login provider configured, nobody can log in" >&2; fi
-    if [ -z "$TATL_ALLOWED_USERS" ]; then echo "warning: the allow-list is empty, every login gets 403 until you set it" >&2; fi
 }
 
 # install_packages <tatl.sh>
@@ -267,9 +281,14 @@ write_env() {
         line Auth__AllowedUsers "$TATL_ALLOWED_USERS"
         line Auth__GitHub__ClientId "$TATL_GH_CLIENT_ID"
         line Auth__GitHub__ClientSecret "$TATL_GH_CLIENT_SECRET"
-        line ForwardedHeaders__KnownProxies__0 "$TATL_NGINX_IP"
-        # nginx sends the public host name; the scripts on the LXC call 127.0.0.1.
-        line AllowedHosts "$TATL_HOSTNAME;localhost;127.0.0.1"
+        if [ "$BROWSER_SETUP" = 1 ]; then
+            # The address, the proxy and GitHub come from the setup in the browser and live in the database.
+            line Setup__Enabled true
+        else
+            line ForwardedHeaders__KnownProxies__0 "$TATL_NGINX_IP"
+            # nginx sends the public host name; the scripts on the LXC call 127.0.0.1.
+            line AllowedHosts "$TATL_HOSTNAME;localhost;127.0.0.1"
+        fi
         line Database__MigrateOnStart false
         line DataProtection__CertificatePath "$DP_PFX"
         line DataProtection__CertificatePassword "$DP_PASSWORD"
@@ -297,17 +316,23 @@ write_env() {
     } | write_file "$MIGRATE_ENV" root:root 0600
 }
 
-# Inbound: only nginx to the app port, plus established traffic; the rest is Alpine's default ruleset (policy drop).
+# Inbound: only nginx to the app port (an install that is set up in the browser: private addresses, because the address
+# of the proxy is not known here; Tatl itself refuses direct visits after the setup), plus established traffic; the rest is Alpine's default ruleset (policy drop).
 # Outbound: DNS and DHCP to any address, then no private, loopback, link-local or multicast address.
 # Postgres stays reachable on loopback. The worker fetches only public addresses; this is the second fence.
 setup_firewall() {
+    local from="ip saddr $TATL_NGINX_IP" who="nginx to tatl-web"
+    if [ "$BROWSER_SETUP" = 1 ]; then
+        from="ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }"
+        who="private addresses to tatl-web"
+    fi
     log "Configuring nftables"
     mkdir -p /etc/nftables.d
     cat > /etc/nftables.d/tatl.nft <<EOF
 # Written by tatl-install.sh
 table inet filter {
 	chain input {
-		ip saddr $TATL_NGINX_IP tcp dport $TATL_PORT accept comment "nginx to tatl-web"
+		$from tcp dport $TATL_PORT accept comment "$who"
 	}
 	chain output {
 		oifname "lo" accept comment "loopback, PostgreSQL"
@@ -405,9 +430,16 @@ main() {
     # A changed config takes effect only after a restart (the release step restarts on --from only).
     if [ -z "$from" ]; then bash "$ops" restart; fi
 
-    log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT for $TATL_NGINX_IP only."
-    echo "    OAuth callback URL: https://$TATL_HOSTNAME/signin-github"
-    echo "    Commands: update, tatl-status, tatl-rollback, tatl-backup, tatl-otel"
+    if [ "$BROWSER_SETUP" = 1 ]; then
+        log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT."
+        echo "    Commands: update, tatl-setup, tatl-status, tatl-rollback, tatl-backup, tatl-otel"
+        # Last, so that the link is the end of the output.
+        bash "$ops" setup --unless-done || die "Tatl is installed, but there is no setup link. Run tatl-setup in the container"
+    else
+        log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT for $TATL_NGINX_IP only."
+        echo "    OAuth callback URL: https://$TATL_HOSTNAME/signin-github"
+        echo "    Commands: update, tatl-status, tatl-rollback, tatl-backup, tatl-otel"
+    fi
 }
 
 main "$@"

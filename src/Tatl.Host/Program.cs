@@ -9,6 +9,13 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Tatl.Host;
 
+if (args is [SetupKeyCommand.Name, ..])
+{
+    var environment = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+    Environment.ExitCode = await SetupKeyCommand.Run(args, environment, Console.Out, Console.Error);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 await builder.AddTatlStoredSettings();
 builder.AddSetupGate();
