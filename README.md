@@ -11,14 +11,13 @@ Status: early build. See [DESIGN.md](DESIGN.md) and [HANDOFF.md](HANDOFF.md).
 ## Install on Proxmox
 
 One line pasted in the shell of a Proxmox VE host creates an unprivileged Alpine LXC and installs
-the newest signed Tatl release in it, after it checks the release and asks a few questions, and the
-same line updates an existing Tatl container:
+Tatl in it. The line only installs:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
 ```
 
-To update from inside the container, run `update` in its shell.
+To update Tatl, run `update` in the shell of the container (`pct enter <ctid>`).
 
 The prerequisites, the overrides and the offline `--tarball` route: [deploy/proxmox/README.md](deploy/proxmox/README.md).
 

@@ -126,6 +126,7 @@ The target and stack are in [Hosting and stack](../DESIGN.md#hosting-and-stack).
 - The web service also runs with `umask=007`, so the worker can write into folders that the web service creates. Bug found in the first real upload, 2026-12-04 (#148).
 - The Claude version pin in `worker.env` has no apk `-r<n>` suffix. The apk pin keeps the full version. Date: 2026-12-04 (#148).
 - The app checks for a new version when it becomes visible, gets focus or goes online, at most once a minute, and every 15 minutes while visible. An automatic reload without a click is out of scope. Owner report, 2026-12-07 (#380).
+- Install on the host, update in the container. The pasted line on the Proxmox host only installs, and `--update` only says how to update. `update` in the container is the one way to update. The host makes no snapshot: the owner makes one first with `pct snapshot <ctid> <name>` if wanted. This replaces the host update of #507. Owner, 2026-12-26 (#798).
 
 ## Observability
 

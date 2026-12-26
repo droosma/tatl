@@ -33,17 +33,6 @@ case "$(basename "$0") $1" in
                 [ "$id" = "$2" ] && printf 'vmid: %s\nhostname: stub\ntags: %s\n' "$id" "$tags"
             done <<< "$STUB_TAGS"
         fi ;;
-    "pct status")
-        # STUB_STATUS: the state 'pct status' reports for the asked container, "running" by default.
-        # STUB_STATUS=missing: the id is unknown and pct status fails, as for a wrong id.
-        if [ "${STUB_STATUS:-running}" = missing ]; then
-            echo "pct status: lxc '$2' does not exist" >&2; exit 1
-        fi
-        printf 'status: %s\n' "${STUB_STATUS:-running}" ;;
-    "pct snapshot" | "pct delsnapshot")
-        if [ "$1" = snapshot ] && [ -n "${STUB_SNAPSHOT_FAIL:-}" ]; then
-            echo "pct snapshot: the storage does not support snapshots (stub)" >&2; exit 1
-        fi ;;
     "pveam list")
         # A real 'pveam list' prints a NAME SIZE header and one volume per line. STUB_PVEAM_LIST replaces
         # the whole list (header and rows, one line each); a header-only value offers no local template.
@@ -80,12 +69,6 @@ case "$(basename "$0") $1" in
             echo "pct exec: bare command, not in PATH=/sbin:/bin:/usr/sbin:/usr/bin: $*" >&2; exit 127
         fi
         case "$*" in
-            *"mkdir -p -m 0700 /root/tatl-update"*)
-                # STUB_MKDIR_GATE holds the mkdir of the update folder, so a test can send a signal
-                # during it.
-                if [ -n "${STUB_MKDIR_GATE:-}" ]; then
-                    while [ -e "$STUB_MKDIR_GATE" ]; do sleep 0.1; done
-                fi ;;
             *"test -L /opt/tatl/current"*)
                 # The real pct exec forwards its standard input into the container: read it here, so a
                 # caller in a while-read loop without </dev/null loses the rows that are left. Not on a
@@ -93,36 +76,9 @@ case "$(basename "$0") $1" in
                 [ -t 0 ] || cat >/dev/null 2>&1 || true
                 # STUB_TATL_CTS: the ids of the containers that hold Tatl.
                 case " ${STUB_TATL_CTS:-} " in *" $2 "*) exit 0 ;; *) exit 1 ;; esac ;;
-            *"cat /opt/tatl/current/VERSION"*) printf '%s\n' "${STUB_CURRENT_VERSION:-0.1.0}" ;;
-            *"tatl.sh wait-quiet"*)
-                if [ -n "${STUB_WAITQUIET_GATE:-}" ]; then
-                    # Hold the wait until the test removes the gate file, so the host script stays in the wait.
-                    while [ -e "$STUB_WAITQUIET_GATE" ]; do sleep 0.1; done
-                fi
-                # STUB_WAITQUIET_FAIL: the exit code. 1 is the real not-quiet result, any other code a
-                # command failure, as when the script crashes or pct exec fails.
-                if [ -n "${STUB_WAITQUIET_FAIL:-}" ]; then
-                    if [ "$STUB_WAITQUIET_FAIL" = 1 ]; then
-                        echo "Not quiet after 500 s: Recordings that are not Done:" >&2
-                        echo "stub recording [Transcribing]" >&2
-                    else
-                        echo "bash: /root/tatl-update/tatl.sh: line 3: syntax error near unexpected token (stub)" >&2
-                    fi
-                    exit "$STUB_WAITQUIET_FAIL"
-                fi ;;
-            *"/usr/local/bin/tatl-backup"*)
-                if [ -n "${STUB_BACKUP_FAIL:-}" ]; then
-                    echo "tatl-backup: the backup failed (stub)" >&2; exit 1
-                fi ;;
-            *"tatl.sh\" release"*)
-                if [ -n "${STUB_RELEASE_GATE:-}" ]; then
-                    # Hold the release until the test removes the gate file, so the host script stays in
-                    # the release step.
-                    while [ -e "$STUB_RELEASE_GATE" ]; do sleep 0.1; done
-                fi
-                if [ -n "${STUB_RELEASE_FAIL:-}" ]; then
-                    echo "error: the release failed (stub)" >&2; exit 1
-                fi ;;
+            *"cat /opt/tatl/current/VERSION"*)
+                if [ -n "${STUB_VERSION_FAIL:-}" ]; then exit 1; fi
+                printf '%s\n' "${STUB_CURRENT_VERSION:-0.1.0}" ;;
         esac ;;
     "pct push") case "$4" in *"/answers") cp "$3" "$LOG.answers" ;; esac ;;
 esac
@@ -213,7 +169,7 @@ chmod +x "$T/bin/"*
 export PATH="$T/bin:$PATH"
 
 # A release tarball that holds the install scripts, with a checksum and a provenance bundle. Like a real
-# release it has a VERSION file at the root: the host update reads it to show the new release.
+# release it has a VERSION file at the root.
 mkdir -p "$T/rel/stage/deploy/proxmox/install"
 cp deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh "$T/rel/stage/deploy/proxmox/install/"
 echo 0.1.0 > "$T/rel/stage/VERSION"
@@ -241,23 +197,6 @@ make_release() {
 }
 make_release 0.2.0
 make_release 0.3.0
-
-# A release published before the wait-quiet command: its container script has no wait-quiet branch, as the
-# releases of this repository before the command. The host update must stop with "too old" before it
-# writes anything in the container.
-make_old_release() {
-    local v="$1" dir stage
-    dir="$STUB_ROOT/v$v"; stage="$T/rel/stage-$v"
-    rm -rf "$stage"
-    mkdir -p "$dir" "$stage/deploy/proxmox/install" "$STUB_RAW/v$v/deploy/proxmox/install"
-    sed '/^[[:space:]]*wait-quiet)/d' deploy/proxmox/install/tatl.sh > "$stage/deploy/proxmox/install/tatl.sh"
-    cp deploy/proxmox/install/tatl-install.sh "$stage/deploy/proxmox/install/"
-    echo "$v" > "$stage/VERSION"
-    tar -C "$stage" -czf "$dir/tatl-$v-linux-musl-x64.tar.gz" VERSION deploy
-    (cd "$dir" && sha256sum "tatl-$v-linux-musl-x64.tar.gz" > "tatl-$v-linux-musl-x64.tar.gz.sha256")
-    echo '{"stub":true}' > "$dir/tatl-$v-linux-musl-x64.tar.gz.sigstore.json"
-    cp "$stage/deploy/proxmox/install/tatl.sh" deploy/proxmox/install/tatl-install.sh "$STUB_RAW/v$v/deploy/proxmox/install/"
-}
 
 export TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10 TATL_PORT=8080 TATL_ALLOWED_USERS=github:1
 export TATL_GH_CLIENT_ID=cid TATL_GH_CLIENT_SECRET=s3cret-value-xyz
@@ -307,8 +246,7 @@ run_tty() {
         STUB_ROOT="$STUB_ROOT" STUB_RAW="$STUB_RAW" \
         STUB_TATL_CTS="${STUB_TATL_CTS:-}" STUB_PCT_LIST="${STUB_PCT_LIST:-}" STUB_TAGS="${STUB_TAGS:-}" \
         STUB_CURRENT_VERSION="${STUB_CURRENT_VERSION:-}" STUB_LATEST_TAG="${STUB_LATEST_TAG:-}" \
-        STUB_WAITQUIET_FAIL="${STUB_WAITQUIET_FAIL:-}" STUB_RELEASE_FAIL="${STUB_RELEASE_FAIL:-}" \
-        STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" STUB_PVESM_NOBACKUP="${STUB_PVESM_NOBACKUP:-}" \
+        STUB_VERSION_FAIL="${STUB_VERSION_FAIL:-}" STUB_PVESM_NOBACKUP="${STUB_PVESM_NOBACKUP:-}" \
         STUB_PVEAM_LIST="${STUB_PVEAM_LIST:-}" STUB_PVEAM_AVAILABLE="${STUB_PVEAM_AVAILABLE:-}" \
         var_tags="${var_tags:-tatl}" "${RUN_TTY_ENV[@]}" \
         script -qec "bash '$script' $*" /dev/null > "$T/out" 2>&1 || rc=$?
@@ -364,19 +302,6 @@ grep -q -- "tatl-install.sh\" --answers" "$LOG" || fail "installer did not run"
 grep -q "pct exec 9201 -- /usr/local/bin/tatl-status" "$LOG" || fail "no tatl-status"
 grep -q pvesh "$LOG" && fail "backup job created with var_backup=no"
 echo "ok: install"
-
-# update: the safe update path. The container 9201 holds Tatl at 0.0.9, the tarball is 0.1.0.
-STUB_TATL_CTS=9201 STUB_CURRENT_VERSION=0.0.9 var_ctid='' run --update 9201 --tarball "$tgz" || fail "update failed: $(cat "$T/out")"
-grep -q "pct push 9201 $tgz /root/tatl-update/" "$LOG" || fail "tarball not pushed"
-grep -q "pct push 9201 $tgz.sha256 " "$LOG" || fail ".sha256 not pushed"
-grep -q "pct push 9201 .*/tatl.sh /root/tatl-update/tatl.sh --perms 0700" "$LOG" || fail "the new tatl.sh not pushed"
-grep -q "pct exec 9201 -- bash /root/tatl-update/tatl.sh wait-quiet 500" "$LOG" || fail "no quiet wait before the backup"
-grep -q "pct exec 9201 -- /usr/local/bin/tatl-backup" "$LOG" || fail "no backup"
-grep -q "pct snapshot 9201 tatl_" "$LOG" || fail "no snapshot"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release command did not run"
-grep -q "pct delsnapshot 9201 tatl_" "$LOG" || fail "the snapshot stays after a healthy update"
-grep -q "pct create" "$LOG" && fail "update created a container"
-echo "ok: update"
 
 # download mode, piped as the issue describes: the newest release, the three release files and the scripts of the same tag
 var_ctid=9201 run_pipe --yes || fail "download install failed: $(cat "$T/out")"
@@ -445,16 +370,6 @@ for code in 000 503; do
 done
 echo "ok: a failed bundle download asks for a retry"
 
-# --update without --tarball: the new tatl.sh and its release command
-STUB_TATL_CTS=9201 run_pipe --update 9201 || fail "download update failed: $(cat "$T/out")"
-grep -q "pct push 9201 .*/tatl-0.2.0-linux-musl-x64.tar.gz /root/tatl-update/tatl-0.2.0-linux-musl-x64.tar.gz --perms 0600" "$LOG" || fail "tarball not pushed"
-grep -q "\.sha256 /root/tatl-update/" "$LOG" || fail ".sha256 not pushed"
-grep -q "\.sigstore.json /root/tatl-update/" "$LOG" || fail ".sigstore.json not pushed"
-grep -q "pct push 9201 .*/tatl.sh /root/tatl-update/tatl.sh --perms 0700" "$LOG" || fail "the new tatl.sh not pushed"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release command did not run"
-grep -q "pct create" "$LOG" && fail "update created a container"
-echo "ok: update from the newest release"
-
 # --- The architectures (issue #522) ---
 # A storage without a template, so the script looks in 'pveam available'.
 empty_storage='NAME                                                        SIZE'
@@ -512,14 +427,6 @@ grep -q "x86_64 and aarch64 only: the machine is riscv64" "$T/out" || fail "the 
 grep -q "pct create" "$LOG" && fail "pct create ran on riscv64"
 echo "ok: riscv64 refused without a download"
 
-# A7. Update on aarch64.
-STUB_ARCH=aarch64 STUB_TATL_CTS=9201 run_pipe --update 9201 || fail "the aarch64 update failed: $(cat "$T/out")"
-grep -q "releases/download/v0.2.0/tatl-0.2.0-linux-musl-arm64.tar.gz" "$CURL_LOG" || fail "the update does not download the arm64 release: $(cat "$CURL_LOG")"
-grep -q "linux-musl-x64" "$CURL_LOG" && fail "the aarch64 update downloaded an x64 file"
-grep -q "pct push 9201 .*/tatl-0.2.0-linux-musl-arm64.tar.gz /root/tatl-update/" "$LOG" || fail "the arm64 tarball is not pushed: $(cat "$LOG")"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release command did not run"
-echo "ok: update on aarch64 downloads linux-musl-arm64"
-
 # --tarball without its .sigstore.json
 cp "$tgz" "$T/rel/nosig.tar.gz"
 (cd "$T/rel" && sha256sum nosig.tar.gz > nosig.tar.gz.sha256)
@@ -554,6 +461,7 @@ grep -q -- "keep-daily=7,keep-weekly=4" "$LOG" || fail "backup retention missing
 echo "ok: backup job"
 
 # --- The guided install on a pseudo terminal ---
+: > "$T/answers-none"
 
 # Enter on each default, then y: pct create with the next free id and the default storage
 answers_file "$T/answers-defaults" \
@@ -571,7 +479,6 @@ echo "ok: guided install with the defaults"
 
 # --yes on a terminal: no question, and no pct exec gets the terminal (#520)
 RUN_TTY_ENV=(var_ctid=9201 var_backup=no TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10)
-: > "$T/answers-none"
 run_tty "$T/answers-none" --tarball "$tgz" --yes || fail "--yes on a terminal failed: $(cat "$T/out")"
 RUN_TTY_ENV=()
 grep -q "Tatl is installed in LXC 9201" "$T/out" || fail "--yes on a terminal did not finish: $(cat "$T/out")"
@@ -629,6 +536,7 @@ grep -q "https://tatl.example.com/signin-github" "$T/out" || fail "the callback 
 grep -q "Summary" "$T/out" || fail "no summary: $(cat "$T/out")"
 grep -q "no other guest or host setting changes" "$T/out" || fail "the summary does not say what changes"
 grep -q "Steps that are left" "$T/out" || fail "no steps that are left: $(cat "$T/out")"
+tail -n 1 "$T/out" | grep -q "to update Tatl: pct enter 9202, then type: update" || fail "the last line does not name update: $(cat "$T/out")"
 # With PROOF_SESSION set, the whole session is saved there: the proof of the pull request is this text.
 if [ -n "${PROOF_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_SESSION"; fi
 echo "ok: guided install hides the secret"
@@ -747,9 +655,45 @@ grep -q -- "--yes" "$T/out" || fail "the message does not name --yes: $(cat "$T/
 grep -q "pct create" "$LOG" && fail "pct create ran without --yes"
 echo "ok: no terminal needs --yes"
 
-# --- The safe update: the six cases of the test plan (issue #511) ---
-# The stub state of the update cases: 9101 runs Tatl at STUB_CURRENT_VERSION, 9102 is stopped with the tag,
-# 9100 runs something else. Every case sets the stub variables it depends on; a case resets its fail flags.
+# --- The host line does not update (issue #798) ---
+# 9101 runs Tatl, 9102 is stopped with the tag, 9100 runs something else.
+help_line() { grep -qF "Update Tatl inside its container:  pct enter $1   then type: update" "$T/out" || fail "no update help for $1: $(cat "$T/out")"; }
+# shellcheck disable=SC2016 # the text holds a literal \$(curl ...)
+paste_line='Command not found? Paste this once in the container: bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/install/tatl.sh)" tatl-update'
+# No call that changes a container or the host, and no download.
+nothing_changed() {
+    if grep -Eq 'pct (create|start|stop|push|snapshot|delsnapshot|rollback|destroy)|pveam |pvesh create' "$LOG"; then
+        fail "$1: a changing call ran: $(cat "$LOG")"
+    fi
+    if grep 'pct exec' "$LOG" | grep -Evq -- '-- (test -L /opt/tatl/current|cat /opt/tatl/current/VERSION)$'; then
+        fail "$1: a pct exec other than a read ran: $(cat "$LOG")"
+    fi
+    [ ! -s "$CURL_LOG" ] || fail "$1: a download ran: $(cat "$CURL_LOG")"
+}
+# With PROOF_DIR set, the output of a case is saved there: the proof of the pull request.
+proof() { if [ -n "${PROOF_DIR:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_DIR/$1"; fi; }
+
+# 1. --update, without a terminal, with a terminal and with --tarball: exit 1, the help, no call at all.
+for args in "--update 9201" "--update 9201 --tarball $tgz" "--update 9201 --yes" "--update 9201 --dry-run"; do
+    rc=0
+    # shellcheck disable=SC2086 # the words of args are the arguments
+    run $args || rc=$?
+    [ "$rc" = 1 ] || fail "$args exits $rc, expected 1: $(cat "$T/out")"
+    help_line 9201
+    grep -qF "$paste_line" "$T/out" || fail "the line for an older container is missing: $(cat "$T/out")"
+    [ ! -s "$LOG" ] || fail "$args called a stub: $(cat "$LOG")"
+    nothing_changed "$args"
+    [ "$args" != "--update 9201" ] || proof update-without-terminal
+done
+rc=0
+run_tty "$T/answers-none" --update 9201 || rc=$?
+[ "$rc" = 1 ] || fail "--update on a terminal exits $rc, expected 1: $(cat "$T/out")"
+help_line 9201
+[ ! -s "$LOG" ] || fail "--update on a terminal called a stub: $(cat "$LOG")"
+nothing_changed "--update on a terminal"
+proof update-with-terminal
+echo "ok: --update changes nothing and names the command update"
+
 STUB_PCT_LIST='VMID Status Lock Name
 9100       running                other
 9101       running                tatl-prod
@@ -757,247 +701,93 @@ STUB_PCT_LIST='VMID Status Lock Name
 STUB_TAGS='9101 tatl
 9102 tatl'
 STUB_TATL_CTS=9101
-STUB_CURRENT_VERSION=0.1.0
-STUB_LATEST_TAG=v0.2.0
 
-# 1. Terminal, one Tatl container, Enter (update, the default), then y: the calls run in the order
-#    wait-quiet, backup, wait-quiet, snapshot, release, delsnapshot.
-answers_file "$T/answers-update" 'What now?\t' 'Continue? [y/N]\ty'
-run_tty "$T/answers-update" || fail "guided update failed: $(cat "$T/out")"
-grep -q "Containers that run Tatl:" "$T/out" || fail "the found container is not shown: $(cat "$T/out")"
-grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the list lacks id, name and release: $(cat "$T/out")"
-grep -q "9102 (tatl-old) is stopped and tagged tatl: start it with 'pct start 9102' to update it" "$T/out" || fail "the stopped container is not named: $(cat "$T/out")"
-grep -q "release: 0.1.0 -> 0.2.0" "$T/out" || fail "the old and the new release are not shown: $(cat "$T/out")"
-call_line() { grep -nF "$1" "$LOG" | head -n 1 | cut -d: -f1; }
-w1="$(call_line 'tatl.sh wait-quiet 500')"; b="$(call_line '/usr/local/bin/tatl-backup')"
-w2="$(call_line 'tatl.sh wait-quiet 0')"; s="$(call_line 'pct snapshot 9101 tatl_')"
-r="$(call_line 'tatl.sh" release')"; d="$(call_line 'pct delsnapshot 9101 tatl_')"
-if [ -z "$w1" ] || [ -z "$b" ] || [ -z "$w2" ] || [ -z "$s" ] || [ -z "$r" ] || [ -z "$d" ]; then
-    fail "a call is missing: $(cat "$LOG")"
-fi
-if [ "$w1" -ge "$b" ] || [ "$b" -ge "$w2" ] || [ "$w2" -ge "$s" ] || [ "$s" -ge "$r" ] || [ "$r" -ge "$d" ]; then
-    fail "the calls are not in the order wait-quiet, backup, wait-quiet, snapshot, release, delsnapshot: $(cat "$LOG")"
-fi
-grep -Eq "pct snapshot 9101 tatl_[0-9]{14}$" "$LOG" || fail "the snapshot is not named tatl_<yyyymmddHHMMSS>: $(cat "$LOG")"
-grep -q "Tatl 0.2.0 is running in LXC 9101" "$T/out" || fail "the new release is not printed: $(cat "$T/out")"
-grep -q "tatl-rollback" "$T/out" || fail "tatl-rollback is not printed: $(cat "$T/out")"
-# With PROOF_UPDATE_SESSION set, the whole session is saved there, and the stub call log next to it:
-# the proof of the pull request.
-if [ -n "${PROOF_UPDATE_SESSION:-}" ]; then
-    tr -d '\r' < "$T/out" > "$PROOF_UPDATE_SESSION"
-    cp "$LOG" "${PROOF_UPDATE_SESSION}.calls"
-fi
-echo "ok: guided update"
+# 2. A Tatl container exists, Enter: cancel is the default.
+answers_file "$T/answers-cancel" 'What now?\t'
+run_tty "$T/answers-cancel" || fail "Enter at the question does not exit 0: $(cat "$T/out")"
+grep -q "9101  tatl-prod  release 0.1.0" "$T/out" || fail "the list lacks id, name and release: $(cat "$T/out")"
+grep -qF "What now? [1] cancel, [2] install a second Tatl:" "$T/out" || fail "the question is wrong: $(cat "$T/out")"
+grep -q "Nothing changed" "$T/out" || fail "Enter did not cancel: $(cat "$T/out")"
+help_line 9101
+grep -qF "$paste_line" "$T/out" || fail "the line for an older container is missing: $(cat "$T/out")"
+grep -q "9100" "$T/out" && fail "a container without the tag is named: $(cat "$T/out")"
+nothing_changed "Enter"
+proof existing-enter
+echo "ok: a Tatl container exists and Enter changes nothing"
 
-# 2. --update 9100 on a container without Tatl: exit 1, no pct push, no mkdir, no download.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9100 && fail "--update 9100 on a container without Tatl was accepted"
-grep -q "does not hold Tatl" "$T/out" || fail "the message does not say the container holds no Tatl: $(cat "$T/out")"
-grep -q "pct push" "$LOG" && fail "pct push ran on a container without Tatl"
-grep -q "mkdir" "$LOG" && fail "mkdir ran on a container without Tatl"
-[ ! -s "$CURL_LOG" ] || fail "a download ran for a container without Tatl: $(cat "$CURL_LOG")"
-echo "ok: --update refuses a container without Tatl"
+# The stopped container is named with pct start before the help.
+grep -q "9102  tatl-old  release unknown, the container is stopped: first start it with 'pct start 9102'" "$T/out" || fail "the stopped container is not named: $(cat "$T/out")"
+start_at="$(grep -nF "pct start 9102" "$T/out" | head -n 1 | cut -d: -f1)"
+help_at="$(grep -nF "pct enter 9102" "$T/out" | head -n 1 | cut -d: -f1)"
+if [ -z "$help_at" ] || [ "$start_at" -ge "$help_at" ]; then fail "pct start does not come before the help: $(cat "$T/out")"; fi
+# A host with only a stopped Tatl container asks too.
+STUB_TATL_CTS='' run_tty "$T/answers-cancel" || fail "cancel with a stopped container failed: $(cat "$T/out")"
+grep -q "pct start 9102" "$T/out" || fail "only stopped: not named: $(cat "$T/out")"
+nothing_changed "only a stopped container"
+echo "ok: a stopped Tatl container is named with pct start"
 
-# 2b. --update on a stopped container: pct status says stopped, the message names the pct start command
-#     and not 'does not hold Tatl', and nothing is written or downloaded.
-STUB_STATUS=stopped run --update 9102 && fail "--update 9102 on a stopped container was accepted"
-grep -q "is stopped: start it with 'pct start 9102'" "$T/out" || fail "the message lacks the pct start hint: $(cat "$T/out")"
-grep -q "does not hold Tatl" "$T/out" && fail "a stopped container is called one that does not hold Tatl"
-grep -q "pct push" "$LOG" && fail "pct push ran on a stopped container"
-grep -q "mkdir" "$LOG" && fail "mkdir ran on a stopped container"
-[ ! -s "$CURL_LOG" ] || fail "a download ran for a stopped container: $(cat "$CURL_LOG")"
-echo "ok: --update on a stopped container names the pct start command"
+# 3. 2 installs a second Tatl: the questions go on as on an empty host. A bad answer is asked again first.
+answers_file "$T/answers-second" 'What now?\t3' 'What now?\t2' \
+    'Container id [9202]\t' 'Storage [local-lvm]\t' 'Network (dhcp\t' 'Public host name\ttatl.example.com' \
+    'nginx IP address\t192.168.1.10' 'App port\t' 'GitHub client id\t' 'Allowed users: \t' \
+    'Create a daily vzdump backup job\t' 'Continue? [y/N]\ty'
+run_tty "$T/answers-second" --tarball "$tgz" || fail "the second install failed: $(cat "$T/out")"
+grep -q "'3' is not 1 or 2" "$T/out" || fail "a bad answer is not explained: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "2 did not install: $(cat "$LOG")"
+grep -q "Tatl is installed in LXC 9202" "$T/out" || fail "the second install did not finish: $(cat "$T/out")"
+echo "ok: 2 installs a second Tatl"
 
-# 2c. --update on a wrong id: pct status does not know it, and the message says the container does not
-#     exist, not that it holds no Tatl.
-STUB_STATUS=missing run --update 9999 && fail "--update 9999 on a wrong id was accepted"
-grep -q "does not exist" "$T/out" || fail "the message does not say the container does not exist: $(cat "$T/out")"
-grep -q "does not hold Tatl" "$T/out" && fail "a wrong id is called a container that holds no Tatl"
-grep -q "pct push" "$LOG" && fail "pct push ran for a wrong id"
-[ ! -s "$CURL_LOG" ] || fail "a download ran for a wrong id: $(cat "$CURL_LOG")"
-echo "ok: --update on a wrong id says the container does not exist"
+# The end of the input at the question (Ctrl-D) cancels.
+answers_file "$T/answers-eof" 'What now?\t\004'
+run_tty "$T/answers-eof" || fail "the end of the input does not exit 0: $(cat "$T/out")"
+grep -q "Nothing changed" "$T/out" || fail "the end of the input did not cancel: $(cat "$T/out")"
+nothing_changed "the end of the input"
+echo "ok: the end of the input cancels"
 
-# 3. wait-quiet fails: exit 1, no backup, no snapshot, no release.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=1 run --update 9101 && fail "the update went on when wait-quiet failed"
-grep -q "not quiet after 500 s" "$T/out" || fail "the message does not say it is not quiet: $(cat "$T/out")"
-grep -q "tatl-backup" "$LOG" && fail "the backup ran when wait-quiet failed"
-grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when wait-quiet failed"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when wait-quiet failed"
-grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay in the container when wait-quiet fails: $(cat "$LOG")"
-STUB_WAITQUIET_FAIL=
-echo "ok: a failed wait-quiet changes nothing"
+# A release that cannot be read is unknown.
+STUB_VERSION_FAIL=1 run_tty "$T/answers-cancel" || fail "an unreadable release stops the script: $(cat "$T/out")"
+grep -q "9101  tatl-prod  release unknown" "$T/out" || fail "the release is not unknown: $(cat "$T/out")"
+echo "ok: an unreadable release is shown as unknown"
 
-# 3b. On a terminal the exit code of pct comes through the pipe of pct_exec.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=3 run_tty "$T/answers-update" \
-    && fail "the update on a terminal went on when the quiet check failed"
-grep -q "the quiet check failed in LXC 9101 (exit 3)" "$T/out" || fail "the exit code of pct is lost on a terminal: $(cat "$T/out")"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran after a failed quiet check on a terminal"
-STUB_WAITQUIET_FAIL=
-echo "ok: the exit code of pct exec is kept on a terminal"
-
-# 3c. The quiet check itself fails with another exit code: a command failure, not a busy container. The
-#     message says the check failed, not that Tatl is not quiet, and the pushed files are removed.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_WAITQUIET_FAIL=2 run --update 9101 && fail "the update went on when the quiet check failed"
-grep -q "the quiet check failed in LXC 9101" "$T/out" || fail "the message does not say the quiet check failed: $(cat "$T/out")"
-grep -q "not quiet after 500 s" "$T/out" && fail "a command failure is reported as not quiet"
-grep -q "tatl-backup" "$LOG" && fail "the backup ran when the quiet check failed"
-grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when the quiet check failed"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when the quiet check failed"
-grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay when the quiet check fails: $(cat "$LOG")"
-STUB_WAITQUIET_FAIL=
-echo "ok: a failed quiet check command is not a not-quiet result"
-
-# 3b. tatl-backup fails: exit 1, no snapshot, no release, and the pushed update files are removed.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_BACKUP_FAIL=1 run --update 9101 && fail "the update went on when tatl-backup failed"
-grep -q "tatl-backup failed" "$T/out" || fail "the message does not say the backup failed: $(cat "$T/out")"
-grep -q "pct snapshot" "$LOG" && fail "the snapshot ran when tatl-backup failed"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran when tatl-backup failed"
-grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed update files stay in the container when tatl-backup fails: $(cat "$LOG")"
-echo "ok: a failed backup changes nothing and removes the pushed files"
-
-# 4. pct snapshot fails: a warning, and the update goes on.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_SNAPSHOT_FAIL=1 run --update 9101 || fail "the update stopped when the snapshot failed: $(cat "$T/out")"
-grep -q "warning: the storage cannot make the snapshot tatl_" "$T/out" || fail "no warning for the failed snapshot: $(cat "$T/out")"
-grep -q "the update goes on, the database backup exists" "$T/out" || fail "the warning does not say the backup exists: $(cat "$T/out")"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release did not run: $(cat "$LOG")"
-grep -q "pct delsnapshot" "$LOG" && fail "delsnapshot ran although the snapshot failed"
-STUB_SNAPSHOT_FAIL=
-echo "ok: a failed snapshot only warns"
-
-# 5. release fails: exit 1, no delsnapshot, the rollback command is shown.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 STUB_RELEASE_FAIL=1 run --update 9101 && fail "a failed release was accepted"
-grep -qF 'tatl.sh" release' "$LOG" || fail "the release did not run: $(cat "$LOG")"
-grep -q "pct delsnapshot" "$LOG" && fail "delsnapshot ran after a failed release"
-grep -Eq "pct rollback 9101 tatl_[0-9]{14}" "$T/out" || fail "the rollback command is not shown: $(cat "$T/out")"
-grep -q "&& pct start 9101" "$T/out" || fail "the recovery command does not start the container again: $(cat "$T/out")"
-grep -q "the release 0.2.0 failed" "$T/out" || fail "the message does not say the release failed: $(cat "$T/out")"
-grep -q "check the state first with" "$T/out" || fail "the message does not say to check the state first: $(cat "$T/out")"
-grep -q "roll back only when the container is still broken" "$T/out" || fail "the message does not limit the rollback: $(cat "$T/out")"
-grep -q "everything recorded after the snapshot" "$T/out" || fail "the warning lacks the data loss: $(cat "$T/out")"
-# With PROOF_RELEASE_SESSION set, the session is saved there: the proof of the failed release case.
-if [ -n "${PROOF_RELEASE_SESSION:-}" ]; then tr -d '\r' < "$T/out" > "$PROOF_RELEASE_SESSION"; fi
-STUB_RELEASE_FAIL=
-echo "ok: a failed release keeps the snapshot and shows the rollback command"
-
-# 6. Release already current: exit 0, no backup.
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.2.0 run --update 9101 || fail "an already current release did not exit 0: $(cat "$T/out")"
-grep -q "already the current release in LXC 9101" "$T/out" || fail "the message does not say the release is current: $(cat "$T/out")"
-grep -q "tatl-backup" "$LOG" && fail "the backup ran for an already current release"
-grep -q "pct snapshot" "$LOG" && fail "the snapshot ran for an already current release"
-grep -q "pct push" "$LOG" && fail "a push ran for an already current release"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran for an already current release"
-echo "ok: an already current release exits 0"
-
-# 7. Semicolon tags: 'pct config' prints multiple tags separated by semicolons ('tags: prod;tatl'). A
-#    container with a second tag is still offered for update, and a stopped one is still named.
+# Semicolon tags: 'pct config' prints multiple tags separated by semicolons. The fixed tag tatl is the match,
+# not $var_tags.
 STUB_TAGS='9101 prod;tatl
 9102 tatl;legacy'
-# A second var_tags value: the message for a stopped container names the fixed tag tatl, not $var_tags.
 var_tags=legacy
-answers_file "$T/answers-update-semicolons" 'What now?\t3'
-run_tty "$T/answers-update-semicolons" || fail "the guided update with semicolon tags failed: $(cat "$T/out")"
-grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the container with the second tag is not offered for update: $(cat "$T/out")"
-grep -q "9102 (tatl-old) is stopped and tagged tatl: start it with 'pct start 9102' to update it" "$T/out" || fail "the stopped container with the second tag is not named: $(cat "$T/out")"
-grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
+run_tty "$T/answers-cancel" || fail "cancel with semicolon tags failed: $(cat "$T/out")"
+grep -q "9101  tatl-prod  release 0.1.0" "$T/out" || fail "the container with the second tag is not named: $(cat "$T/out")"
+grep -q "pct start 9102" "$T/out" || fail "the stopped container with the second tag is not named: $(cat "$T/out")"
 var_tags=
 echo "ok: semicolon tags are split"
 
-# 8. A target release published before the wait-quiet command: the update stops before it writes
-#    anything in the container, and the message names the release and says to use a newer one.
-make_old_release 0.1.5
-STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.1.0 run --update 9101 --version v0.1.5 && fail "an update to a release without wait-quiet was accepted"
-grep -q "release 0.1.5 is too old for this update: it has no wait-quiet command" "$T/out" || fail "the message does not say the release is too old: $(cat "$T/out")"
-grep -q "Use a newer release" "$T/out" || fail "the message does not say to use a newer release: $(cat "$T/out")"
-grep -q "pct push" "$LOG" && fail "a push ran for a release without wait-quiet"
-grep -q "mkdir" "$LOG" && fail "mkdir ran for a release without wait-quiet"
-grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran for a release without wait-quiet"
-echo "ok: a target release without wait-quiet stops the update"
-
-# 11. INT and TERM during the first quiet wait: the pushed files are removed and the update stops. The
-#     script runs as a job of a shell with job control (as in a terminal): without it a background command
-#     inherits SIGINT as ignored, and a signal ignored at shell start cannot be trapped.
-for sig in INT TERM; do
-    : > "$LOG"; : > "$CURL_LOG"
-    gate="$T/gate-$sig"; : > "$gate"
-    set -m
-    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.0.9 STUB_WAITQUIET_GATE="$gate" \
-        bash "$script" --update 9101 --tarball "$tgz" > "$T/out" 2>&1 < /dev/null &
-    update_pid=$!
-    set +m
-    for _ in $(seq 1 200); do grep -q "tatl.sh wait-quiet 500" "$LOG" 2>/dev/null && break; sleep 0.1; done
-    grep -q "tatl.sh wait-quiet 500" "$LOG" || fail "the update did not reach the quiet wait"
-    kill -"$sig" "$update_pid"
-    rm -f "$gate"
-    if wait "$update_pid"; then fail "the update went on after SIG$sig"; fi
-    grep -q "interrupted by SIG$sig" "$T/out" || fail "no message for SIG$sig: $(cat "$T/out")"
-    grep -q "the pushed update files are removed" "$T/out" || fail "the message lacks the cleanup: $(cat "$T/out")"
-    grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the pushed files stay after SIG$sig: $(cat "$LOG")"
-    grep -q "tatl-backup" "$LOG" && fail "the backup ran after SIG$sig"
-    grep -qF 'tatl.sh" release' "$LOG" && fail "the release ran after SIG$sig"
-done
-echo "ok: INT and TERM during the quiet wait remove the pushed files"
-
-# 11b. An interrupt during the mkdir of the update folder: the message must not say 'during the release
-#      step', because no release started. UPDATE_PUSHED is set before the mkdir for this.
-for sig in INT TERM; do
-    : > "$LOG"; : > "$CURL_LOG"
-    gate="$T/gate-mkdir-$sig"; : > "$gate"
-    set -m
-    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.0.9 STUB_MKDIR_GATE="$gate" \
-        bash "$script" --update 9101 --tarball "$tgz" > "$T/out" 2>&1 < /dev/null &
-    update_pid=$!
-    set +m
-    for _ in $(seq 1 200); do grep -q "mkdir -p -m 0700 /root/tatl-update" "$LOG" 2>/dev/null && break; sleep 0.1; done
-    grep -q "mkdir -p -m 0700 /root/tatl-update" "$LOG" || fail "the update did not reach the mkdir"
-    kill -"$sig" "$update_pid"
-    rm -f "$gate"
-    if wait "$update_pid"; then fail "the update went on after SIG$sig during the mkdir"; fi
-    grep -q "interrupted by SIG$sig" "$T/out" || fail "no message for SIG$sig: $(cat "$T/out")"
-    if grep -q "during the release step" "$T/out"; then fail "the message says 'during the release step' although no release started: $(cat "$T/out")"; fi
-    grep -q "rm -rf /root/tatl-update" "$LOG" || fail "the update folder stays after SIG$sig: $(cat "$LOG")"
-    grep -q "tatl.sh wait-quiet" "$LOG" && fail "the quiet wait ran after SIG$sig during the mkdir"
-done
-echo "ok: an interrupt during the mkdir does not claim the release step"
-
-# 12. INT and TERM during the release step: the message names the kept snapshot and prints the same
-#     guidance as the failed-release path, and the snapshot stays (no delsnapshot).
-for sig in INT TERM; do
-    : > "$LOG"; : > "$CURL_LOG"
-    gate="$T/gate-release-$sig"; : > "$gate"
-    set -m
-    STUB_TATL_CTS=9101 STUB_CURRENT_VERSION=0.0.9 STUB_RELEASE_GATE="$gate" \
-        bash "$script" --update 9101 --tarball "$tgz" > "$T/out" 2>&1 < /dev/null &
-    update_pid=$!
-    set +m
-    for _ in $(seq 1 200); do grep -qF 'tatl.sh" release' "$LOG" 2>/dev/null && break; sleep 0.1; done
-    grep -qF 'tatl.sh" release' "$LOG" || fail "the update did not reach the release step"
-    kill -"$sig" "$update_pid"
-    rm -f "$gate"
-    if wait "$update_pid"; then fail "the update went on after SIG$sig during the release"; fi
-    grep -q "interrupted by SIG$sig during the release step" "$T/out" || fail "no message for SIG$sig during the release: $(cat "$T/out")"
-    grep -Eq "pct rollback 9101 tatl_[0-9]{14}" "$T/out" || fail "the rollback command is not shown: $(cat "$T/out")"
-    grep -q "&& pct start 9101" "$T/out" || fail "the recovery command does not start the container again: $(cat "$T/out")"
-    grep -q "the snapshot tatl_" "$T/out" || fail "the message does not name the snapshot: $(cat "$T/out")"
-    grep -q "check the state first with" "$T/out" || fail "the message does not say to check the state first: $(cat "$T/out")"
-    grep -q "pct delsnapshot" "$LOG" && fail "delsnapshot ran after an interrupt during the release"
-done
-echo "ok: INT and TERM during the release step keep the snapshot and show the rollback command"
-
-# 13. Two running Tatl containers: the pct exec stub reads its standard input, like the real pct exec that
-#     forwards it. Without </dev/null in is_tatl, the first exec reads the rows that are left and
-#     find_tatl misses the second container.
+# Two running Tatl containers: the pct exec stub reads its standard input, like the real pct exec that
+# forwards it. Without </dev/null in pct_exec, the first exec reads the rows that are left.
 STUB_PCT_LIST='VMID Status Lock Name
 9101       running                tatl-prod
 9102       running                tatl-two'
 STUB_TAGS='9101 tatl
 9102 tatl'
 STUB_TATL_CTS='9101 9102'
-STUB_CURRENT_VERSION=0.1.0
-answers_file "$T/answers-two" 'What now?\t3'
-run_tty "$T/answers-two" || fail "the guided update with two Tatl containers failed: $(cat "$T/out")"
-grep -q "1) 9101  tatl-prod  release 0.1.0" "$T/out" || fail "the first container is not offered: $(cat "$T/out")"
-grep -q "2) 9102  tatl-two  release 0.1.0" "$T/out" || fail "find_tatl missed the second container: $(cat "$T/out")"
-grep -q "Nothing changed" "$T/out" || fail "answering 3 did not cancel: $(cat "$T/out")"
-echo "ok: two Tatl containers are both found"
+run_tty "$T/answers-cancel" || fail "cancel with two Tatl containers failed: $(cat "$T/out")"
+grep -q "9101  tatl-prod  release 0.1.0" "$T/out" || fail "the first container is not named: $(cat "$T/out")"
+grep -q "9102  tatl-two  release 0.1.0" "$T/out" || fail "the second container is missed: $(cat "$T/out")"
+help_line 9101
+help_line 9102
+echo "ok: two Tatl containers are both named"
+
+# 4. No Tatl container (a tagged one that holds no Tatl): no question, the install as now.
+STUB_TATL_CTS=''
+run_tty "$T/answers-defaults" --tarball "$tgz" || fail "install without a Tatl container failed: $(cat "$T/out")"
+grep -q "What now?" "$T/out" && fail "a question about existing containers without one: $(cat "$T/out")"
+grep -q "pct create 9202" "$LOG" || fail "no install: $(cat "$LOG")"
+echo "ok: no Tatl container installs as before"
+
+# 5. --yes without a terminal with a Tatl container: the install as now.
+STUB_TATL_CTS='9101 9102' STUB_PCT_LIST="$STUB_PCT_LIST" STUB_TAGS="$STUB_TAGS" var_ctid=9201 run --tarball "$tgz" --yes \
+    || fail "--yes without a terminal failed: $(cat "$T/out")"
+grep -q "pct create 9201" "$LOG" || fail "--yes did not install: $(cat "$LOG")"
+grep -q "What now?" "$T/out" && fail "--yes asked about the containers"
+echo "ok: --yes without a terminal installs as before"
 
 # 14. The wait-quiet command of the container script (install/tatl.sh): a failed query (psql error,
 #     PostgreSQL down) is not a busy count. The su stub fails like psql when the database is down. With
