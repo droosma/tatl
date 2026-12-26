@@ -3,6 +3,7 @@
 # An Alpine container with OpenRC as PID 1 stands in for the LXC (deploy/test/lxc-emulation.Dockerfile): 3.23 on
 # x86_64, 3.24 on arm64, as the templates that the host script picks.
 # A second container stands in for nginx (allowed by the firewall), a third for another host on the network (refused).
+# A second Alpine container is installed without values: it is set up in the browser.
 # Usage: deploy/test/test-install.sh   (KEEP=1 keeps the containers for inspection)
 # The release is built once into dist/ and reused; delete dist/tatl-0.0.0-testbase-* after a code change.
 set -euo pipefail
@@ -14,8 +15,8 @@ case "$(docker info --format '{{.Architecture}}')" in
     *) rid=linux-musl-x64 other_rid=linux-musl-arm64 alpine=3.23 ;;
 esac
 V1=0.0.1-test1
-NET=tatl-test LXC=tatl-lxc NGINX=tatl-nginx OTHER=tatl-other
-NGINX_IP=172.31.251.20 LXC_IP=172.31.251.10 OTHER_IP=172.31.251.30
+NET=tatl-test LXC=tatl-lxc NGINX=tatl-nginx OTHER=tatl-other SETUP_LXC=tatl-setup-lxc
+NGINX_IP=172.31.251.20 LXC_IP=172.31.251.10 OTHER_IP=172.31.251.30 SETUP_IP=172.31.251.40
 HOST=tatl.example.test
 failures=0
 
@@ -31,7 +32,7 @@ lxc_exec=(docker exec -e PATH=/sbin:/bin:/usr/sbin:/usr/bin)
 lxc() { timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "$*"; }
 from_nginx() { timeout 60 docker exec "$NGINX" sh -c "$*"; }
 psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
-cleanup() { docker rm -f "$LXC" "$NGINX" "$OTHER" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -f "$LXC" "$SETUP_LXC" "$NGINX" "$OTHER" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
 if [ "${KEEP:-0}" != 1 ]; then trap cleanup EXIT; fi
 
 # One build like CI (reused when it exists), repacked with the current deploy/ scripts.
@@ -54,7 +55,9 @@ echo "== Starting the containers"
 cleanup
 docker build -q --build-arg ALPINE="$alpine" -t tatl-lxc-emu -f deploy/test/lxc-emulation.Dockerfile deploy/test >/dev/null
 docker network create --subnet 172.31.251.0/24 "$NET" >/dev/null
-docker run -d --name "$LXC" --hostname tatl --network "$NET" --ip "$LXC_IP" --cap-add NET_ADMIN --memory 4g tatl-lxc-emu >/dev/null
+# start_lxc <name> <ip>
+start_lxc() { docker run -d --name "$1" --hostname tatl --network "$NET" --ip "$2" --cap-add NET_ADMIN --memory 4g tatl-lxc-emu >/dev/null; }
+start_lxc "$LXC" "$LXC_IP"
 docker run -d --name "$NGINX" --network "$NET" --ip "$NGINX_IP" "alpine:$alpine" sleep infinity >/dev/null
 docker run -d --name "$OTHER" --network "$NET" --ip "$OTHER_IP" "alpine:$alpine" sleep infinity >/dev/null
 timeout 120 docker exec "$NGINX" apk add -q curl
@@ -62,7 +65,10 @@ timeout 120 docker exec "$OTHER" apk add -q curl
 # Docker only: the container's resolver 127.0.0.11 works through NAT rules in the container, and nftables'
 # "flush ruleset" removes them. A Proxmox LXC has a real resolver, so use Docker's upstream resolver directly.
 # A loopback upstream (systemd-resolved on a CI runner) is not reachable from the container: use a public one.
-lxc "ns=\$(sed -n 's/^# ExtServers: \[host(\([0-9.]*\))\].*/\1/p' /etc/resolv.conf); case \"\$ns\" in ''|127.*) ns=1.1.1.1 ;; esac; printf 'nameserver %s\n' \"\$ns\" > /etc/resolv.conf"
+use_upstream_dns() {
+    lxc "ns=\$(sed -n 's/^# ExtServers: \[host(\([0-9.]*\))\].*/\1/p' /etc/resolv.conf); case \"\$ns\" in ''|127.*) ns=1.1.1.1 ;; esac; printf 'nameserver %s\n' \"\$ns\" > /etc/resolv.conf"
+}
+use_upstream_dns
 V1_FILE="/root/$(basename "$(tarball "$V1")")"
 docker cp "$(tarball "$V1")" "$LXC:/root/"
 docker cp "$(tarball "$V1").sha256" "$LXC:/root/"
@@ -210,6 +216,14 @@ only_allowed_users_changed() {
 }
 check "the second run changes only Auth__AllowedUsers (database passwords and PFX are the same)" only_allowed_users_changed
 check "/health is 200 after the second run" healthy
+check "an install with an answers file has no Setup__Enabled" lxc "! grep -q '^Setup__' /etc/tatl/tatl.env"
+check "/setup is 404 on an install with an answers file" sh -c "[ \"\$(timeout 30 docker exec $NGINX curl -s -o /dev/null -w '%{http_code}' -H 'Host: $HOST' http://$LXC_IP:8080/setup)\" = 404 ]"
+setup_refused_with_env_file() {
+    local out status=0
+    out="$(lxc "tatl-setup --reopen" 2>&1)" || status=$?
+    { [ "$status" = 1 ] && [[ "$out" == *"has its settings in /etc/tatl/tatl.env"* && "$out" != *"#key="* ]]; } || { echo "exit $status: $out"; return 1; }
+}
+check "tatl-setup on an install with an env file exits 1 with the reason" setup_refused_with_env_file
 
 echo "== wait-quiet (update runs it before and after the backup)"
 psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Transcribing', '{}', 'wait-quiet-busy', now(), '42')" >/dev/null
@@ -579,6 +593,131 @@ without_bundle() {
         && [ "$(current)" = "$WNOBUNDLE" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
 }
 check "--skip-provenance installs a release that has no .sigstore.json" without_bundle
+
+echo "== Install without values: set up in the browser"
+LXC="$SETUP_LXC"
+start_lxc "$LXC" "$SETUP_IP"
+use_upstream_dns
+for file in "$(tarball "$V1")" "$(tarball "$V1").sha256" "$(tarball "$V2")" "$(tarball "$V2").sha256" \
+    deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh; do
+    docker cp "$file" "$LXC:/root/"
+done
+"${lxc_exec[@]}" -d "$LXC" sh -c 'while :; do ps -o args >> /tmp/ps.log; sleep 0.2; done'
+install_out="$(timeout 1200 "${lxc_exec[@]}" "$LXC" sh -c "apk add -q bash && bash /root/tatl-install.sh --from $V1_FILE --skip-provenance </dev/null" 2>&1)" \
+    || { fail "install without values exits 0"; printf '%s\n' "$install_out" | tail -n 20 | sed 's/^/      /'; }
+printf '%s\n' "$install_out" | tail -n 8 | sed 's/#key=.*/#key=XXXX-XXXX-XXXX-XXXX/; s/^/      /'
+
+# The key of the one link in <text>.
+key_of() { printf '%s\n' "$1" | sed -n "s|^ *http://$SETUP_IP:8080/setup#key=\\([A-Z2-9-]\\{19\\}\\)$|\\1|p"; }
+FIRST_KEY="$(key_of "$install_out")"
+ends_with_link() {
+    [ -n "$FIRST_KEY" ] && [ "$(printf '%s' "$install_out" | grep -c '#key=')" = 1 ] \
+        && [[ "$(printf '%s\n' "$install_out" | grep . | tail -n 1)" == *"/setup#key=$FIRST_KEY" ]]
+}
+check "the install without values ends with one link to the setup" ends_with_link
+
+# code <container> <curl arguments>: the HTTP status.
+code() { local from="$1"; shift; timeout 60 docker exec "$from" curl -s -o /dev/null -w '%{http_code}' "$@"; }
+direct() { code "$OTHER" "$@"; }
+unlock() { direct -X POST -H 'Content-Type: application/json' -d "{\"key\":\"$1\"}" "http://$SETUP_IP:8080/setup/unlock"; }
+is() { local want="$1" got; shift; got="$("$@")"; [ "$got" = "$want" ] || { echo "HTTP $got, not $want"; return 1; }; }
+# The app reads the setup state again after at most 5 seconds.
+soon() { local _; for _ in $(seq 10); do "$@" >/dev/null && return 0; sleep 1; done; "$@"; }
+page=404
+if [ -f web/setup.html ]; then page=200; fi
+
+check "Setup__Enabled is written, and no host name, proxy or GitHub line" lxc "grep -qx \"Setup__Enabled='true'\" /etc/tatl/tatl.env && ! grep -qE '^(TATL_HOSTNAME|AllowedHosts|ForwardedHeaders__|Auth__GitHub__)' /etc/tatl/tatl.env"
+private_rule() { lxc "nft list chain inet filter input | grep -F 'ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 8080 accept'"; }
+check "the firewall accepts the app port from private addresses" private_rule
+check "a direct visit from another host goes to /setup" is "302" direct -H 'Accept: text/html' "http://$SETUP_IP:8080/"
+check "/setup answers another host on the network ($page)" is "$page" direct "http://$SETUP_IP:8080/setup"
+check "/api/me gives 503 during the setup" is 503 direct "http://$SETUP_IP:8080/api/me"
+check "the printed key unlocks the setup" is 204 unlock "$FIRST_KEY"
+
+echo "== tatl-setup before the end"
+again_out="$(lxc "tatl-setup" 2>&1)" || { fail "tatl-setup exits 0"; printf '%s\n' "$again_out" | sed 's/^/      /'; }
+SECOND_KEY="$(key_of "$again_out")"
+new_key() { [ -n "$SECOND_KEY" ] && [ "$SECOND_KEY" != "$FIRST_KEY" ]; }
+check "tatl-setup prints a link with a new key" new_key
+check "the old key is wrong" is 400 unlock "$FIRST_KEY"
+check "the new key unlocks" is 204 unlock "$SECOND_KEY"
+lxc "pkill -f '[w]hile :; do ps' || true"
+no_key_left() {
+    local key
+    for key in "$FIRST_KEY" "$SECOND_KEY" "${FIRST_KEY//-/}" "${SECOND_KEY//-/}"; do
+        [ -n "$key" ] || { echo "no key"; return 1; }
+        lxc "[ \$(wc -l < /tmp/ps.log) -gt 100 ] && ! grep -rqF -- '$key' /var/log /etc/tatl" || return 1
+        # The sampler is stopped, so this search is not in its own log.
+        lxc "! grep -qF -- '$key' /tmp/ps.log" || return 1
+    done
+}
+check "the key is not in /var/log, in ps or in the env files" no_key_left
+
+# refused_setup <message> <command>: exit 1 with the message and no link.
+refused_setup() {
+    local out status=0
+    out="$(lxc "$2 </dev/null" 2>&1)" || status=$?
+    { [ "$status" = 1 ] && [[ "$out" == *"$1"* && "$out" != *"#key="* ]]; } || { echo "exit $status: $out"; return 1; }
+}
+check "tatl-setup as another user is refused" refused_setup "only root can run tatl-setup" "su -s /bin/sh tatl -c tatl-setup"
+ip_bin="$(lxc "command -v ip")"
+lxc "mv $ip_bin /root/ip.real && printf '#!/bin/sh\nexit 0\n' > $ip_bin && chmod 0755 $ip_bin"
+check "without an IPv4 address tatl-setup says so" refused_setup "no IPv4 address" "tatl-setup"
+lxc "mv -f /root/ip.real $ip_bin"
+check "the key stays good after that refusal" is 204 unlock "$SECOND_KEY"
+psql_tatl "ALTER TABLE setup_state RENAME TO setup_state_gone" >/dev/null
+check "tatl-setup without its database says that no key was made" refused_setup "no setup key was made" "tatl-setup"
+check "a second run that cannot make a link says that Tatl is installed" refused_setup "Tatl is installed, but there is no setup link" "bash /usr/local/lib/tatl/tatl-install.sh"
+psql_tatl "ALTER TABLE setup_state_gone RENAME TO setup_state" >/dev/null
+
+echo "== After the setup"
+# The end of the setup needs a sign-in at GitHub: write what it stores.
+psql_tatl "UPDATE setup_state SET key_hash = NULL, key_expires_at = NULL, epoch = epoch + 1, done_at = now()" >/dev/null
+psql_tatl "INSERT INTO server_settings (name, value, protected, updated_at) VALUES ('AllowedHosts', '$HOST', false, now()), ('ForwardedHeaders:KnownProxies:0', '$NGINX_IP', false, now())" >/dev/null
+lxc "bash /usr/local/lib/tatl/tatl.sh restart" >/dev/null || fail "restart after the setup exits 0"
+done_at() { psql_tatl "SELECT done_at FROM setup_state"; }
+DONE_AT="$(done_at)"
+stays_closed() {
+    [ -n "$DONE_AT" ] && [ "$(done_at)" = "$DONE_AT" ] \
+        && is 404 code "$NGINX" -H "Host: $HOST" "http://$SETUP_IP:8080/setup" \
+        && is 200 code "$NGINX" -H "Host: $HOST" "http://$SETUP_IP:8080/health" \
+        && is 403 direct "http://$SETUP_IP:8080/setup"
+}
+check "after the setup /setup is 404 through the proxy and a direct visit is 403" soon stays_closed
+second_run() {
+    local out
+    out="$(timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "bash /usr/local/lib/tatl/tatl-install.sh </dev/null" 2>&1)" || { echo "$out"; return 1; }
+    { [[ "$out" == *"The setup is done"* && "$out" != *"#key="* ]] && private_rule >/dev/null && stays_closed; } || { echo "$out"; return 1; }
+}
+check "a second run of the installer does not open the setup" second_run
+update_keeps_closed() {
+    lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && soon stays_closed \
+        && lxc "grep -qx \"Setup__Enabled='true'\" /etc/tatl/tatl.env"
+}
+check "an update does not open the setup" update_keeps_closed
+check "tatl-setup without a terminal needs --reopen and says what opens again" refused_setup "tatl-setup --reopen" "tatl-setup"
+lxc "apk add -q util-linux-misc"
+# ask_reopen <answer>: tatl-setup on a terminal.
+ask_reopen() { lxc "(sleep 10; echo $1) | script -qec tatl-setup /dev/null" | tr -d '\r'; }
+says_no() {
+    local out
+    out="$(ask_reopen n)"
+    { [[ "$out" == *"the public address does not work"* && "$out" == *"Nothing changed"* && "$out" != *"#key="* ]] && stays_closed; } || { echo "$out"; return 1; }
+}
+check "tatl-setup on a terminal asks first; no changes nothing" says_no
+says_yes() {
+    local out key
+    out="$(ask_reopen y)"
+    key="$(key_of "$out")"
+    { [ -n "$key" ] && soon is 204 unlock "$key"; } || { echo "$out"; return 1; }
+}
+check "yes opens the setup again with a key that works" says_yes
+reopen_flag() {
+    local key
+    key="$(key_of "$(lxc "tatl-setup --reopen")")"
+    [ -n "$key" ] && soon is 204 unlock "$key"
+}
+check "tatl-setup --reopen needs no terminal" reopen_flag
 
 echo
 if [ "$failures" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$failures CHECK(S) FAILED"; exit 1; fi
