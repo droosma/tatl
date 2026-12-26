@@ -62,6 +62,13 @@ public static class SetupGate
         builder.Services.AddSingleton<SetupMode>();
         builder.Services.AddSingleton<SetupLockout>();
         builder.Services.AddSingleton<SetupProgress>();
+        builder.Services.AddSingleton<SetupTickets>();
+        if (SetupMode.Applies(builder.Configuration))
+        {
+            // The request log of the host has the query, and the query of the setup sign-in has the ticket.
+            builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        }
+
         builder.Services.AddHttpClient<IGitHubAppCheck, GitHubAppCheck>(http =>
             {
                 http.Timeout = GitHubAppCheck.Timeout;
@@ -120,8 +127,8 @@ public static class SetupGate
                 return;
             }
 
-            var direct = open && IsDirect(request, peer, own.Get(),
-                storedProxy is null ? explicitProxies : [.. explicitProxies, storedProxy]);
+            IReadOnlyList<IPAddress> proxies = storedProxy is null ? explicitProxies : [.. explicitProxies, storedProxy];
+            var direct = open && IsDirect(request, peer, own.Get(), proxies);
             if (!IsAllowedHost(request, app.Configuration, open ? own.Get() : null))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -147,6 +154,13 @@ public static class SetupGate
                 return;
             }
 
+            // The sign-in of the setup runs at the public address, so it comes through the proxy.
+            if (!direct && IsSignIn(request, peer, proxies))
+            {
+                await next();
+                return;
+            }
+
             if (direct && (setupPath || IsAsset(request, files)))
             {
                 await next();
@@ -167,7 +181,13 @@ public static class SetupGate
             : Results.NotFound());
         app.MapSetupUnlock();
         app.MapSetupSteps();
+        app.MapSetupFinish();
     }
+
+    private static bool IsSignIn(HttpRequest request, IPAddress? peer, IReadOnlyList<IPAddress> proxies) =>
+        HttpMethods.IsGet(request.Method) && peer is not null && (IPAddress.IsLoopback(peer) || proxies.Select(Plain).Contains(peer))
+        && (request.Path.Equals(SetupFinish.SignInPath, StringComparison.OrdinalIgnoreCase)
+            || request.Path.Equals(SetupFinish.CallbackPath, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The folder of the static files: web/, or Web:Dir.</summary>
     internal static string WebDir(WebApplication app) =>

@@ -161,6 +161,21 @@ public class ServerSettingsTests(PostgresTests.Server server) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task The_finish_makes_the_admin_one_time_and_only_for_the_epoch_of_the_setup()
+    {
+        var admin = new AppUser("github", "1", "one", null, UserRole.Admin, UserStatus.Active, clock.GetUtcNow());
+        await Settings().NewKey(Day, default);
+
+        Assert.False(await Settings().FinishSetup(admin, "0", default));
+        Assert.True(await Settings().FinishSetup(admin, "1", default));
+        Assert.False(await Settings().FinishSetup(admin with { UserId = "2" }, "1", default));
+
+        Assert.Equal(new SetupState(true, "2", null), await Settings().Setup(default));
+        var row = Assert.Single(await db.Users.AsNoTracking().ToListAsync());
+        Assert.Equal(("1", UserRole.Admin, UserStatus.Active), (row.UserId, row.Role, row.Status));
+    }
+
+    [Fact]
     public async Task A_database_that_cannot_be_read_throws_and_never_answers_ok()
     {
         var builder = new DbContextOptionsBuilder<TatlDbContext>();

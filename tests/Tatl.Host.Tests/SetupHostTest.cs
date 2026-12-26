@@ -194,6 +194,7 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Task.FromResult("");
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => OnCheckKey();
         public Task CompleteSetup(CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Task.FromResult(true);
     }
 
     protected sealed class Switch
@@ -210,6 +211,7 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Real.NewKey(lifetime, ct);
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => Real.CheckKey(key, ct);
         public Task CompleteSetup(CancellationToken ct) => Real.CompleteSetup(ct);
+        public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Real.FinishSetup(admin, epoch, ct);
     }
 
     protected sealed class Silent : IServerSettings
@@ -221,6 +223,7 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Never<string>();
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => Never<SetupKeyResult>();
         public Task CompleteSetup(CancellationToken ct) => Never<bool>();
+        public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Never<bool>();
     }
 
     protected sealed class Addresses : IOwnAddresses

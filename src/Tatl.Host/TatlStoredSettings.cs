@@ -44,7 +44,7 @@ public static class TatlStoredSettings
                     continue;
                 }
 
-                values[name] = name == ServerSettingNames.PublicHost ? $"{value};localhost;127.0.0.1" : value;
+                values[name] = name == ServerSettingNames.PublicHost ? Hosts(value) : value;
             }
         }
         catch (Exception e)
@@ -66,6 +66,9 @@ public static class TatlStoredSettings
             .Max();
         sources.Insert(appsettings, new Source(values));
     }
+
+    /// <summary>The allowed hosts of a stored public host.</summary>
+    internal static string Hosts(string publicHost) => $"{publicHost};localhost;127.0.0.1";
 
     /// <summary>The values of the database. The type tells them apart from the values of the environment.</summary>
     internal sealed class Provider : ConfigurationProvider
