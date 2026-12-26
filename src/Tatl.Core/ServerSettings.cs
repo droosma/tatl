@@ -1,0 +1,35 @@
+namespace Tatl.Core;
+
+public static class ServerSettingNames
+{
+    public const string PublicHost = "AllowedHosts";
+    public const string KnownProxy = "ForwardedHeaders:KnownProxies:0";
+    public const string GitHubClientId = "Auth:GitHub:ClientId";
+    public const string GitHubClientSecret = "Auth:GitHub:ClientSecret";
+
+    public static readonly IReadOnlyList<string> All = [PublicHost, KnownProxy, GitHubClientId, GitHubClientSecret];
+
+    public static bool IsSecret(string name) => name == GitHubClientSecret;
+}
+
+public sealed record SetupState(bool Done, string? Epoch, DateTimeOffset? KeyExpiresAt);
+
+public enum SetupKeyResult { Ok, Wrong, Expired, Closed }
+
+public interface IServerSettings
+{
+    /// <summary>The stored settings by name. A secret that does not decrypt is left out.</summary>
+    Task<IReadOnlyDictionary<string, string>> Load(CancellationToken ct);
+
+    /// <summary>Stores the given names. The other names keep their value.</summary>
+    Task Save(IReadOnlyDictionary<string, string> values, CancellationToken ct);
+
+    Task<SetupState> Setup(CancellationToken ct);
+
+    /// <summary>Makes a new key, which opens the setup again. The old key stops working. Only the hash is stored.</summary>
+    Task<string> NewKey(TimeSpan lifetime, CancellationToken ct);
+
+    Task<SetupKeyResult> CheckKey(string key, CancellationToken ct);
+
+    Task CompleteSetup(CancellationToken ct);
+}
