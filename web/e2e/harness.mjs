@@ -5,6 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { startPostgres } from './postgres.mjs';
 
 const root = new URL('../../', import.meta.url).pathname;
 // The Host chooses its own port, so no other run can take it. `before` sets the address, so read `base` in a hook or a test only.
@@ -12,7 +13,7 @@ export let base;
 export let browser;
 // The connection string of the Postgres of this run.
 export let database;
-let host, container, dataDir;
+let host, postgres, dataDir;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -69,12 +70,8 @@ export const setupKey = (env) => execFileSync('dotnet', ['run', '--project', 'sr
 before(async () => {
   let connection = process.env.E2E_PG;
   if (!connection) {
-    container = execFileSync('docker', ['run', '-d', '--rm', '-e', 'POSTGRES_PASSWORD=pw', '-p', '127.0.0.1::5432', 'postgres:17-alpine']).toString().trim();
-    const hostPort = execFileSync('docker', ['port', container, '5432']).toString().trim().split('\n')[0].split(':').pop();
-    for (let i = 0; i < 60; i++) {
-      try { execFileSync('docker', ['exec', container, 'pg_isready', '-U', 'postgres'], { stdio: 'ignore' }); break; } catch { await sleep(500); }
-    }
-    connection = `Host=127.0.0.1;Port=${hostPort};Username=postgres;Password=pw;Database=postgres`;
+    postgres = await startPostgres();
+    connection = postgres.connection;
   }
   dataDir = execFileSync('mktemp', ['-d']).toString().trim();
   database = connection;
@@ -88,6 +85,6 @@ before(async () => {
 after(async () => {
   await browser?.close();
   host?.kill();
-  if (container) execFileSync('docker', ['stop', container], { stdio: 'ignore' });
+  await postgres?.stop();
 });
 

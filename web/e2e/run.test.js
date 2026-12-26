@@ -9,16 +9,23 @@ import { choose, split, TESTS } from './run.mjs';
 const files = readdirSync(import.meta.dirname).filter((f) => f.endsWith('.e2e.mjs'));
 
 // A copy of the runner beside fake test files, so no browser starts.
-function run(fakes, args = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'e2e-run-'));
+function run(fakes, args = [], { env = {}, tools = {}, project = false } = {}) {
+  const top = mkdtempSync(join(tmpdir(), 'e2e-run-'));
+  const dir = join(top, 'web');
   try {
-    mkdirSync(join(dir, 'e2e'));
+    mkdirSync(join(dir, 'e2e'), { recursive: true });
+    mkdirSync(join(top, 'tools'));
+    for (const [name, script] of Object.entries(tools)) writeFileSync(join(top, 'tools', name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    if (project) mkdirSync(join(top, 'src', 'Tatl.Host'), { recursive: true });
     copyFileSync(join(import.meta.dirname, 'run.mjs'), join(dir, 'e2e', 'run.mjs'));
     for (const [name, code] of Object.entries(fakes)) writeFileSync(join(dir, 'e2e', name), `console.log('ran ${name}'); ${typeof code === 'number' ? `process.exit(${code});` : code}`);
-    const { status, stdout, stderr } = spawnSync(process.execPath, [join(dir, 'e2e', 'run.mjs'), ...args], { encoding: 'utf8' });
-    return { status, stderr, ran: [...stdout.matchAll(/^ran (\S+)$/gm)].map((m) => m[1]) };
+    const { E2E_PG, ...inherited } = process.env;
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(dir, 'e2e', 'run.mjs'), ...args], {
+      encoding: 'utf8', env: { ...inherited, PATH: `${join(top, 'tools')}:${inherited.PATH}`, ...env },
+    });
+    return { status, stdout, stderr, ran: [...stdout.matchAll(/^ran (\S+)$/gm)].map((m) => m[1]) };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(top, { recursive: true, force: true });
   }
 }
 
@@ -202,4 +209,32 @@ test('a module that a page loads with import() names a test of that page', () =>
     for (const { page, first } of pages) if (askers.has(page) && !first.has(to) && !TESTS[page].some((t) => TESTS[to].includes(t))) missing.push(`${to}: no test of ${page}`);
   }
   assert.deepEqual(missing, [], 'add a test of the page to the entry in TESTS in e2e/run.mjs');
+});
+
+const HAS_NAMESPACE = spawnSync('unshare', ['--map-current-user', '--keep-caps', '--net', 'ip', 'link', 'add', 'e2e0', 'type', 'dummy']).status === 0;
+
+test('a test file sees only the two interfaces of its own network', { skip: !HAS_NAMESPACE && 'this machine allows no network namespace' }, () => {
+  const { status, stdout } = run({ 'a.e2e.mjs': `import('node:os').then((os) => console.log('sees ' + Object.keys(os.networkInterfaces()).sort()));` });
+  assert.equal(status, 0);
+  assert.match(stdout, /^sees e2e0,lo$/m);
+});
+
+test('a machine that refuses a network namespace says why and still runs the tests', () => {
+  const { status, stdout, ran } = run({ 'a.e2e.mjs': 0 }, [], { tools: { unshare: 'echo "unshare: write failed /proc/self/uid_map: Operation not permitted" >&2; exit 1' } });
+  assert.equal(status, 0);
+  assert.deepEqual(ran, ['a.e2e.mjs']);
+  assert.match(stdout, /^# no private network here, .*: unshare: write failed .*Operation not permitted$/m);
+});
+
+test('a database from E2E_PG keeps the tests on the network of the machine', () => {
+  const { stdout, ran } = run({ 'a.e2e.mjs': 0 }, [], { env: { E2E_PG: 'Host=127.0.0.1' }, tools: { unshare: 'exit 99' } });
+  assert.deepEqual(ran, ['a.e2e.mjs']);
+  assert.match(stdout, /^# no private network: E2E_PG is set/m);
+});
+
+test('a Host that does not build stops the run before the first test', () => {
+  const { status, stderr, ran } = run({ 'a.e2e.mjs': 0 }, [], { project: true, tools: { unshare: 'exit 0', dotnet: 'exit 1' } });
+  assert.equal(status, 1);
+  assert.deepEqual(ran, []);
+  assert.match(stderr, /the build of Tatl\.Host failed, so no browser test ran/);
 });
