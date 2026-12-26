@@ -6,6 +6,7 @@ import { voiceLines } from '/lib/speakers.js';
 import { setOutputHtml } from '/lib/output-html.js';
 import { html, el as node } from '/lib/recording/dom.js';
 import { editOutput, postRun } from '/lib/recording/edit-output.js';
+import { inboxButton } from '/lib/recording/inbox.js';
 
 const TABS = [['said', 'What was said'], ['words', 'Word for word'], ['details', 'Details']];
 const NOTICES = { // by action name: [id of the notice, id of its button]
@@ -206,6 +207,21 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
       if ($(button).textContent !== label) $(button).textContent = label;
     }
   };
+  // Save to Obsidian stands beside Edit when OneDrive is connected, else its link stands beside the text. The connection
+  // is asked for once, and again after a failed answer.
+  let inbox = null, asking = false;
+  const offerInbox = async () => {
+    if (inbox || asking || last?.state !== 'Done' || !('inbox' in last)) return;
+    asking = true;
+    const res = await ctx.get('/api/settings/onedrive').catch(() => null);
+    const found = res?.ok ? await res.json().catch(() => null) : null;
+    asking = false;
+    if (!found?.available) return;
+    inbox = inboxButton(last, found);
+    if (found.connected) $('editOutput').after(inbox.element);
+    else el.querySelector('.read-side').append(inbox.element);
+  };
+  addEventListener('online', offerInbox, { signal });
   $('outputText').before(editor.el);
   actions.after(editor.acts);
   pick('said');
@@ -286,6 +302,8 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
     if (done) version = r.outputVersion;
     prevState = r.state;
     editor.update(r);
+    inbox?.update(r);
+    offerInbox();
     let output; // the first show waits for it a moment, so the view appears in one step
     if (entered) { if (vm.showOutput) output = loadOutput(); else $('outputText').replaceChildren(); } // the notice says it
     else if (changed && vm.showOutput) loadOutput();

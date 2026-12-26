@@ -6,6 +6,13 @@
 .read-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .read-actions .glyph { width: 18px; height: 18px; }
 .read-actions:not(:has(> button:not([hidden]))) { display: none; }
+/* Save to Obsidian (lib/recording/inbox.js): the button, and the line that says what happened. */
+.inbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s2); }
+.inbox[hidden], .inbox > [hidden] { display: none; }
+.inbox-says { max-width: 22rem; }
+.inbox-says:empty { display: none; }
+.inbox[data-kind="saved"] button[aria-disabled="true"] { opacity: 1; }
+.read-side > .inbox { justify-content: flex-start; }
 .read.flat .tabs, .read.flat #panel-said, .read.flat #tagBlock { display: none; }
 .read:not(.flat) .panel { display: none; }
 .read:not(.flat)[data-tab="said"] #panel-said, .read:not(.flat)[data-tab="words"] #panel-words, .read:not(.flat)[data-tab="details"] #panel-details { display: block; }
@@ -109,6 +116,14 @@
   .read-actions { display: none; }
   .rec-bar .read-actions { display: flex; flex-wrap: nowrap; }
   .rec-bar .actions { margin: 0; }
+  /* Four actions do not fit on 320 px: the note has a row of its own above the others. */
+  .rec-bar .read-actions:has(> .inbox:not([hidden])) { flex-wrap: wrap; }
+  .rec-bar .read-actions:has(> .inbox:not([hidden])) > :is(#copyOutput, #editOutput, #processed) { flex-basis: 0; }
+  .rec-bar .inbox { order: -1; flex: 1 0 100%; justify-content: center; text-align: center; }
+  .rec-bar .inbox > button, .rec-bar .inbox > .btn { flex: 1 0 100%; }
+  .rec-bar .inbox > button { min-width: 0; height: auto; min-height: 48px; white-space: normal; } /* a long date takes two lines on 320 px */
+  .rec-bar .inbox > .btn { display: inline-flex; align-items: center; justify-content: center; height: 48px; }
+  .rec-bar .inbox > .btn[hidden] { display: none; }
   .rec-bar button { height: 48px; padding: 0 var(--s3); white-space: nowrap; border-radius: var(--r-control); }
   .rec-bar .actions button, .rec-bar .details-save .primary { flex: 1; }
   .rec-bar .details-save { position: static; max-width: none; margin: 0; padding: 0; border: 0; background: none; backdrop-filter: none; }
