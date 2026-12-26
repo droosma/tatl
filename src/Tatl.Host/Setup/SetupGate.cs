@@ -53,6 +53,8 @@ public sealed class OwnAddresses(TimeProvider time) : IOwnAddresses
 public static class SetupGate
 {
     public const string Path = "/setup";
+    /// <summary>The setup page calls Tatl at its public name, to see if that arrives. The other pages call no other origin.</summary>
+    private const string PagePolicy = "default-src 'self'; connect-src 'self' https:; frame-ancestors 'none'";
     private static readonly string[] AssetExtensions = [".css", ".js", ".svg", ".png", ".ico", ".woff2", ".webp"];
 
     public static void AddSetupGate(this WebApplicationBuilder builder)
@@ -176,9 +178,16 @@ public static class SetupGate
             await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "setup not finished").ExecuteAsync(context);
         });
 
-        app.MapGet(Path, () => files.GetFileInfo("setup.html") is { Exists: true, PhysicalPath: { } page }
-            ? Results.File(page, "text/html; charset=utf-8")
-            : Results.NotFound());
+        app.MapGet(Path, (HttpContext http) =>
+        {
+            if (files.GetFileInfo("setup.html") is not { Exists: true, PhysicalPath: { } page })
+            {
+                return Results.NotFound();
+            }
+
+            http.Response.Headers.ContentSecurityPolicy = PagePolicy;
+            return Results.File(page, "text/html; charset=utf-8");
+        });
         app.MapSetupUnlock();
         app.MapSetupSteps();
         app.MapSetupFinish();

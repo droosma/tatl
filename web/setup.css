@@ -1,0 +1,38 @@
+/* The setup page: one step at a time, the done steps above it. The look is "One light": tokens of app.css, controls of parts.css. */
+body.setup > .top .brand { display: inline-flex; } /* a phone shows the wordmark here: there is no way back and no profile */
+body.setup h1:not(.vh) { padding-right: 0; overflow-wrap: normal; }
+.setup .count { display: block; margin-bottom: var(--s1); color: var(--muted); font: var(--meta-strong); letter-spacing: normal; }
+.setup .voice { font: var(--voice); }
+.setup .voice:empty { margin: 0; }
+.setup code { font-family: var(--mono); }
+
+.steps-done { margin-top: var(--s2); }
+.steps-done li { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) 0; }
+.steps-done li + li { border-top: 1px solid var(--hairline); }
+.steps-done li::before { content: ''; flex: none; width: 18px; height: 18px; background: var(--done-ink); mask: url(/icons/glyph-check.svg) center / contain no-repeat; }
+.steps-done div { flex: 1; min-width: 0; display: grid; }
+.steps-done span { color: var(--muted); font-size: var(--size-meta); }
+
+.go { display: flex; align-items: flex-end; gap: var(--s3); margin-top: var(--s4); }
+.go .primary { min-height: 48px; }
+.perch { flex: none; width: 48px; height: 48px; pointer-events: none; } /* empty: she sits here, at the next step */
+.go:has(> .primary[hidden]) { margin-top: var(--s2); }
+.back { margin-top: var(--s3); justify-content: flex-start; }
+
+.setup .error { margin: var(--s3) 0 0; }
+.setup .error:empty { margin: 0; }
+.setup .notice { margin: var(--s3) 0; padding: var(--s3) var(--s4); }
+.setup .notice p { flex-basis: 100%; margin: 0; }
+.setup .notice.problem .what { font-weight: 600; }
+
+.copy-row { display: flex; gap: var(--s2); }
+.copy-row input { flex: 1; font: var(--meta); font-family: var(--mono); }
+.copy-row button { flex: none; min-width: 6.5rem; }
+.copy-said:empty { margin: 0; }
+.setup summary { display: list-item; min-height: var(--touch); padding: var(--s3) 0; box-sizing: border-box; cursor: pointer; font-weight: 600; }
+.setup textarea { margin-bottom: var(--s2); font: var(--caption); font-family: var(--mono); white-space: pre; overflow: auto; }
+
+.setup h1 { margin-bottom: var(--s3); }
+.setup h1:focus-visible { outline: none; } /* focused only so that a screen reader reads the new step */
+.setup .copy-row + label, .setup .copy-said:empty + p { margin-top: var(--s3); }
+.setup .copy-row { margin-bottom: var(--s2); }

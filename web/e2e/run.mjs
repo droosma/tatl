@@ -17,7 +17,7 @@ const SECONDS = {
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
-  'export.e2e.mjs': 60, 'onedrive.e2e.mjs': 37, 'inbox.e2e.mjs': 33,
+  'export.e2e.mjs': 60, 'onedrive.e2e.mjs': 37, 'inbox.e2e.mjs': 33, 'setup.e2e.mjs': 45,
   'label-fit.e2e.mjs': 50, 'offline.e2e.mjs': 41, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
 };
 // A file that is not in the table yet.
@@ -42,6 +42,7 @@ export const TESTS = {
   'index.html': ['empty', 'home-frame', 'pages', 'rows', 'signin'],
   'recording.html': ['pages', 'read', 'recording-view'],
   'settings.html': SETTINGS,
+  'setup.html': ['setup'],
   'types.html': ['parts', 'settings-types'],
   'users.html': ['users'],
 
@@ -60,6 +61,7 @@ export const TESTS = {
   'css/signin.css': ['signin'],
   'css/users.css': ['settings-sections', 'users'],
   'css/who.css': ['who'],
+  'setup.css': ['setup'],
   'css/words.css': ['words'],
   'css/work.css': ['label-fit', 'pane', 'work'],
 
@@ -133,6 +135,7 @@ export const TESTS = {
   'lib/settings-sections.js': ['parts', 'settings', 'settings-sections'],
   'lib/settings-steps.js': ['parts', 'settings'],
   'lib/settings-types.js': ['parts', 'settings-types'],
+  'lib/setup-page.js': ['setup'],
   'lib/share-origin.js': ['share'],
   'lib/speakers.js': ['walk', 'who'],
   'lib/status.js': ['progress', 'read', 'rows'],
