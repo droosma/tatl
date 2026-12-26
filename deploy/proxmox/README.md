@@ -334,8 +334,9 @@ is enough.
   `update` keeps the line. A run of the installer (see Change the config) removes it.
 
 Each person then opens Settings, Connections, and presses **Connect OneDrive**. The web host calls
-`login.microsoftonline.com` and `graph.microsoft.com`; the firewall of the container lets public addresses out. The notes
-take their `source` address from `TATL_HOSTNAME`.
+`login.microsoftonline.com` and `graph.microsoft.com`. To read back a note, it also calls the download host that
+Microsoft names, for example under `microsoftpersonalcontent.com`; the firewall of the container lets public addresses out.
+The notes take their `source` address from `TATL_HOSTNAME`.
 
 ## Telemetry (OTLP)
 

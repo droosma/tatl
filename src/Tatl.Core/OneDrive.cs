@@ -2,7 +2,18 @@ namespace Tatl.Core;
 
 public sealed record OneDriveConnection(TenantId Tenant, string Account, DateTimeOffset SavedAt, string? Trouble, string Folder = "", string? FolderId = null);
 
-public sealed record InboxEntry(Guid RecordingId, string ItemId, string ETag, string Name, DateTimeOffset SavedAt, string ContentSha256);
+public sealed record InboxEntry(
+    Guid RecordingId, string ItemId, string ETag, string Name, DateTimeOffset SavedAt, string ContentSha256, InboxWrite? Unconfirmed = null)
+{
+    /// <summary>False when Microsoft did not yet tell that it has a note of this recording.</summary>
+    public bool Confirmed => ItemId.Length > 0;
+}
+
+/// <summary>
+/// A write that was sent and that Microsoft did not confirm. <see cref="Folder"/> is the address of the folder of a new
+/// note, and null for a write over the note of the entry. <see cref="Outcome"/> is what the person hears when it did arrive.
+/// </summary>
+public sealed record InboxWrite(string? Folder, string Name, string ContentSha256, SaveOutcome Outcome);
 
 public interface IOneDriveConnectionStore
 {
@@ -111,7 +122,12 @@ public interface IOneDrive
 
     Task<SignInResult> PollSignIn(string deviceCode, CancellationToken ct);
 
-    Task<SaveResult> Save(TenantId tenant, string name, byte[] content, InboxEntry? earlier, CancellationToken ct);
+    /// <summary>
+    /// <paramref name="keep"/> stores an entry. It runs before each write, and when a note of a lost write is found.
+    /// Nothing is written when it throws.
+    /// </summary>
+    Task<SaveResult> Save(
+        TenantId tenant, Guid recordingId, string name, byte[] content, InboxEntry? earlier, Func<InboxEntry, Task> keep, CancellationToken ct);
 
     /// <summary>Makes the folder when it is not there. <paramref name="folder"/> comes from <see cref="InboxFolder.TryParse"/>.</summary>
     Task<FolderPlace> EnsureFolder(TenantId tenant, string folder, CancellationToken ct);

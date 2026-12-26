@@ -53,7 +53,15 @@ public sealed class OneDriveClientTests : IDisposable
     private Task<SignInResult> Poll(string code = "code") => With(d => d.PollSignIn(code, default));
 
     private Task<SaveResult> Save(InboxEntry? earlier = null, string text = "note") =>
-        With(d => d.Save(One, Name, Encoding.UTF8.GetBytes(text), earlier, default));
+        With(d => d.Save(One, Recording, Name, Encoding.UTF8.GetBytes(text), earlier, Keep, default));
+
+    private readonly List<InboxEntry> kept = [];
+
+    private Task Keep(InboxEntry entry)
+    {
+        kept.Add(entry);
+        return Task.CompletedTask;
+    }
 
     private void Connect() => connections.Save(One, "Piet", microsoft.NewRefreshToken(), default).Wait();
 
@@ -304,7 +312,7 @@ public sealed class OneDriveClientTests : IDisposable
         async Task<SaveResult> Run(string name)
         {
             await using var scope = wired.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IOneDrive>().Save(One, name, "note"u8.ToArray(), null, default);
+            return await scope.ServiceProvider.GetRequiredService<IOneDrive>().Save(One, Guid.NewGuid(), name, "note"u8.ToArray(), null, _ => Task.CompletedTask, default);
         }
 
         await Task.WhenAll(Run("a.md"), Run("b.md"));
@@ -621,15 +629,20 @@ public sealed class OneDriveClientTests : IDisposable
         var code = await Call(d => d.StartSignIn(default));
         var signedIn = await Call(d => d.PollSignIn(code.Code, default));
         await connections.Save(One, signedIn.Account!, signedIn.RefreshToken!, default);
-        var saved = await Call(d => d.Save(One, Name, "note"u8.ToArray(), null, default));
+        var saved = await Call(d => d.Save(One, Recording, Name, "note"u8.ToArray(), null, Keep, default));
         microsoft.EndAccessTokens();
-        await Call(d => d.Save(One, Name, "note"u8.ToArray(), saved.Entry(Recording), default));
+        await Call(d => d.Save(One, Recording, Name, "note"u8.ToArray(), saved.Entry(Recording), Keep, default));
+        var note = Assert.Single(microsoft.Files);
+        microsoft.Edit(note.Id, "note");
+        await Call(d => d.Save(One, Recording, Name, "note"u8.ToArray(), saved.Entry(Recording), Keep, default));
+        Assert.Contains(microsoft.Calls, c => c.Address.Host == FakeMicrosoft.DownloadHost);
         microsoft.EndSignIns();
-        await Fails(Call(d => d.Save(One, Name, "note"u8.ToArray(), null, default)));
+        await Fails(Call(d => d.Save(One, Recording, Name, "note"u8.ToArray(), null, Keep, default)));
 
         Assert.Contains(traced, t => t.Contains("url.full=") && t.Contains("/oauth2/v2.0/token"));
         Assert.Contains(traced, t => t.Contains("/v1.0/me/drive"));
         Assert.DoesNotContain(traced, t => t.Contains("Meeting"));
+        Assert.DoesNotContain(traced, t => t.Contains("/personal/download"));
         Assert.Contains(log.All, l => l.Contains("ended the OneDrive sign-in"));
         Assert.True(microsoft.Secrets.Count >= 5);
         var written = log.All.Concat(traced).ToList();
@@ -690,6 +703,7 @@ public sealed class OneDriveClientTests : IDisposable
 
                 using var answer = await microsoft.SendAsync(request, default);
                 context.Response.StatusCode = (int)answer.StatusCode;
+                if (answer.Headers.Location is { } location) context.Response.RedirectLocation = location.ToString();
                 await context.Response.OutputStream.WriteAsync(await answer.Content.ReadAsByteArrayAsync());
                 context.Response.Close();
             }

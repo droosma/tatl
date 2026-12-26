@@ -204,6 +204,22 @@ public class OneDriveStoreTests(PostgresTests.Server server) : IClassFixture<Pos
         Assert.Null(await Entries().Get(One, recording, default));
     }
 
+    [Theory]
+    [InlineData(null, SaveOutcome.Replaced)]
+    [InlineData("items/folder!1", SaveOutcome.ChangedInInbox)]
+    public async Task A_write_that_is_not_confirmed_is_kept_until_the_note_is_stored(string? folder, SaveOutcome outcome)
+    {
+        var recording = await AddRecording(One);
+        var sent = Entry(recording) with { ItemId = "", Unconfirmed = new InboxWrite(folder, "2026-12-26 Meeting.md", new string('b', 64), outcome) };
+
+        Assert.True(await Entries().Put(One, sent, default));
+        Assert.Equal(sent, await Entries().Get(One, recording, default));
+        Assert.False(sent.Confirmed);
+
+        Assert.True(await Entries().Put(One, Entry(recording), default));
+        Assert.Equal(Entry(recording), await Entries().Get(One, recording, default));
+    }
+
     [Fact]
     public async Task An_entry_for_a_recording_that_is_gone_is_not_stored()
     {

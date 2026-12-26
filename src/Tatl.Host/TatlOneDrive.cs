@@ -79,7 +79,7 @@ public static class TatlOneDrive
     {
         var ct = context.RequestAborted;
         var entries = context.RequestServices.GetRequiredService<IInboxEntries>();
-        if (await entries.Get(recording.Tenant, recording.Id, ct) is not { } entry) return null;
+        if (await entries.Get(recording.Tenant, recording.Id, ct) is not { Confirmed: true } entry) return null;
 
         var changed = PublicAddress(context) is not { } address
             || await Note(context, recording, type, address, ct) is not { } note
@@ -252,12 +252,12 @@ public static class TatlOneDrive
 
             var entries = services.GetRequiredService<IInboxEntries>();
             var earlier = await entries.Get(tenant, id, ct);
-            // Not the token of the request: a note that is written must also be remembered, or the next press makes a second one.
+            // Not the token of the request: a note that is written must also be remembered.
             try
             {
                 var saved = await services.GetRequiredService<IOneDrive>()
-                    .Save(tenant, InboxNote.Name(recording, type), note, earlier, CancellationToken.None);
-                if (!await entries.Put(tenant, saved.Entry(id), CancellationToken.None)) return Results.NotFound();
+                    .Save(tenant, id, InboxNote.Name(recording, type), note, earlier, Keep, CancellationToken.None);
+                await Keep(saved.Entry(id));
                 return Results.Json(new
                 {
                     name = saved.Name,
@@ -273,6 +273,15 @@ public static class TatlOneDrive
             catch (OneDriveException e)
             {
                 return Failed(context, e);
+            }
+            catch (RecordingGoneException)
+            {
+                return Results.NotFound();
+            }
+
+            async Task Keep(InboxEntry entry)
+            {
+                if (!await entries.Put(tenant, entry, CancellationToken.None)) throw new RecordingGoneException();
             }
         }
     }
@@ -336,6 +345,8 @@ public static class TatlOneDrive
     private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());
 
     private sealed record FolderChoice(string? Folder);
+
+    private sealed class RecordingGoneException : Exception;
 
     private sealed record Attempt(DeviceCode Code, string State, TimeSpan Pause, DateTimeOffset NextPoll, string? Trouble);
 

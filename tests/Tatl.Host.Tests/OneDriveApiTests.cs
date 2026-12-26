@@ -75,12 +75,16 @@ public sealed class OneDriveApiTests : IDisposable
         public readonly ConcurrentDictionary<(TenantId, Guid), InboxEntry> Rows = new();
         public bool RecordingGone;
 
+        /// <summary>The database takes the write that is sent, and then fails the store of the note.</summary>
+        public bool FailStore;
+
         public Task<InboxEntry?> Get(TenantId tenant, Guid recordingId, CancellationToken ct) =>
             Task.FromResult(Rows.GetValueOrDefault((tenant, recordingId)));
 
         public Task<bool> Put(TenantId tenant, InboxEntry entry, CancellationToken ct)
         {
             if (RecordingGone) return Task.FromResult(false);
+            if (FailStore && entry.Unconfirmed is null) throw new IOException("The database is gone.");
             Rows[(tenant, entry.RecordingId)] = entry;
             return Task.FromResult(true);
         }
@@ -488,6 +492,263 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.Single(microsoft.Files);
     }
 
+    private Task Text(Recording r, string text) => Write(r, FinalizeStep.OutputArtifact, text);
+
+    private static string Content(FakeMicrosoft.File file) => Encoding.UTF8.GetString(file.Content);
+
+    private void LoseTheAnswerOfTheWrite(bool network = false) => microsoft.Lost = call =>
+        call.Method != HttpMethod.Put ? null
+        : network ? throw new HttpRequestException("The connection broke.")
+        : new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
+    private async Task<(HttpClient Client, Recording Recording)> ReadyToLose(bool replaced)
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        var recording = await Add();
+        if (replaced)
+        {
+            await Post(client, Inbox(recording));
+            await Text(recording, "# Second text\n");
+        }
+
+        return (client, recording);
+    }
+
+    private async Task OneNote(HttpClient client, Recording recording, string text, string? earlier = null)
+    {
+        var (status, json) = await Post(client, Inbox(recording));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(earlier, Text(json, "earlier"));
+        var note = microsoft.Files.Single(f => f.Name == Text(json, "name"));
+        Assert.EndsWith(text, Content(note));
+        Assert.False((await View(client, recording)).GetProperty("inbox").GetProperty("changed").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public async Task A_lost_answer_of_a_write_leaves_one_note(bool replaced, bool changedText, bool network)
+    {
+        var (client, recording) = await ReadyToLose(replaced);
+        LoseTheAnswerOfTheWrite(network);
+
+        var (status, json) = await Post(client, Inbox(recording));
+
+        Assert.Equal(HttpStatusCode.BadGateway, status);
+        Assert.Equal("out-of-reach", Text(json, "reason"));
+        Assert.Single(microsoft.Files);
+        var inbox = (await View(client, recording)).GetProperty("inbox");
+        Assert.Equal(replaced ? JsonValueKind.Object : JsonValueKind.Null, inbox.ValueKind);
+
+        microsoft.Lost = null;
+        if (changedText) await Text(recording, "# Third text\n");
+        await OneNote(client, recording, changedText ? "# Third text\n" : replaced ? "# Second text\n" : "# Summary\n");
+        Assert.Single(microsoft.Files);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lost_answers_one_after_another_leave_one_note(bool replaced)
+    {
+        var (client, recording) = await ReadyToLose(replaced);
+        LoseTheAnswerOfTheWrite();
+        await Post(client, Inbox(recording));
+        await Text(recording, "# Third text\n");
+        await Post(client, Inbox(recording));
+        microsoft.Lost = null;
+        await Text(recording, "# Fourth text\n");
+
+        await OneNote(client, recording, "# Fourth text\n");
+        Assert.Single(microsoft.Files);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task A_stop_of_the_host_or_a_database_error_after_the_write_leaves_one_note(bool replaced, bool changedText, bool stop)
+    {
+        var (client, recording) = await ReadyToLose(replaced);
+        entries.FailStore = true;
+
+        Assert.Equal(HttpStatusCode.InternalServerError, (await Post(client, Inbox(recording))).Status);
+        Assert.Single(microsoft.Files);
+
+        entries.FailStore = false;
+        if (stop)
+        {
+            host = Host();
+            client = await SignedIn();
+        }
+
+        if (changedText) await Text(recording, "# Third text\n");
+        await OneNote(client, recording, changedText ? "# Third text\n" : replaced ? "# Second text\n" : "# Summary\n");
+        Assert.Single(microsoft.Files);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "changed")]
+    public async Task A_note_that_the_person_changed_after_a_lost_answer_is_kept_and_gets_a_second_file(bool replaced, string? earlier)
+    {
+        var (client, recording) = await ReadyToLose(replaced);
+        LoseTheAnswerOfTheWrite();
+        await Post(client, Inbox(recording));
+        microsoft.Lost = null;
+        var id = Assert.Single(microsoft.Files).Id;
+        microsoft.Edit(id, "mine");
+
+        await OneNote(client, recording, replaced ? "# Second text\n" : "# Summary\n", earlier);
+
+        Assert.Equal(2, microsoft.Files.Count);
+        Assert.Equal("mine", Content(microsoft.Files.Single(f => f.Id == id)));
+    }
+
+    [Theory]
+    [InlineData("changed", false)]
+    [InlineData("changed", true)]
+    [InlineData("gone", false)]
+    [InlineData("gone", true)]
+    public async Task A_lost_answer_of_the_new_note_after_a_changed_or_gone_one_still_says_why(string earlier, bool changedText)
+    {
+        var (client, recording) = await ReadyToLose(replaced: true);
+        if (earlier == "changed") microsoft.Edit(microsoft.Files[0].Id, "mine");
+        else microsoft.Move(microsoft.Files[0].Id);
+        microsoft.Lost = call =>
+            call.Method == HttpMethod.Put && call.IfMatch is null ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : null;
+        Assert.Equal(HttpStatusCode.BadGateway, (await Post(client, Inbox(recording))).Status);
+        microsoft.Lost = null;
+        var files = microsoft.Files.Count;
+        Assert.Equal(earlier == "changed" ? 2 : 1, files);
+        if (changedText) await Text(recording, "# Third text\n");
+
+        await OneNote(client, recording, changedText ? "# Third text\n" : "# Second text\n", earlier);
+
+        Assert.Equal(files, microsoft.Files.Count);
+        if (earlier == "changed") Assert.Equal("mine", Content(microsoft.Files[0]));
+    }
+
+    [Fact]
+    public async Task A_lost_note_is_found_under_its_number_and_after_a_change_of_the_title_and_the_folder()
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        await Choose(client, new { folder = "Inbox" });
+        var name = InboxNote.Name(recording, null);
+        microsoft.Add(name, "a file of the person", "Inbox");
+        LoseTheAnswerOfTheWrite();
+        await Post(client, Inbox(recording));
+        microsoft.Lost = null;
+        recordings.Items[recording.Id] = recording with { Title = "Another title" };
+        await Choose(client, new { folder = "Elsewhere" });
+
+        await OneNote(client, recording, "# Summary\n");
+
+        Assert.Equal(2, microsoft.Files.Count);
+        Assert.Equal("a file of the person", Content(microsoft.Files[0]));
+    }
+
+    [Fact]
+    public async Task A_write_that_never_arrived_gives_one_new_note()
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        microsoft.Instead = call => call.Method == HttpMethod.Put ? throw new HttpRequestException("No route to host") : null;
+        await Post(client, Inbox(recording));
+        microsoft.Instead = null;
+
+        await OneNote(client, recording, "# Summary\n");
+
+        Assert.Single(microsoft.Files);
+    }
+
+    [Fact]
+    public async Task A_new_version_of_the_same_text_is_not_a_change_of_the_person()
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        await Post(client, Inbox(recording));
+        microsoft.Edit(microsoft.Files[0].Id, Content(microsoft.Files[0]));
+
+        await OneNote(client, recording, "# Summary\n");
+
+        Assert.Single(microsoft.Files);
+    }
+
+    [Theory]
+    [InlineData("item", 500, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("item", 429, HttpStatusCode.ServiceUnavailable, "busy")]
+    [InlineData("item", 400, HttpStatusCode.BadGateway, "refused")]
+    [InlineData("item", 200, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("item", 0, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("content", 500, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("content", 302, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("download", 500, HttpStatusCode.BadGateway, "out-of-reach")]
+    [InlineData("download", 403, HttpStatusCode.BadGateway, "refused")]
+    [InlineData("download", 0, HttpStatusCode.BadGateway, "out-of-reach")]
+    public async Task A_lost_note_that_cannot_be_read_gives_the_reason_and_writes_nothing(string step, int answer, HttpStatusCode expected, string reason)
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        LoseTheAnswerOfTheWrite();
+        await Post(client, Inbox(recording));
+        microsoft.Lost = null;
+        var sent = entries.Rows.Values.Single();
+        microsoft.Instead = call =>
+        {
+            var at = call.Address.Host == FakeMicrosoft.DownloadHost ? "download"
+                : call.Address.AbsolutePath.EndsWith("/content") ? "content" : "item";
+            if (call.Method != HttpMethod.Get || at != step) return null;
+            return answer == 0
+                ? throw new TaskCanceledException()
+                : new HttpResponseMessage((HttpStatusCode)answer) { Content = new StringContent("{}") };
+        };
+
+        var (status, json) = await Post(client, Inbox(recording));
+
+        Assert.Equal(expected, status);
+        Assert.Equal(reason, Text(json, "reason"));
+        Assert.Single(microsoft.Files);
+        Assert.Equal(sent, entries.Rows.Values.Single());
+
+        microsoft.Instead = null;
+        await OneNote(client, recording, "# Summary\n");
+        Assert.Single(microsoft.Files);
+    }
+
+    [Fact]
+    public async Task A_text_address_that_is_not_https_is_not_followed()
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        LoseTheAnswerOfTheWrite();
+        await Post(client, Inbox(recording));
+        microsoft.Lost = null;
+        microsoft.Instead = call =>
+        {
+            if (!call.Address.AbsolutePath.EndsWith("/content") || call.Method != HttpMethod.Get) return null;
+            var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+            redirect.Headers.Location = new Uri("http://content.example.com/note");
+            return redirect;
+        };
+
+        Assert.Equal(HttpStatusCode.BadGateway, (await Post(client, Inbox(recording))).Status);
+        Assert.DoesNotContain(microsoft.Calls, c => c.Address.Host == "content.example.com");
+    }
+
+    [Fact]
+    public async Task A_recording_that_is_deleted_during_the_save_writes_no_note()
+    {
+        var (client, recording) = await ReadyToLose(replaced: false);
+        entries.RecordingGone = true;
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Post(client, Inbox(recording))).Status);
+        Assert.Empty(microsoft.Files);
+    }
+
     [Fact]
     public async Task A_sign_in_that_Microsoft_ended_gives_409_and_shows_as_trouble()
     {
@@ -532,7 +793,8 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(reason, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("reason").GetString());
         Assert.Equal(reason == "busy" ? TimeSpan.FromSeconds(30) : null, response.Headers.RetryAfter?.Delta);
-        Assert.Empty(entries.Rows);
+        Assert.DoesNotContain(entries.Rows.Values, e => e.Confirmed);
+        Assert.Equal(JsonValueKind.Null, (await View(client, recording)).GetProperty("inbox").ValueKind);
     }
 
     [Fact]
