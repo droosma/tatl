@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { startPostgres } from './postgres.mjs';
 
 const socket = (connection) => join(/^Host=([^;]+)/.exec(connection)[1], '.s.PGSQL.5432');
@@ -57,8 +57,10 @@ for (const [when, kill] of [['while Postgres starts', 'created'], ['after Postgr
     const prefix = `tatl-e2e-pg-${run.pid}-`;
     if (kill === 'ready') await once(run.stdout, 'data');
     else for (const end = Date.now() + 60000; !containers(prefix); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, 'no container started');
+    const sockets = execFileSync('docker', ['inspect', '-f', '{{range .Mounts}}{{if eq .Destination "/sock"}}{{.Source}}{{end}}{{end}}', containers(prefix)], { encoding: 'utf8' }).trim();
     process.kill(-run.pid, 'SIGKILL');
     await gone(prefix);
+    rmSync(dirname(sockets), { recursive: true, force: true });
   });
 }
 
