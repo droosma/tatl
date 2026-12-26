@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release tarball. CI (release.yml) and deploy/test use this script.
-# Usage: deploy/build-release.sh <version> [rid]   (rid default linux-musl-x64)
+# Usage: [ONEDRIVE_CLIENT_ID=<guid>] deploy/build-release.sh <version> [rid]   (rid default linux-musl-x64)
 # Output: dist/tatl-<version>-<rid>.tar.gz and dist/tatl-<version>-<rid>.tar.gz.sha256
 # Layout: VERSION, app/ (host, framework-dependent, web files in app/web), worker/, efbundle (migration bundle),
 # deploy/ (a copy of deploy/proxmox, when that folder exists).
@@ -9,6 +9,11 @@ set -euo pipefail
 version="${1:?usage: build-release.sh <version> [rid]}"
 rid="${2:-linux-musl-x64}"
 case "$version" in *[!A-Za-z0-9._+-]*) echo "error: version '$version' has characters other than A-Z a-z 0-9 . _ + -" >&2; exit 1 ;; esac
+onedrive_client_id="${ONEDRIVE_CLIENT_ID:-}"
+if [ -n "$onedrive_client_id" ]; then
+  [[ "$onedrive_client_id" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || { echo "error: ONEDRIVE_CLIENT_ID is not a GUID" >&2; exit 1; }
+  command -v jq >/dev/null || { echo "error: ONEDRIVE_CLIENT_ID is set, which needs jq" >&2; exit 1; }
+fi
 
 cd "$(dirname "$0")/.."
 name="tatl-$version-$rid"
@@ -20,6 +25,11 @@ dotnet publish src/Tatl.Host -c Release -r "$rid" --self-contained false -o "$st
 dotnet publish src/Tatl.Worker -c Release -r "$rid" --self-contained false -o "$stage/worker" -p:DebugType=none
 # The development settings point Web:Dir at the source tree; a release has no use for them.
 rm -f "$stage/app/appsettings.Development.json" "$stage/worker/appsettings.Development.json"
+if [ -n "$onedrive_client_id" ]; then
+  settings="$stage/app/appsettings.json"
+  jq --arg id "$onedrive_client_id" '.OneDrive.ClientId = $id' "$settings" > "$settings.new"
+  mv "$settings.new" "$settings"
+fi
 
 mkdir -p "$stage/app/web"
 tar -C web --exclude=node_modules --exclude=e2e --exclude=scripts --exclude='*.test.js' --exclude=package.json --exclude=package-lock.json -cf - . \
