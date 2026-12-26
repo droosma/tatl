@@ -1,6 +1,6 @@
 namespace Tatl.Core;
 
-public sealed record OneDriveConnection(TenantId Tenant, string Account, DateTimeOffset SavedAt, string? Trouble, string Folder = "");
+public sealed record OneDriveConnection(TenantId Tenant, string Account, DateTimeOffset SavedAt, string? Trouble, string Folder = "", string? FolderId = null);
 
 public sealed record InboxEntry(Guid RecordingId, string ItemId, string ETag, string Name, DateTimeOffset SavedAt, string ContentSha256);
 
@@ -16,7 +16,10 @@ public interface IOneDriveConnectionStore
 
     Task<bool> MarkTrouble(OneDriveConnection connection, string reason, CancellationToken ct);
 
-    Task<bool> SetFolder(OneDriveConnection connection, string folder, CancellationToken ct);
+    Task<bool> SetFolder(OneDriveConnection connection, string folder, string? folderId, CancellationToken ct);
+
+    /// <summary>Changes nothing when the person set another folder in the meantime.</summary>
+    Task<bool> SetFolderId(OneDriveConnection connection, string folderId, CancellationToken ct);
 
     Task Delete(TenantId tenant, CancellationToken ct);
 }
@@ -49,8 +52,8 @@ public sealed record SaveResult(SaveOutcome Outcome, string ItemId, string ETag,
 
 public enum OneDriveFailure { SignedOut, Refused, Full, Busy, OutOfReach, NotAFolder }
 
-/// <summary><see cref="Path"/> is the place from the top of the OneDrive, as Microsoft names it now. Null when Microsoft does not tell it.</summary>
-public sealed record FolderPlace(string? Path);
+/// <summary><see cref="Path"/> is the place from the top of the OneDrive, as Microsoft names it now. Null when Microsoft does not tell it. <see cref="ItemId"/> is null for the folder of Tatl itself.</summary>
+public sealed record FolderPlace(string? Path, string? ItemId = null);
 
 /// <summary>The folder of the inbox: a path inside the folder of Tatl. Empty is the folder of Tatl itself.</summary>
 public static class InboxFolder
@@ -113,6 +116,6 @@ public interface IOneDrive
     /// <summary>Makes the folder when it is not there. <paramref name="folder"/> comes from <see cref="InboxFolder.TryParse"/>.</summary>
     Task<FolderPlace> EnsureFolder(TenantId tenant, string folder, CancellationToken ct);
 
-    /// <summary>Changes nothing. Null when the folder is not there.</summary>
-    Task<FolderPlace?> FindFolder(TenantId tenant, string folder, CancellationToken ct);
+    /// <summary>The folder that the person set, also after a move. Changes nothing. Null when the folder is not there.</summary>
+    Task<FolderPlace?> FindFolder(TenantId tenant, CancellationToken ct);
 }

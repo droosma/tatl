@@ -98,7 +98,7 @@ public static class TatlOneDrive
         using var either = CancellationTokenSource.CreateLinkedTokenSource(wait.Token, context.RequestAborted);
         try
         {
-            var found = await context.RequestServices.GetRequiredService<IOneDrive>().FindFolder(connection.Tenant, connection.Folder, either.Token);
+            var found = await context.RequestServices.GetRequiredService<IOneDrive>().FindFolder(connection.Tenant, either.Token);
             return (connection, found?.Path);
         }
         catch (OneDriveException e)
@@ -129,7 +129,7 @@ public static class TatlOneDrive
         try
         {
             var place = await context.RequestServices.GetRequiredService<IOneDrive>().EnsureFolder(tenant, folder, ct);
-            return await connections.SetFolder(connection, folder, ct)
+            return await connections.SetFolder(connection, folder, place.ItemId, ct)
                 ? Results.Json(new { folder, place = place.Path })
                 : Conflict("not-connected");
         }

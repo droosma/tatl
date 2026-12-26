@@ -15,6 +15,7 @@ public sealed class OneDriveConnectionRow
     public DateTimeOffset SavedAt { get; set; }
     public string? Trouble { get; set; }
     public string Folder { get; set; } = "";
+    public string? FolderId { get; set; }
 }
 
 public sealed class InboxNoteRow
@@ -47,7 +48,7 @@ public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionPro
 
     public async Task<OneDriveConnection?> Get(TenantId tenant, CancellationToken ct) =>
         await Rows(tenant).AsNoTracking().FirstOrDefaultAsync(ct) is { } r
-            ? new OneDriveConnection(tenant, r.Account, r.SavedAt, r.Trouble, r.Folder)
+            ? new OneDriveConnection(tenant, r.Account, r.SavedAt, r.Trouble, r.Folder, r.FolderId)
             : null;
 
     public async Task<string?> UnprotectToken(TenantId tenant, CancellationToken ct)
@@ -71,8 +72,14 @@ public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionPro
     public async Task<bool> MarkTrouble(OneDriveConnection connection, string reason, CancellationToken ct) =>
         await SameSignIn(connection).ExecuteUpdateAsync(u => u.SetProperty(r => r.Trouble, reason), ct) > 0;
 
-    public async Task<bool> SetFolder(OneDriveConnection connection, string folder, CancellationToken ct) =>
-        await SameSignIn(connection).ExecuteUpdateAsync(u => u.SetProperty(r => r.Folder, folder), ct) > 0;
+    public async Task<bool> SetFolder(OneDriveConnection connection, string folder, string? folderId, CancellationToken ct) =>
+        await SameSignIn(connection).ExecuteUpdateAsync(u => u
+            .SetProperty(r => r.Folder, folder)
+            .SetProperty(r => r.FolderId, folderId), ct) > 0;
+
+    public async Task<bool> SetFolderId(OneDriveConnection connection, string folderId, CancellationToken ct) =>
+        await SameSignIn(connection).Where(r => r.Folder == connection.Folder)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.FolderId, folderId), ct) > 0;
 
     public Task Delete(TenantId tenant, CancellationToken ct) => Rows(tenant).ExecuteDeleteAsync(ct);
 

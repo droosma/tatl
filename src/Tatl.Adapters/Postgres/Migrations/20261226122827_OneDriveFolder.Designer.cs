@@ -147,6 +147,10 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("folder");
 
+                    b.Property<string>("FolderId")
+                        .HasColumnType("text")
+                        .HasColumnName("folder_id");
+
                     b.Property<string>("ProtectedToken")
                         .IsRequired()
                         .HasColumnType("text")
