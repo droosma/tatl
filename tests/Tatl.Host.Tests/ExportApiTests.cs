@@ -63,6 +63,21 @@ public sealed class ExportApiTests : IDisposable
             await base.ReadAsync(buffer, ct) is var read and > 0 ? read : throw new IOException("The disk failed.");
     }
 
+    private sealed class OnFirstRead(byte[] content, Func<Task> then) : MemoryStream(content)
+    {
+        private bool done;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (!done)
+            {
+                done = true;
+                await then();
+            }
+
+            return await base.ReadAsync(buffer, ct);
+        }
+    }
+
     private readonly string root = Directory.CreateTempSubdirectory("tatl-export-").FullName;
     private readonly MemoryRecordings recordings = new();
     private readonly TypesApiTests.MemoryTypes types = new();
@@ -323,6 +338,77 @@ public sealed class ExportApiTests : IDisposable
         Assert.Equal([FolderOf(first) + "original.m4a", FolderOf(first) + "output.md", FolderOf(first) + "recording.json"],
             zip.Entries.Select(e => e.FullName).Where(n => n.StartsWith("items/", StringComparison.Ordinal)));
         Assert.Equal(1, Json<ExportManifest>(zip, ExportFormat.ManifestEntry).Recordings);
+    }
+
+    [Fact]
+    public async Task A_recording_deleted_while_it_is_sent_goes_complete()
+    {
+        var r = await Add("1", "going", RecordingState.Done, "original.m4a", "output.md", "transcript.raw.txt");
+        var stored = new Dictionary<string, byte[]>();
+        foreach (var name in new[] { "original.m4a", "output.md", "transcript.raw.txt" })
+            stored[name] = await File.ReadAllBytesAsync(Store.LocalPath(r.Tenant, r.Id, name));
+        var opened = 0;
+        disk.OnOpen = async (_, name) =>
+        {
+            if (opened++ > 0) return null;
+            return new OnFirstRead(await File.ReadAllBytesAsync(Store.LocalPath(r.Tenant, r.Id, name)), async () =>
+            {
+                await recordings.Delete(r.Tenant, r.Id, default);
+                await Store.DeleteAll(r.Tenant, r.Id, default);
+            });
+        };
+
+        using var zip = await Download(await SignedIn("1"));
+
+        Assert.False(recordings.Items.ContainsKey(r.Id));
+        Assert.False(File.Exists(Store.LocalPath(r.Tenant, r.Id, "output.md")));
+        Assert.Equal(stored.Keys, Json<ExportedRecording>(zip, FolderOf(r) + "recording.json").Files.Select(f => f.Name));
+        foreach (var (name, content) in stored) Assert.Equal(content, Bytes(zip.GetEntry(FolderOf(r) + name)!));
+        Assert.Equal(1, Json<ExportManifest>(zip, ExportFormat.ManifestEntry).Recordings);
+    }
+
+    [Fact]
+    public async Task A_step_that_finishes_while_the_files_are_opened_goes_along_with_its_file()
+    {
+        var r = await Add("1", "busy", RecordingState.Writing, "original.m4a");
+        var finished = false;
+        disk.OnOpen = async (_, _) =>
+        {
+            if (finished) return null;
+            finished = true;
+            await Store.Write(r.Tenant, r.Id, "output.md", new MemoryStream("new"u8.ToArray()), default);
+            await steps.Put(r.Tenant, new StepRecord(r.Id, PipelineSteps.Output, "abc", "output.md", T0), default);
+            recordings.Items[r.Id] = r with { State = RecordingState.Done };
+            return null;
+        };
+
+        using var zip = await Download(await SignedIn("1"));
+
+        var exported = Json<ExportedRecording>(zip, FolderOf(r) + "recording.json");
+        Assert.Equal(RecordingState.Done, exported.State);
+        Assert.Equal(["original.m4a", "output.md"], exported.Files.Select(f => f.Name));
+        Assert.Equal("output.md", Assert.Single(exported.Steps).ArtifactName);
+        Assert.Equal("new"u8.ToArray(), Bytes(zip.GetEntry(FolderOf(r) + "output.md")!));
+    }
+
+    [Fact]
+    public async Task A_recording_that_keeps_changing_goes_without_the_steps_of_files_that_are_not_in_it()
+    {
+        var r = await Add("1", "restless", RecordingState.Writing, "original.m4a");
+        await steps.Put(r.Tenant, new StepRecord(r.Id, "convert", "abc", "original.m4a", T0), default);
+        var changes = 0;
+        disk.OnOpen = async (_, _) =>
+        {
+            await steps.Put(r.Tenant, new StepRecord(r.Id, PipelineSteps.Output, $"{++changes}", "output.md", T0), default);
+            return null;
+        };
+
+        using var zip = await Download(await SignedIn("1"));
+
+        var exported = Json<ExportedRecording>(zip, FolderOf(r) + "recording.json");
+        Assert.Equal(["original.m4a"], exported.Files.Select(f => f.Name));
+        Assert.Equal(["convert"], exported.Steps.Select(s => s.Step));
+        Assert.Equal(3, changes);
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public static class TatlExport
 {
     private const string RunningReason = "export-running";
     private const int BufferSize = 81920;
+    private const int OpenAttempts = 3;
 
     private static readonly string[] Steps =
         ["convert", "transcribe", PipelineSteps.Correct, PipelineSteps.Speakers, PipelineSteps.Output, PipelineSteps.Finalize];
@@ -21,6 +22,8 @@ public static class TatlExport
     private sealed record Stores([FromServices] IRecordingRepository Recordings, [FromServices] IRecordingJoins Joins,
         [FromServices] IArtifactStore Artifacts, [FromServices] IStepStore StepRecords, [FromServices] IOutputTypeRepository Types,
         [FromServices] IStepSettingsStore StepSettings, [FromServices] ISpeechConnectionStore Speech);
+
+    private sealed record Item(Recording Recording, ExportedRecording Description);
 
     public static void MapTatlExport(this WebApplication app)
     {
@@ -105,24 +108,9 @@ public static class TatlExport
         var files = new List<(string Name, Stream Content)>();
         try
         {
-            foreach (var file in await stores.Artifacts.List(tenant, id, ct))
-            {
-                if (ExportFormat.Includes(file.Name) && await Open(stores.Artifacts, tenant, id, file.Name, ct) is { } content)
-                    files.Add((file.Name, content));
-            }
+            if (await OpenItem(files, tenant, id, stores, ct) is not { } item) return false;
 
-            var parts = await stores.Recordings.Parts(tenant, id, ct);
-            var joinedFrom = await stores.Joins.PartsOf(tenant, id, ct);
-            var steps = new List<ExportedStep>();
-            foreach (var step in Steps)
-            {
-                if (await stores.StepRecords.Get(tenant, id, step, ct) is { } done)
-                    steps.Add(new ExportedStep(done.Step, done.Fingerprint, done.ArtifactName, done.CompletedAt));
-            }
-
-            if (await stores.Recordings.Get(tenant, id, ct) is not { } r) return false;
-
-            var name = ExportFormat.FolderOf(r);
+            var name = ExportFormat.FolderOf(item.Recording);
             var folder = name;
             for (var n = 2; !folders.Add(folder); n++) folder = $"{name} {n}";
             var path = $"{ExportFormat.ItemsFolder}{folder}/";
@@ -130,15 +118,60 @@ public static class TatlExport
             var sent = new List<ExportedFile>();
             foreach (var (file, content) in files) sent.Add(await AddFile(zip, path, file, content, ct));
 
-            await AddJson(zip, path + ExportFormat.RecordingEntry, new ExportedRecording(ExportFormat.Current, r.Id, r.Title, r.UploadedAt,
-                r.RecordedAt, r.Attendees, r.Tags, r.Locales, r.State, r.FailureReason, r.FailureDetail, r.DetailsConfirmed, r.TypeId,
-                r.ProcessedAt, r.FileName, r.ContentType, r.SizeBytes, parts, steps, joinedFrom, sent), ct);
+            await AddJson(zip, path + ExportFormat.RecordingEntry, item.Description with { Files = sent }, ct);
             return true;
         }
         finally
         {
-            foreach (var (_, content) in files) await content.DisposeAsync();
+            await Close(files);
         }
+    }
+    private static async Task<Item?> OpenItem(List<(string Name, Stream Content)> files, TenantId tenant, Guid id, Stores stores, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            if (await Describe(tenant, id, stores, ct) is not { } before) return null;
+            foreach (var file in await stores.Artifacts.List(tenant, id, ct))
+            {
+                if (ExportFormat.Includes(file.Name) && await Open(stores.Artifacts, tenant, id, file.Name, ct) is { } content)
+                    files.Add((file.Name, content));
+            }
+
+            if (await Describe(tenant, id, stores, ct) is not { } after) return null;
+            if (ExportFormat.Write(before.Description).AsSpan().SequenceEqual(ExportFormat.Write(after.Description))) return after;
+            if (attempt == OpenAttempts)
+            {
+                var opened = files.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+                var steps = after.Description.Steps.Where(s => opened.Contains(s.ArtifactName)).ToList();
+                return after with { Description = after.Description with { Steps = steps } };
+            }
+
+            await Close(files);
+        }
+    }
+
+    private static async Task<Item?> Describe(TenantId tenant, Guid id, Stores stores, CancellationToken ct)
+    {
+        var parts = await stores.Recordings.Parts(tenant, id, ct);
+        var joinedFrom = await stores.Joins.PartsOf(tenant, id, ct);
+        var steps = new List<ExportedStep>();
+        foreach (var step in Steps)
+        {
+            if (await stores.StepRecords.Get(tenant, id, step, ct) is { } done)
+                steps.Add(new ExportedStep(done.Step, done.Fingerprint, done.ArtifactName, done.CompletedAt));
+        }
+
+        if (await stores.Recordings.Get(tenant, id, ct) is not { } r) return null;
+
+        return new Item(r, new ExportedRecording(ExportFormat.Current, r.Id, r.Title, r.UploadedAt,
+            r.RecordedAt, r.Attendees, r.Tags, r.Locales, r.State, r.FailureReason, r.FailureDetail, r.DetailsConfirmed, r.TypeId,
+            r.ProcessedAt, r.FileName, r.ContentType, r.SizeBytes, parts, steps, joinedFrom, []));
+    }
+
+    private static async Task Close(List<(string Name, Stream Content)> files)
+    {
+        foreach (var (_, content) in files) await content.DisposeAsync();
+        files.Clear();
     }
 
     private static async Task<Stream?> Open(IArtifactStore artifacts, TenantId tenant, Guid id, string name, CancellationToken ct)
