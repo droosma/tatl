@@ -224,6 +224,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
       await axe(page);
       upload.go();
       await says(page, '#import-result', '2 recordings added.');
+      await says(page, '#export-amount', /^\d+ recordings?, /);
       for (let i = 0; i < 2; i++) {
         const text = await card(page).innerText();
         assert.match(text, /1 recording could not be read:\s+2026-12-01 Supplier call 1 \(2\): one of its files is damaged/);

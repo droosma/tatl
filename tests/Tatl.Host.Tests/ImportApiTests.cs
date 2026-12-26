@@ -571,6 +571,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
     [InlineData("unknown step", "bad-value")]
     [InlineData("nul in title", "bad-value")]
     [InlineData("damaged join", "damaged")]
+    [InlineData("empty join part", "damaged")]
     public async Task A_damaged_item_is_not_added_and_the_other_ones_are(string kind, string reason)
     {
         var bad = Two("bad");
@@ -583,13 +584,14 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
             "unknown step" => bad with { Steps = [new ExportedStep("run", "f", "output.md", T0)] },
             "nul in title" => bad with { Title = "a\0b" },
             "damaged join" => bad with { Files = [.. bad.Files, new ExportedFile(JoinManifest.Name, 1, Sha(Utf8("{")))] },
+            "empty join part" => bad with { Files = [.. bad.Files, new ExportedFile(JoinManifest.Name, 16, Sha(Utf8("{\"parts\":[null]}")))] },
             _ => bad,
         };
         var entries = Entries(Two("before"));
         entries[ExportFormat.ManifestEntry] = ExportFormat.Write(new ExportManifest(ExportFormat.Current, "dev", T0, 3, 0));
         entries["items/bad/original.m4a"] = Utf8("bad audio");
         entries["items/bad/output.md"] = Utf8("bad text");
-        entries["items/bad/join.json"] = Utf8("{");
+        entries["items/bad/join.json"] = Utf8(kind == "empty join part" ? "{\"parts\":[null]}" : "{");
         if (kind != "no description") entries["items/bad/recording.json"] = kind == "description" ? Utf8("{\"format\":1}") : ExportFormat.Write(bad);
         foreach (var (name, content) in Entries(Two("after")))
             if (name.StartsWith(ExportFormat.ItemsFolder, StringComparison.Ordinal)) entries.Add(name, content);

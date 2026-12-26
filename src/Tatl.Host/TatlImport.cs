@@ -13,7 +13,6 @@ using Npgsql;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
-using Tatl.Core.Pipeline;
 using tusdotnet;
 using tusdotnet.Interfaces;
 using tusdotnet.Models;
@@ -452,9 +451,6 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
     private const int MaxTags = 20;
     private const int UnixTypeMask = 0xF000, UnixLink = 0xA000;
 
-    private static readonly string[] Steps =
-        ["convert", "transcribe", PipelineSteps.Correct, PipelineSteps.Speakers, PipelineSteps.Output, PipelineSteps.Finalize];
-
     private sealed record Item(string Folder, Guid? Id, IReadOnlyList<Guid> JoinedFrom);
 
     private sealed record Contents(IReadOnlyList<Item> Items, ExportedTypes? Types, ExportedStepSettings? Steps, string? SpeechEndpoint);
@@ -675,7 +671,7 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
     {
         static bool Plain(string name) => name.IndexOfAny(['/', '\\', '\0']) < 0;
         if (!Plain(r.FileName) || r.Parts.Any(p => !Plain(p.FileName) || p.Number < 1)
-            || r.Steps.Any(s => !Steps.Contains(s.Step) || !ExportFormat.Includes(s.ArtifactName))
+            || r.Steps.Any(s => !ExportFormat.Steps.Contains(s.Step) || !ExportFormat.Includes(s.ArtifactName))
             || r.Files.Any(f => !ExportFormat.Includes(f.Name))
             || r.Files.DistinctBy(f => f.Name).Count() != r.Files.Count)
             throw new ImportItemException(ImportReasons.BadValue);

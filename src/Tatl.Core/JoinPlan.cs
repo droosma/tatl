@@ -98,7 +98,9 @@ public static class JoinManifest
         JsonSerializer.SerializeToUtf8Bytes(new Document(parts), Json);
 
     public static IReadOnlyList<JoinPart> Parse(ReadOnlySpan<byte> json) =>
-        JsonSerializer.Deserialize<Document>(json, Json)?.Parts ?? throw new JsonException($"'{Name}' is null.");
+        JsonSerializer.Deserialize<Document>(json, Json)?.Parts is { } parts && parts.All(p => p is not null)
+            ? parts
+            : throw new JsonException($"'{Name}' has no parts or an empty part.");
 }
 
 /// <summary>The join relation between a joined recording and its parts (table <c>recording_joins</c>). Deleting a recording removes its rows, so deleting the joined recording un-joins the parts. Every method takes the tenant; a recording of another tenant is never read or changed.</summary>

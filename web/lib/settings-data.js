@@ -17,7 +17,7 @@ async function reason() {
   try {
     const response = await fetch(EXPORT, { signal: stop.signal });
     if (response.status === 401) return 'You are signed out. Sign in on the home page, then export again.';
-    if (response.status === 403) return 'This user is not allowed to export.';
+    if (response.status === 403) return 'This user is not allowed to export. Ask an admin of this Tatl for access, or sign out and sign in as another user.';
     if (response.status === 409 && (await response.json().catch(() => null))?.reason === 'export-running') {
       return 'An export of yours is still running. Wait until that download ends, then press again.';
     }
@@ -62,6 +62,7 @@ export function exportCard() {
     else if (!size.recordings) amount.textContent = 'You have no recordings yet. The file has your types and settings.';
     else amount.textContent = `${recordings(size.recordings)}, ${sizeText(size.bytes)}`;
   }
+  root.recount = count;
   count();
   return root;
 }
@@ -107,7 +108,7 @@ const summary = ({ added, alreadyThere }) => [
 const passing = (status, body) => !status || status >= 500 || status === 423 || (status === 409 && !body.includes('import-running'));
 const answerOf = (error) => [error?.originalResponse?.getStatus() ?? 0, error?.originalResponse?.getBody() ?? ''];
 
-export function importCard() {
+export function importCard(changed = () => {}) {
   const file = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true });
   const choose = btn('Choose a file', () => file.click(), 'primary');
   const line = h('p', { id: 'import-line', hidden: true });
@@ -201,7 +202,10 @@ export function importCard() {
     drawResult(ended);
     drawKeys();
 
-    if (ended && running) say(job.phase === 'done' ? `Import finished. ${summary(job)}` : 'The import stopped.');
+    if (ended && running) {
+      say(job.phase === 'done' ? `Import finished. ${summary(job)}` : 'The import stopped.');
+      changed();
+    }
     else if (busy && !running) say('Import started.');
     running = busy;
   }
@@ -338,6 +342,7 @@ export function importCard() {
     refused = unread = '';
     stopped = 'Import stopped. The recordings that are already added stay.';
     say(stopped);
+    changed();
     draw();
     choose.focus();
   }
