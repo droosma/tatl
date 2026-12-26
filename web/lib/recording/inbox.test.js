@@ -24,6 +24,11 @@ for (const [name, record, status, extra, expected] of [
   ['the earlier note was gone', { inbox: { date: AT, changed: false } }, ON, { earlier: 'gone' }, { kind: 'saved', label: SAID, text: 'The earlier note was gone, so I made a new one.' }],
   ['not connected', {}, { available: true, connected: false }, {}, { kind: 'connect' }],
   ['a broken connection', {}, { ...ON, trouble: 'signed-out' }, {}, { kind: 'lost', text: 'Microsoft wants you to sign in to OneDrive again.' }],
+  ['a connection that is gone', {}, { ...ON, trouble: 'not-connected' }, {}, { kind: 'lost', text: 'OneDrive is not connected any more.' }],
+  ['saved, then not connected', { inbox: { date: AT, changed: false } }, { available: true, connected: false }, {}, { kind: 'connect', text: SAID }],
+  ['saved, then a broken connection', { inbox: { date: AT, changed: false } }, { ...ON, trouble: 'signed-out' }, {}, { kind: 'lost', text: `Microsoft wants you to sign in to OneDrive again. ${SAID}` }],
+  ['Save again that loses the sign-in', { inbox: { date: AT, changed: true } }, ON, { reason: 'signed-out' }, { kind: 'lost', text: `Microsoft wants you to sign in to OneDrive again. ${SAID}` }],
+  ['Save again that fails', { inbox: { date: AT, changed: true } }, ON, { reason: 'full' }, { kind: 'failed', label: 'Try again', text: `Your OneDrive is full. ${SAID}` }],
 ]) {
   test(`${name}`, () => assert.deepEqual(view(record, status, extra), expected));
 }

@@ -10,7 +10,7 @@
 .inbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s2); }
 .inbox[hidden], .inbox > [hidden] { display: none; }
 .inbox-says { max-width: 22rem; }
-.inbox-says:empty { display: none; }
+.inbox-says:empty { position: absolute; } /* no gap, and still rendered: a screen reader hears the text arrive */
 .inbox[data-kind="saved"] button[aria-disabled="true"] { opacity: 1; }
 .read-side > .inbox { justify-content: flex-start; }
 .read.flat .tabs, .read.flat #panel-said, .read.flat #tagBlock { display: none; }

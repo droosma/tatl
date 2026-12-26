@@ -56,14 +56,15 @@ const when = (date, now) => recentWhen(date, { now }).replace(/^today, /, '');
  */
 export function inboxView(record, status, { saving = false, reason = null, earlier = null, now = new Date() } = {}) {
   if (record.state !== 'Done' || record.artifacts?.output !== true || !('inbox' in record) || !status?.available) return { kind: 'hidden' };
-  if (!status.connected) return { kind: 'connect' };
-  if (status.trouble) return { kind: 'lost', text: LOST['signed-out'] };
-  if (saving) return { kind: 'saving', label: 'Saving…', text: '' };
-  if (Object.hasOwn(LOST, reason)) return { kind: 'lost', text: LOST[reason] };
-  if (reason) return { kind: 'failed', label: 'Try again', text: FAILURES[reason] ?? FAILURES.failed };
   const saved = record.inbox;
+  const said = saved ? `Saved to your inbox, ${when(saved.date, now)}` : '';
+  const after = (sentence) => [sentence, said].filter(Boolean).join(' ');
+  if (!status.connected) return saved ? { kind: 'connect', text: said } : { kind: 'connect' };
+  if (status.trouble) return { kind: 'lost', text: after(Object.hasOwn(LOST, status.trouble) ? LOST[status.trouble] : LOST['signed-out']) };
+  if (saving) return { kind: 'saving', label: 'Saving…', text: '' };
+  if (Object.hasOwn(LOST, reason)) return { kind: 'lost', text: after(LOST[reason]) };
+  if (reason) return { kind: 'failed', label: 'Try again', text: after(FAILURES[reason] ?? FAILURES.failed) };
   if (!saved) return { kind: 'ready', label: 'Save to Obsidian', text: '' };
-  const said = `Saved to your inbox, ${when(saved.date, now)}`;
   const note = EARLIER[earlier] ?? '';
   if (saved.changed) return { kind: 'changed', label: 'Save again', text: [said, note].filter(Boolean).join('. ') };
   return { kind: 'saved', label: said, text: note };
@@ -110,7 +111,8 @@ export function inboxButton(recording, status) {
     if (result.saved) {
       earlier = result.saved.earlier;
       record = { ...record, inbox: { date: result.saved.date, changed: false } };
-    } else reason = result.reason;
+    } else if (Object.hasOwn(LOST, result.reason)) status = { ...status, trouble: result.reason }; // a new text does not mend it
+    else reason = result.reason;
     draw();
     put(announce, element.dataset.kind === 'saved' ? label.textContent : '');
   });
