@@ -21,6 +21,7 @@ public sealed class UserDataCleanerTests(Xunit.Abstractions.ITestOutputHelper ou
     /// <summary>The disk store, which can fail on one delete of a recording folder.</summary>
     private sealed class Flaky(IArtifactStore disk) : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => disk.List(t, id, ct);
         public int FailOnDelete; // 0: never
 
         public Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct) =>

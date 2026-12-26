@@ -35,6 +35,7 @@ public class SpeakersStepTests(ITestOutputHelper output)
 
     private sealed class Artifacts : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => throw new NotSupportedException();
         public readonly Dictionary<string, byte[]> Files = [];
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
@@ -233,6 +234,7 @@ public class SpeakersStepTests(ITestOutputHelper output)
     /// <summary>Artifacts per recording: a joined recording reads the folders of its parts.</summary>
     private sealed class Folders : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => throw new NotSupportedException();
         public readonly Dictionary<(Guid Id, string Name), byte[]> Files = [];
         public void Put(Guid id, string name, string text) => Files[(id, name)] = Encoding.UTF8.GetBytes(text);
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;

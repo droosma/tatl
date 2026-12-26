@@ -11,6 +11,7 @@ public class ClipHandlerTests
 
     private sealed class Artifacts : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => throw new NotSupportedException();
         public readonly Dictionary<string, byte[]> Files = [];
         public int Writes;
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;

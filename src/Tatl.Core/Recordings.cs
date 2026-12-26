@@ -113,6 +113,8 @@ public interface IOutputTypeReader
     Task<OutputType?> Get(TenantId tenant, Guid id, CancellationToken ct);
 }
 
+public sealed record ArtifactFile(string Name, long Size);
+
 public interface IArtifactStore
 {
     Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct);
@@ -124,6 +126,8 @@ public interface IArtifactStore
 
     /// <summary>Deletes every artifact of the recording. No error when the folder does not exist.</summary>
     Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct);
+
+    Task<IReadOnlyList<ArtifactFile>> List(TenantId tenant, Guid recordingId, CancellationToken ct);
 
     /// <summary>Deletes the artifacts of the recording whose name starts with the prefix. No error when there are none.</summary>
     Task DeletePrefix(TenantId tenant, Guid recordingId, string prefix, CancellationToken ct);

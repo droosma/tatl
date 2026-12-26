@@ -43,6 +43,7 @@ public class RecordingTypeTests : IDisposable
 
     private sealed class Store(Dictionary<string, byte[]> files) : IArtifactStore
     {
+        public Task<IReadOnlyList<ArtifactFile>> List(TenantId t, Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => Task.CompletedTask;
         public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => Task.CompletedTask;
         public Task Write(TenantId t, Guid id, string name, Stream c, CancellationToken ct) { var m = new MemoryStream(); c.CopyTo(m); files[name] = m.ToArray(); return Task.CompletedTask; }
