@@ -90,6 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: find deploy \( -name '*.sh' -o -name '*.initd' \) -print0 | xargs -0 shellcheck -x
+      - run: bash deploy/test/test-health-gate.sh
 
   install-emulation:
     name: install emulation (deploy)
