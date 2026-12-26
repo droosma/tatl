@@ -93,7 +93,7 @@ public sealed class SetupKeyDatabaseTests(SetupPostgres postgres, Xunit.Abstract
     [Fact]
     public async Task A_setup_that_is_done_stays_done_without_reopen()
     {
-        await Settings((s, _) => s.CompleteSetup(default));
+        await EndSetup();
 
         var refused = await Command();
 

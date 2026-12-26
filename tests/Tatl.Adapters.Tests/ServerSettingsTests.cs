@@ -148,7 +148,8 @@ public class ServerSettingsTests(PostgresTests.Server server) : IClassFixture<Po
     {
         var key = await Settings().NewKey(Day, default);
 
-        await Settings().CompleteSetup(default);
+        var admin = new AppUser("github", "1", "one", null, UserRole.Admin, UserStatus.Active, clock.GetUtcNow());
+        Assert.True(await Settings().FinishSetup(admin, "1", default));
 
         Assert.Equal(SetupKeyResult.Closed, await Settings().CheckKey(key, default));
         Assert.Equal(new SetupState(true, "2", null), await Settings().Setup(default));

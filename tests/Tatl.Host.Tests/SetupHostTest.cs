@@ -101,10 +101,23 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
     protected Task Save(params (string Name, string Value)[] values) =>
         Settings((s, _) => s.Save(values.ToDictionary(v => v.Name, v => v.Value), default));
 
+    /// <summary>Ends the setup as a sign-in does, and removes the admin again, so that the test starts with no user.</summary>
+    protected Task EndSetup() => Settings(async (settings, db) =>
+    {
+        if ((await settings.Setup(default)).Epoch is null)
+        {
+            await settings.NewKey(TimeSpan.FromHours(24), default);
+        }
+
+        var admin = new AppUser("test", "setup-end", "setup-end", null, UserRole.Admin, UserStatus.Active, time.GetUtcNow());
+        Assert.True(await settings.FinishSetup(admin, (await settings.Setup(default)).Epoch!, default));
+        await db.Users.Where(u => u.Provider == admin.Provider).ExecuteDeleteAsync();
+    });
+
     /// <summary>Ends the setup and lets the host read the state again.</summary>
     protected async Task Complete(WebApplicationFactory<Program> host)
     {
-        await Settings((s, _) => s.CompleteSetup(default));
+        await EndSetup();
         host.Services.GetRequiredService<SetupMode>().Invalidate();
     }
 
@@ -193,7 +206,6 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<SetupState> Setup(CancellationToken ct) => OnSetup(ct);
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Task.FromResult("");
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => OnCheckKey();
-        public Task CompleteSetup(CancellationToken ct) => Task.CompletedTask;
         public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Task.FromResult(true);
     }
 
@@ -210,7 +222,6 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<SetupState> Setup(CancellationToken ct) => Real.Setup(ct);
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Real.NewKey(lifetime, ct);
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => Real.CheckKey(key, ct);
-        public Task CompleteSetup(CancellationToken ct) => Real.CompleteSetup(ct);
         public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Real.FinishSetup(admin, epoch, ct);
     }
 
@@ -222,7 +233,6 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
         public Task<SetupState> Setup(CancellationToken ct) => Never<SetupState>();
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => Never<string>();
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => Never<SetupKeyResult>();
-        public Task CompleteSetup(CancellationToken ct) => Never<bool>();
         public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => Never<bool>();
     }
 
