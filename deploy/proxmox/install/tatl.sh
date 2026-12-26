@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Tatl operations inside the LXC. Installed as /usr/local/lib/tatl/tatl.sh. tatl-install.sh uses it.
-# Run it as: tatl.sh <check|runtime|release|update|restart|status> [args], or through the link tatl-status.
+# Run it as: tatl.sh <check|runtime|release|update|restart|status> [args], or through a link such as update or tatl-status.
 #
 #   tatl.sh check <tarball> [--skip-provenance]   checks <tarball>.sha256, VERSION and the architecture against the file name, then the build
 #                               provenance in <tarball>.sigstore.json (nothing is installed)
 #   tatl.sh runtime             installs the .NET runtime of this release
 #   tatl.sh release <tarball> [--skip-provenance]   the same as update --from (tatl-install.sh uses it)
-#   tatl.sh update --from <tarball> [--skip-provenance]   (tatl-update) checks, installs, migrates, switches, restarts, waits up to 90 s for
+#   tatl.sh update [--version <vX.Y.Z>] [--skip-provenance]   (update, tatl-update) installs the newest release from GitHub:
+#                               download into a root-only temporary folder, the checks below, a quiet wait, a backup, then
+#                               the release command of the tatl.sh in the checked tarball. Output also goes to
+#                               /var/log/tatl/update.log. A closed terminal stops it before the release step; from that step
+#                               on it goes to its end. TATL_RELEASE_URL replaces https://github.com/<repo>/releases.
+#   tatl.sh update --from <tarball> [--skip-provenance]   checks, installs, migrates, switches, restarts, waits up to 90 s for
 #                               /health. When it is not healthy: switches back to the previous release and exits 1.
 #   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
 #   tatl.sh backup              (tatl-backup) pg_dump and a tar of /etc/tatl in /var/backups/tatl, keeps 14 of each
@@ -21,7 +26,9 @@
 #   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
-# There is no download code: the host pushes the tarball, its .sha256 and its .sigstore.json into the LXC.
+# A release comes from GitHub (update) or as a file: the host script pushes the tarball, its .sha256 and its
+# .sigstore.json into the LXC.
+# A container without the update command runs this file once from GitHub, with tatl-update as $0 (README.md).
 # Every release is checked before anything in it runs:
 #   1. checksum:   <tarball>.sha256 must be there and match.
 #   2. version:    VERSION in the tarball must match the file name tatl-<version>-<rid>.tar.gz, and <rid> must be
@@ -41,6 +48,11 @@ DATA_ROOT=/var/lib/tatl/data # the same path as in tatl-install.sh
 LIB_DIR=/usr/local/lib/tatl
 KEEP_RELEASES=3
 KEEP_BACKUPS="${TATL_KEEP_BACKUPS:-14}"
+TATL_REPO="${TATL_REPO:-droosma/tatl}"
+TATL_RELEASE_URL="${TATL_RELEASE_URL:-https://github.com/$TATL_REPO/releases}"
+UPDATE_WAIT="${TATL_UPDATE_WAIT:-500}"
+UPDATE_LOG=/var/log/tatl/update.log
+UPDATE_LOCK=/run/tatl-update.lock
 COMMANDS="update rollback status backup wait-quiet os-upgrade otel"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
@@ -73,6 +85,14 @@ verify_checksum() {
     (cd "$(dirname "$tarball")" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null) || die "checksum mismatch for $tarball"
 }
 
+machine_rid() {
+    case "$(uname -m)" in
+        x86_64) echo linux-musl-x64 ;;
+        aarch64) echo linux-musl-arm64 ;;
+        *) die "no Tatl release for $(uname -m)" ;;
+    esac
+}
+
 # The checksum, then VERSION and the runtime id of this machine against the file name tatl-<version>-<rid>.tar.gz,
 # then the build provenance. Sets RELEASE_VERSION.
 # <skip> is 0 or 1: 1 skips only the provenance check, with a warning. Only reads VERSION: nothing in the tarball runs
@@ -88,11 +108,7 @@ check_tarball() {
         "tatl-$RELEASE_VERSION-"*.tar.gz) ;;
         *) die "$name does not match its VERSION $RELEASE_VERSION" ;;
     esac
-    case "$(uname -m)" in
-        x86_64) rid=linux-musl-x64 ;;
-        aarch64) rid=linux-musl-arm64 ;;
-        *) die "no Tatl release for $(uname -m)" ;;
-    esac
+    rid="$(machine_rid)"
     [ "$name" = "tatl-$RELEASE_VERSION-$rid.tar.gz" ] \
         || die "$name is not the release for this machine: $(uname -m) needs tatl-$RELEASE_VERSION-$rid.tar.gz"
     if [ "$skip" = 1 ]; then
@@ -175,6 +191,8 @@ install_tools() {
         mv -f "/etc/init.d/.$service.new" "/etc/init.d/$service"
     done
     for cmd in $COMMANDS; do ln -sfn "$LIB_DIR/tatl.sh" "/usr/local/bin/tatl-$cmd"; done
+    # In /usr/bin: the PATH of 'pct enter' and 'pct exec' has no /usr/local/bin.
+    ln -sfn "$LIB_DIR/tatl.sh" /usr/bin/update
 }
 
 switch_to() { ln -sfn "releases/$1" "$ROOT/current"; }
@@ -231,16 +249,8 @@ restart_quiet() { restart_services || echo "warning: a service did not restart" 
 
 # Installs a release. The first install uses it too (no old release: a failed start is an error without a switch back).
 # The checks run before anything changes. The old release keeps working on the new schema (expand/contract), so a switch back is safe.
-cmd_update() {
-    local from="" skip=0 new old
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --from) from="${2:?--from needs a path}"; shift 2 ;;
-            --skip-provenance) skip=1; shift ;;
-            *) die "usage: tatl-update --from <tarball> [--skip-provenance]" ;;
-        esac
-    done
-    [ -n "$from" ] || die "usage: tatl-update --from <tarball> [--skip-provenance]"
+install_release() {
+    local from="$1" skip="$2" new old
     load_env
     check_tarball "$from" "$skip"
     new="$RELEASE_VERSION"
@@ -284,6 +294,136 @@ cmd_update() {
         wait_healthy || echo "error: release $old is not healthy either" >&2
     fi
     die "update to $new failed. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
+}
+
+# The tag of the newest release: follows the redirect of /releases/latest. No API call, no jq.
+latest_tag() {
+    local answer code url
+    answer="$(curl -sSL --max-time 60 -o /dev/null -w '%{http_code} %{url_effective}' "$TATL_RELEASE_URL/latest")" \
+        || die "cannot reach $TATL_RELEASE_URL. Nothing changed. Check the network of the container, then run update again"
+    code="${answer%% *}"
+    url="${answer#* }"
+    [ "$code" = 200 ] \
+        || die "$TATL_RELEASE_URL/latest answered HTTP $code. Nothing changed. Run update again later"
+    case "$url" in
+        */releases/tag/*) echo "${url##*/releases/tag/}" ;;
+        *) die "no newest release at $TATL_RELEASE_URL/latest (it leads to $url). Nothing changed. Run update again later" ;;
+    esac
+}
+
+check_tag() {
+    [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$1' is not a release tag vMAJOR.MINOR.PATCH. Nothing changed"
+}
+
+# The tarball of this machine, its .sha256 and its .sigstore.json of <tag>, into <dir>.
+fetch_release() {
+    local tag="$1" dir="$2" rid name suffix code url
+    rid="$(machine_rid)"
+    name="tatl-${tag#v}-$rid.tar.gz"
+    log "Downloading release $tag"
+    for suffix in "" .sha256 .sigstore.json; do
+        url="$TATL_RELEASE_URL/download/$tag/$name$suffix"
+        if code="$(curl -fsSL --retry 1 --connect-timeout 30 --speed-limit 1 --speed-time 60 --max-time 600 \
+            -w '%{http_code}' -o "$dir/$name$suffix" "$url")"; then
+            continue
+        fi
+        case "$code" in
+            404) die "the release $tag has no $name$suffix, the file for this machine ($(uname -m)). Nothing changed. Run update again later, or pick another release with update --version <tag>" ;;
+            000 | 2*) die "the download of $url failed. Nothing changed. Check the network of the container, then run update again" ;;
+            *) die "the download of $url failed with HTTP $code. Nothing changed. Run update again later" ;;
+        esac
+    done
+}
+
+# Standard output and error go to the terminal and to the log. tee ignores the signals of a closed terminal and
+# goes on with the log when nobody reads the terminal, so no command of the update dies on its output.
+# File descriptor 3 stays the terminal.
+open_update_log() {
+    mkdir -p "$(dirname "$UPDATE_LOG")"
+    (umask 077 && : >> "$UPDATE_LOG")
+    exec 3>&1
+    exec > >(trap '' HUP INT PIPE; exec tee -a "$UPDATE_LOG" 9>&-) 2>&1
+    TEE_PID=$!
+}
+
+# Removes the download, then waits until tee has written the last lines.
+end_update() {
+    rm -rf "${DOWNLOAD:-}"
+    exec >&3 2>&3
+    wait "$TEE_PID" || true
+}
+
+update_hung_up() {
+    echo "error: the terminal closed: the update stops, nothing changed" >&2
+    exit 1
+}
+
+# update without a file: <tag or empty for the newest> <skip>.
+update_from_github() {
+    local tag="$1" skip="$2" old new tarball status=0 notice flags=()
+    [ "$(id -u)" = 0 ] || die "only root can update Tatl: run update as root, for example with 'pct enter <ctid>'"
+    [ -L "$ROOT/current" ] || die "Tatl is not installed here: $ROOT/current is missing"
+    exec 9>"$UPDATE_LOCK"
+    flock -n 9 || die "another update runs already. Wait until it ends"
+    open_update_log
+    trap end_update EXIT
+    trap update_hung_up HUP
+    echo "--- update $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$UPDATE_LOG"
+    if [ -z "$tag" ]; then tag="$(latest_tag)"; fi
+    check_tag "$tag"
+    old="$(current_version)"
+    new="${tag#v}"
+    if [ "$new" = "$old" ]; then
+        log "Tatl $old is already the current release. Nothing changed"
+        return 0
+    fi
+    echo "release: $old -> $new"
+    DOWNLOAD="$(mktemp -d)"
+    fetch_release "$tag" "$DOWNLOAD"
+    tarball="$DOWNLOAD/tatl-$new-$(machine_rid).tar.gz"
+    check_tarball "$tarball" "$skip"
+    tar -xzf "$tarball" -O deploy/proxmox/install/tatl.sh > "$DOWNLOAD/tatl.sh" 2>/dev/null \
+        || die "the release $new has no deploy/proxmox/install/tatl.sh. Nothing changed"
+    log "Waiting until Tatl is quiet (up to $UPDATE_WAIT s)"
+    cmd_wait_quiet "$UPDATE_WAIT" || die "Tatl is not quiet: nothing changed. Run update again later"
+    log "Backing up"
+    # Not in a condition: there bash ignores set -e, and a failed pg_dump would pass.
+    set +e
+    (set -e; cmd_backup)
+    status=$?
+    set -e
+    [ "$status" = 0 ] || die "the backup failed: nothing changed"
+    cmd_wait_quiet 0 || die "work started during the backup: nothing changed. Run update again later"
+
+    notice="==> Installing Tatl $new. From here on the update goes to its end, also when this terminal closes."
+    # Ignored signals stay ignored in the release command, so its switch back runs too.
+    trap '' HUP
+    sleep 0.2 # tee writes the lines before this one first
+    (trap '' PIPE; echo "$notice" >&3) 2>/dev/null || die "nobody reads the output: the update stops, nothing changed"
+    echo "$notice" >> "$UPDATE_LOG"
+    if [ "$skip" = 1 ]; then flags=(--skip-provenance); fi
+    # Without the lock and the terminal: the services that it restarts must not keep them.
+    bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
+    [ "$status" = 0 ] || die "the update to $new failed. Tatl $(current_version) is the current release. Log: $UPDATE_LOG"
+    log "Tatl $(current_version) runs. Go back to $old with: /usr/local/bin/tatl-rollback"
+}
+
+cmd_update() {
+    local from="" tag="" skip=0 usage="usage: update [--version <vX.Y.Z> | --from <tarball>] [--skip-provenance]"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --from) from="${2:?--from needs a path}"; shift 2 ;;
+            --version) tag="${2:?--version needs a tag}"; shift 2 ;;
+            --skip-provenance) skip=1; shift ;;
+            *) die "$usage" ;;
+        esac
+    done
+    if [ -z "$from" ]; then
+        update_from_github "$tag" "$skip"
+        return
+    fi
+    [ -z "$tag" ] || die "$usage"
+    install_release "$from" "$skip"
 }
 
 cmd_rollback() {
@@ -476,6 +616,7 @@ main() {
     cmd="$(basename "$0")"
     case "$cmd" in
         tatl-*) cmd="${cmd#tatl-}" ;;
+        update) ;;
         *) cmd="${1:-}"; shift || true ;;
     esac
     case "$cmd" in

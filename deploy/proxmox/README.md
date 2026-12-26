@@ -72,7 +72,7 @@ note the expiry date.
 |---|---|---|
 | `ct/tatl.sh` | Proxmox host | Checks the release, guides the config (questions, summary, `Continue? [y/N]`), creates the LXC (`pveam`, `pct`), runs the installer in it, offers a backup job (`pvesh`). Without `--update` on a terminal it offers to update a running Tatl container; `--update` (or that choice) updates the release in the LXC safely: quiet wait, backup, snapshot, `release`, snapshot cleanup |
 | `install/tatl-install.sh` | the LXC | Checks the release, then packages, PostgreSQL, config files, firewall, first release. Idempotent |
-| `install/tatl.sh` | the LXC | `tatl-update`, `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
+| `install/tatl.sh` | the LXC | `update` (`tatl-update`), `tatl-rollback`, `tatl-backup`, `tatl-wait-quiet`, `tatl-os-upgrade`, `tatl-status` and the release checks |
 | `install/tatl-web.initd`, `install/tatl-worker.initd` | the LXC | OpenRC services `tatl-web` and `tatl-worker` |
 
 ## Install
@@ -208,6 +208,34 @@ two system users without a login shell (`tatl` for the web host, `tatl-worker` f
 (`tatl.env`, `worker.env`, `migrate.env`), releases in `/opt/tatl/releases/<version>/`, and a firewall that lets only the nginx IP in.
 
 ## Update and rollback
+
+In the container (console login, `pct enter <ctid>`, or `pct exec <ctid> -- update` from the host):
+
+```bash
+update
+```
+
+It asks no question. It does these steps:
+
+1. It finds the newest release on GitHub and shows `release: <old> -> <new>`. When that release already runs, it says so and changes nothing.
+2. It downloads the tarball of this machine, its `.sha256` and its `.sigstore.json` into a temporary root-only folder, and checks the checksum, the version and the build provenance.
+3. It waits up to 500 s until Tatl is quiet, makes a backup (`tatl-backup`), and checks again that Tatl is quiet.
+4. It runs the `release` command of the `tatl.sh` in the new release. That command switches back when the new release is not healthy.
+5. It shows the release that runs. To go back, run `/usr/local/bin/tatl-rollback`.
+
+A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end. The output is also in `/var/log/tatl/update.log`. Only root can run it, and one update runs at a time.
+
+`update --version v1.2.3` installs that release instead of the newest one. A release from before the `update` command has a script that does not know it: after such a step back, use the line below to come back.
+
+A container that has no `update` command yet needs this line once, in the container:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/install/tatl.sh)" tatl-update
+```
+
+The `update` command comes with the release that the line installs, so the newest release must have it.
+
+An update in the container makes no Proxmox snapshot. The update from the host does.
 
 From the Proxmox host, without a PC, with the same pasted line: the host downloads the newest
 release, pushes the `tatl.sh` of the new release and runs its `release` command, so a container with

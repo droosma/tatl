@@ -285,5 +285,260 @@ five_updates() {
 }
 check "five updates leave at most five release folders" five_updates
 
+echo "== update (the newest release from a local web server that stands in for GitHub)"
+# busybox httpd on loopback (the firewall of the LXC refuses private addresses) with one CGI script.
+lxc "apk add -q busybox-extras && mkdir -p /srv/www/cgi-bin /srv/download"
+docker exec -i "$LXC" sh -c 'cat > /srv/www/cgi-bin/releases && chmod 0755 /srv/www/cgi-bin/releases' <<'CGI'
+#!/bin/sh
+answer() { printf 'Status: %s\r\nContent-Type: text/plain\r\n\r\n%s\n' "$1" "$1"; }
+latest="$(cat /srv/latest)"
+case "$PATH_INFO" in
+    /latest)
+        case "$latest" in
+            error) answer "500 Error" ;;
+            hang) sleep 200 ;;
+            none) answer "200 OK" ;;
+            *) printf 'Status: 302 Found\r\nLocation: /cgi-bin/releases/tag/%s\r\n\r\n' "$latest" ;;
+        esac ;;
+    /tag/*) answer "200 OK" ;;
+    /download/v0.9.5/*) answer "500 Error" ;;
+    /download/v0.9.6/*) sleep 200 ;;
+    /download/*)
+        file="/srv$PATH_INFO"
+        if [ -f "$file" ]; then
+            printf 'Status: 200 OK\r\nContent-Length: %s\r\n\r\n' "$(stat -c %s "$file")"
+            cat "$file"
+        else
+            answer "404 Not Found"
+        fi ;;
+esac
+CGI
+docker cp deploy/proxmox/install/tatl.sh "$LXC:/srv/www/tatl.sh"
+lxc "httpd -p 127.0.0.1:8899 -h /srv/www"
+RELEASES=http://127.0.0.1:8899/cgi-bin/releases
+
+# publish <version>: the three files of a release, with a bundle of another file.
+publish() {
+    local version="$1" dir="/srv/download/v$1"
+    lxc "mkdir -p $dir && cp /root/other-artifact.sigstore.json $dir/$(basename "$(tarball "$version")").sigstore.json"
+    docker cp "$(tarball "$version")" "$LXC:$dir/"
+    docker cp "$(tarball "$version").sha256" "$LXC:$dir/"
+}
+latest() { lxc "echo $1 > /srv/latest"; }
+W1=0.1.0 WSICK=0.1.1 W2=0.1.2 WBADSUM=0.2.0 WNOBUNDLE=0.2.1 WNOSCRIPT=0.2.2
+repack "$W1"; publish "$W1"
+repack "$WSICK" app/Tatl.Host.dll; publish "$WSICK"
+repack "$W2"; publish "$W2"
+repack "$WBADSUM"; publish "$WBADSUM"
+lxc "printf '%064d  %s\n' 0 $(basename "$(tarball "$WBADSUM")") > /srv/download/v$WBADSUM/$(basename "$(tarball "$WBADSUM")").sha256"
+repack "$WNOBUNDLE"; publish "$WNOBUNDLE"
+lxc "rm /srv/download/v$WNOBUNDLE/*.sigstore.json"
+repack "$WNOSCRIPT"
+noscript="$(mktemp -d)"
+tar -xzf "$(tarball "$WNOSCRIPT")" -C "$noscript"
+rm "$noscript/deploy/proxmox/install/tatl.sh"
+tar -C "$noscript" -czf "$(tarball "$WNOSCRIPT")" VERSION app worker efbundle deploy
+printf '%s  %s\n' "$(sha256sum < "$(tarball "$WNOSCRIPT")" | cut -d ' ' -f 1)" "$(basename "$(tarball "$WNOSCRIPT")")" > "$(tarball "$WNOSCRIPT").sha256"
+rm -rf "$noscript"
+publish "$WNOSCRIPT"
+
+UPDATE_ENV="TATL_RELEASE_URL=$RELEASES"
+# run_update <env and command>: sets update_out and update_status.
+run_update() {
+    update_status=0
+    update_out="$(lxc "env $UPDATE_ENV $*" 2>&1)" || update_status=$?
+}
+psql_tatl "UPDATE recordings SET state = 'Done'" >/dev/null
+backups() { lxc "ls /var/backups/tatl/tatl-*.dump | tail -n 1"; }
+# The process ids of the services: they change on a restart.
+service_pids() { lxc "pgrep -f '^/usr/bin/dotnet /opt/tatl/current/' | sort | tr '\n' ' '"; }
+state() { echo "$(current) $(releases) $(backups) $(service_pids)"; }
+no_download_left() { lxc "! ls -d /tmp/tmp.* 2>/dev/null"; }
+
+# refused <message> <command>: exit 1 with the message; no new release folder, no backup, no restart, no download left.
+refused() {
+    local before after
+    before="$(state)"
+    run_update "$2"
+    after="$(state)"
+    if [ "$update_status" != 1 ] || [[ "$update_out" != *"$1"* ]] || [ "$before" != "$after" ] || ! no_download_left; then
+        echo "exit $update_status, before '$before', after '$after': $update_out"
+        return 1
+    fi
+}
+
+latest "v$W1"
+update_newest() {
+    local before
+    psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Done', '{}', 'before-newest', now(), '42')" >/dev/null
+    before="$(backups)"
+    run_update "update --skip-provenance"
+    echo "$update_out"
+    [ "$update_status" = 0 ] && [[ "$update_out" == *"release: 0.0.8-test8 -> $W1"* && "$update_out" == *"Tatl $W1 runs. Go back to 0.0.8-test8 with: /usr/local/bin/tatl-rollback"* ]] \
+        && [ "$(current)" = "$W1" ] && healthy && [ "$(backups)" != "$before" ] && no_download_left \
+        && [ "$(psql_tatl "SELECT count(*) FROM recordings WHERE title = 'before-newest'")" = 1 ] \
+        && lxc "grep -q 'release: 0.0.8-test8 -> $W1' /var/log/tatl/update.log && grep -q 'Tatl $W1 runs' /var/log/tatl/update.log" \
+        && modes /var/log/tatl/update.log 'root:root 600'
+}
+if update_newest > /tmp/update_newest.log 2>&1; then pass "update installs the newest release after a backup"; else fail "update installs the newest release after a backup"; fi
+sed 's/^/      /' /tmp/update_newest.log
+check "update is /usr/bin/update, found with the PATH of pct exec" lxc "[ \"\$(command -v update)\" = /usr/bin/update ]"
+
+already_current() {
+    local before
+    before="$(state)"
+    run_update "update"
+    echo "$update_out"
+    [ "$update_status" = 0 ] && [[ "$update_out" == *"Tatl $W1 is already the current release"* && "$update_out" != *"Downloading"* ]] && [ "$before" = "$(state)" ]
+}
+check "update on the newest release says so: exit 0, no backup, no restart" already_current
+check "tatl-update without arguments does the same" lxc "env $UPDATE_ENV /usr/local/bin/tatl-update | grep -q 'already the current release'"
+
+latest "v$WBADSUM"
+check "a wrong checksum changes nothing" refused "checksum mismatch" "update --skip-provenance"
+latest "v$WNOBUNDLE"
+check "a missing .sigstore.json changes nothing" refused "has no $(basename "$(tarball "$WNOBUNDLE")").sigstore.json" "update"
+latest "v$W2"
+check "update without --skip-provenance refuses a bundle of another file" refused "has no valid build provenance" "update"
+latest "v$WNOSCRIPT"
+check "a release without tatl.sh changes nothing" refused "has no deploy/proxmox/install/tatl.sh" "update --skip-provenance"
+latest v0.9.0
+check "a 404 on the file of this machine says what to do" refused "pick another release with update --version" "update"
+check "--version picks a release, and refuses a tag that does not exist" refused "the release v0.9.1 has no" "update --version v0.9.1"
+check "a tag that is not vMAJOR.MINOR.PATCH is refused" refused "is not a release tag" "update --version 1.2"
+check "--version with --from is refused" refused "usage: update" "update --version v$W2 --from /root/x.tar.gz"
+latest nightly
+check "a newest release with another tag form is refused" refused "'nightly' is not a release tag" "update"
+latest none
+check "no newest release says so" refused "no newest release" "update"
+latest error
+check "HTTP 500 for the newest release says to try again" refused "answered HTTP 500" "update"
+latest hang
+check "no answer for the newest release ends with a message" refused "cannot reach" "update"
+latest v0.9.5
+check "HTTP 500 on a download says to try again" refused "failed with HTTP 500" "update"
+latest v0.9.6
+check "a download that never answers ends with a message" refused "Check the network of the container" "update"
+UPDATE_ENV="TATL_RELEASE_URL=http://127.0.0.1:9/releases"
+check "an unreachable GitHub says to check the network" refused "Check the network of the container" "update"
+UPDATE_ENV="TATL_RELEASE_URL=$RELEASES"
+latest "v$W2"
+not_root() {
+    local before
+    before="$(state)"
+    run_update "su -s /bin/sh tatl -c update"
+    { [ "$update_status" = 1 ] && [[ "$update_out" == *"only root can update Tatl"* ]] && [ "$before" = "$(state)" ]; } || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "update as another user exits 1 with a message" not_root
+docker cp deploy/proxmox/install/tatl.sh "$OTHER:/root/"
+not_installed() {
+    local out
+    timeout 120 docker exec "$OTHER" apk add -q bash
+    if out="$(timeout 60 docker exec "$OTHER" bash /root/tatl.sh update 2>&1)"; then echo "$out"; return 1; fi
+    [[ "$out" == *"Tatl is not installed here"* ]] || { echo "$out"; return 1; }
+}
+check "update on a machine without Tatl exits 1 with a message" not_installed
+
+busy() { psql_tatl "UPDATE recordings SET state = '$1' WHERE title = 'wait-quiet-busy'" >/dev/null; }
+busy Transcribing
+UPDATE_ENV="TATL_RELEASE_URL=$RELEASES TATL_UPDATE_WAIT=2"
+check "a recording that runs for the whole wait: update names it and changes nothing" refused "wait-quiet-busy" "update --skip-provenance"
+busy Done
+psql_bin="$(lxc "readlink -f /usr/bin/psql")"
+lxc "chmod 0 $psql_bin"
+check "a quiet check that fails changes nothing" refused "the quiet check failed" "update --skip-provenance"
+lxc "chmod 0755 $psql_bin"
+
+# /usr/bin/pg_dump is a link: the wrapper takes its place for one case.
+pg_dump_bin="$(lxc "readlink -f /usr/bin/pg_dump")"
+pg_dump_wrapper() { lxc "rm /usr/bin/pg_dump && printf '#!/bin/sh\n%s\n' \"$1\" > /usr/bin/pg_dump && chmod 0755 /usr/bin/pg_dump"; }
+pg_dump_restore() { lxc "ln -sfn $pg_dump_bin /usr/bin/pg_dump"; }
+pg_dump_wrapper "exit 1"
+check "a failed backup changes nothing" refused "the backup failed" "update --skip-provenance"
+pg_dump_wrapper "psql -q -d tatl -c \\\"UPDATE recordings SET state = 'Transcribing' WHERE title = 'wait-quiet-busy'\\\"; exec $pg_dump_bin \\\"\\\$@\\\""
+work_during_backup() {
+    local before
+    before="$(current) $(releases) $(service_pids)"
+    run_update "update --skip-provenance"
+    { [ "$update_status" = 1 ] && [[ "$update_out" == *"work started during the backup"* ]] && [ "$before" = "$(current) $(releases) $(service_pids)" ]; } \
+        || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "work that starts during the backup stops the update" work_during_backup
+pg_dump_restore
+busy Done
+
+unread_before() {
+    local before
+    before="$(current) $(releases) $(service_pids)"
+    lxc "env $UPDATE_ENV bash -c 'update --skip-provenance | true; echo \${PIPESTATUS[0]} > /tmp/update.status'"
+    [ "$(lxc "cat /tmp/update.status")" = 1 ] && [ "$before" = "$(current) $(releases) $(service_pids)" ] && no_download_left \
+        && lxc "tail -n 5 /var/log/tatl/update.log | grep -q 'nobody reads the output'"
+}
+check "output that nobody reads before the release step: nothing changes" unread_before
+
+# start_update <args>: an update in its own session, as from a terminal; hang_up sends SIGHUP to that session.
+lxc "printf '%s\n' 'trap : HUP' 'echo \$\$ > /tmp/update.pgid' 'update \"\$@\" > /tmp/update.out 2>&1' 'echo \$? > /tmp/update.status' > /root/run-update.sh"
+start_update() {
+    lxc "rm -f /tmp/update.status /tmp/update.pgid /tmp/update.out"
+    "${lxc_exec[@]}" -d "$LXC" sh -c "env $UPDATE_ENV setsid bash /root/run-update.sh $*"
+}
+wait_for() { lxc "for i in \$(seq 600); do $1 && exit 0; sleep 0.5; done; cat /tmp/update.out; exit 1"; }
+wait_out() { wait_for "grep -q '$1' /tmp/update.out 2>/dev/null"; }
+hang_up() { lxc "kill -HUP -\$(cat /tmp/update.pgid)"; }
+update_ended() { wait_for "[ -s /tmp/update.status ]" && [ "$(lxc "cat /tmp/update.status")" = "$1" ]; }
+
+UPDATE_ENV="TATL_RELEASE_URL=$RELEASES"
+hangup_before() {
+    local before
+    busy Transcribing
+    before="$(state)"
+    start_update --skip-provenance
+    wait_out "Still busy" && hang_up && update_ended 1 && [ "$before" = "$(state)" ] && no_download_left \
+        && lxc "grep -q 'the terminal closed' /var/log/tatl/update.log"
+}
+check "SIGHUP before the release step: nothing changes" hangup_before
+
+two_at_once() {
+    start_update --skip-provenance
+    wait_out "Still busy" || return 1
+    run_update "update --skip-provenance"
+    if [ "$update_status" != 1 ] || [[ "$update_out" != *"another update runs already"* ]]; then echo "exit $update_status: $update_out"; return 1; fi
+    busy Done
+    update_ended 0 && [ "$(current)" = "$W2" ] && healthy
+}
+check "a second update at the same time stops, the first ends well" two_at_once
+
+latest "v$WSICK"
+hangup_during() {
+    start_update --skip-provenance
+    wait_out "From here on" && hang_up && update_ended 1 && [ "$(current)" = "$W2" ] && healthy && no_download_left \
+        && lxc "grep -q 'switching back to $W2' /var/log/tatl/update.log"
+}
+check "SIGHUP during the release step of a release that is not healthy: it switches back" hangup_during
+
+unhealthy_newest() {
+    run_update "update --skip-provenance"
+    { [ "$update_status" = 1 ] && [[ "$update_out" == *"the update to $WSICK failed. Tatl $W2 is the current release"* ]] \
+        && [ "$(current)" = "$W2" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "a newest release that is not healthy: exit 1, the old release runs" unhealthy_newest
+
+# The pasted line of README.md on a container that has no update command yet.
+lxc "rm /usr/bin/update"
+latest "v$W1"
+pasted_line() {
+    run_update "bash -c \"\$(curl -fsSL http://127.0.0.1:8899/tatl.sh)\" tatl-update --skip-provenance"
+    { [ "$update_status" = 0 ] && [ "$(current)" = "$W1" ] && healthy && lxc "[ \"\$(command -v update)\" = /usr/bin/update ]"; } \
+        || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "the pasted line with tatl-update updates, and update exists afterwards" pasted_line
+
+unread_during() {
+    latest "v$W2"
+    lxc "env $UPDATE_ENV bash -c 'update --skip-provenance | grep -q -m 1 \"From here on\"; echo \${PIPESTATUS[0]} > /tmp/update.status'"
+    wait_for "grep -q 'Tatl $W2 runs' /var/log/tatl/update.log" && [ "$(lxc "cat /tmp/update.status")" = 0 ] && [ "$(current)" = "$W2" ] && healthy
+}
+check "output that nobody reads during the release step: the update goes to its end" unread_during
+
 echo
 if [ "$failures" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$failures CHECK(S) FAILED"; exit 1; fi

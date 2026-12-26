@@ -18,6 +18,8 @@ same line updates an existing Tatl container:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"
 ```
 
+To update from inside the container, run `update` in its shell.
+
 The prerequisites, the overrides and the offline `--tarball` route: [deploy/proxmox/README.md](deploy/proxmox/README.md).
 
 ## Run locally
