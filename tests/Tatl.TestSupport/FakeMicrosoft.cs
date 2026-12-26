@@ -12,7 +12,7 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 {
     public sealed record Call(HttpMethod Method, Uri Address, string Body, string? Bearer, string? IfMatch);
 
-    public sealed record File(string Id, string Name, string ETag, byte[] Content);
+    public sealed record File(string Id, string Name, string ETag, byte[] Content, string Folder = "");
 
     private readonly TimeProvider time = time ?? TimeProvider.System;
     private readonly Dictionary<string, DateTimeOffset> accessTokens = [];
@@ -23,6 +23,19 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 
     /// <summary>The files in the folder of Tatl.</summary>
     public List<File> Files { get; } = [];
+
+    /// <summary>The folders in the folder of Tatl, each as a path from it. A write into a folder that is not here is refused.</summary>
+    public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The place of the folder of Tatl from the top of the OneDrive.</summary>
+    public string AppFolder { get; set; } = "Apps/Tatl";
+
+    public void DeleteFolder(string path)
+    {
+        bool Inside(string folder) => folder.Equals(path, StringComparison.OrdinalIgnoreCase) || folder.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase);
+        Folders.RemoveWhere(Inside);
+        Files.RemoveAll(f => Inside(f.Folder));
+    }
 
     /// <summary>Every token and code that this Microsoft gave out.</summary>
     public List<string> Secrets { get; } = [];
@@ -55,9 +68,9 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 
     public void EndAccessTokens() => accessTokens.Clear();
 
-    public File Add(string name, string text)
+    public File Add(string name, string text, string folder = "")
     {
-        var file = new File($"item-{++numbers}", name, $"\"etag-{numbers}\"", Encoding.UTF8.GetBytes(text));
+        var file = new File($"item-{++numbers}", name, $"\"etag-{numbers}\"", Encoding.UTF8.GetBytes(text), folder);
         Files.Add(file);
         return file;
     }
@@ -79,8 +92,11 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
         var call = new Call(request.Method, request.RequestUri!, body, request.Headers.Authorization?.Parameter,
             request.Headers.TryGetValues("If-Match", out var tags) ? tags.Single() : null);
-        Calls.Add(call);
-        return Instead?.Invoke(call) ?? Answer(call);
+        lock (Calls)
+        {
+            Calls.Add(call);
+            return Instead?.Invoke(call) ?? Answer(call);
+        }
     }
 
     private HttpResponseMessage Answer(Call call) => call.Address.Host switch
@@ -128,24 +144,42 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         }
 
         var path = call.Address.AbsolutePath;
-        if (call.Method == HttpMethod.Get && path == "/v1.0/me/drive/special/approot")
+        const string approot = "/v1.0/me/drive/special/approot";
+        const string byName = approot + ":/";
+        const string byId = "/v1.0/me/drive/items/";
+        if (call.Method == HttpMethod.Get && path == approot) return Folder("");
+
+        if (call.Method == HttpMethod.Get && path.StartsWith(byName))
         {
-            return Json(HttpStatusCode.OK, new { name = "Tatl", createdBy = new { user = new { displayName = DisplayName } } });
+            var wanted = Uri.UnescapeDataString(path[byName.Length..]);
+            if (Folders.TryGetValue(wanted, out var folder)) return Folder(folder);
+            return Files.FirstOrDefault(f => Full(f).Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } file
+                ? Item(HttpStatusCode.OK, file)
+                : Error(HttpStatusCode.NotFound, "itemNotFound");
         }
 
-        const string byName = "/v1.0/me/drive/special/approot:/";
-        const string byId = "/v1.0/me/drive/items/";
+        if (call.Method == HttpMethod.Post && path == approot + "/children") return MakeFolder("", call.Body);
+        if (call.Method == HttpMethod.Post && path.StartsWith(byName) && path.EndsWith(":/children"))
+        {
+            return MakeFolder(Uri.UnescapeDataString(path[byName.Length..^":/children".Length]), call.Body);
+        }
+
         if (call.Method == HttpMethod.Put && path.StartsWith(byName) && path.EndsWith(":/content"))
         {
-            var name = Uri.UnescapeDataString(path[byName.Length..^":/content".Length]);
-            if (Files.Any(f => f.Name == name))
+            var target = Uri.UnescapeDataString(path[byName.Length..^":/content".Length]);
+            var slash = target.LastIndexOf('/');
+            var folder = slash < 0 ? "" : target[..slash];
+            var name = target[(slash + 1)..];
+            if (folder.Length > 0 && !Folders.Contains(folder)) return Error(HttpStatusCode.NotFound, "itemNotFound");
+            bool Taken(string n) => Files.Any(f => f.Name == n && f.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase));
+            if (Taken(name))
             {
                 if (!call.Address.Query.Contains("conflictBehavior=rename")) return Error(HttpStatusCode.Conflict, "nameAlreadyExists");
                 var stem = Path.GetFileNameWithoutExtension(name);
-                name = Enumerable.Range(1, 100).Select(i => $"{stem} {i}{Path.GetExtension(name)}").First(n => Files.All(f => f.Name != n));
+                name = Enumerable.Range(1, 100).Select(i => $"{stem} {i}{Path.GetExtension(name)}").First(n => !Taken(n));
             }
 
-            return Item(HttpStatusCode.Created, Add(name, call.Body));
+            return Item(HttpStatusCode.Created, Add(name, call.Body, folder));
         }
 
         if (call.Method == HttpMethod.Put && path.StartsWith(byId) && path.EndsWith("/content"))
@@ -161,6 +195,42 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
     }
 
     private static HttpResponseMessage Item(HttpStatusCode status, File f) => Json(status, new { id = f.Id, name = f.Name, eTag = f.ETag });
+
+    private static string Full(File f) => f.Folder.Length == 0 ? f.Name : $"{f.Folder}/{f.Name}";
+
+    private HttpResponseMessage Folder(string path, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        var place = path.Length == 0 ? AppFolder : $"{AppFolder}/{path}";
+        var slash = place.LastIndexOf('/');
+        var above = slash < 0 ? "" : "/" + string.Join('/', place[..slash].Split('/').Select(Uri.EscapeDataString));
+        return Json(status, new
+        {
+            name = place[(slash + 1)..],
+            folder = new { },
+            parentReference = new { path = "/drive/root:" + above },
+            createdBy = new { user = new { displayName = DisplayName } },
+        });
+    }
+
+    private HttpResponseMessage MakeFolder(string parent, string body)
+    {
+        var name = JsonDocument.Parse(body).RootElement.GetProperty("name").GetString()!;
+        if (parent.Length > 0 && !Folders.Contains(parent))
+        {
+            return Files.Any(f => Full(f).Equals(parent, StringComparison.OrdinalIgnoreCase))
+                ? Error(HttpStatusCode.BadRequest, "invalidRequest")
+                : Error(HttpStatusCode.NotFound, "itemNotFound");
+        }
+
+        var path = parent.Length == 0 ? name : $"{parent}/{name}";
+        if (Folders.Contains(path) || Files.Any(f => Full(f).Equals(path, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Error(HttpStatusCode.Conflict, "nameAlreadyExists");
+        }
+
+        Folders.Add(path);
+        return Folder(path, HttpStatusCode.Created);
+    }
 
     private void Change(string id, Func<File, File> change)
     {

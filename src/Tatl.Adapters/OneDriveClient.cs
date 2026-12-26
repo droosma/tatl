@@ -104,9 +104,99 @@ public sealed class OneDriveClient(
             };
         }
 
-        var path = $"special/approot:/{Uri.EscapeDataString(name)}:/content?@microsoft.graph.conflictBehavior=rename";
+        var folder = Parts(connection.Folder);
+        if (folder.Length > 0) await Ensure(connection, folder, ct);
+
+        var target = string.Join('/', folder.Append(name).Select(Uri.EscapeDataString));
+        var path = $"special/approot:/{target}:/content?@microsoft.graph.conflictBehavior=rename";
         using var created = await Put(connection, path, content, null, ct);
         return created.Ok ? Saved(outcome, created, content) : throw Failed(created, "create");
+    }
+
+    public async Task<FolderPlace> EnsureFolder(TenantId tenant, string folder, CancellationToken ct)
+    {
+        var connection = await connections.Get(tenant, ct) ?? throw new OneDriveException(OneDriveFailure.SignedOut);
+        return await Ensure(connection, Parts(folder), ct);
+    }
+
+    public async Task<FolderPlace?> FindFolder(TenantId tenant, string folder, CancellationToken ct)
+    {
+        var connection = await connections.Get(tenant, ct) ?? throw new OneDriveException(OneDriveFailure.SignedOut);
+        var parts = Parts(folder);
+        using var found = await GetFolder(connection, parts, ct);
+        if (found.Status == HttpStatusCode.NotFound) return null;
+        if (!found.Ok) throw Failed(found, "folder");
+        return parts.Length > 0 && !found.IsFolder ? null : Place(found);
+    }
+
+    private async Task<FolderPlace> Ensure(OneDriveConnection connection, string[] parts, CancellationToken ct)
+    {
+        var found = await GetFolder(connection, parts, ct);
+        try
+        {
+            if (found.Status == HttpStatusCode.NotFound && parts.Length > 0)
+            {
+                for (var level = 0; level < parts.Length; level++) await Make(connection, parts[..level], parts[level], ct);
+                found.Dispose();
+                found = await GetFolder(connection, parts, ct);
+            }
+
+            if (!found.Ok) throw Failed(found, "folder");
+            if (parts.Length > 0 && !found.IsFolder) throw found.Text("name") is null ? Unreadable("folder") : NotAFolder();
+            return Place(found);
+        }
+        finally
+        {
+            found.Dispose();
+        }
+    }
+
+    private async Task Make(OneDriveConnection connection, string[] parent, string name, CancellationToken ct)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
+        {
+            ["name"] = name,
+            ["folder"] = new { },
+            ["@microsoft.graph.conflictBehavior"] = "fail",
+        });
+        var path = parent.Length == 0 ? "special/approot/children" : $"{Folder(parent)}:/children";
+        using var made = await Graph(connection, HttpMethod.Post, path, body, "application/json", null, ct);
+        if (made.Ok) return;
+        if (made.Status != HttpStatusCode.Conflict) throw Failed(made, "new folder");
+
+        using var there = await GetFolder(connection, [.. parent, name], ct);
+        if (!there.Ok) throw Failed(made, "new folder");
+        if (!there.IsFolder) throw NotAFolder();
+    }
+
+    private Task<Answer> GetFolder(OneDriveConnection connection, string[] parts, CancellationToken ct) =>
+        Graph(connection, HttpMethod.Get, parts.Length == 0 ? "special/approot" : Folder(parts), null, null, null, ct);
+
+    private static string Folder(string[] parts) => $"special/approot:/{string.Join('/', parts.Select(Uri.EscapeDataString))}";
+
+    private static string[] Parts(string folder) => folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+    private FolderPlace Place(Answer answer)
+    {
+        if (answer.Text("name") is not { } name) throw Unreadable("folder");
+
+        const string top = "root:";
+        var parent = answer.ParentPath ?? "";
+        var at = parent.IndexOf(top, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            logger.LogWarning("Microsoft told no place of the folder.");
+            return new FolderPlace(null);
+        }
+
+        var above = Uri.UnescapeDataString(parent[(at + top.Length)..]).Trim('/');
+        return new FolderPlace(above.Length == 0 ? name : $"{above}/{name}");
+    }
+
+    private OneDriveException NotAFolder()
+    {
+        logger.LogWarning("A file has the name of the folder in OneDrive.");
+        return new OneDriveException(OneDriveFailure.NotAFolder);
     }
 
     private SaveResult Saved(SaveOutcome outcome, Answer answer, byte[] content)
@@ -120,7 +210,10 @@ public sealed class OneDriveClient(
         return new SaveResult(outcome, id, eTag, name, time.GetUtcNow(), hash);
     }
 
-    private async Task<Answer> Put(OneDriveConnection connection, string path, byte[] content, string? eTag, CancellationToken ct)
+    private Task<Answer> Put(OneDriveConnection connection, string path, byte[] content, string? eTag, CancellationToken ct) =>
+        Graph(connection, HttpMethod.Put, path, content, "text/plain", eTag, ct);
+
+    private async Task<Answer> Graph(OneDriveConnection connection, HttpMethod method, string path, byte[]? content, string? contentType, string? eTag, CancellationToken ct)
     {
         var cached = accessTokens.Get(connection, time.GetUtcNow());
         var answer = await Send(Request(cached ?? await Refresh(connection, ct)), ct);
@@ -140,8 +233,13 @@ public sealed class OneDriveClient(
 
         HttpRequestMessage Request(string token)
         {
-            var request = new HttpRequestMessage(HttpMethod.Put, Drive + path) { Content = new ByteArrayContent(content) };
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+            var request = new HttpRequestMessage(method, Drive + path);
+            if (content is not null)
+            {
+                request.Content = new ByteArrayContent(content);
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType!);
+            }
+
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (eTag is not null) request.Headers.TryAddWithoutValidation("If-Match", eTag);
             return request;
@@ -271,6 +369,14 @@ public sealed class OneDriveClient(
 
         private JsonElement? Property(string name) =>
             Json is { RootElement.ValueKind: JsonValueKind.Object } json && json.RootElement.TryGetProperty(name, out var p) ? p : null;
+
+        public bool IsFolder => Property("folder") is { ValueKind: JsonValueKind.Object };
+
+        public string? ParentPath =>
+            Property("parentReference") is { ValueKind: JsonValueKind.Object } parent
+            && parent.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String
+                ? path.GetString()
+                : null;
 
         public void Dispose() => Json?.Dispose();
     }

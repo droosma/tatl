@@ -93,6 +93,22 @@ public class OneDriveStoreTests(PostgresTests.Server server) : IClassFixture<Pos
     }
 
     [Fact]
+    public async Task The_folder_is_empty_at_first_stays_on_a_new_sign_in_and_is_of_one_person()
+    {
+        await Store().Save(One, "piet@example.com", Token, default);
+        await Store().Save(Two, "jan@example.com", Next, default);
+        var first = (await Store().Get(One, default))!;
+        Assert.Equal("", first.Folder);
+
+        Assert.True(await Store().SetFolder(first, "Meetings/Inbox", default));
+        await Store().Save(One, "piet@example.com", Token, default);
+
+        Assert.Equal("Meetings/Inbox", (await Store().Get(One, default))!.Folder);
+        Assert.Equal("", (await Store().Get(Two, default))!.Folder);
+        Assert.False(await Store().SetFolder(first, "Late", default));
+    }
+
+    [Fact]
     public async Task A_late_answer_of_an_older_sign_in_changes_nothing()
     {
         await Store().Save(One, "old@example.com", Token, default);

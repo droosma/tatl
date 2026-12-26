@@ -157,6 +157,131 @@ public sealed class OneDriveClientTests : IDisposable
         Assert.Equal(new InboxEntry(Recording, saved.ItemId, saved.ETag, Name, saved.SavedAt, saved.ContentSha256), saved.Entry(Recording));
     }
 
+    private Task<FolderPlace> Ensure(string folder) => With(d => d.EnsureFolder(One, folder, default));
+
+    private Task<FolderPlace?> Find(string folder) => With(d => d.FindFolder(One, folder, default));
+
+    private async Task Choose(string folder)
+    {
+        Connect();
+        await connections.SetFolder((await connections.Get(One, default))!, folder, default);
+    }
+
+    [Fact]
+    public async Task A_folder_is_made_level_by_level_and_its_place_is_the_one_that_Microsoft_names()
+    {
+        Connect();
+        microsoft.AppFolder = "Second Brain/Inbox";
+
+        var place = await Ensure("Meetings #1/Año %20");
+
+        Assert.Equal("Second Brain/Inbox/Meetings #1/Año %20", place.Path);
+        Assert.Equal(["Meetings #1", "Meetings #1/Año %20"], microsoft.Folders.Order());
+        Assert.Equal(place, await Ensure("Meetings #1/Año %20"));
+        Assert.Equal(2, microsoft.Calls.Count(c => c.Method == HttpMethod.Post && c.Address.Host == "graph.microsoft.com"));
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_looked_up_is_not_made()
+    {
+        Connect();
+
+        Assert.Equal("Apps/Tatl", (await Find(""))!.Path);
+        Assert.Null(await Find("Inbox"));
+        microsoft.Add("Inbox", "a file");
+        Assert.Null(await Find("Inbox"));
+
+        Assert.Empty(microsoft.Folders);
+    }
+
+    [Theory]
+    [InlineData("Inbox")]
+    [InlineData("Inbox/Meetings")]
+    [InlineData("Work/Inbox")]
+    public async Task A_file_with_the_name_of_the_folder_is_not_a_folder(string folder)
+    {
+        Connect();
+        if (folder.StartsWith("Work")) microsoft.Add("Work", "a file");
+        else microsoft.Add("Inbox", "a file");
+
+        Assert.Equal(OneDriveFailure.NotAFolder, (await Fails(Ensure(folder))).Failure);
+    }
+
+    [Fact]
+    public async Task A_new_note_goes_to_the_folder_and_a_deleted_folder_is_made_again()
+    {
+        await Choose("Meetings/Inbox");
+
+        var first = await Save();
+        microsoft.DeleteFolder("Meetings");
+        var second = await Save(first.Entry(Recording));
+
+        Assert.Equal(SaveOutcome.GoneFromInbox, second.Outcome);
+        Assert.Equal("Meetings/Inbox", Assert.Single(microsoft.Files).Folder);
+    }
+
+    [Fact]
+    public async Task Two_saves_that_make_the_folder_at_the_same_time_both_succeed()
+    {
+        await Choose("Inbox");
+        var both = new TaskCompletionSource();
+        var lookups = 0;
+        var late = new Held(microsoft, async request =>
+        {
+            if (request.Method != HttpMethod.Post || request.RequestUri!.Host != "graph.microsoft.com") return;
+            if (Interlocked.Increment(ref lookups) == 2) both.SetResult();
+            await both.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        });
+        await using var wired = Services(late);
+        async Task<SaveResult> Run(string name)
+        {
+            await using var scope = wired.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IOneDrive>().Save(One, name, "note"u8.ToArray(), null, default);
+        }
+
+        await Task.WhenAll(Run("a.md"), Run("b.md"));
+
+        Assert.Equal(["Inbox", "Inbox"], microsoft.Files.Select(f => f.Folder));
+        Assert.Equal("Inbox", Assert.Single(microsoft.Folders));
+    }
+
+    private sealed class Held(HttpMessageHandler inner, Func<HttpRequestMessage, Task> before) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await before(request);
+            return await base.SendAsync(request, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", 429, OneDriveFailure.Busy)]
+    [InlineData("GET", 500, OneDriveFailure.OutOfReach)]
+    [InlineData("GET", 200, OneDriveFailure.OutOfReach)]
+    [InlineData("POST", 403, OneDriveFailure.Refused)]
+    [InlineData("POST", 507, OneDriveFailure.Full)]
+    [InlineData("POST", 409, OneDriveFailure.Busy)]
+    public async Task A_folder_that_Microsoft_does_not_take_gives_the_reason_and_writes_no_note(string method, int status, OneDriveFailure reason)
+    {
+        await Choose("Inbox");
+        microsoft.Instead = c => c.Method.Method == method && c.Address.Host == "graph.microsoft.com"
+            ? new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("{}") }
+            : null;
+
+        Assert.Equal(reason, (await Fails(Ensure("Inbox"))).Failure);
+        Assert.Equal(reason, (await Fails(Save())).Failure);
+        Assert.Empty(microsoft.Files);
+    }
+
+    [Fact]
+    public async Task A_folder_without_a_place_in_the_answer_has_no_place()
+    {
+        Connect();
+        microsoft.Instead = c => c.Method == HttpMethod.Get ? FakeMicrosoft.Json(HttpStatusCode.OK, new { name = "Tatl", folder = new { } }) : null;
+
+        Assert.Null((await Ensure("")).Path);
+    }
+
     [Fact]
     public async Task A_file_with_the_same_name_is_not_overwritten()
     {
@@ -548,6 +673,13 @@ public sealed class OneDriveClientTests : IDisposable
         {
             if (connection?.SavedAt != of.SavedAt) return Task.FromResult(false);
             connection = connection with { Trouble = reason };
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SetFolder(OneDriveConnection of, string folder, CancellationToken ct)
+        {
+            if (connection?.SavedAt != of.SavedAt) return Task.FromResult(false);
+            connection = connection with { Folder = folder };
             return Task.FromResult(true);
         }
 
