@@ -8,7 +8,8 @@ export function topTitle(h1, target) {
     const { isIntersecting, boundingClientRect: r } = entries.at(-1);
     target.toggleAttribute('data-shown', !isIntersecting && r.height > 0 && r.top < under); // above the screen, not below it
   }, { rootMargin: `-${under}px 0px 0px` });
-  eye.observe(h1);
+  const askAgain = new ResizeObserver(() => { eye.unobserve(h1); eye.observe(h1); });
+  askAgain.observe(h1);
   write();
-  return () => { eye.disconnect(); words.disconnect(); target.removeAttribute('data-shown'); };
+  return () => { askAgain.disconnect(); eye.disconnect(); words.disconnect(); target.removeAttribute('data-shown'); };
 }
