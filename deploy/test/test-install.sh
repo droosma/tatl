@@ -228,6 +228,46 @@ setup_refused_with_env_file() {
 }
 check "tatl-setup on an install with an env file exits 1 with the reason" setup_refused_with_env_file
 
+echo "== OneDrive__ClientId: kept, changed, left out, refused"
+OWN_ID=11111111-2222-3333-4444-555555555555 NEW_ID=AAAAAAAA-bbbb-cccc-dddd-eeeeeeeeeeee
+rerun() { timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "env $* bash /usr/local/lib/tatl/tatl-install.sh </dev/null" 2>&1; }
+onedrive_lines() { lxc "grep '^OneDrive__ClientId=' /etc/tatl/tatl.env || true"; }
+onedrive_is() {
+    local out lines
+    out="$(rerun "$1")" || { echo "$out"; return 1; }
+    lines="$(onedrive_lines)"
+    echo "OneDrive lines: ${lines:-none}"
+    [ "$lines" = "${2:+OneDrive__ClientId=\'$2\'}" ]
+}
+show() { local name="$1" out; shift; if out="$("$@" 2>&1)"; then pass "$name"; else fail "$name"; fi; printf '%s\n' "$out" | tail -n 5 | sed 's/^/      /'; }
+show "without the variable and a line, a second run adds no OneDrive__ClientId" onedrive_is "" ""
+lxc "echo \"OneDrive__ClientId='$OWN_ID'\" >> /etc/tatl/tatl.env"
+show "a second run keeps a OneDrive__ClientId that was added by hand" onedrive_is "" "$OWN_ID"
+show "TATL_ONEDRIVE_CLIENT_ID changes it" onedrive_is "TATL_ONEDRIVE_CLIENT_ID=$NEW_ID" "$NEW_ID"
+lxc "echo OneDrive__ClientId=$OWN_ID >> /etc/tatl/tatl.env"
+show "of two lines the last one is kept, also without quotes" onedrive_is "" "$OWN_ID"
+lxc "printf \"TATL_ONEDRIVE_CLIENT_ID='$NEW_ID'\n\" > /root/answers.env"
+answers_win() {
+    local out
+    out="$(timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "bash /usr/local/lib/tatl/tatl-install.sh --answers /root/answers.env </dev/null" 2>&1)" || { echo "$out"; return 1; }
+    onedrive_lines
+    [ "$(onedrive_lines)" = "OneDrive__ClientId='$NEW_ID'" ]
+}
+show "TATL_ONEDRIVE_CLIENT_ID in the answers file changes it" answers_win
+onedrive_refused() {
+    local before out status=0
+    before="$(snapshot)"
+    out="$(rerun "$1")" || status=$?
+    echo "exit $status: $out"
+    [ "$status" = 1 ] && [[ "$out" == *"must be a GUID"* && "$out" != *"==>"* ]] && [ "$before" = "$(snapshot)" ]
+}
+show "a TATL_ONEDRIVE_CLIENT_ID that is not a GUID exits 1 and changes nothing" onedrive_refused "TATL_ONEDRIVE_CLIENT_ID=not-a-guid"
+lxc "echo \"OneDrive__ClientId='typo'\" >> /etc/tatl/tatl.env"
+show "a OneDrive__ClientId in tatl.env that is not a GUID exits 1 and changes nothing" onedrive_refused ""
+lxc "sed -i '/^OneDrive__ClientId=/d' /etc/tatl/tatl.env"
+show "after the line is deleted, a second run leaves it out" onedrive_is "" ""
+check "/health is 200 after the OneDrive runs" healthy
+
 echo "== wait-quiet (update runs it before and after the backup)"
 psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Transcribing', '{}', 'wait-quiet-busy', now(), '42')" >/dev/null
 wait_quiet_busy() {
@@ -718,6 +758,9 @@ second_run() {
 }
 lxc "mv /opt/tatl/current/app/web/setup.html /root/setup.html.real"
 check "a second run of the installer does not open the setup, also when the release has no setup page" second_run
+lxc "echo \"OneDrive__ClientId='11111111-2222-3333-4444-555555555555'\" >> /etc/tatl/tatl.env"
+browser_keeps_onedrive() { second_run && lxc "grep -qx \"OneDrive__ClientId='11111111-2222-3333-4444-555555555555'\" /etc/tatl/tatl.env"; }
+check "a second run keeps OneDrive__ClientId on an install that is set up in the browser" browser_keeps_onedrive
 lxc "mv /root/setup.html.real /opt/tatl/current/app/web/setup.html"
 update_keeps_closed() {
     lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && soon stays_closed \

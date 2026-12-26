@@ -19,6 +19,7 @@
 #   TATL_PORT            app port (default 8080)
 #   TATL_ALLOWED_USERS   comma-separated immutable ids, for example github:12345678; empty denies everyone
 #   TATL_GH_CLIENT_ID, TATL_GH_CLIENT_SECRET   GitHub login
+#   TATL_ONEDRIVE_CLIENT_ID   client id (GUID) of an own Microsoft app; never asked (empty: keep, else the release's id)
 #   TATL_OTLP_ENDPOINT   OTLP endpoint, for example http://192.168.1.60:4318 (empty: telemetry off)
 #   TATL_OTLP_HEADERS    OTLP headers, for example Authorization=Bearer ... (optional secret)
 #   TATL_CLAUDE_VERSION  claude-code apk version to pin (default: the newest in the stable channel)
@@ -85,6 +86,7 @@ remember() {
     [ -n "${TATL_ALLOWED_USERS:-}" ] || TATL_ALLOWED_USERS="$(existing Auth__AllowedUsers)"
     [ -n "${TATL_GH_CLIENT_ID:-}" ] || TATL_GH_CLIENT_ID="$(existing Auth__GitHub__ClientId)"
     [ -n "${TATL_GH_CLIENT_SECRET:-}" ] || TATL_GH_CLIENT_SECRET="$(existing Auth__GitHub__ClientSecret)"
+    [ -n "${TATL_ONEDRIVE_CLIENT_ID:-}" ] || [ ! -r "$WEB_ENV" ] || TATL_ONEDRIVE_CLIENT_ID="$(sed -n 's/^OneDrive__ClientId=//p' "$WEB_ENV" | tail -n 1 | tr -d "\"'\r")"
     [ -n "${TATL_PORT:-}" ] || TATL_PORT="$(existing TATL_PORT)"
     [ -n "${TATL_OTLP_ENDPOINT:-}" ] || TATL_OTLP_ENDPOINT="$(existing OTEL_EXPORTER_OTLP_ENDPOINT)"
     [ -n "${TATL_OTLP_HEADERS:-}" ] || TATL_OTLP_HEADERS="$(existing OTEL_EXPORTER_OTLP_HEADERS)"
@@ -126,9 +128,11 @@ configure() {
     ask TATL_OTLP_ENDPOINT "OTLP endpoint, for example http://192.168.1.60:4318 (empty = off)"
     if [ -n "$TATL_OTLP_ENDPOINT" ]; then ask TATL_OTLP_HEADERS "OTLP headers (empty = none)" "" secret; else TATL_OTLP_HEADERS=""; fi
     TATL_CLAUDE_VERSION="${TATL_CLAUDE_VERSION:-}"
+    TATL_ONEDRIVE_CLIENT_ID="${TATL_ONEDRIVE_CLIENT_ID:-}"
 
     [[ "$TATL_PORT" =~ ^[0-9]+$ ]] || die "TATL_PORT must be a number"
     if [ -n "$TATL_OTLP_ENDPOINT" ]; then [[ "$TATL_OTLP_ENDPOINT" =~ ^https?://[^[:space:]]+$ ]] || die "TATL_OTLP_ENDPOINT must be an http:// or https:// URL"; fi
+    if [ -n "$TATL_ONEDRIVE_CLIENT_ID" ]; then [[ "$TATL_ONEDRIVE_CLIENT_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || die "TATL_ONEDRIVE_CLIENT_ID (or OneDrive__ClientId in $WEB_ENV) must be a GUID"; fi
 }
 
 # install_packages <tatl.sh>
@@ -290,6 +294,7 @@ write_env() {
         line Auth__AllowedUsers "$TATL_ALLOWED_USERS"
         line Auth__GitHub__ClientId "$TATL_GH_CLIENT_ID"
         line Auth__GitHub__ClientSecret "$TATL_GH_CLIENT_SECRET"
+        line OneDrive__ClientId "$TATL_ONEDRIVE_CLIENT_ID"
         if [ "$BROWSER_SETUP" = 1 ]; then
             # The address, the proxy and GitHub come from the setup in the browser and live in the database.
             line Setup__Enabled true

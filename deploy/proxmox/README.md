@@ -303,8 +303,8 @@ Run the installer again in the container with the changed values. Values you do 
 pct exec <ctid> -- env TATL_NGINX_IP=192.168.1.11 bash /usr/local/lib/tatl/tatl-install.sh
 ```
 
-The installer writes `/etc/tatl/tatl.env` again. A line that you added by hand, such as `OneDrive__ClientId` (see OneDrive below),
-is then gone: add it again.
+The installer writes `/etc/tatl/tatl.env` again. It keeps `OneDrive__ClientId` (see OneDrive below). Another line that you added
+by hand is then gone: add it again.
 
 People are not part of the config: add them in the app (see After the install).
 
@@ -332,14 +332,16 @@ is enough.
 
 - **In the release.** The release workflow writes the repository variable `ONEDRIVE_CLIENT_ID` (GitHub Actions variable)
   into `app/appsettings.json`. An install of such a release needs nothing more.
-- **Your own app.** Add it in the container. It wins over the id of the release:
+- **Your own app.** Give the id to the installer in the container. It wins over the id of the release:
 
   ```bash
-  echo "OneDrive__ClientId='<client id>'" >> /etc/tatl/tatl.env
-  rc-service tatl-web restart
+  pct exec <ctid> -- env TATL_ONEDRIVE_CLIENT_ID=<client id> bash /usr/local/lib/tatl/tatl-install.sh
   ```
 
-  `update` keeps the line. A run of the installer (see Change the config) removes it.
+  `update` and later runs of the installer keep it. `TATL_ONEDRIVE_CLIENT_ID` in the environment or the answers file of the
+  installer wins over the line `OneDrive__ClientId` in `/etc/tatl/tatl.env`, which you can also add by hand. A value that is
+  not a GUID stops the installer before any change. The installer does not ask for it, and the host script `ct/tatl.sh`
+  does not pass it on. To go back to the id of the release, delete the line and run the installer again, without the variable.
 
 Each person then opens Settings, Connections, and presses **Connect OneDrive**. The web host calls
 `login.microsoftonline.com` and `graph.microsoft.com`. To read back a note, it also calls the download host that
