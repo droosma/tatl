@@ -52,6 +52,8 @@ fail_fast = false
 # Maximum concurrent verify commands across worktrees (default 2).
 max_concurrent = 2
 steps = [
+  # First: GitHub cannot rebase a branch with a merge commit.
+  { name = "no-merge-commits", run = ["node", "web/scripts/check-no-merges.mjs"] },
   { name = "build",       run = ["dotnet", "build", "Tatl.slnx"] },
   { name = "test-dotnet", run = ["dotnet", "test", "Tatl.slnx", "--no-build", "--filter", "Backend!=Postgres&Backend!=Ffmpeg&Backend!=Claude"] },
   { name = "test-web",    run = ["npm", "test", "--prefix", "web"] },

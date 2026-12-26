@@ -152,7 +152,7 @@ ConnectionStrings__Tatl="Host=...;Database=tatl;Username=...;Password=..." dotne
 ```bash
 dotnet test Tatl.slnx         # all tests; Postgres and ffmpeg tests need Docker and ffmpeg
 npm test --prefix web
-factory verify                # build + tests without Postgres/ffmpeg traits + web tests + browser tests of the changed files
+factory verify                # no merge commits + build + tests without Postgres/ffmpeg traits + web tests + browser tests of the changed files
 ```
 
 ### Live Claude tests
