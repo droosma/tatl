@@ -6,6 +6,16 @@ let running = null;
 let generation = 0;
 const active = new Map(); // localId -> { upload, resolve } of the tus uploads in flight
 
+export function resumableUpload(tus, file, options, wanted = () => true) {
+  const upload = new tus.Upload(file, { chunkSize: 5 * MB, retryDelays: [0, 3000, 10000, 30000, 60000], storeFingerprintForResuming: true, ...options });
+  upload.findPreviousUploads().then((previous) => {
+    if (!wanted(upload)) return; // stopped meanwhile
+    if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
+    upload.start();
+  });
+  return upload;
+}
+
 /** Stops every running upload and removes it from the server, so the files can start again with new metadata. */
 export async function abortUploads() {
   generation++;
@@ -64,23 +74,15 @@ async function tusOne({ localId, file }, { tus, outbox, onProgress, onError }) {
   if (done) return finish(localId, done, outbox).then(() => onProgress(localId, 1, 1), () => {});
   if (!(await outbox.get(localId))) return; // removed meanwhile; from here on stopUpload finds it
   return new Promise((resolve) => {
-    const upload = new tus.Upload(file, {
+    const upload = resumableUpload(tus, file, {
       endpoint: '/api/uploads',
-      chunkSize: 5 * MB,
-      retryDelays: [0, 3000, 10000, 30000, 60000],
-      storeFingerprintForResuming: true,
       metadata,
       onProgress: (sent, total) => onProgress(localId, sent, total),
       onUploadUrlAvailable: () => outbox.setUploadUrl?.(localId, upload.url),
       onSuccess: ({ lastResponse }) => { active.delete(localId); finish(localId, lastResponse.getHeader('X-Tatl-Recording'), outbox).finally(resolve); },
       onError: () => { active.delete(localId); onError(localId); resolve(); },
-    });
+    }, (mine) => active.get(localId)?.upload === mine);
     active.set(localId, { upload, resolve });
-    upload.findPreviousUploads().then((previous) => {
-      if (active.get(localId)?.upload !== upload) return; // stopped meanwhile
-      if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
-      upload.start();
-    });
   });
 }
 
