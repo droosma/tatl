@@ -12,7 +12,8 @@
 # Config, first match wins: environment variables or the answers file (KEY='value' lines, deleted after reading),
 # then the values in the current env files, then a prompt (only on a terminal), then the default.
 # Without TATL_HOSTNAME, TATL_NGINX_IP and both GitHub values, the install is set up in the browser: it asks none of
-# them, writes Setup__Enabled='true' and ends with the link of tatl-setup.
+# them, writes Setup__Enabled='true' and ends with the link of tatl-setup. A release without the setup page
+# (app/web/setup.html) asks for the values instead.
 #   TATL_HOSTNAME        public host name, for example tatl.example.com. Also the only allowed Host header
 #   TATL_NGINX_IP        nginx address: the only source the firewall lets in, and ForwardedHeaders:KnownProxies
 #   TATL_PORT            app port (default 8080)
@@ -103,10 +104,18 @@ configure_values() {
     if [ -z "$TATL_ALLOWED_USERS" ]; then echo "warning: the allow-list is empty, every login gets 403 until you set it" >&2; fi
 }
 
+# True when the release has the setup page: the tarball, or without one the installed release. An install that is set
+# up in the browser stays so.
+has_browser_setup() { # <tarball or empty>
+    [ "$(existing Setup__Enabled)" != true ] || return 0
+    if [ -n "$1" ]; then tar -xzf "$1" -O app/web/setup.html >/dev/null 2>&1; else [ -f /opt/tatl/current/app/web/setup.html ]; fi
+}
+
+# configure <tarball or empty>
 configure() {
     remember
     BROWSER_SETUP=0
-    if [ -z "${TATL_HOSTNAME:-}${TATL_NGINX_IP:-}${TATL_GH_CLIENT_ID:-}${TATL_GH_CLIENT_SECRET:-}" ]; then
+    if [ -z "${TATL_HOSTNAME:-}${TATL_NGINX_IP:-}${TATL_GH_CLIENT_ID:-}${TATL_GH_CLIENT_SECRET:-}" ] && has_browser_setup "$1"; then
         BROWSER_SETUP=1
         TATL_HOSTNAME="" TATL_NGINX_IP="" TATL_GH_CLIENT_ID="" TATL_GH_CLIENT_SECRET=""
         TATL_ALLOWED_USERS="${TATL_ALLOWED_USERS:-}"
@@ -410,7 +419,7 @@ main() {
         if [ "$skip" = 1 ]; then bash "$ops" check "$from" --skip-provenance; else bash "$ops" check "$from"; fi
     fi
 
-    configure
+    configure "$from"
     install_packages "$ops"
     install_claude_code
     create_users

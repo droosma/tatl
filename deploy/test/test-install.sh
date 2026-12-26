@@ -14,7 +14,7 @@ case "$(docker info --format '{{.Architecture}}')" in
     aarch64 | arm64) rid=linux-musl-arm64 other_rid=linux-musl-x64 alpine=3.24 ;;
     *) rid=linux-musl-x64 other_rid=linux-musl-arm64 alpine=3.23 ;;
 esac
-V1=0.0.1-test1
+V1=0.0.1-test1 NO_PAGE=0.0.1-nopage
 NET=tatl-test LXC=tatl-lxc NGINX=tatl-nginx OTHER=tatl-other SETUP_LXC=tatl-setup-lxc
 NGINX_IP=172.31.251.20 LXC_IP=172.31.251.10 OTHER_IP=172.31.251.30 SETUP_IP=172.31.251.40
 HOST=tatl.example.test
@@ -41,6 +41,8 @@ tarball() { echo "dist/tatl-$1-$rid.tar.gz"; }
 repack() {
     local version="$1" drop="${2:-}" tmp; tmp="$(mktemp -d)"
     tar -xzf "$(tarball "$BASE")" -C "$tmp"
+    # A stand-in while web/ has no setup page, so that the install takes the browser path.
+    [ -f "$tmp/app/web/setup.html" ] || echo '<!doctype html><title>Tatl setup</title>' > "$tmp/app/web/setup.html"
     if [ -n "$drop" ]; then rm "$tmp/$drop"; fi
     echo "$version" > "$tmp/VERSION"
     rm -rf "$tmp/deploy" && mkdir "$tmp/deploy" && cp -R deploy/proxmox "$tmp/deploy/"
@@ -50,6 +52,7 @@ repack() {
 }
 [ -f "$(tarball "$BASE")" ] || bash deploy/build-release.sh "$BASE" "$rid"
 repack "$V1"
+repack "$NO_PAGE" app/web/setup.html
 
 echo "== Starting the containers"
 cleanup
@@ -599,11 +602,26 @@ LXC="$SETUP_LXC"
 start_lxc "$LXC" "$SETUP_IP"
 use_upstream_dns
 for file in "$(tarball "$V1")" "$(tarball "$V1").sha256" "$(tarball "$V2")" "$(tarball "$V2").sha256" \
-    deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh; do
+    "$(tarball "$NO_PAGE")" "$(tarball "$NO_PAGE").sha256" deploy/proxmox/install/tatl-install.sh deploy/proxmox/install/tatl.sh; do
     docker cp "$file" "$LXC:/root/"
 done
+lxc "apk add -q bash util-linux-misc"
+no_page="bash /root/tatl-install.sh --from /root/$(basename "$(tarball "$NO_PAGE")") --skip-provenance"
+no_page_without_terminal() {
+    local out status=0
+    out="$(lxc "$no_page </dev/null" 2>&1)" || status=$?
+    { [ "$status" = 1 ] && [[ "$out" == *"TATL_HOSTNAME must be a host name"* && "$out" != *"#key="* ]] && lxc "[ ! -e /etc/tatl/tatl.env ]"; } \
+        || { echo "exit $status: $out"; return 1; }
+}
+check "a release without the setup page asks for the values: without a terminal it stops before a change" no_page_without_terminal
+no_page_on_terminal() {
+    local out
+    out="$(lxc "(sleep 10; printf '\\n\\n\\n\\n') | script -qec '$no_page' /dev/null" 2>&1 | tr -d '\r')" || true
+    [[ "$out" == *"Public host name"* && "$out" == *"GitHub client id"* && "$out" != *"#key="* ]] || { echo "$out"; return 1; }
+}
+check "a release without the setup page prompts on a terminal" no_page_on_terminal
 "${lxc_exec[@]}" -d "$LXC" sh -c 'while :; do ps -o args >> /tmp/ps.log; sleep 0.2; done'
-install_out="$(timeout 1200 "${lxc_exec[@]}" "$LXC" sh -c "apk add -q bash && bash /root/tatl-install.sh --from $V1_FILE --skip-provenance </dev/null" 2>&1)" \
+install_out="$(timeout 1200 "${lxc_exec[@]}" "$LXC" sh -c "bash /root/tatl-install.sh --from $V1_FILE --skip-provenance </dev/null" 2>&1)" \
     || { fail "install without values exits 0"; printf '%s\n' "$install_out" | tail -n 20 | sed 's/^/      /'; }
 printf '%s\n' "$install_out" | tail -n 8 | sed 's/#key=.*/#key=XXXX-XXXX-XXXX-XXXX/; s/^/      /'
 
@@ -623,16 +641,24 @@ unlock() { direct -X POST -H 'Content-Type: application/json' -d "{\"key\":\"$1\
 is() { local want="$1" got; shift; got="$("$@")"; [ "$got" = "$want" ] || { echo "HTTP $got, not $want"; return 1; }; }
 # The app reads the setup state again after at most 5 seconds.
 soon() { local _; for _ in $(seq 10); do "$@" >/dev/null && return 0; sleep 1; done; "$@"; }
-page=404
-if [ -f web/setup.html ]; then page=200; fi
 
 check "Setup__Enabled is written, and no host name, proxy or GitHub line" lxc "grep -qx \"Setup__Enabled='true'\" /etc/tatl/tatl.env && ! grep -qE '^(TATL_HOSTNAME|AllowedHosts|ForwardedHeaders__|Auth__GitHub__)' /etc/tatl/tatl.env"
 private_rule() { lxc "nft list chain inet filter input | grep -F 'ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 8080 accept'"; }
 check "the firewall accepts the app port from private addresses" private_rule
 check "a direct visit from another host goes to /setup" is "302" direct -H 'Accept: text/html' "http://$SETUP_IP:8080/"
-check "/setup answers another host on the network ($page)" is "$page" direct "http://$SETUP_IP:8080/setup"
+check "/setup answers another host on the network" is 200 direct "http://$SETUP_IP:8080/setup"
 check "/api/me gives 503 during the setup" is 503 direct "http://$SETUP_IP:8080/api/me"
 check "the printed key unlocks the setup" is 204 unlock "$FIRST_KEY"
+# status_says <text>: the callback line of tatl-status.
+status_says() {
+    local out
+    out="$(lxc "tatl-status" 2>&1)" || { echo "$out"; return 1; }
+    [[ "$out" == *"OAuth callback: $1"* ]] || { echo "$out"; return 1; }
+}
+check "tatl-status without a saved host name says that the setup is not finished" status_says "not known yet: finish the setup in the browser (tatl-setup)"
+psql_tatl "ALTER TABLE server_settings RENAME TO server_settings_gone" >/dev/null
+check "tatl-status that cannot read the host name says so" status_says "unknown: the database does not answer"
+psql_tatl "ALTER TABLE server_settings_gone RENAME TO server_settings" >/dev/null
 
 echo "== tatl-setup before the end"
 again_out="$(lxc "tatl-setup" 2>&1)" || { fail "tatl-setup exits 0"; printf '%s\n' "$again_out" | sed 's/^/      /'; }
@@ -684,19 +710,21 @@ stays_closed() {
         && is 403 direct "http://$SETUP_IP:8080/setup"
 }
 check "after the setup /setup is 404 through the proxy and a direct visit is 403" soon stays_closed
+check "tatl-status prints the callback URL of the saved host name" status_says "https://$HOST/signin-github"
 second_run() {
     local out
     out="$(timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "bash /usr/local/lib/tatl/tatl-install.sh </dev/null" 2>&1)" || { echo "$out"; return 1; }
     { [[ "$out" == *"The setup is done"* && "$out" != *"#key="* ]] && private_rule >/dev/null && stays_closed; } || { echo "$out"; return 1; }
 }
-check "a second run of the installer does not open the setup" second_run
+lxc "mv /opt/tatl/current/app/web/setup.html /root/setup.html.real"
+check "a second run of the installer does not open the setup, also when the release has no setup page" second_run
+lxc "mv /root/setup.html.real /opt/tatl/current/app/web/setup.html"
 update_keeps_closed() {
     lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && soon stays_closed \
         && lxc "grep -qx \"Setup__Enabled='true'\" /etc/tatl/tatl.env"
 }
 check "an update does not open the setup" update_keeps_closed
 check "tatl-setup without a terminal needs --reopen and says what opens again" refused_setup "tatl-setup --reopen" "tatl-setup"
-lxc "apk add -q util-linux-misc"
 # ask_reopen <answer>: tatl-setup on a terminal.
 ask_reopen() { lxc "(sleep 10; echo $1) | script -qec tatl-setup /dev/null" | tr -d '\r'; }
 says_no() {
