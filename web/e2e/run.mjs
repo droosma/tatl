@@ -73,6 +73,7 @@ export const TESTS = {
   'lib/add-run.js': ['add'],
   'lib/add-sheet.js': ['add', 'share'],
   'lib/backdrop.js': ['backdrop'],
+  'lib/boot-guard.js': ['boot'],
   'lib/bulk-panel.js': ['bulk'],
   'lib/bulk.js': ['bulk'],
   'lib/changed-words.js': ['words'],
