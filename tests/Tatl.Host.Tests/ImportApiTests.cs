@@ -514,7 +514,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
     private sealed class StopsAfterAdd(IImportStore store, Guid stopAt, TaskCompletionSource stopped) : IImportStore
     {
         public Task<Guid> TargetId(TenantId tenant, Guid source, CancellationToken ct) => store.TargetId(tenant, source, ct);
-        public Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct) => store.AddTypes(tenant, types, ct);
+        public Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, TypeSeed seed, CancellationToken ct) => store.AddTypes(tenant, types, seed, ct);
         public Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct) => store.AddStepSettings(tenant, settings, ct);
         public Task Join(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct) => store.Join(tenant, joinedId, partIds, ct);
 
