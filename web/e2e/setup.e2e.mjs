@@ -2,9 +2,11 @@
 // E2E_SHOTS=<dir> saves a screen of each step and of one problem.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser, sleep, until } from './harness.mjs';
+import { base, browser, database, setupKey, sleep, startHost, until } from './harness.mjs';
 
 const HTML = readFileSync(new URL('../setup.html', import.meta.url), 'utf8');
 // As src/Tatl.Host/Setup/SetupGate.cs sends it, so that the page runs under the same rules.
@@ -130,6 +132,55 @@ async function check(page, name) {
   }
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 }
+
+/** The line that cmd_setup of the install prints, for this address and key. */
+function printedLink(address, key) {
+  const script = readFileSync(new URL('../../deploy/proxmox/install/tatl.sh', import.meta.url), 'utf8');
+  const [, line] = /^ *echo " *(http:\/\/[^"]*\/setup#[^"]*)"\r?$/m.exec(script);
+  const { hostname, port } = new URL(address);
+  return line.replace('$address', hostname).replace('${TATL_PORT:-8080}', port).replace('$key', key);
+}
+
+test('the link that the install prints opens step 1 of a new Tatl', async (t) => {
+  // A database of its own: the setup of this Tatl is open, and the host of the other tests has none.
+  const dataRoot = mkdtempSync(join(tmpdir(), 'tatl-setup-'));
+  t.after(() => rmSync(dataRoot, { recursive: true, force: true }));
+  const env = { 'Setup:Enabled': 'true', 'Storage:DataRoot': dataRoot, 'ConnectionStrings:Tatl': `${database};Database=tatl_setup_${Date.now()}` };
+  const { host, address } = await startHost(env);
+  t.after(() => host.kill());
+  const key = setupKey(env);
+  const context = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const alert = page.locator('[data-view="key"] [role="alert"]');
+  const unlock = async (text) => {
+    await page.getByLabel('Setup key').fill(text);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+  };
+
+  await page.goto(printedLink(address, 'FALSE-KEY-0000'));
+  await at(page, 'key');
+  await until(async () => assert.equal(await alert.innerText(), 'This setup key is wrong. Check it and try again.'));
+  assert.equal(page.url(), `${address}/setup`);
+
+  await unlock(printedLink(address, ''));
+  await until(async () => assert.equal(await alert.innerText(), 'Enter the setup key.'));
+
+  // The whole link in the field of the key.
+  await unlock(`  ${printedLink(address, key)}  `);
+  await at(page, 'address');
+
+  await context.clearCookies();
+  await page.goto('about:blank');
+  await page.goto(printedLink(address, key));
+  await at(page, 'address');
+  await until(async () => assert.equal(await heard(page), 'Step 1 of 4 Where will you find me?'));
+  assert.equal(page.url(), `${address}/setup`);
+  if (process.env.E2E_SHOTS) {
+    await sleep(400);
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/printed-link-390.png` });
+  }
+});
 
 for (const size of [PHONE, DESK]) {
   test(`${size.width} px: the whole setup, with the keyboard only`, async () => {
