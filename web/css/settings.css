@@ -44,7 +44,7 @@ body { max-width: 70rem; }
 .set-card { display: flex; flex-direction: column; gap: var(--s3); margin: 0; padding: var(--s5); border-radius: 20px; box-shadow: none; }
 .set-card h2, .set-card p, .set-card form { margin: 0; }
 .set-wide { grid-column: 1 / -1; }
-.set-card .actions { margin-top: var(--s3); }
+.set-card .actions { margin: var(--s3) 0 0; }
 .set-card form > p + p { margin-top: var(--s2); }
 .set-card [role=alert]:empty, .set-card [role=status]:empty { display: none; }
 /* A connection: her word, what is saved, the state with a shape and words. Test and Replace stand right of the name, on a narrow sheet under the state. */

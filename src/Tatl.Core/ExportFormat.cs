@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Tatl.Core.Pipeline;
 
 namespace Tatl.Core;
 
@@ -44,6 +45,10 @@ public static partial class ExportFormat
     public const string RecordingEntry = "recording.json";
 
     private const int MaxTitleInFolder = 60;
+
+    /// <summary>The pipeline steps whose records go with a recording.</summary>
+    public static readonly IReadOnlyList<string> Steps =
+        ["convert", "transcribe", PipelineSteps.Correct, PipelineSteps.Speakers, PipelineSteps.Output, PipelineSteps.Finalize];
 
     private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
     {

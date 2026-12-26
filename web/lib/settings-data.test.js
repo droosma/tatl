@@ -82,7 +82,7 @@ for (const [name, probe, line] of [
   ['409 of a running export', { status: 409, body: { reason: 'export-running' } }, 'An export of yours is still running. Wait until that download ends, then press again.'],
   ['409 of another action', { status: 409, body: { reason: 'clearing' } }, 'Another change to your data is running. Try again in a moment.'],
   ['401', { status: 401 }, 'You are signed out. Sign in on the home page, then export again.'],
-  ['403', { status: 403 }, 'This user is not allowed to export.'],
+  ['403', { status: 403 }, 'This user is not allowed to export. Ask an admin of this Tatl for access, or sign out and sign in as another user.'],
   ['500', { status: 500 }, 'The export did not start. Try again in a moment.'],
   ['an error that is gone at the question', { status: 200 }, 'The export did not start. Try again in a moment.'],
   ['no network', null, 'I could not reach Tatl. Check your connection, then press again.'],

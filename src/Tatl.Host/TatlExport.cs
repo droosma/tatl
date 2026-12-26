@@ -16,9 +16,6 @@ public static class TatlExport
     private const int BufferSize = 81920;
     private const int OpenAttempts = 3;
 
-    private static readonly string[] Steps =
-        ["convert", "transcribe", PipelineSteps.Correct, PipelineSteps.Speakers, PipelineSteps.Output, PipelineSteps.Finalize];
-
     private sealed record Stores([FromServices] IRecordingRepository Recordings, [FromServices] IRecordingJoins Joins,
         [FromServices] IArtifactStore Artifacts, [FromServices] IStepStore StepRecords, [FromServices] IOutputTypeRepository Types,
         [FromServices] IStepSettingsStore StepSettings, [FromServices] ISpeechConnectionStore Speech);
@@ -155,7 +152,7 @@ public static class TatlExport
         var parts = await stores.Recordings.Parts(tenant, id, ct);
         var joinedFrom = await stores.Joins.PartsOf(tenant, id, ct);
         var steps = new List<ExportedStep>();
-        foreach (var step in Steps)
+        foreach (var step in ExportFormat.Steps)
         {
             if (await stores.StepRecords.Get(tenant, id, step, ct) is { } done)
                 steps.Add(new ExportedStep(done.Step, done.Fingerprint, done.ArtifactName, done.CompletedAt));

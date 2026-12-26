@@ -45,7 +45,10 @@ export const SECTIONS = [
     value: ({ attendees }) => (attendees ? count(attendees.length, 'name') : NO_ANSWER) },
   { id: 'tags', title: 'Tags', icon: 'tag', reads: ['tags'], build: () => [tagsCard()],
     value: ({ tags }) => (tags ? count(tags.length, 'tag') : NO_ANSWER) },
-  { id: 'data', title: 'Export and import', icon: 'download', reads: [], build: () => [exportCard(), importCard()], value: () => 'Everything in one file' },
+  { id: 'data', title: 'Export and import', icon: 'download', reads: [], build: () => {
+      const exported = exportCard();
+      return [exported, importCard(exported.recount)];
+    }, value: () => 'Everything in one file' },
   { id: 'users', title: 'Users', icon: 'profile', admin: true, reads: ['users', 'requests'], build: () => [h('div', { id: 'users', hidden: true }, usersCards())], start: () => startUsersPage(),
     value: ({ users, requests }) => {
       if (!users) return NO_ANSWER;
