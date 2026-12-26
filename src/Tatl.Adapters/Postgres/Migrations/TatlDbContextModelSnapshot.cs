@@ -76,6 +76,88 @@ namespace Tatl.Adapters.Postgres.Migrations
                     b.ToTable("claude_connections", (string)null);
                 });
 
+            modelBuilder.Entity("Tatl.Adapters.InboxNoteRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("RecordingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recording_id");
+
+                    b.Property<string>("ContentSha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_sha256");
+
+                    b.Property<string>("ETag")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("e_tag");
+
+                    b.Property<string>("ItemId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.HasKey("Provider", "UserId", "RecordingId")
+                        .HasName("pk_inbox_notes");
+
+                    b.HasIndex("RecordingId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_inbox_notes_recording_id");
+
+                    b.ToTable("inbox_notes", (string)null);
+                });
+
+            modelBuilder.Entity("Tatl.Adapters.OneDriveConnectionRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Account")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("account");
+
+                    b.Property<string>("ProtectedToken")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_token");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.Property<string>("Trouble")
+                        .HasColumnType("text")
+                        .HasColumnName("trouble");
+
+                    b.HasKey("Provider", "UserId")
+                        .HasName("pk_onedrive_connections");
+
+                    b.ToTable("onedrive_connections", (string)null);
+                });
+
             modelBuilder.Entity("Tatl.Adapters.Postgres.ConnectionTestRow", b =>
                 {
                     b.Property<string>("Provider")
@@ -667,6 +749,16 @@ namespace Tatl.Adapters.Postgres.Migrations
                         .HasName("pk_speech_connections");
 
                     b.ToTable("speech_connections", (string)null);
+                });
+
+            modelBuilder.Entity("Tatl.Adapters.InboxNoteRow", b =>
+                {
+                    b.HasOne("Tatl.Adapters.Postgres.RecordingRow", null)
+                        .WithMany()
+                        .HasForeignKey("RecordingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_inbox_notes_recordings_recording_id");
                 });
 
             modelBuilder.Entity("Tatl.Adapters.Postgres.RecordingJoinRow", b =>
