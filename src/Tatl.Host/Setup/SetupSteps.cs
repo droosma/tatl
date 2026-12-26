@@ -192,7 +192,6 @@ public static class SetupSteps
         public Task<SetupState> Setup(CancellationToken ct) => settings.Setup(ct).WaitAsync(limit, ct);
         public Task<string> NewKey(TimeSpan lifetime, CancellationToken ct) => settings.NewKey(lifetime, ct).WaitAsync(limit, ct);
         public Task<SetupKeyResult> CheckKey(string key, CancellationToken ct) => settings.CheckKey(key, ct).WaitAsync(limit, ct);
-        public Task CompleteSetup(CancellationToken ct) => settings.CompleteSetup(ct).WaitAsync(limit, ct);
         public Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct) => settings.FinishSetup(admin, epoch, ct).WaitAsync(limit, ct);
     }
 }

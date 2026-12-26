@@ -110,13 +110,6 @@ public sealed class PostgresServerSettings(TatlDbContext db, IDataProtectionProv
         return row.KeyExpiresAt > clock.GetUtcNow() ? SetupKeyResult.Ok : SetupKeyResult.Expired;
     }
 
-    public Task CompleteSetup(CancellationToken ct)
-    {
-        var now = clock.GetUtcNow();
-        return db.Database.ExecuteSqlAsync(
-            $"INSERT INTO setup_state (id, key_hash, key_expires_at, epoch, done_at) VALUES (1, NULL, NULL, 1, {now}) ON CONFLICT (id) DO UPDATE SET key_hash = NULL, key_expires_at = NULL, epoch = setup_state.epoch + 1, done_at = excluded.done_at", ct);
-    }
-
     public async Task<bool> FinishSetup(AppUser admin, string epoch, CancellationToken ct)
     {
         var expected = long.Parse(epoch, System.Globalization.CultureInfo.InvariantCulture);
