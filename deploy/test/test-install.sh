@@ -233,11 +233,12 @@ OWN_ID=11111111-2222-3333-4444-555555555555 NEW_ID=AAAAAAAA-bbbb-cccc-dddd-eeeee
 rerun() { timeout 600 "${lxc_exec[@]}" "$LXC" sh -c "env $* bash /usr/local/lib/tatl/tatl-install.sh </dev/null" 2>&1; }
 onedrive_lines() { lxc "grep '^OneDrive__ClientId=' /etc/tatl/tatl.env || true"; }
 onedrive_is() {
-    local out lines
+    local out lines want=""
+    if [ -n "$2" ]; then want="OneDrive__ClientId='$2'"; fi
     out="$(rerun "$1")" || { echo "$out"; return 1; }
     lines="$(onedrive_lines)"
     echo "OneDrive lines: ${lines:-none}"
-    [ "$lines" = "${2:+OneDrive__ClientId=\'$2\'}" ]
+    [ "$lines" = "$want" ]
 }
 show() { local name="$1" out; shift; if out="$("$@" 2>&1)"; then pass "$name"; else fail "$name"; fi; printf '%s\n' "$out" | tail -n 5 | sed 's/^/      /'; }
 show "without the variable and a line, a second run adds no OneDrive__ClientId" onedrive_is "" ""
