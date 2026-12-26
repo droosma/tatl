@@ -30,8 +30,26 @@ jobs:
       - run: npm ci --prefix web
       - run: npm test --prefix web
 
+  # What the change can reach (.github/scripts/changes.sh).
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+      browser: ${{ steps.diff.outputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/scripts/changes.sh >> "$GITHUB_OUTPUT"
+
   # The browser tests in four parts side by side, split by time (web/e2e/run.mjs).
   e2e:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -52,13 +70,19 @@ jobs:
       - run: npx --prefix web playwright install --with-deps chromium
       - run: npm run e2e --prefix web -- --shard ${{ matrix.shard }}/4
 
-  # The branch protection requires this name. always() and the exact result: a skipped or cancelled job fails it.
+  # The branch protection requires this name. always() and the exact result: a failed or cancelled job fails it,
+  # and so does a skipped one, except the browser tests when `changes` ruled them out.
   build:
-    needs: [test, e2e]
+    needs: [changes, test, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.test.result }}" = success && test "${{ needs.e2e.result }}" = success
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          BROWSER: ${{ needs.changes.outputs.browser }}
+          TEST: ${{ needs.test.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: test "$CHANGES $TEST $E2E" = "success success success" || test "$CHANGES $TEST $E2E $BROWSER" = "success success skipped false"
 
   shellcheck:
     name: shellcheck (deploy)
@@ -67,28 +91,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: find deploy \( -name '*.sh' -o -name '*.initd' \) -print0 | xargs -0 shellcheck -x
 
-  deploy-changes:
-    runs-on: ubuntu-24.04
-    outputs:
-      deploy: ${{ steps.diff.outputs.deploy }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - id: diff
-        run: |
-          base="${{ github.event.pull_request.base.sha || github.event.before }}"
-          # A new branch has an all-zero or unknown base: run the test.
-          if ! git cat-file -e "$base^{commit}" 2>/dev/null || git diff --name-only "$base" HEAD | grep -q '^deploy/'; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          fi
-
   install-emulation:
     name: install emulation (deploy)
-    needs: deploy-changes
-    if: needs.deploy-changes.outputs.deploy == 'true'
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     # Both architectures of the release: test-install.sh takes Alpine 3.23 on x86_64 and 3.24 on arm64.
     strategy:
       fail-fast: false
