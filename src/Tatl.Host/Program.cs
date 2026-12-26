@@ -91,6 +91,7 @@ app.MapTatlLive();
 app.MapTatlUsers();
 app.MapTatlSettings();
 app.MapTatlAvatars();
+app.MapTatlExport();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
