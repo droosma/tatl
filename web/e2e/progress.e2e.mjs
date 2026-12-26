@@ -16,8 +16,9 @@ const CASES = {
   BlockedQuota: [null, 'Try now', [], 'Paused', { failureReason: 'claude-quota' }],
 };
 
-const open = async (rec, { viewport = SIZES[0], types = [{ id: 't1', name: 'Minutes' }], reduced = false, colorScheme = 'light' } = {}) => {
+const open = async (rec, { viewport = SIZES[0], types = [{ id: 't1', name: 'Minutes' }], reduced = false, colorScheme = 'light', init } = {}) => {
   const context = await browser.newContext({ colorScheme, viewport, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const box = { current: { ...REC, ...rec } };
   let ws;
@@ -295,10 +296,29 @@ test('a live change from working to questions says it once, and there is no card
   await context.close();
 });
 
+const watchMotion = () => {
+  const seen = new Map();
+  const look = () => {
+    for (const a of document.getAnimations()) {
+      const { activeDuration, delay } = a.effect.getComputedTiming();
+      if (!activeDuration) continue;
+      const { target: e, pseudoElement } = a.effect;
+      const what = `${a.animationName ?? a.transitionProperty ?? (a.id || 'script animation')} on ${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${[...e.classList].map((c) => `.${c}`).join('')}${pseudoElement ?? ''}, ${activeDuration} ms after ${delay} ms`;
+      if (!seen.has(what)) seen.set(what, `${what}, ${a.playState}`);
+    }
+    return [...seen.values()];
+  };
+  const everyFrame = () => { look(); requestAnimationFrame(everyFrame); };
+  everyFrame();
+  window.__moved = look;
+};
+
 test('reduced motion: nothing moves', async () => {
-  const { context, page } = await open({ state: 'Transcribing' }, { reduced: true });
+  const { context, page } = await open({ state: 'Transcribing' }, { reduced: true, init: watchMotion });
   await holds(page, async () => (await import('/lib/light.js')).state().mood === 'listen');
-  assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+  await page.locator('body:not(.booting)').waitFor();
+  const moved = await page.evaluate(() => window.__moved());
+  assert.deepEqual(moved, [], `moves with reduced motion: ${moved.join('; ')}`);
   assert.equal(await page.evaluate(async () => (await import('/lib/light.js')).state().resting), true);
   await context.close();
 });
