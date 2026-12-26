@@ -358,6 +358,7 @@ The command restarts both services. The env files keep their owner and mode (`ro
 - The data root `/var/lib/tatl/data` (audio, transcripts, outputs) is **not** in these files. It is only in the vzdump archive of the host.
 - On the host: the vzdump job that `ct/tatl.sh` offers (`pvesh`, daily, keep 7 daily and 4 weekly). Or create one in Datacenter > Backup. The archives can fill a small storage: keep 7 daily and 4 weekly of the whole container disk, recordings included.
 - Dumps and vzdump archives hold the cookie keys, the OAuth secret and the database passwords. Store them like secrets.
+- **Export and import** in the app is a copy of the data of one person, not a backup of the server. It has no users, keys, tokens or `dp.pfx`, and no data of other people. It does not replace `tatl-backup` and the vzdump job.
 - Do one restore test before real use: `pct restore <new ctid> <archive> --storage local-lvm`, start it, run `tatl-status`, then destroy it.
 - Record the expiry date of the Claude token (1 year). To replace it, save the new token in Settings in the app.
 
