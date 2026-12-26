@@ -9,11 +9,15 @@
 # On a terminal the script first looks for containers with the tag tatl: the running ones that hold Tatl and the
 # stopped ones. It names them, says how to update, and asks: cancel (the default) or install a second Tatl.
 #
-# With a terminal the install is guided: it asks every question (container id, storage, network, host name,
-# proxy IP, app port, GitHub login, allowed users, backup job), Enter takes the default, a bad answer is
-# asked again with the reason, and it shows a summary and asks "Continue? [y/N]" before it changes anything.
-# An environment variable with the same name skips its question, but its value is checked too. Without a
-# terminal the script needs --yes and the required variables, else it stops and names what is missing.
+# With a terminal the install is guided: it asks four questions (container id, storage, network with the gateway
+# of a static address, backup job), Enter takes the default, a bad answer is asked again with the reason, and it
+# shows a summary and asks "Continue? [y/N]" before it changes anything. An environment variable with the same
+# name skips its question, but its value is checked too. Without a terminal the script needs --yes and var_ctid,
+# else it stops and names what is missing.
+#
+# The rest is set up in the browser: the install ends with a link for the home network, valid for 24 hours. With
+# TATL_HOSTNAME, TATL_NGINX_IP, TATL_GH_CLIENT_ID, TATL_GH_CLIENT_SECRET and TATL_ALLOWED_USERS the install needs
+# no browser. Some of the five without the others stop the script. TATL_PORT (default 8080) works in both.
 #
 # Without --tarball it downloads the newest release (or --version <tag>) from GitHub: the host needs curl and network
 # access. x86_64 takes the linux-musl-x64 release file, aarch64 the linux-musl-arm64 one; another architecture
@@ -56,6 +60,11 @@ TATL_OTLP_ENDPOINT="${TATL_OTLP_ENDPOINT:-}"
 TATL_OTLP_HEADERS="${TATL_OTLP_HEADERS:-}"
 TATL_CLAUDE_VERSION="${TATL_CLAUDE_VERSION:-}"
 
+# All of them: an install without a browser. None of them: setup in the browser.
+SETUP_VARS=(TATL_HOSTNAME TATL_NGINX_IP TATL_GH_CLIENT_ID TATL_GH_CLIENT_SECRET TATL_ALLOWED_USERS)
+
+BROWSER_SETUP=0
+SETUP_LINK=""
 DRY_RUN=0
 YES=0                                                # --yes: every answer comes from the environment, no question and no confirm
 INTERACTIVE=0
@@ -96,6 +105,8 @@ usage() {
     echo "usage: tatl.sh [--tarball <file> | --version <tag>] [--dry-run] [--yes]"
     echo "With a terminal it asks the questions and shows a summary before it changes anything."
     echo "It only installs. Update Tatl inside its container with the command update."
+    echo "The install ends with a link to set up Tatl in the browser. To install without a browser, give all of:"
+    echo "    ${SETUP_VARS[*]}"
     echo "--update <ctid> changes nothing and says how to update."
     echo "--yes takes every answer from the environment and confirms without a terminal."
     echo "Without --tarball it downloads the newest release (or --version <tag>) from GitHub with curl."
@@ -223,9 +234,7 @@ get_scripts() {
 }
 
 # --- The guided questions ---
-# Every valid_* function prints the reason and returns 1 when the value is not valid. An empty value is
-# valid only for the allow-list (empty: nobody can log in, the caller warns) and for the client id
-# (empty: no GitHub login).
+# Every valid_* function prints the reason and returns 1 when the value is not valid.
 
 # The id belongs to a container or to a VM.
 in_use() {
@@ -319,18 +328,8 @@ valid_net() {
 }
 
 valid_users() {
-    [ -z "$1" ] && return 0
     [[ "$1" =~ ^github:[0-9]+(,github:[0-9]+)*$ ]] \
         || { echo "'$1' is not a user list: give github:<numeric id>, comma-separated, for example github:12345678"; return 1; }
-    return 0
-}
-
-# A client id may be empty: then there is no GitHub login.
-valid_optional() { return 0; }
-
-# The client secret is required when a client id is given.
-valid_secret() {
-    [ -n "$1" ] || { echo "the client secret is required with the client id"; return 1; }
     return 0
 }
 
@@ -340,17 +339,12 @@ check_valid() {
     reason="$("$3" "$2")" || die "$1: $reason"
 }
 
-# prompt_valid VAR "question" [default] validator [secret]: asks on the terminal until the validator
-# passes; Enter takes the default. An environment value never comes here: it is checked before.
+# prompt_valid VAR "question" [default] validator: asks on the terminal until the validator passes; Enter
+# takes the default. An environment value never comes here: it is checked before.
 prompt_valid() {
-    local var="$1" question="$2" default="${3:-}" validator="$4" secret="${5:-}" value
+    local var="$1" question="$2" default="${3:-}" validator="$4" value
     while true; do
-        if [ -n "$secret" ]; then
-            read -r -s -p "$question: " value
-            echo
-        else
-            read -r -p "$question${default:+ [$default]}: " value
-        fi
+        read -r -p "$question${default:+ [$default]}: " value
         value="${value:-$default}"
         if "$validator" "$value"; then
             printf -v "$var" '%s' "$value"
@@ -459,16 +453,38 @@ choose_storage() {
     printf -v "$var" '%s' "$value"
 }
 
+# The values of an install without a browser: all of them, or none. Sets BROWSER_SETUP.
+check_setup_values() {
+    local var
+    local -a given=() missing=()
+    for var in "${SETUP_VARS[@]}"; do
+        if [ -n "${!var}" ]; then given+=("$var"); else missing+=("$var"); fi
+    done
+    if [ "${#given[@]}" = 0 ]; then
+        BROWSER_SETUP=1
+        return 0
+    fi
+    BROWSER_SETUP=0
+    [ "${#missing[@]}" = 0 ] \
+        || die "missing: ${missing[*]}. Given: ${given[*]}. Give all of them to install without a browser, or none of them to set Tatl up in the browser"
+}
+
+# A browser install needs a release with the setup page and an install script that knows it. An older install
+# script would ask its questions in the container, where no terminal is, and fail after the container is made.
+check_browser_release() {
+    [ "$BROWSER_SETUP" = 1 ] || return 0
+    if tar -tzf "$TARBALL" app/web/setup.html >/dev/null 2>&1 && grep -q Setup__Enabled "$WORK/tatl-install.sh"; then
+        return 0
+    fi
+    die "the release ${TAG:-$(basename "$TARBALL")} cannot be set up in the browser. Nothing changed. Give a newer release, or give ${SETUP_VARS[*]}"
+}
+
 # Names every variable that is required without a terminal, in one message.
 check_required() {
     local -a missing=()
     [ -n "$var_ctid" ] || missing+=("var_ctid: the container id")
-    [ -n "$TATL_HOSTNAME" ] || missing+=("TATL_HOSTNAME: the public host name")
-    [ -n "$TATL_NGINX_IP" ] || missing+=("TATL_NGINX_IP: the nginx IPv4 address")
     [ -z "$var_net" ] || [ "$var_net" = dhcp ] || [ -n "$var_gateway" ] \
         || missing+=("var_gateway: the gateway for the static address $var_net")
-    [ -z "$TATL_GH_CLIENT_ID" ] || [ -n "$TATL_GH_CLIENT_SECRET" ] \
-        || missing+=("TATL_GH_CLIENT_SECRET: required with TATL_GH_CLIENT_ID")
     [ "$var_backup" != yes ] || [ -n "$var_backup_storage" ] \
         || missing+=("var_backup_storage: required for var_backup=yes")
     if [ "${#missing[@]}" -gt 0 ]; then
@@ -495,7 +511,7 @@ check_values() {
     fi
 }
 
-# Asks the questions the environment did not answer, and fills the defaults without a terminal.
+# Asks the four questions that the environment did not answer, and fills the defaults without a terminal.
 guide_config() {
     msg "Configuration (an environment variable with the same name skips its question, but its value is checked)"
     if [ "$INTERACTIVE" = 0 ]; then
@@ -523,38 +539,8 @@ guide_config() {
     if [ "$var_net" != dhcp ] && [ -z "$var_gateway" ] && [ "$INTERACTIVE" = 1 ]; then
         prompt_valid var_gateway "Gateway for $var_net" "" valid_ipv4
     fi
-    # 4. Public host name, proxy IP, app port.
-    if [ -z "$TATL_HOSTNAME" ] && [ "$INTERACTIVE" = 1 ]; then
-        prompt_valid TATL_HOSTNAME "Public host name (for example tatl.example.com)" "" valid_host
-    fi
-    if [ -z "$TATL_NGINX_IP" ] && [ "$INTERACTIVE" = 1 ]; then
-        prompt_valid TATL_NGINX_IP "nginx IP address (the only source the firewall lets in)" "" valid_ipv4
-    fi
-    if [ -z "$TATL_PORT" ]; then
-        if [ "$INTERACTIVE" = 1 ]; then
-            prompt_valid TATL_PORT "App port" 8080 valid_port
-        else
-            TATL_PORT=8080
-        fi
-    fi
-    # 5. GitHub login: first the callback URL to enter at GitHub.
-    if [ -z "$TATL_GH_CLIENT_ID" ] && [ "$INTERACTIVE" = 1 ]; then
-        echo "The GitHub OAuth app needs this callback URL: https://$TATL_HOSTNAME/signin-github"
-        prompt_valid TATL_GH_CLIENT_ID "GitHub client id (empty: no GitHub login)" "" valid_optional
-    fi
-    if [ -n "$TATL_GH_CLIENT_ID" ] && [ -z "$TATL_GH_CLIENT_SECRET" ] && [ "$INTERACTIVE" = 1 ]; then
-        prompt_valid TATL_GH_CLIENT_SECRET "GitHub client secret" "" valid_secret secret
-    fi
-    # 6. Allowed users: github:<numeric id>, comma-separated.
-    if [ -z "$TATL_ALLOWED_USERS" ] && [ "$INTERACTIVE" = 1 ]; then
-        echo "Allowed users are immutable GitHub ids: github:<numeric id>, comma-separated."
-        echo "Find the numeric id of a user at https://api.github.com/users/<name> (the \"id\" field)."
-        prompt_valid TATL_ALLOWED_USERS "Allowed users" "" valid_users
-    fi
-    if [ -z "$TATL_ALLOWED_USERS" ]; then
-        echo "warning: the allow-list is empty: nobody can log in" >&2
-    fi
-    # 7. Backup job: default no. When yes, the storage comes from the backup storages, without a default.
+    TATL_PORT="${TATL_PORT:-8080}"
+    # 4. Backup job: default no. When yes, the storage comes from the backup storages, without a default.
     # A bad answer is asked again with the reason, so the earlier answers are kept.
     local answer="$var_backup" a
     if [ -z "$answer" ]; then
@@ -604,7 +590,7 @@ write_answers() {
 
 # Shows what will change, without secrets, and says that nothing else changes.
 summary() {
-    local release backup users
+    local release backup
     if [ -n "$TAG" ]; then
         release="$TAG, downloaded from GitHub"
     else
@@ -615,7 +601,6 @@ summary() {
     else
         backup=no
     fi
-    users="${TATL_ALLOWED_USERS:-empty: nobody can log in}"
     msg "Summary: only this container changes; no other guest or host setting changes"
     echo "  release:       $release"
     echo "  container id:  $CTID"
@@ -624,9 +609,14 @@ summary() {
     echo "  RAM:           $var_ram MB (swap $var_swap MB)"
     echo "  disk:          $var_disk GB on $var_storage"
     echo "  network:       bridge $var_bridge, $var_net${var_gateway:+, gateway $var_gateway}"
-    echo "  host name:     $TATL_HOSTNAME"
-    echo "  proxy IP:      $TATL_NGINX_IP (app port $TATL_PORT)"
-    echo "  allowed users: $users"
+    if [ "$BROWSER_SETUP" = 1 ]; then
+        echo "  app port:      $TATL_PORT"
+        echo "  setup:         in the browser, after the install"
+    else
+        echo "  host name:     $TATL_HOSTNAME"
+        echo "  proxy IP:      $TATL_NGINX_IP (app port $TATL_PORT)"
+        echo "  allowed users: $TATL_ALLOWED_USERS"
+    fi
     echo "  backup:        $backup"
     echo "  No secret is shown."
 }
@@ -701,7 +691,7 @@ push_tarball() {
 
 # File names go to sh as arguments, never into the command text.
 install_in_container() {
-    local dir=/root/tatl-setup skip="$SKIP_PROVENANCE"
+    local dir=/root/tatl-setup skip="$SKIP_PROVENANCE" log="$WORK/install.log"
     # The install script knows --skip-provenance only since the build provenance check: an older script
     # has no check to skip and would refuse the flag, so it runs without it.
     if [ "$SKIP_PROVENANCE" = 1 ] && ! grep -q -- '--skip-provenance' "$WORK/tatl-install.sh"; then
@@ -714,10 +704,57 @@ install_in_container() {
     push_tarball "$dir"
     # shellcheck disable=SC2016 # $1, $2, $3 and $? expand in the container's sh
     if ! pct_exec "$CTID" sh -c 'dir="$1"; tgz="$2"; skip="$3"; apk add -q --no-cache bash && if [ "$skip" = 1 ]; then bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz" --skip-provenance; else bash "$dir/tatl-install.sh" --answers "$dir/answers" --from "$dir/$tgz"; fi; rc=$?; rm -rf "$dir"; exit $rc' \
-        sh "$dir" "$(basename "$TARBALL")" "$skip"; then
-        die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
+        sh "$dir" "$(basename "$TARBALL")" "$skip" | tee "$log"; then
+        # The installer ends with this error when only the link is missing: finish_browser_setup asks again.
+        grep -qF "Tatl is installed, but there is no setup link" "$log" || die "the install in LXC $CTID failed (see above). Look inside with 'pct enter $CTID', or remove it with 'pct stop $CTID && pct destroy $CTID'"
     fi
+    SETUP_LINK="$(setup_link "$log")"
     pct_exec "$CTID" /usr/local/bin/tatl-status
+}
+
+# --- The end of a browser install ---
+# The last setup link in the output of tatl-setup, or nothing.
+setup_link() {
+    sed -n 's/^[[:space:]]*\(http:\/\/[0-9.]*:[0-9]*\/setup#key=[^[:space:]]*\)[[:space:]]*$/\1/p' "$1" | tail -n 1
+}
+
+# Waits until the container has an IPv4 address, at most 60 seconds, also when pct exec does not answer.
+wait_for_address() {
+    local end=$((SECONDS + 60)) i left
+    for i in $(seq 1 30); do
+        left=$((end - SECONDS))
+        [ "$left" -gt 0 ] || break
+        if timeout "$left" pct exec "$CTID" -- ip -4 -o addr show scope global </dev/null 2>/dev/null | grep -q ' inet '; then
+            return 0
+        fi
+        [ "$i" = 30 ] || sleep 2
+    done
+    return 1
+}
+
+# The link is the end of the output. The installer printed it when the container had an address then; else wait
+# for the address and ask tatl-setup for a link. The key never goes into an argument.
+finish_browser_setup() {
+    local again="pct exec $CTID -- /usr/local/bin/tatl-setup" log="$WORK/setup.log"
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "A real run ends with the setup link."
+        return 0
+    fi
+    if [ -z "$SETUP_LINK" ]; then
+        msg "Waiting for the address of the container"
+        wait_for_address \
+            || die "$APP is installed in LXC $CTID, but it has no IPv4 address after 60 seconds, so there is no setup link. Check its network, then run: $again"
+        pct_exec "$CTID" /usr/local/bin/tatl-setup >"$log" \
+            || { cat "$log" >&2; die "$APP is installed in LXC $CTID, but there is no setup link (see above). Run: $again"; }
+        SETUP_LINK="$(setup_link "$log")"
+        [ -n "$SETUP_LINK" ] \
+            || { cat "$log" >&2; die "$APP is installed in LXC $CTID, but tatl-setup gave no link (see above). Run: $again"; }
+    fi
+    echo
+    echo "Open this on your home network to finish (the link works for 24 hours):"
+    echo
+    echo "    $SETUP_LINK"
+    echo
 }
 
 # --- The containers that exist ---
@@ -826,6 +863,7 @@ start() {
         die "no terminal: give --yes and set the required variables (see --help), or run with a terminal"
     fi
     if [ "$YES" = 1 ] || [ ! -t 0 ]; then INTERACTIVE=0; else INTERACTIVE=1; fi
+    check_setup_values
     if [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" = 0 ]; then
         offer_existing
     fi
@@ -835,6 +873,7 @@ start() {
         get_release
     fi
     get_scripts
+    check_browser_release
     guide_config
     CTID="$var_ctid"
     summary
@@ -846,23 +885,19 @@ start() {
     backup_job
     msg "$APP is installed in LXC $CTID."
     echo "    Shell: pct enter $CTID. Status: pct exec $CTID -- /usr/local/bin/tatl-status"
-    if [ "$var_net" = dhcp ]; then
-        echo "    Container address: dhcp; find it with 'pct exec $CTID -- ip -4 -o addr show eth0'"
-        echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to the container address, port $TATL_PORT"
-    else
-        echo "    Container address: ${var_net%%/*}:$TATL_PORT"
-        echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to ${var_net%%/*}:$TATL_PORT"
-    fi
-    echo "    GitHub callback URL: https://$TATL_HOSTNAME/signin-github"
-    echo "    Steps that are left:"
-    echo "      1. Point nginx at the container address (see deploy/proxmox/README.md)."
-    echo "      2. Sign in to $APP, then save the Speech endpoint and key in Settings."
-    echo "      3. Run 'claude setup-token' where you are logged in to Claude, and save the token in Settings."
-    if [ "$BACKUP_JOB" = 0 ]; then
-        echo "      4. Add a backup job later in Datacenter > Backup, or with:"
-        echo "         pvesh create /cluster/backup --vmid $CTID --schedule $var_backup_schedule --storage <storage> --mode snapshot --compress zstd --prune-backups keep-daily=7,keep-weekly=4 --enabled 1"
-    fi
     echo "    Later, to update $APP: pct enter $CTID, then type: update"
+    if [ "$BROWSER_SETUP" = 0 ]; then
+        if [ "$var_net" = dhcp ]; then
+            echo "    Container address: dhcp; find it with 'pct exec $CTID -- ip -4 -o addr show eth0'"
+            echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to the container address, port $TATL_PORT"
+        else
+            echo "    Container address: ${var_net%%/*}:$TATL_PORT"
+            echo "    Proxy target: nginx on $TATL_NGINX_IP must proxy to ${var_net%%/*}:$TATL_PORT"
+        fi
+        echo "    GitHub callback URL: https://$TATL_HOSTNAME/signin-github"
+    fi
+    echo "    Give the container a fixed address or a DHCP reservation: the proxy needs a stable address."
+    if [ "$BROWSER_SETUP" = 1 ]; then finish_browser_setup; fi
 }
 
 start "$@"

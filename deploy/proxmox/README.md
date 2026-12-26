@@ -19,12 +19,12 @@ architecture, stop before anything is created.
 
 The repository is public, so the host gets the newest release itself with `curl`: no PC, no `gh`,
 no `scp`. The script checks the checksum and the build provenance of the release, then installs it
-in the LXC. With a terminal it asks every question (container id, storage, network, host name,
-proxy IP, app port, GitHub login, allowed users, backup job), Enter takes the default, a bad answer
-is asked again with the reason, and it shows a summary and asks `Continue? [y/N]` before it changes
-anything. An environment variable with the same name skips its question, but its value is checked
-too. Without a terminal the script needs `--yes` and the required variables, else it stops and names
-what is missing. `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none. Flags go
+in the LXC. With a terminal it asks four questions (container id, storage, network, backup job), Enter takes
+the default, a bad answer is asked again with the reason, and it shows a summary and asks `Continue? [y/N]`
+before it changes anything. The rest is set up in the browser: the install ends with a link for your home
+network (see Setup in the browser). An environment variable with the same name skips its question, but its value
+is checked too. Without a terminal the script needs `--yes` and `var_ctid`, else it stops and names what is
+missing. `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none. Flags go
 after `--`: the update line above already has it, the install line does not, so its dry-run form is:
 
 ```bash
@@ -35,15 +35,28 @@ Without the `--`, bash assigns `--dry-run` to `$0`, the script gets no arguments
 guided install. Prefix a line with `var_ctid=9201` to name the container, or with more `var_*` and
 `TATL_*` variables to skip their questions (see Defaults and overrides).
 
-## What to have ready
+## Setup in the browser
 
-1. The nginx IP address (`TATL_NGINX_IP`). The firewall in the LXC lets only this address in, and
-   the app trusts forwarded headers only from it.
-2. A GitHub OAuth app. Callback URL: `https://<host>/signin-github`. Keep the client id and the
-   client secret (`TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET`).
-3. Your own GitHub numeric id, for the first admin (`TATL_ALLOWED_USERS=github:<numeric id>`). Find
-   the numeric id at `https://api.github.com/users/<name>`. Empty: nobody can log in. You add other
-   people in the app after the install.
+At the end the script prints a link such as `http://192.168.1.50:8080/setup#key=...`. Open it on your home
+network. The key works for 24 hours; `pct exec <ctid> -- /usr/local/bin/tatl-setup` makes a new one. With DHCP
+the script waits at most 60 seconds for the address of the container. The proxy needs a stable address: give the
+container a fixed address or a DHCP reservation.
+
+The release must have the setup in the browser. An older release (also with `--version` or `--tarball`) stops the
+script before anything is created: give a newer release, or the variables below.
+
+## Install without a browser
+
+Give all five variables to set the values during the install:
+
+| Variable | Meaning |
+|---|---|
+| `TATL_HOSTNAME` | Public host name, for example `tatl.example.com` |
+| `TATL_NGINX_IP` | nginx IPv4 address. The firewall in the LXC lets only this address in, and the app trusts forwarded headers only from it |
+| `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub OAuth app with the callback URL `https://<host name>/signin-github` |
+| `TATL_ALLOWED_USERS` | Immutable ids for a user table without people, `github:<numeric id>`, comma-separated: the first entry becomes admin. Find the numeric id at `https://api.github.com/users/<name>`. Access requests do not count. Once the table has a person with or without access, the value has no effect |
+
+Some of them without the others stop the script, and it names what is missing.
 
 A Claude token is not needed for the install. Save it in Settings after the install. Create one on a
 machine where you are logged in to Claude with `claude setup-token`; it is valid for **1 year**, so
@@ -82,27 +95,26 @@ var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/ta
 ```
 
 With a terminal the script asks the questions and shows a summary before it changes anything. For an unattended
-install without a terminal, give `--yes` and the required variables; the script stops and names what is missing
-when a required variable is not set:
+install without a terminal, give `--yes` and `var_ctid`; it ends with the setup link. With the five variables of
+Install without a browser it needs no browser:
 
 ```bash
-var_ctid=9201 TATL_HOSTNAME=tatl.example.com TATL_NGINX_IP=192.168.1.10 \
-    bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --yes
+var_ctid=9201 bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)" -- --yes
 ```
 
 The script does these steps:
 
 1. It gets the release: it downloads the tarball, its `.sha256` and its `.sigstore.json` of the newest release (or of `--version <tag>`) into its temporary folder.
 2. It checks `<tarball>.sha256` on the host. A wrong checksum stops the script before anything is created. It requires `<tarball>.sigstore.json` next to the tarball: `--skip-provenance` is the only way past it. Releases up to v0.2.2 carry no bundle: with `--skip-provenance` the download goes on without it (their install script has no check to skip, so the host runs it without the flag); an older release also installs from a local tarball with `--skip-provenance` (see Offline install and update).
-3. With a terminal it asks the questions (see Questions below); an environment variable skips its question, but its value is checked too. It refuses a `var_ctid` that is in use (container or VM). Without a terminal it needs `--yes` and the required variables.
+3. With a terminal it asks the questions (see Questions below); an environment variable skips its question, but its value is checked too. It refuses a `var_ctid` that is in use (container or VM). Without a terminal it needs `--yes` and `var_ctid`.
 4. It shows a summary and asks `Continue? [y/N]`. Before a yes, no `pveam`, `pct` or `pvesh` command changes anything. Answering `n` ends the script without a change.
 5. It creates and starts the LXC, tagged `tatl`.
 6. It pushes the tarball, its `.sha256` and its `.sigstore.json`, the two install scripts and the answers file. With a download the scripts come from `raw.githubusercontent.com` at the same tag, not from the tarball that they check; with `--tarball` they come out of the tarball. The container checks the tarball again.
 7. It runs the installer and shows `tatl-status`.
 8. It creates the vzdump job when you answered yes; the storage comes from the backup storages, without a default.
 
-At the end the script prints the container address, the proxy target, the GitHub callback URL and the steps that are
-left. When the install fails, it prints how to look inside and how to remove that one container (`pct stop <ctid> && pct destroy <ctid>`).
+At the end the script prints the setup link. With the five variables it prints the container address, the proxy
+target and the GitHub callback URL instead. When the install fails, it prints how to look inside and how to remove that one container (`pct stop <ctid> && pct destroy <ctid>`).
 `--dry-run` prints every `pveam`, `pct` and `pvesh` command and runs none.
 
 For an install from a local tarball (an offline install, no download), see Offline install and update below.
@@ -139,21 +151,17 @@ or on a running container `pct set <ctid> -memory 4096`. The change takes effect
 
 ### Questions
 
-With a terminal the script asks these questions, in this order. Enter takes the default; a bad answer is asked again
-with the reason; an environment variable with the same name skips the question, but its value is checked too.
-Without a terminal the script needs `--yes` and the required variables, else it stops and names what is missing.
+With a terminal the script asks these four questions, in this order. Enter takes the default; a bad answer is asked
+again with the reason; an environment variable with the same name skips the question, but its value is checked too.
 
 | Variable | Question |
 |---|---|
 | `var_ctid` | Container id. Default: the next free id from `pvesh get /cluster/nextid`. An id in use (container or VM) is refused |
 | `var_storage` | Storage for the root disk: a numbered list of the active storages with at least `var_disk` GiB free. Default: `local-lvm` when it is in the list, else the one with the most free space |
 | `var_net`, `var_gateway` | `dhcp` (default) or an address such as `192.168.1.50/24`, then the gateway for a static address |
-| `TATL_HOSTNAME` | Public host name, for example `tatl.example.com`. Required |
-| `TATL_NGINX_IP` | nginx IPv4 address (the only source the firewall lets in). Required |
-| `TATL_PORT` | App port. Default `8080` |
-| `TATL_GH_CLIENT_ID`, `TATL_GH_CLIENT_SECRET` | GitHub login. The callback URL is shown first: `https://<host name>/signin-github`. Empty client id: no GitHub login |
-| `TATL_ALLOWED_USERS` | Immutable ids for a user table without people, `github:<numeric id>`, comma-separated: the first entry becomes admin. Find the numeric id at `https://api.github.com/users/<name>`. Access requests do not count. Once the table has a person with or without access, the value has no effect. Empty: nobody can log in |
 | `var_backup` | Create a daily vzdump backup job? Default no. On yes, the storage comes from a numbered list of the backup storages, without a default |
+
+The port is 8080; `TATL_PORT` changes it.
 
 Telemetry is not a question. `var_otel_endpoint` (or `TATL_OTLP_ENDPOINT`) still sets the endpoint, for example
 `http://192.168.1.60:4318`; empty: telemetry off. `TATL_OTLP_HEADERS` sets the secret headers, for example
