@@ -70,7 +70,6 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   test(`${width} px: keyboard only, from the menu to the download, also from Settings itself`, async () => {
     for (const path of ['/', '/settings.html#tags']) {
       const { context, page } = await open(path, { width, height });
-      await summary(page).waitFor();
       await summary(page).focus();
       await page.keyboard.press('Enter');
       for (let i = 0; i < 12 && !await line(page).evaluate((e) => e === document.activeElement); i++) await page.keyboard.press('Tab');
