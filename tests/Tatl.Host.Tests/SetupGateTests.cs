@@ -98,7 +98,10 @@ public sealed class SetupGateTests(SetupPostgres postgres, Xunit.Abstractions.IT
             Assert.Equal("/setup", page.Headers.Location!.OriginalString);
         }
 
-        Assert.Equal("setup.html", await (await Page(host, "/setup")).Content.ReadAsStringAsync());
+        var setup = await Page(host, "/setup");
+        Assert.Equal("setup.html", await setup.Content.ReadAsStringAsync());
+        Assert.Equal("default-src 'self'; connect-src 'self' https:; frame-ancestors 'none'",
+            Assert.Single(setup.Headers.GetValues("Content-Security-Policy")));
         Assert.Equal(HttpStatusCode.OK, (await Get(host, "/setup.css")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Get(host, "/lib/setup-page.js")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get(host, "/sw.js")).StatusCode);
