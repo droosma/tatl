@@ -279,7 +279,7 @@ for (const [name, answer, words, again] of [
   ['500', 500, 'I could not reach Tatl. I try again by itself.', true],
   ['an unknown answer', { phase: 'sleeping' }, 'I could not reach Tatl. I try again by itself.', true],
   ['401', 401, 'You are signed out. Sign in on the home page, then come back.', false],
-  ['403', 403, 'This user is not allowed to import.', false],
+  ['403', 403, 'This user is not allowed to import. Ask an admin of this Tatl for access, or sign out and sign in as another user.', false],
 ]) {
   test(`import: a read with ${name} says so`, async (t) => {
     const c = await imports(t, answer);
@@ -356,13 +356,14 @@ for (const [name, error, words] of [
   ['413', failure(413, 'disk-full'), /too large for the disk/],
   ['409 of another upload', failure(409, 'import-running'), /^Another upload is waiting\. Choose that same file/],
   ['401', failure(401), /signed out/],
-  ['403', failure(403), /not allowed/],
+  ['403', failure(403), /not allowed to import\. Ask an admin of this Tatl for access, or sign out and sign in as another user\./],
   ['404', failure(404), /stopped or is too old\. Choose the file again/],
   ['400', failure(400), /did not take the file/],
 ]) {
   test(`import: an upload refused with ${name} says what to do`, async (t) => {
     const c = await imports(t);
     await c.choose();
+    if (name === '409 of another upload') c.server.answer = job({ phase: 'uploading' });
     c.uploads[0].options.onError(error);
     await flush();
     assert.match(c.find('import-error').textContent, words);
@@ -407,4 +408,95 @@ test('import: a Stop of the reading that fails keeps the reading on the screen',
   await c.button('Stop').onclick();
   assert.match(c.find('import-error').textContent, /^I could not stop/);
   assert.equal(c.find('import-line').textContent, '0 of 3 recordings');
+});
+
+for (const [name, error] of [['413', failure(413)], ['400', failure(400)], ['403', failure(403)], ['409', failure(409, 'import-running')]]) {
+  test(`import: an upload refused with ${name} after a finished import is not said as finished`, async (t) => {
+    const c = await imports(t, job({ total: 3, added: 3 }));
+    await c.choose();
+    c.uploads[0].options.onError(error);
+    await flush();
+    assert.equal(c.find('import-heard').textContent, 'Import started.');
+    if (name !== '409') assert.notEqual(c.find('import-error').textContent, '');
+  });
+}
+
+for (const [name, next] of [
+  ['reading', job({ phase: 'reading', total: 3 })],
+  ['done', job({ total: 3, added: 3 })],
+  ['gone', 404],
+]) {
+  test(`import: the wait for another upload is not said when that import is ${name}`, async (t) => {
+    const c = await imports(t);
+    await c.choose();
+    c.server.answer = job({ phase: 'uploading' });
+    c.uploads[0].options.onError(failure(409, 'import-running'));
+    await flush();
+    assert.match(c.find('import-error').textContent, /^Another upload is waiting/);
+    c.server.answer = null;
+    await c.tick(2000);
+    assert.match(c.find('import-error').textContent, /^Another upload is waiting/);
+    c.server.answer = next;
+    await c.tick(2000);
+    assert.equal(c.find('import-error').textContent, '');
+  });
+}
+
+test('import: the reason of another import that is refused takes the place of the wait for it', async (t) => {
+  const c = await imports(t);
+  await c.choose();
+  c.server.answer = job({ phase: 'uploading' });
+  c.uploads[0].options.onError(failure(409, 'import-running'));
+  await flush();
+  c.server.answer = job({ phase: 'refused', reason: 'newer-format' });
+  await c.tick(2000);
+  assert.match(c.find('import-error').textContent, /^A newer Tatl made this file/);
+});
+
+const notStopped = /^I could not stop the import\. It goes on\. Press Stop again\.$/;
+
+test('import: a failed Stop stays said while the upload goes on, until a Stop works', async (t) => {
+  const c = await imports(t, 404, { remove: 500 });
+  await c.choose();
+  await c.button('Stop').onclick();
+  c.uploads[0].options.onProgress(60, 100);
+  assert.match(c.find('import-error').textContent, notStopped);
+  c.uploads[0].options.onError(failure(0));
+  await c.tick(5000);
+  assert.match(c.find('import-error').textContent, notStopped);
+  c.server.remove = 204;
+  await c.button('Stop').onclick();
+  assert.equal(c.find('import-error').textContent, '');
+});
+
+test('import: a failed Stop of the upload is not said after the upload is refused', async (t) => {
+  const c = await imports(t, 404, { remove: 500 });
+  await c.choose();
+  await c.button('Stop').onclick();
+  c.uploads[0].options.onError(failure(413));
+  await flush();
+  assert.match(c.find('import-error').textContent, /too large for the disk/);
+});
+
+for (const [name, next] of [['done', job({ total: 3, added: 3 })], ['gone', 404]]) {
+  test(`import: a failed Stop of the reading stays said over each read, until the import is ${name}`, async (t) => {
+    const c = await imports(t, job({ phase: 'reading', total: 3 }), { remove: null });
+    await c.button('Stop').onclick();
+    await c.tick(2000);
+    assert.match(c.find('import-error').textContent, notStopped);
+    c.server.answer = null;
+    await c.tick(2000);
+    assert.match(c.find('import-error').textContent, notStopped);
+    c.server.answer = next;
+    await c.tick(2000);
+    assert.equal(c.find('import-error').textContent, '');
+  });
+}
+
+test('import: a new choice takes the failed Stop away', async (t) => {
+  const c = await imports(t, job({ phase: 'uploading' }), { remove: 500 });
+  await c.button('Stop').onclick();
+  assert.match(c.find('import-error').textContent, notStopped);
+  await c.choose();
+  assert.equal(c.find('import-error').textContent, '');
 });

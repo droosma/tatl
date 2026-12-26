@@ -91,9 +91,10 @@ const PROBLEMS = {
   'not-added': 'its parts or steps repeat, or its id is in use',
 };
 const SIGNED_OUT = 'You are signed out. Sign in on the home page, then come back.';
-const NOT_ALLOWED = 'This user is not allowed to import.';
+const NOT_ALLOWED = 'This user is not allowed to import. Ask an admin of this Tatl for access, or sign out and sign in as another user.';
 const OTHER_UPLOAD = 'Another upload is waiting. Choose that same file on the device that sent it, or press Stop first.';
 const NO_ANSWER = 'I could not reach Tatl. I try again by itself.';
+const NOT_STOPPED = 'I could not stop the import. It goes on. Press Stop again.';
 
 const summary = ({ added, alreadyThere }) => [
   added ? `${recordings(added)} added.` : 'No recordings added.',
@@ -127,6 +128,7 @@ export function importCard() {
   let unread = ''; // why the last read gave no answer
   let refused = ''; // why the server did not take the file
   let stopped = '';
+  let unstopped = ''; // the last Stop did not reach the server
   let local = null; // the upload of this page: { upload, sent, total, waiting }
   let running = false; // an import was on its way at the last draw
   let reads = 0;
@@ -148,6 +150,8 @@ export function importCard() {
     else if (response?.status === 401) unread = SIGNED_OUT;
     else if (response?.status === 403) unread = NOT_ALLOWED;
     else unread = NO_ANSWER;
+    if (!unread && job?.phase !== 'uploading' && refused === OTHER_UPLOAD) refused = '';
+    if (!unread && !job && !local) unstopped = '';
     draw();
     const again = unread ? unread === NO_ANSWER : active() && !local;
     if (again && !document.hidden) poll = setTimeout(read, POLL);
@@ -158,6 +162,7 @@ export function importCard() {
     const waiting = !local && job?.phase === 'uploading';
     const ended = !local && (job?.phase === 'done' || job?.phase === 'refused');
     const busy = !!local || reading || waiting;
+    if (ended) unstopped = '';
 
     let text = '';
     let value = null;
@@ -185,7 +190,7 @@ export function importCard() {
     actions.hidden = choose.hidden && stop.hidden;
 
     const why = ended && job.phase === 'refused' ? REFUSED[job.reason] ?? FAILED : '';
-    const message = refused || why || unread;
+    const message = refused || unstopped || why || unread;
     if (error.textContent !== message) error.textContent = message;
     drawResult(ended);
     drawKeys();
@@ -238,7 +243,8 @@ export function importCard() {
   function send(chosen) {
     reads++; // an older read must not draw over this upload
     clearTimeout(poll);
-    refused = stopped = unread = '';
+    refused = stopped = unstopped = unread = '';
+    job = null; // an earlier import is not the end of this one
     const mine = local = { sent: 0, total: chosen.size, waiting: '' };
     mine.upload = resumableUpload(globalThis.tus, chosen, {
       endpoint: `${IMPORT}/upload`,
@@ -261,6 +267,7 @@ export function importCard() {
         const [status, body] = answerOf(failure);
         if (passing(status, body)) return later(mine, status);
         local = null;
+        unstopped = '';
         refused = status === 413 ? DISK_FULL : status === 409 ? OTHER_UPLOAD : status === 401 ? SIGNED_OUT : status === 403 ? NOT_ALLOWED
           : status === 404 || status === 410 ? 'The upload was stopped or is too old. Choose the file again.' : 'Tatl did not take the file. Try again in a moment.';
         draw();
@@ -289,6 +296,7 @@ export function importCard() {
   async function ask() {
     if (!confirm('Stop the import? The recordings that are already added stay.')) return;
     const mine = local;
+    unstopped = error.textContent = ''; // a second failure is said again
     clearTimeout(retry);
     local = null; // the upload says nothing more to this page
     mine?.upload.abort().catch(() => {});
@@ -296,13 +304,13 @@ export function importCard() {
     clearTimeout(poll);
     const response = await fetch(IMPORT, { method: 'DELETE' }).catch(() => null);
     if (!response?.ok) {
+      unstopped = NOT_STOPPED;
       if (mine) {
         local = mine;
         mine.waiting = '';
         mine.upload.start();
         draw();
       } else await read();
-      error.textContent = 'I could not stop the import. It goes on. Press Stop again.';
       return;
     }
     job = null;
