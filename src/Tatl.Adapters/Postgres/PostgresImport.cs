@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Tatl.Core;
 
 namespace Tatl.Adapters.Postgres;
@@ -15,7 +16,7 @@ public sealed class PostgresImport(TatlDbContext db, TimeProvider? clock = null)
         var taken = await db.Recordings.AsNoTracking().Where(r => r.Id == source || r.Id == derived)
             .Select(r => new { r.Id, r.Provider, r.UserId }).ToListAsync(ct);
         var mine = taken.Where(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId).Select(r => r.Id).ToList();
-        // The derived id comes first when it is mine: the source id can be free again after its owner deleted it.
+        // My source id, then my derived id, then a free source id: another owner can delete theirs after my first import.
         if (mine.Contains(source)) return source;
         if (mine.Contains(derived)) return derived;
         return taken.Any(r => r.Id == source) ? derived : source;
@@ -136,7 +137,13 @@ public sealed class PostgresImport(TatlDbContext db, TimeProvider? clock = null)
         if (ids.Count != partIds.Count + 1) return;
         if (await db.Recordings.CountAsync(r => ids.Contains(r.Id) && r.Provider == tenant.Provider && r.UserId == tenant.UserId, ct) != ids.Count) return;
         if (await db.RecordingJoins.AnyAsync(j => partIds.Contains(j.PartId), ct)) return;
-        await new PostgresRecordingJoins(db).Add(tenant, joinedId, partIds, ct);
+        try
+        {
+            await new PostgresRecordingJoins(db).Add(tenant, joinedId, partIds, ct);
+        }
+        catch (InvalidOperationException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+        }
     }
 
     private static bool Rests(RecordingState state) => state is RecordingState.Done or RecordingState.Failed or RecordingState.BlockedAuth
