@@ -26,7 +26,7 @@ gate_case "worker not started" 0 1 1
 update_case() { # name, gate result (0|1), expected current release, expected previous ("" = none)
     local t gate="$2"
     t="$(mktemp -d)"
-    mkdir -p "$t/new/deploy/proxmox/install" "$t/root/releases/1.0.0" "$t/lib"
+    mkdir -p "$t/new/deploy/proxmox/install" "$t/root/releases/1.0.0" "$t/lib" "$t/data"
     echo 2.0.0 > "$t/new/VERSION"
     : > "$t/new/efbundle"
     # The new release's own script: its tool list has one more file.
@@ -39,7 +39,7 @@ EOT
     (
         eval "$(sed '$d' tatl.sh)"
         set +u
-        ROOT="$t/root" LIB_DIR="$t/lib"
+        ROOT="$t/root" LIB_DIR="$t/lib" DATA_ROOT="$t/data"
         load_env() { :; }; check_tarball() { RELEASE_VERSION=2.0.0; }
         chown() { :; }; install_tools() { cp "$1/deploy/proxmox/install/tatl.sh" "$LIB_DIR/tatl.sh"; }; migrate() { :; }; grant_app_role() { :; }; prune_releases() { :; }
         rc-service() { return 1; }
