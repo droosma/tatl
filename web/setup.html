@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Set up Tatl</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#F2EADA" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#110F28" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/css/parts.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/setup.css"></head>
+<body class="setup">
+<header class="top">
+  <span class="brand">Tatl<span data-home data-perch></span></span>
+</header>
+<main id="setup">
+  <ol id="done" class="steps-done" aria-label="Steps that are done" hidden></ol>
+
+  <section class="card" data-view="wait">
+    <p class="voice" role="status">I look where we are…</p>
+  </section>
+
+  <section class="card" data-view="key" hidden>
+    <h1 tabindex="-1">Unlock the setup</h1>
+    <p>Enter the setup key. The install printed it. Lost it? Run <code>tatl-setup</code> in the container.</p>
+    <form id="keyForm" novalidate>
+      <label for="key">Setup key</label>
+      <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="error" role="alert"></p>
+      <div class="go"><button type="submit" class="primary">Unlock</button><span class="perch" data-perch></span></div>
+    </form>
+  </section>
+
+  <section class="card" data-view="address" hidden>
+    <h1 tabindex="-1"><span class="count">Step 1 of 4</span> Where will you find me?</h1>
+    <p>Your proxy is the machine that takes visits from outside and passes them on to me, for example nginx.</p>
+    <form id="addressForm" novalidate>
+      <label for="publicAddress">Public address, the one that you type on your phone</label>
+      <input id="publicAddress" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://tatl.example.com">
+      <label for="proxyAddress">IP address of your proxy</label>
+      <input id="proxyAddress" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.5">
+      <p class="error" role="alert"></p>
+      <div class="go"><button type="submit" class="primary">Save and go on</button><span class="perch" data-perch></span></div>
+    </form>
+    <button type="button" class="quiet back" hidden></button>
+  </section>
+
+  <section class="card" data-view="github" hidden>
+    <h1 tabindex="-1"><span class="count">Step 2 of 4</span> Tell GitHub about me</h1>
+    <p class="notice" data-mood="ask">This page is not encrypted. Use it only on a home network that you trust.</p>
+    <p>You sign in with GitHub. For that, make a new app there. Any name is good, for example Tatl.</p>
+    <p><a class="btn tonal" href="https://github.com/settings/applications/new" target="_blank" rel="noopener noreferrer">Open GitHub to make the app<span class="vh"> (new tab)</span></a></p>
+    <p>Copy these two addresses into it. The names are the ones that GitHub uses.</p>
+    <label for="homeAddress">Homepage URL, the home address</label>
+    <div class="copy-row"><input id="homeAddress" readonly><button type="button" data-copy="homeAddress">Copy<span class="vh"> the home address</span></button></div>
+    <label for="callbackAddress">Authorization callback URL, the callback address</label>
+    <div class="copy-row"><input id="callbackAddress" readonly><button type="button" data-copy="callbackAddress">Copy<span class="vh"> the callback address</span></button></div>
+    <p class="copy-said" role="status"></p>
+    <p>Register the app. Then press “Generate a new client secret” and copy both values to here.</p>
+    <form id="githubForm" novalidate>
+      <label for="clientId">Client ID</label>
+      <input id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="clientSecret">Client secret</label>
+      <input id="clientSecret" type="password" autocomplete="off" spellcheck="false">
+      <p class="muted secret-saved" hidden>A client secret is saved. To save again, enter it again.</p>
+      <p class="error" role="alert"></p>
+      <div class="go"><button type="submit" class="primary">Save and go on</button><span class="perch" data-perch></span></div>
+    </form>
+    <button type="button" class="quiet back" hidden></button>
+  </section>
+
+  <section class="card" data-view="probe" hidden>
+    <h1 tabindex="-1"><span class="count">Step 3 of 4</span> Does it arrive?</h1>
+    <p class="notice warning" data-mood="ask" hidden></p>
+    <p class="voice" role="status" id="probeSaid"></p>
+    <div id="problem" hidden>
+      <div class="notice problem" data-mood="trouble" role="alert"><p class="what"></p><p class="fix"></p></div>
+      <p><button type="button" class="tonal" id="useFrom" hidden></button></p>
+      <details>
+        <summary>An example for nginx</summary>
+        <label for="example" class="vh">Example for nginx</label>
+        <textarea id="example" readonly rows="15" wrap="off" spellcheck="false"></textarea>
+        <button type="button" data-copy="example">Copy<span class="vh"> the example</span></button>
+        <p class="copy-said" role="status"></p>
+      </details>
+    </div>
+    <div class="go"><button type="button" class="primary" id="probeGo" hidden></button><span class="perch" data-perch></span></div>
+    <button type="button" class="quiet back" hidden></button>
+  </section>
+
+  <section class="card" data-view="signin" hidden>
+    <h1 tabindex="-1"><span class="count">Step 4 of 4</span> Sign in</h1>
+    <p class="notice warning" data-mood="ask" hidden></p>
+    <p>All is set. The person who signs in now is the admin.</p>
+    <p class="voice" role="status" id="signinSaid"></p>
+    <p class="error" role="alert"></p>
+    <div class="go"><button type="button" class="primary" id="signinGo">Sign in with GitHub</button><span class="perch" data-perch></span></div>
+    <button type="button" class="quiet back" hidden></button>
+  </section>
+
+  <section class="card" data-view="trouble" hidden>
+    <h1 tabindex="-1">The setup cannot go on</h1>
+    <p class="error" role="alert"></p>
+    <div class="go"><button type="button" class="primary" id="retry">Try again</button><span class="perch" data-perch></span></div>
+  </section>
+</main>
+<script type="module" src="/lib/setup-page.js"></script>
+</body>
+</html>

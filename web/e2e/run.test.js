@@ -197,7 +197,8 @@ test('a module that a page loads with import() names a test of that page', () =>
   const missing = [];
   for (const [to, askers] of targets) {
     // A module that each page has, from its start or with import(), is not of one page: its own tests own it.
-    if (pages.every((p) => p.first.has(to) || askers.has(p.page))) continue;
+    // The setup page is before the first sign-in and has none of the modules of a signed-in page, so it does not count here.
+    if (pages.every((p) => p.page === 'setup.html' || p.first.has(to) || askers.has(p.page))) continue;
     for (const { page, first } of pages) if (askers.has(page) && !first.has(to) && !TESTS[page].some((t) => TESTS[to].includes(t))) missing.push(`${to}: no test of ${page}`);
   }
   assert.deepEqual(missing, [], 'add a test of the page to the entry in TESTS in e2e/run.mjs');
