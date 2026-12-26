@@ -10,7 +10,7 @@
 #                               download into a root-only temporary folder, the checks below, a quiet wait, a backup, then
 #                               the release command of the tatl.sh in the checked tarball. Output also goes to
 #                               /var/log/tatl/update.log. A closed terminal stops it before the release step; from that step
-#                               on it goes to its end. TATL_RELEASE_URL replaces https://github.com/<repo>/releases.
+#                               on it goes to its end, also after Ctrl-C. TATL_RELEASE_URL replaces https://github.com/<repo>/releases.
 #   tatl.sh update --from <tarball> [--skip-provenance]   checks, installs, migrates, switches, restarts, waits up to 90 s for
 #                               /health. When it is not healthy: switches back to the previous release and exits 1.
 #   tatl.sh rollback            (tatl-rollback) switches to the previous release; run it again to switch forward
@@ -315,9 +315,10 @@ check_tag() {
     [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$1' is not a release tag vMAJOR.MINOR.PATCH. Nothing changed"
 }
 
-# The tarball of this machine, its .sha256 and its .sigstore.json of <tag>, into <dir>.
+# The tarball of this machine, its .sha256 and its .sigstore.json of <tag>, into <dir>. <skip> 1: a release without
+# the .sigstore.json is accepted.
 fetch_release() {
-    local tag="$1" dir="$2" rid name suffix code url
+    local tag="$1" dir="$2" skip="$3" rid name suffix code url
     rid="$(machine_rid)"
     name="tatl-${tag#v}-$rid.tar.gz"
     log "Downloading release $tag"
@@ -327,6 +328,7 @@ fetch_release() {
             -w '%{http_code}' -o "$dir/$name$suffix" "$url")"; then
             continue
         fi
+        if [ "$code/$suffix/$skip" = 404/.sigstore.json/1 ]; then continue; fi
         case "$code" in
             404) die "the release $tag has no $name$suffix, the file for this machine ($(uname -m)). Nothing changed. Run update again later, or pick another release with update --version <tag>" ;;
             000 | 2*) die "the download of $url failed. Nothing changed. Check the network of the container, then run update again" ;;
@@ -335,14 +337,14 @@ fetch_release() {
     done
 }
 
-# Standard output and error go to the terminal and to the log. tee ignores the signals of a closed terminal and
+# Standard output and error go to the terminal and to the log. tee ignores Ctrl-C and the signals of a closed terminal and
 # goes on with the log when nobody reads the terminal, so no command of the update dies on its output.
 # File descriptor 3 stays the terminal.
 open_update_log() {
     mkdir -p "$(dirname "$UPDATE_LOG")"
     (umask 077 && : >> "$UPDATE_LOG")
     exec 3>&1
-    exec > >(trap '' HUP INT PIPE; exec tee -a "$UPDATE_LOG" 9>&-) 2>&1
+    exec > >(trap '' HUP INT TERM PIPE; exec tee -a -i "$UPDATE_LOG" 9>&-) 2>&1
     TEE_PID=$!
 }
 
@@ -379,7 +381,7 @@ update_from_github() {
     fi
     echo "release: $old -> $new"
     DOWNLOAD="$(mktemp -d)"
-    fetch_release "$tag" "$DOWNLOAD"
+    fetch_release "$tag" "$DOWNLOAD" "$skip"
     tarball="$DOWNLOAD/tatl-$new-$(machine_rid).tar.gz"
     check_tarball "$tarball" "$skip"
     tar -xzf "$tarball" -O deploy/proxmox/install/tatl.sh > "$DOWNLOAD/tatl.sh" 2>/dev/null \
@@ -397,13 +399,14 @@ update_from_github() {
 
     notice="==> Installing Tatl $new. From here on the update goes to its end, also when this terminal closes."
     # Ignored signals stay ignored in the release command, so its switch back runs too.
-    trap '' HUP
+    trap '' HUP INT TERM
     sleep 0.2 # tee writes the lines before this one first
     (trap '' PIPE; echo "$notice" >&3) 2>/dev/null || die "nobody reads the output: the update stops, nothing changed"
     echo "$notice" >> "$UPDATE_LOG"
     if [ "$skip" = 1 ]; then flags=(--skip-provenance); fi
     # Without the lock and the terminal: the services that it restarts must not keep them.
-    bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
+    # In its own session: openrc-run and psql set their own SIGINT handlers, so Ctrl-C must not reach them.
+    setsid bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
     [ "$status" = 0 ] || die "the update to $new failed. Tatl $(current_version) is the current release. Log: $UPDATE_LOG"
     log "Tatl $(current_version) runs. Go back to $old with: /usr/local/bin/tatl-rollback"
 }

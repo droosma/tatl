@@ -305,7 +305,9 @@ case "$PATH_INFO" in
     /download/v0.9.6/*) sleep 200 ;;
     /download/*)
         file="/srv$PATH_INFO"
-        if [ -f "$file" ]; then
+        if [ -f "$file.error" ]; then
+            answer "500 Error"
+        elif [ -f "$file" ]; then
             printf 'Status: 200 OK\r\nContent-Length: %s\r\n\r\n' "$(stat -c %s "$file")"
             cat "$file"
         else
@@ -477,7 +479,7 @@ unread_before() {
 check "output that nobody reads before the release step: nothing changes" unread_before
 
 # start_update <args>: an update in its own session, as from a terminal; hang_up sends SIGHUP to that session.
-lxc "printf '%s\n' 'trap : HUP' 'echo \$\$ > /tmp/update.pgid' 'update \"\$@\" > /tmp/update.out 2>&1' 'echo \$? > /tmp/update.status' > /root/run-update.sh"
+lxc "printf '%s\n' 'trap : HUP INT TERM' 'echo \$\$ > /tmp/update.pgid' 'update \"\$@\" > /tmp/update.out 2>&1' 'echo \$? > /tmp/update.status' > /root/run-update.sh"
 start_update() {
     lxc "rm -f /tmp/update.status /tmp/update.pgid /tmp/update.out"
     "${lxc_exec[@]}" -d "$LXC" sh -c "env $UPDATE_ENV setsid bash /root/run-update.sh $*"
@@ -485,6 +487,8 @@ start_update() {
 wait_for() { lxc "for i in \$(seq 600); do $1 && exit 0; sleep 0.5; done; cat /tmp/update.out; exit 1"; }
 wait_out() { wait_for "grep -q '$1' /tmp/update.out 2>/dev/null"; }
 hang_up() { lxc "kill -HUP -\$(cat /tmp/update.pgid)"; }
+# Ctrl-C goes to the whole process group, as SIGTERM can. It is pressed again until the update ends.
+interrupt() { lxc "for i in \$(seq 600); do [ -s /tmp/update.status ] && exit 0; kill -INT -\$(cat /tmp/update.pgid); kill -TERM -\$(cat /tmp/update.pgid); sleep 0.5; done; exit 1"; }
 update_ended() { wait_for "[ -s /tmp/update.status ]" && [ "$(lxc "cat /tmp/update.status")" = "$1" ]; }
 
 UPDATE_ENV="TATL_RELEASE_URL=$RELEASES"
@@ -516,6 +520,24 @@ hangup_during() {
 }
 check "SIGHUP during the release step of a release that is not healthy: it switches back" hangup_during
 
+interrupt_during() {
+    start_update --skip-provenance
+    { wait_out "From here on" && interrupt && update_ended 1 && [ "$(current)" = "$W2" ] && healthy && no_download_left \
+        && lxc "grep -q 'the update to $WSICK failed' /tmp/update.out"; } \
+        || { echo "status $(lxc "cat /tmp/update.status"), current $(current)"; lxc "cat /tmp/update.out"; return 1; }
+}
+check "SIGINT during the release step of a release that is not healthy: it switches back" interrupt_during
+# SIGINT (bit 2) and SIGTERM (bit 15): a service that inherits them as ignored does not stop on rc-service stop.
+services_take_signals() {
+    local pid mask
+    for pid in $(service_pids); do
+        mask="$(lxc "awk '/^SigIgn:/ {print \$2}' /proc/$pid/status")"
+        [ $((16#$mask & 16#4002)) = 0 ] || { echo "process $pid ignores the signals $mask"; return 1; }
+    done
+    [ "$(service_pids | wc -w)" = 2 ]
+}
+check "the services that the update restarted do not ignore SIGINT and SIGTERM" services_take_signals
+
 unhealthy_newest() {
     run_update "update --skip-provenance"
     { [ "$update_status" = 1 ] && [[ "$update_out" == *"the update to $WSICK failed. Tatl $W2 is the current release"* ]] \
@@ -539,6 +561,24 @@ unread_during() {
     wait_for "grep -q 'Tatl $W2 runs' /var/log/tatl/update.log" && [ "$(lxc "cat /tmp/update.status")" = 0 ] && [ "$(current)" = "$W2" ] && healthy
 }
 check "output that nobody reads during the release step: the update goes to its end" unread_during
+
+older_version() {
+    run_update "update --version v$W1 --skip-provenance"
+    { [ "$update_status" = 0 ] && [[ "$update_out" == *"release: $W2 -> $W1"* ]] && [ "$(current)" = "$W1" ] && healthy && no_download_left; } \
+        || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "--version installs a release that is not the newest one" older_version
+check "--skip-provenance does not accept a release without its tarball" refused "has no tatl-0.9.1-$rid.tar.gz," "update --version v0.9.1 --skip-provenance"
+bundle="/srv/download/v$WNOBUNDLE/$(basename "$(tarball "$WNOBUNDLE")").sigstore.json"
+lxc "touch $bundle.error"
+check "--skip-provenance does not accept HTTP 500 for the .sigstore.json" refused "failed with HTTP 500" "update --version v$WNOBUNDLE --skip-provenance"
+lxc "rm $bundle.error"
+without_bundle() {
+    run_update "update --version v$WNOBUNDLE --skip-provenance"
+    { [ "$update_status" = 0 ] && [[ "$update_out" == *"the build provenance of $(basename "$(tarball "$WNOBUNDLE")") is not checked"* ]] \
+        && [ "$(current)" = "$WNOBUNDLE" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "--skip-provenance installs a release that has no .sigstore.json" without_bundle
 
 echo
 if [ "$failures" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$failures CHECK(S) FAILED"; exit 1; fi

@@ -223,9 +223,9 @@ It asks no question. It does these steps:
 4. It runs the `release` command of the `tatl.sh` in the new release. That command switches back when the new release is not healthy.
 5. It shows the release that runs. To go back, run `/usr/local/bin/tatl-rollback`.
 
-A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end. The output is also in `/var/log/tatl/update.log`. Only root can run it, and one update runs at a time.
+A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end, also after Ctrl-C. The output is also in `/var/log/tatl/update.log`. Only root can run it. A second `update` in the container stops while one runs. The update from the host does not see it: do not run both at the same time.
 
-`update --version v1.2.3` installs that release instead of the newest one. A release from before the `update` command has a script that does not know it: after such a step back, use the line below to come back.
+`update --version v1.2.3` installs that release instead of the newest one. Releases up to v0.2.2 carry no `.sigstore.json`: add `--skip-provenance` for them. A release from before the `update` command has a script that does not know it: after such a step back, use the line below to come back.
 
 A container that has no `update` command yet needs this line once, in the container:
 
