@@ -4,7 +4,7 @@ import { oneDriveCard } from './settings-onedrive.js';
 import { modelCard, CHOICES } from './settings-model-card.js';
 import { peopleCard, tagsCard } from './settings-labels.js';
 import { typesCard } from './settings-types.js';
-import { exportCard } from './settings-data.js';
+import { exportCard, importCard } from './settings-data.js';
 import { usersCards, startUsersPage } from './users-page.js';
 import { expiresSoon } from './claude-expiry.js';
 import { h } from './settings-dom.js';
@@ -45,7 +45,7 @@ export const SECTIONS = [
     value: ({ attendees }) => (attendees ? count(attendees.length, 'name') : NO_ANSWER) },
   { id: 'tags', title: 'Tags', icon: 'tag', reads: ['tags'], build: () => [tagsCard()],
     value: ({ tags }) => (tags ? count(tags.length, 'tag') : NO_ANSWER) },
-  { id: 'data', title: 'Export and import', icon: 'download', reads: [], build: () => [exportCard()], value: () => 'Everything in one file' },
+  { id: 'data', title: 'Export and import', icon: 'download', reads: [], build: () => [exportCard(), importCard()], value: () => 'Everything in one file' },
   { id: 'users', title: 'Users', icon: 'profile', admin: true, reads: ['users', 'requests'], build: () => [h('div', { id: 'users', hidden: true }, usersCards())], start: () => startUsersPage(),
     value: ({ users, requests }) => {
       if (!users) return NO_ANSWER;

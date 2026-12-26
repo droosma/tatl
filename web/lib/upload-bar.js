@@ -121,7 +121,7 @@ export async function startUploadBar() {
     upload();
   }
 
-  // Settings and Users have no tus: there the service worker uploads.
+  // Users has no tus: there the service worker uploads.
   function upload() {
     if (window.tus) sync().then(refresh);
     else navigator.serviceWorker?.ready.then((reg) => reg.active?.postMessage({ type: 'sync' }));

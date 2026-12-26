@@ -166,3 +166,7 @@ html:has(.type-bar) { scroll-padding-bottom: 96px; } /* a focused field does not
   .type-back { display: none; } /* the header has it */
   .type-bar { margin: var(--s4) calc(-1 * var(--s4)) 0; padding: var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom)); border-radius: 0; }
 }
+#import progress { margin-bottom: var(--s2); }
+#import-result, #import-keys { display: grid; justify-items: start; gap: var(--s2); margin-bottom: var(--s3); }
+#import-result p, #import-result ul, #import-keys p { margin: 0; }
+#import-result li, #import-keys code { overflow-wrap: anywhere; }
