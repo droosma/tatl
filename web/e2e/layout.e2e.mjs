@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser } from './harness.mjs';
+import { base, browser, until } from './harness.mjs';
 
 const FAILED = {
   id: 'f1', fileName: 'sync.m4a', contentType: 'audio/mp4', sizeBytes: 1024, failureDetail: null, state: 'Failed', failureReason: 'speech-auth', title: 'Weekly sync', recordedAt: '2026-12-01T10:00:00Z',
@@ -196,16 +196,48 @@ for (const [width, drawer] of [[1280, false], [360, true]]) {
   });
 }
 
+// For a wait that can fail on a busy machine: the failure tells what the page showed, the last answer and the console errors.
+const watch = (page) => {
+  const errors = [], open = new Set();
+  let answer = 'none';
+  const short = (url) => url.replace(base, '');
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('request', (r) => open.add(r));
+  page.on('requestfinished', (r) => open.delete(r));
+  page.on('requestfailed', (r) => { open.delete(r); errors.push(`${short(r.url())}: ${r.failure()?.errorText}`); });
+  page.on('response', (r) => { if (/\/(api|\.auth)\//.test(r.url())) answer = `${r.status()} ${short(r.url())}`; });
+  return async (locator, options) => {
+    try {
+      await locator.waitFor(options);
+    } catch (error) {
+      const shown = await page.evaluate(() => [document.body.className, document.querySelector('.rec-view')?.className, (document.getElementById('pipeline') ?? document.body).innerText.replace(/\s+/g, ' ').slice(0, 400)]).catch((e) => ['', '', e.message]);
+      throw new Error([
+        error.message, `#pipeline: ${shown[2]}`, `body "${shown[0]}", view "${shown[1]}"`, `last API answer: ${answer}`,
+        `console errors: ${errors.join(' | ') || 'none'}`, `no answer yet: ${[...open].map((r) => short(r.url())).join(' ') || 'none'}`,
+      ].join('\n'), { cause: error });
+    }
+  };
+};
+const STEP_NOW = '#pipeline.is-busy .steps li.now';
+const signIn = async (colorScheme) => {
+  const context = await browser.newContext({ viewport: { width: 800, height: 740 }, colorScheme });
+  const page = await context.newPage();
+  const shows = watch(page);
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  return { context, page, shows };
+};
+
 // The label of the current step stays readable: nothing blinks, at any width where it shows.
 for (const scheme of ['light', 'dark']) {
   test(`the current step label stays readable and no animation runs without an end in ${scheme} mode`, async () => {
-    const context = await browser.newContext({ viewport: { width: 800, height: 740 }, colorScheme: scheme });
-    const page = await context.newPage();
-    await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+    const { context, page, shows } = await signIn(scheme);
+    // E2E_CPU=<rate> slows the processor of the page, to show that the waits hold on a busy machine.
+    if (process.env.E2E_CPU) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU) });
     for (const state of ['Transcribing', 'Correcting', 'Writing']) {
       await page.route('**/api/recordings/w1', (route) => route.fulfill({ json: { ...WORKING, state } }));
       await page.goto(`${base}/recording.html?id=w1`);
-      await page.locator('#pipeline.is-busy .steps li.now').waitFor();
+      await shows(page.locator(STEP_NOW));
       assert.equal(await page.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length), 0, state);
       const { violations } = await new AxeBuilder({ page }).include('#pipeline').withRules(['color-contrast']).analyze();
       assert.deepEqual(violations.map((v) => v.id), [], state);
@@ -213,3 +245,36 @@ for (const scheme of ['light', 'dark']) {
     await context.close();
   });
 }
+
+test('a late first answer and a state message before it both end with the steps on the page', async () => {
+  const { context, page, shows } = await signIn('light');
+  const held = [];
+  let asked = 0, live;
+  const listening = new Promise((resolve) => { live = resolve; });
+  await page.routeWebSocket('**/api/live', (socket) => live(socket));
+  await page.route('**/api/recordings/w1', (route) => {
+    if (asked++ === 0) held.push(route);
+    else return route.fulfill({ json: WORKING });
+  });
+  await page.goto(`${base}/recording.html?id=w1`);
+  (await listening).send(JSON.stringify({ type: 'state', id: 'w1' }));
+  await until(() => assert.equal(asked, 2, 'the message asks for the state'));
+  assert.equal(await page.locator(STEP_NOW).isVisible(), false, 'the view waits for its first answer');
+  await held[0].fulfill({ json: WORKING });
+  await shows(page.locator(STEP_NOW));
+  await context.close();
+});
+
+test('a wait that fails tells what the page showed', async () => {
+  const { context, page, shows } = await signIn('light');
+  await page.route('**/api/recordings/w1', (route) => route.fulfill({ status: 500 }));
+  await page.goto(`${base}/recording.html?id=w1`);
+  await page.getByText('The recording did not load.').waitFor();
+  await assert.rejects(shows(page.locator(STEP_NOW), { timeout: 500 }), (error) => {
+    assert.match(error.message, /#pipeline: /);
+    assert.match(error.message, /last API answer: \d{3} \/(api|\.auth)\//);
+    assert.match(error.message, /console errors: .*500/);
+    return true;
+  });
+  await context.close();
+});
