@@ -47,7 +47,11 @@ public sealed class SetupAddressTests
     [Theory]
     [InlineData(" 10.0.0.206 ", "10.0.0.206")]
     [InlineData("::ffff:10.0.0.206", "10.0.0.206")]
-    [InlineData("FD00:0:0::5", "fd00::5")]
+    [InlineData("::ffff:192.168.1.5", "192.168.1.5")]
+    [InlineData("192.168.1.5", "192.168.1.5")]
+    [InlineData("172.16.0.1", "172.16.0.1")]
+    [InlineData("172.31.255.254", "172.31.255.254")]
+    [InlineData("127.0.0.1", "127.0.0.1")]
     public void A_right_proxy_address_is_stored_in_one_form(string typed, string stored)
     {
         Assert.True(SetupAddress.TryProxy(typed, IPAddress.Parse("192.168.1.20"), out var proxy, out _));
@@ -55,15 +59,26 @@ public sealed class SetupAddressTests
     }
 
     [Theory]
-    [InlineData(null, "IP address of your proxy")]
-    [InlineData("proxy.local", "IP address of your proxy")]
-    [InlineData("10", "IP address of your proxy")]
-    [InlineData("10.0.0.5:443", "IP address of your proxy")]
-    [InlineData("[fd00::5]:443", "IP address of your proxy")]
+    [InlineData(null, "IPv4 address of the proxy")]
+    [InlineData("proxy.local", "IPv4 address of the proxy")]
+    [InlineData("10", "IPv4 address of the proxy")]
+    [InlineData("10.0.0.5:443", "IPv4 address of the proxy")]
+    [InlineData("[fd00::5]:443", "IPv4 address of the proxy")]
     [InlineData("0.0.0.0", "cannot be a proxy")]
     [InlineData("224.0.0.1", "cannot be a proxy")]
     [InlineData("192.168.1.20", "lock you out")]
     [InlineData("::ffff:192.168.1.20", "lock you out")]
+    [InlineData("fd00::5", "IPv4 only")]
+    [InlineData("2001:db8::1", "IPv4 only")]
+    [InlineData("fe80::1", "IPv4 only")]
+    [InlineData("::1", "IPv4 only")]
+    [InlineData("8.8.8.8", "home network")]
+    [InlineData("::ffff:8.8.8.8", "home network")]
+    [InlineData("100.64.0.5", "home network")]
+    [InlineData("169.254.1.1", "home network")]
+    [InlineData("172.15.0.1", "home network")]
+    [InlineData("172.32.0.1", "home network")]
+    [InlineData("192.169.0.1", "home network")]
     public void A_wrong_proxy_address_is_refused_with_what_to_do(string? typed, string reason)
     {
         Assert.False(SetupAddress.TryProxy(typed, IPAddress.Parse("::ffff:192.168.1.20"), out _, out var said));
