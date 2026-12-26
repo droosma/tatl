@@ -319,7 +319,7 @@ folder is for new notes: the notes that are there do not move.
 
 `POST /api/recordings/{id}/inbox` saves a recording in `Done` (`TatlOneDrive`, `InboxNote`). One save at a time runs for
 each recording. The name is the download name, `<date> - <title> - <type>.md`, at most 200 characters, with `_vti_`
-written as `-vti-`. The note is UTF-8 with LF line endings: properties for Obsidian, then the current text
+written as `-vti-`. In the name, `#`, `^`, `[`, `]` and `|` become `-`, so that Obsidian can link to the note. The note is UTF-8 with LF line endings: properties for Obsidian, then the current text
 (`CurrentOutput`) without a change.
 
 ```
@@ -335,7 +335,10 @@ tatl_id: "<recording id>"
 ```
 
 - `date` is the recorded date, else the upload date. Text values are quoted. `type`, `people` and `tags` are left out when
-  empty. A space in a tag becomes `-`.
+  empty. The title keeps its own spelling.
+- In a tag, each character other than a letter, a number, `_`, `-` and `/` becomes `-`. Several `-` in a row become one,
+  and `-` at the start and the end goes away. A tag of numbers only gets `_` in front. A tag that is then empty is left
+  out, and two tags that become equal give one. The tags in Tatl do not change. Decided (Chief of Staff, #870).
 - `source` comes from the first host name of `AllowedHosts`, never from a request header. Without such a name, the save
   gives 409 `no-address`.
 
