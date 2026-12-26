@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -12,24 +11,58 @@ public sealed class SetupLockout(TimeProvider time)
 {
     private const int Tries = 5;
     private static readonly TimeSpan Longest = TimeSpan.FromHours(1);
-    private readonly ConcurrentDictionary<IPAddress, (int Wrong, DateTimeOffset Until)> addresses = new();
+    private readonly Dictionary<IPAddress, (int Count, DateTimeOffset Until)> addresses = [];
 
-    public TimeSpan Wait(IPAddress address) =>
-        addresses.TryGetValue(address, out var entry) && entry.Until > time.GetUtcNow() ? entry.Until - time.GetUtcNow() : TimeSpan.Zero;
-
-    public void Wrong(IPAddress address) => addresses.AddOrUpdate(address, _ => (1, default), (_, entry) =>
+    public TimeSpan Wait(IPAddress address)
     {
-        var wrong = entry.Wrong + 1;
-        if (wrong % Tries != 0)
+        lock (addresses)
         {
-            return (wrong, entry.Until);
+            return Left(addresses.GetValueOrDefault(address).Until);
         }
+    }
 
-        var wait = TimeSpan.FromMinutes(Math.Pow(2, Math.Min((wrong / Tries) - 1, 10)));
-        return (wrong, time.GetUtcNow() + (wait < Longest ? wait : Longest));
-    });
+    public bool TryCount(IPAddress address)
+    {
+        lock (addresses)
+        {
+            var (count, until) = addresses.GetValueOrDefault(address);
+            if (Left(until) > TimeSpan.Zero)
+            {
+                return false;
+            }
 
-    public void Right(IPAddress address) => addresses.TryRemove(address, out _);
+            count++;
+            if (count % Tries == 0)
+            {
+                var wait = TimeSpan.FromMinutes(Math.Pow(2, Math.Min((count / Tries) - 1, 10)));
+                until = time.GetUtcNow() + (wait < Longest ? wait : Longest);
+            }
+
+            addresses[address] = (count, until);
+            return true;
+        }
+    }
+
+    public void Uncount(IPAddress address)
+    {
+        lock (addresses)
+        {
+            if (addresses.TryGetValue(address, out var entry))
+            {
+                addresses[address] = (entry.Count - 1, entry.Count % Tries == 0 ? default : entry.Until);
+            }
+        }
+    }
+
+    public void Right(IPAddress address)
+    {
+        lock (addresses)
+        {
+            addresses.Remove(address);
+        }
+    }
+
+    private TimeSpan Left(DateTimeOffset until) => until - time.GetUtcNow() is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
 }
 
 public sealed record SetupKeyBody(string? Key);
@@ -55,16 +88,17 @@ public static class SetupUnlock
         builder.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
+            bool unlocked;
             try
             {
-                return await HasCookie(http)
-                    ? await next(context)
-                    : Problem(StatusCodes.Status401Unauthorized, "The setup is locked. Enter the setup key.");
+                unlocked = await HasCookie(http);
             }
             catch (Exception e) when (!http.RequestAborted.IsCancellationRequested)
             {
                 return Unavailable(http, e);
             }
+
+            return unlocked ? await next(context) : Problem(StatusCodes.Status401Unauthorized, "The setup is locked. Enter the setup key.");
         });
 
     private static async Task<IResult> Unlock(SetupKeyBody body, HttpContext http, SetupMode mode, SetupLockout lockout,
@@ -81,6 +115,11 @@ public static class SetupUnlock
             return Problem(StatusCodes.Status400BadRequest, "Enter the setup key.");
         }
 
+        if (!lockout.TryCount(peer))
+        {
+            return Locked(http, lockout.Wait(peer));
+        }
+
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -90,11 +129,11 @@ public static class SetupUnlock
                 case SetupKeyResult.Ok:
                     break;
                 case SetupKeyResult.Wrong:
-                    lockout.Wrong(peer);
                     return lockout.Wait(peer) is var wait && wait > TimeSpan.Zero
                         ? Locked(http, wait)
                         : Problem(StatusCodes.Status400BadRequest, "This setup key is wrong. Check it and try again.");
                 default:
+                    lockout.Uncount(peer);
                     mode.Invalidate();
                     return Problem(StatusCodes.Status410Gone, "This setup key is no longer valid. Run tatl-setup in the container for a new one.");
             }
@@ -115,6 +154,7 @@ public static class SetupUnlock
         }
         catch (Exception e) when (!http.RequestAborted.IsCancellationRequested)
         {
+            lockout.Uncount(peer);
             return Unavailable(http, e);
         }
     }

@@ -89,11 +89,10 @@ public static class SetupGate
         {
             var request = context.Request;
             var ct = context.RequestAborted;
-            var status = await mode.Status(ct);
+            var (status, storedProxy) = await mode.Read(ct);
             var open = status == SetupStatus.Open;
             var peer = context.Connection.RemoteIpAddress is { } raw ? Plain(raw) : null;
             var explicitProxies = ExplicitProxies(app.Configuration);
-            var storedProxy = open || explicitProxies.Count == 0 ? await StoredProxy(context) : null;
 
             if (!open)
             {
@@ -200,7 +199,7 @@ public static class SetupGate
     }
 
     /// <summary>The IPv4 form of a mapped address, and an IPv6 address without its zone.</summary>
-    private static IPAddress Plain(IPAddress address) =>
+    internal static IPAddress Plain(IPAddress address) =>
         address.IsIPv4MappedToIPv6 ? address.MapToIPv4()
         : address.AddressFamily == AddressFamily.InterNetworkV6 ? new IPAddress(address.GetAddressBytes())
         : address;
@@ -213,26 +212,13 @@ public static class SetupGate
             : b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
     }
 
-    /// <summary>The proxies of the configuration, without the loopback default of TatlEdge.</summary>
-    private static IReadOnlyList<IPAddress> ExplicitProxies(IConfiguration config) =>
-        config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() is { Length: > 0 }
-            ? [.. TatlEdge.KnownProxies(config).Select(Plain)]
-            : [];
-
-    private static async Task<IPAddress?> StoredProxy(HttpContext context)
+    /// <summary>The proxies that the environment sets. The stored proxy and the loopback default of TatlEdge are not in it.</summary>
+    private static IReadOnlyList<IPAddress> ExplicitProxies(IConfiguration config)
     {
-        try
-        {
-            await using var scope = context.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-            var values = await scope.ServiceProvider.GetRequiredService<IServerSettings>().Load(context.RequestAborted)
-                .WaitAsync(TimeSpan.FromSeconds(5), context.RequestAborted);
-            return values.TryGetValue(ServerSettingNames.KnownProxy, out var value) && IPAddress.TryParse(value, out var proxy) ? Plain(proxy) : null;
-        }
-        catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
-        {
-            // SetupMode logs a database that cannot be read. Without the proxy only loopback passes a closed setup.
-            return null;
-        }
+        var providers = ((IConfigurationRoot)config).Providers.Reverse().ToList();
+        return [.. config.GetSection("ForwardedHeaders:KnownProxies").GetChildren()
+            .Where(c => providers.FirstOrDefault(p => p.TryGet(c.Path, out _)) is not TatlStoredSettings.Provider && !string.IsNullOrEmpty(c.Value))
+            .Select(c => Plain(IPAddress.Parse(c.Value!)))];
     }
 
     private static bool IsAllowedHost(HttpRequest request, IConfiguration config, IReadOnlyCollection<IPAddress>? own)
@@ -240,7 +226,7 @@ public static class SetupGate
         var allowed = config["AllowedHosts"]?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
         return allowed.Length == 0 || allowed.Contains("*")
             || (own is not null && IsOwnHost(request.Host.Host, own))
-            || HostString.MatchesAny(request.Host.Host, [.. allowed.Select(h => new StringSegment(h))]);
+            || HostString.MatchesAny(request.Headers.Host.ToString(), [.. allowed.Select(h => new StringSegment(new HostString(h).ToUriComponent()))]);
     }
 
     private static bool IsRead(HttpRequest request) => HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);

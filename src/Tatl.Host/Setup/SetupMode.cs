@@ -1,3 +1,4 @@
+using System.Net;
 using Tatl.Core;
 
 namespace Tatl.Host;
@@ -12,8 +13,10 @@ public sealed class SetupMode(IServiceScopeFactory scopes, IConfiguration config
 {
     internal static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Backstop = Limit + TimeSpan.FromSeconds(1);
     private readonly object gate = new();
-    private (SetupStatus Status, DateTimeOffset At)? cached;
+    private (SetupStatus Status, IPAddress? Proxy, DateTimeOffset At)? cached;
+    private int version;
 
     /// <summary>True when this install is set up in the browser. An install with an env file is not.</summary>
     public static bool Applies(IConfiguration config) =>
@@ -28,31 +31,42 @@ public sealed class SetupMode(IServiceScopeFactory scopes, IConfiguration config
         lock (gate)
         {
             cached = null;
+            version++;
         }
     }
 
-    internal async Task<SetupStatus> Status(CancellationToken ct)
+    internal async Task<SetupStatus> Status(CancellationToken ct) => (await Read(ct)).Status;
+
+    internal async Task<(SetupStatus Status, IPAddress? Proxy)> Read(CancellationToken ct)
     {
         if (!Applies(config))
         {
-            return SetupStatus.Off;
+            return (SetupStatus.Off, null);
         }
 
-        var now = time.GetUtcNow();
+        int started;
         lock (gate)
         {
-            if (cached is { } c && now - c.At < CacheFor)
+            if (cached is { } c && time.GetUtcNow() - c.At < CacheFor)
             {
-                return c.Status;
+                return (c.Status, c.Proxy);
             }
+
+            started = version;
         }
 
         var status = SetupStatus.Unknown;
+        var proxy = Address(config[ServerSettingNames.KnownProxy]);
         try
         {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(Limit);
             await using var scope = scopes.CreateAsyncScope();
             var settings = scope.ServiceProvider.GetRequiredService<IServerSettings>();
-            status = (await settings.Setup(ct).WaitAsync(Limit, ct)).Done ? SetupStatus.Done : SetupStatus.Open;
+            var setup = await settings.Setup(limit.Token).WaitAsync(Backstop, ct);
+            var values = await settings.Load(limit.Token).WaitAsync(Backstop, ct);
+            status = setup.Done ? SetupStatus.Done : SetupStatus.Open;
+            proxy = Address(values.GetValueOrDefault(ServerSettingNames.KnownProxy));
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -61,9 +75,14 @@ public sealed class SetupMode(IServiceScopeFactory scopes, IConfiguration config
 
         lock (gate)
         {
-            cached = (status, now);
+            if (version == started)
+            {
+                cached = (status, proxy, time.GetUtcNow());
+            }
         }
 
-        return status;
+        return (status, proxy);
     }
+
+    private static IPAddress? Address(string? value) => IPAddress.TryParse(value, out var address) ? SetupGate.Plain(address) : null;
 }
