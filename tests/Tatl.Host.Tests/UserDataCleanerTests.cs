@@ -98,6 +98,8 @@ public sealed class UserDataCleanerTests(Xunit.Abstractions.ITestOutputHelper ou
             db.SideRequests.Add(new SideRequestRow { Id = Guid.NewGuid(), Provider = "github", UserId = userId, RecordingId = joined, Kind = "clip", Key = "1", EnqueuedAt = now });
             db.SpeechConnections.Add(new SpeechConnectionRow { Provider = "github", UserId = userId, Endpoint = "https://x.cognitiveservices.azure.com/", UpdatedAt = now });
             db.ClaudeConnections.Add(new ClaudeConnectionRow { Provider = "github", UserId = userId, SavedAt = now });
+            db.OneDriveConnections.Add(new OneDriveConnectionRow { Provider = "github", UserId = userId, SavedAt = now });
+            db.InboxNotes.Add(new InboxNoteRow { Provider = "github", UserId = userId, RecordingId = joined, SavedAt = now });
             db.ConnectionTests.Add(new ConnectionTestRow { Provider = "github", UserId = userId, Service = nameof(ConnectionService.Speech), Status = nameof(ConnectionTestStatus.Passed), RequestedAt = now });
             db.ConnectionTests.Add(new ConnectionTestRow { Provider = "github", UserId = userId, Service = nameof(ConnectionService.Claude), Status = nameof(ConnectionTestStatus.Passed), RequestedAt = now });
             db.OutputTypes.Add(new OutputTypeRow { Provider = "github", UserId = userId, Id = Guid.NewGuid(), Name = "Meeting", UpdatedAt = now });
