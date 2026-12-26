@@ -604,17 +604,26 @@ again. All need the setup cookie, apart from the probe code address and the sign
 | Address | `PUT /setup/address` | `https` and a host name; the proxy is an IP address, not the address of the visitor |
 | GitHub | `PUT /setup/github` | Tatl trades a false code at GitHub. GitHub out of reach is a warning, not an error |
 | Does it arrive? | `POST /setup/probe`, then the browser calls `https://<host>/setup/probe/<code>` | The call comes from the proxy, with `https` and the public name. The code works once, for 2 minutes |
-| Sign in | `POST /setup/finish`, `POST /setup/ticket`, `GET /setup/signin?ticket=...` | See "The ticket" |
+| Sign in | `POST /setup/finish`, `POST /setup/ticket`, `POST /setup/signin` | See "The ticket" |
 
 The running host uses the stored values only after a restart. So `finish` stops the host and the service manager
 starts it again (in Development the person does that).
 
 ### The ticket
 
-`POST /setup/ticket` gives the address of one sign-in at the public address. The ticket works once, for 10 minutes,
-in the epoch of the key. The host keeps it in memory, and it travels in the protected state of the sign-in, not in
-the callback address. The request log of the host is off below a warning while the setup applies, because the query
-has the ticket.
+`POST /setup/ticket` gives a ticket for one sign-in and, apart from it, the address `https://<host>/setup/signin`.
+The page posts a form with the field `ticket` to that address, and `POST /setup/signin` starts the GitHub sign-in with
+303. So the ticket is in no address, and an access log of the proxy does not hold it (#890). A `GET` there is refused.
+The ticket works once, for 10 minutes, in the epoch of the key. The host keeps it in memory, and it travels in the
+protected state of the sign-in, not in the callback address.
+
+The form comes from the home address, so it needs two exceptions:
+
+- While the setup is open, the Origin check takes this one `POST` only with the `Origin` of the setup page at an address
+  of this machine. Every other change still needs the own origin.
+- The policy of the setup page has `form-action` for the saved public address and `https://github.com`. A browser checks
+  the redirect of a form against that list too. The page has `Referrer-Policy: strict-origin-when-cross-origin`, because
+  with `same-origin` the browser sends `Origin: null`. The page loads again when the public address changes.
 
 When the sign-in comes back with a good ticket, the person becomes an active admin (`github:<numeric id>`) and the
 setup is done, in one transaction. A sign-in without a ticket while the setup is open makes nobody anything. A

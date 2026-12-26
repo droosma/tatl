@@ -41,9 +41,17 @@ public static class TatlEdge
             app.UseHsts();
         }
 
+        var setup = app.Services.GetRequiredService<SetupMode>();
+        var own = app.Services.GetRequiredService<IOwnAddresses>();
         app.Use(async (context, next) =>
         {
-            if (StateChanging.Contains(context.Request.Method, StringComparer.OrdinalIgnoreCase) && !IsSameOrigin(context.Request))
+            var request = context.Request;
+            // The sign-in form of an open setup comes from the setup page at the home address, and from nowhere else.
+            var fromSetupPage = HttpMethods.IsPost(request.Method)
+                && request.Path.Equals(SetupFinish.SignInPath, StringComparison.OrdinalIgnoreCase)
+                && await setup.IsOpen(context.RequestAborted);
+            if (StateChanging.Contains(request.Method, StringComparer.OrdinalIgnoreCase)
+                && !(fromSetupPage ? SetupGate.IsHomeOrigin(request.Headers.Origin.ToString(), own.Get()) : IsSameOrigin(request)))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -55,7 +63,8 @@ public static class TatlEdge
                 if (!headers.ContainsKey("Content-Security-Policy")) // the HTML download sets its own policy (HtmlOutput.Csp and sandbox)
                     headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'";
                 headers.XContentTypeOptions = "nosniff";
-                headers["Referrer-Policy"] = "same-origin";
+                if (!headers.ContainsKey("Referrer-Policy")) // the setup page sets its own, see SetupGate
+                    headers["Referrer-Policy"] = "same-origin";
                 return Task.CompletedTask;
             });
             await next();

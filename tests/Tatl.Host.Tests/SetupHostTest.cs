@@ -154,7 +154,7 @@ public abstract class SetupHostTest(SetupPostgres postgres, Xunit.Abstractions.I
 
         if (body is not null)
         {
-            request.Content = JsonContent.Create(body);
+            request.Content = body as HttpContent ?? JsonContent.Create(body);
         }
 
         return await client.SendAsync(request);

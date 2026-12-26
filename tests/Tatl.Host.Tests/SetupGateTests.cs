@@ -81,6 +81,19 @@ public sealed class SetupDirectTests
     [InlineData("tatl.example.com", false)]
     [InlineData("", false)]
     public void Only_a_host_that_is_an_address_of_this_machine_is_direct(string host, bool direct) => Assert.Equal(direct, IsDirect("192.168.1.20", host));
+
+    [Theory]
+    [InlineData("http://192.168.1.10:8080", true)]
+    [InlineData("http://[fd00::10]:8080", true)]
+    [InlineData("http://localhost:8080", true)]
+    [InlineData("http://192.168.1.11:8080", false)]
+    [InlineData("https://192.168.1.10:8080", false)]
+    [InlineData("http://192.168.1.10:8080/", false)]
+    [InlineData("http://user@192.168.1.10:8080", false)]
+    [InlineData("null", false)]
+    [InlineData("", false)]
+    public void Only_an_origin_at_an_address_of_this_machine_is_the_setup_page(string origin, bool home) =>
+        Assert.Equal(home, SetupGate.IsHomeOrigin(origin, [IPAddress.Parse("192.168.1.10"), IPAddress.Parse("fd00::10")]));
 }
 
 [Trait("Backend", "Postgres")]
@@ -100,7 +113,7 @@ public sealed class SetupGateTests(SetupPostgres postgres, Xunit.Abstractions.IT
 
         var setup = await Page(host, "/setup");
         Assert.Equal("setup.html", await setup.Content.ReadAsStringAsync());
-        Assert.Equal("default-src 'self'; connect-src 'self' https:; frame-ancestors 'none'",
+        Assert.Equal("default-src 'self'; connect-src 'self' https:; form-action 'none'; frame-ancestors 'none'",
             Assert.Single(setup.Headers.GetValues("Content-Security-Policy")));
         Assert.Equal(HttpStatusCode.OK, (await Get(host, "/setup.css")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Get(host, "/lib/setup-page.js")).StatusCode);
@@ -110,6 +123,33 @@ public sealed class SetupGateTests(SetupPostgres postgres, Xunit.Abstractions.IT
         Assert.Contains("setup not finished", await (await Get(host, "/api/me")).Content.ReadAsStringAsync());
         Assert.NotEqual(HttpStatusCode.Forbidden, (await Get(host, "/health")).StatusCode);
         Assert.Contains("\"status\"", await (await Get(host, "/health")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task The_setup_page_may_send_a_form_to_the_saved_public_address_and_on_to_GitHub_only()
+    {
+        await Save((ServerSettingNames.PublicHost, Name));
+
+        var page = await Page(Host(), "/setup");
+
+        Assert.Equal($"default-src 'self'; connect-src 'self' https:; form-action https://{Name} https://github.com; frame-ancestors 'none'",
+            Assert.Single(page.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("strict-origin-when-cross-origin", Assert.Single(page.Headers.GetValues("Referrer-Policy")));
+    }
+
+    [Fact]
+    public async Task A_setup_page_whose_public_address_cannot_be_read_may_send_no_form()
+    {
+        await Save((ServerSettingNames.PublicHost, Name));
+        var host = Host();
+        Assert.Equal(HttpStatusCode.OK, (await Page(host, "/setup")).StatusCode);
+        database.Down = true;
+
+        var page = await Page(host, "/setup");
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("form-action 'none';", Assert.Single(page.Headers.GetValues("Content-Security-Policy")));
+        Assert.Contains(log.Lines, l => l.Contains("The public address for the setup page cannot be read."));
     }
 
     [Theory]

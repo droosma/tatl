@@ -53,8 +53,9 @@ public sealed class OwnAddresses(TimeProvider time) : IOwnAddresses
 public static class SetupGate
 {
     public const string Path = "/setup";
-    /// <summary>The setup page calls Tatl at its public name, to see if that arrives. The other pages call no other origin.</summary>
-    private const string PagePolicy = "default-src 'self'; connect-src 'self' https:; frame-ancestors 'none'";
+    /// <summary>The sign-in form goes to the public address, and the browser checks the redirect to GitHub against the same list.</summary>
+    private const string GitHub = "https://github.com";
+    private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(10);
     private static readonly string[] AssetExtensions = [".css", ".js", ".svg", ".png", ".ico", ".woff2", ".webp"];
 
     public static void AddSetupGate(this WebApplicationBuilder builder)
@@ -65,12 +66,6 @@ public static class SetupGate
         builder.Services.AddSingleton<SetupLockout>();
         builder.Services.AddSingleton<SetupProgress>();
         builder.Services.AddSingleton<SetupTickets>();
-        if (SetupMode.Applies(builder.Configuration))
-        {
-            // The request log of the host has the query, and the query of the setup sign-in has the ticket.
-            builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
-        }
-
         builder.Services.AddHttpClient<IGitHubAppCheck, GitHubAppCheck>(http =>
             {
                 http.Timeout = GitHubAppCheck.Timeout;
@@ -178,14 +173,16 @@ public static class SetupGate
             await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "setup not finished").ExecuteAsync(context);
         });
 
-        app.MapGet(Path, (HttpContext http) =>
+        app.MapGet(Path, async (HttpContext http) =>
         {
             if (files.GetFileInfo("setup.html") is not { Exists: true, PhysicalPath: { } page })
             {
                 return Results.NotFound();
             }
 
-            http.Response.Headers.ContentSecurityPolicy = PagePolicy;
+            http.Response.Headers.ContentSecurityPolicy = await PagePolicy(http);
+            // With "same-origin" the browser sends "Origin: null" with the sign-in form.
+            http.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
             return Results.File(page, "text/html; charset=utf-8");
         });
         app.MapSetupUnlock();
@@ -193,10 +190,40 @@ public static class SetupGate
         app.MapSetupFinish();
     }
 
+    /// <summary>
+    /// The setup page calls Tatl at its public name, to see if that arrives, and posts the sign-in form there. The other pages
+    /// call no other origin. Without a saved address the page can send no form.
+    /// </summary>
+    private static async Task<string> PagePolicy(HttpContext http)
+    {
+        var forms = "'none'";
+        try
+        {
+            var settings = new SetupSteps.BoundedSettings(http.RequestServices.GetRequiredService<IServerSettings>(), PageLimit);
+            var values = await settings.Load(http.RequestAborted);
+            if (values.GetValueOrDefault(ServerSettingNames.PublicHost) is { Length: > 0 } host)
+            {
+                forms = $"https://{host} {GitHub}";
+            }
+        }
+        catch (Exception e) when (!http.RequestAborted.IsCancellationRequested)
+        {
+            http.RequestServices.GetRequiredService<ILogger<SetupMode>>().LogWarning(e, "The public address for the setup page cannot be read.");
+        }
+
+        return $"default-src 'self'; connect-src 'self' https:; form-action {forms}; frame-ancestors 'none'";
+    }
+
+    /// <summary>True when Origin is the setup page at an address of this machine, as a direct visit has it.</summary>
+    internal static bool IsHomeOrigin(string origin, IReadOnlyCollection<IPAddress> own) =>
+        Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp && uri.UserInfo.Length == 0
+        && string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase)
+        && IsOwnHost(uri.Host, own);
+
     private static bool IsSignIn(HttpRequest request, IPAddress? peer, IReadOnlyList<IPAddress> proxies) =>
-        HttpMethods.IsGet(request.Method) && peer is not null && (IPAddress.IsLoopback(peer) || proxies.Select(Plain).Contains(peer))
+        peer is not null && (IPAddress.IsLoopback(peer) || proxies.Select(Plain).Contains(peer))
         && (request.Path.Equals(SetupFinish.SignInPath, StringComparison.OrdinalIgnoreCase)
-            || request.Path.Equals(SetupFinish.CallbackPath, StringComparison.OrdinalIgnoreCase));
+            || (HttpMethods.IsGet(request.Method) && request.Path.Equals(SetupFinish.CallbackPath, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The folder of the static files: web/, or Web:Dir.</summary>
     internal static string WebDir(WebApplication app) =>
