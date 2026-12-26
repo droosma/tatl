@@ -11,6 +11,7 @@ using Tatl.Host;
 
 var builder = WebApplication.CreateBuilder(args);
 await builder.AddTatlStoredSettings();
+builder.AddSetupGate();
 
 // Cookie keys must survive restarts. They go to Postgres when ConnectionStrings:Tatl is set.
 if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connectionString)
@@ -24,6 +25,7 @@ if (builder.Configuration.GetConnectionString("Tatl") is { Length: > 0 } connect
     builder.Services.AddScoped<IConnectionTests, PostgresConnectionTests>();
     builder.Services.AddScoped<IUserStore, PostgresUserStore>();
     builder.Services.AddScoped<IUserDataStore, PostgresUserData>();
+    builder.Services.AddScoped<IServerSettings, PostgresServerSettings>();
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -56,6 +58,7 @@ if (app.Configuration.GetValue("Database:MigrateOnStart", app.Environment.IsDeve
     await scope.ServiceProvider.GetRequiredService<TatlDbContext>().Database.MigrateAsync();
 }
 
+app.UseSetupGate();
 app.UseTatlEdge();
 app.MapGet("/health", async (HttpContext context, TimeProvider time) =>
 {
@@ -65,7 +68,7 @@ app.MapGet("/health", async (HttpContext context, TimeProvider time) =>
 });
 
 // Static files come from web/ (override with Web:Dir); missing dir serves nothing.
-var webDir = Path.GetFullPath(app.Configuration["Web:Dir"] ?? "web", app.Environment.ContentRootPath);
+var webDir = SetupGate.WebDir(app);
 if (Directory.Exists(webDir))
 {
     var files = new PhysicalFileProvider(webDir);

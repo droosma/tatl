@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration.Json;
-using Microsoft.Extensions.Configuration.Memory;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
@@ -65,7 +64,18 @@ public static class TatlStoredSettings
             .Select(s => s.index + 1)
             .DefaultIfEmpty(0)
             .Max();
-        sources.Insert(appsettings, new MemoryConfigurationSource { InitialData = values });
+        sources.Insert(appsettings, new Source(values));
+    }
+
+    /// <summary>The values of the database. The type tells them apart from the values of the environment.</summary>
+    internal sealed class Provider : ConfigurationProvider
+    {
+        public Provider(IDictionary<string, string?> values) => Data = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class Source(IDictionary<string, string?> values) : IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => new Provider(values);
     }
 
     /// <summary>Keeps the messages of the load until the logging of the host exists.</summary>
