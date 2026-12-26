@@ -80,7 +80,7 @@ export async function open(o = {}) {
   await page.locator(o.ready ?? READY[o.hash ?? (phone ? 'list' : '')]).first().waitFor();
   return { context, page, calls, state };
 }
-const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .type-row', '#types/t1': '#types .set-type', '#types/t2': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#users': '#user-list .user' };
+const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .type-row', '#types/t1': '#types .set-type', '#types/t2': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#data': '#export', '#users': '#user-list .user' };
 export const USERS = [{ provider: 'github', id: '1', login: 'mara', name: 'Mara', role: 'Admin', status: 'active', isMe: true }, { provider: 'github', id: '2', login: 'bram', name: 'Bram', role: 'User', status: 'active', isMe: false }];
 export const ADMIN = { userId: '1', provider: 'github', role: 'Admin', displayName: 'Mara' };
 export const PHONE = { width: 390, height: 844 };

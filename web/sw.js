@@ -15,6 +15,7 @@ export const SHELL_FILES = [
   '/index.html',
   '/recording.html',
   '/settings.html',
+  '/lib/settings-data.js',
   '/types.html',
   '/users.html',
   '/app.css',
