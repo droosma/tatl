@@ -264,11 +264,34 @@ test('Cancel forgets the code and keeps a broken connection', async (t) => {
   await c.press('Cancel');
   assert.equal(c.s.asked[0], 'DELETE /connect');
   assert.ok(!c.s.asked.includes('DELETE /'), 'the connection stays');
-  assert.equal(c.say(), 'Cancelled. OneDrive is not connected.');
+  assert.equal(c.say(), 'Cancelled. Microsoft still wants you to sign in again.');
+  assert.equal(c.root.attributes['data-state'], 'rejected');
+  assert.deepEqual(c.shown(), ['Connect OneDrive', 'Disconnect']);
   assert.equal(c.signing(), false);
   const polls = c.polls();
   await c.tick(30_000);
   assert.equal(c.polls(), polls);
+});
+
+test('Cancel without a connection says that OneDrive is not connected', async (t) => {
+  const c = await setup(t);
+  await c.press('Connect OneDrive');
+  await c.press('Cancel');
+  assert.equal(c.say(), 'Cancelled. OneDrive is not connected.');
+  assert.equal(c.root.attributes['data-state'], 'off');
+});
+
+test('a new code from another page replaces the shown code, the spoken code, the link and the clock', async (t) => {
+  const c = await setup(t);
+  await c.press('Connect OneDrive');
+  c.s.poll = [200, view({ code: 'WXYZ5678', address: 'https://www.microsoft.com/devicelogin', expiresAt: new Date(600_000).toISOString() })];
+  await c.tick(5000);
+  assert.equal(c.find('onedrive-code').textContent, 'WXYZ5678');
+  assert.equal(c.find('onedrive-spoken').textContent, 'Your code is W X Y Z 5 6 7 8.');
+  assert.equal(c.find('onedrive-open').href, 'https://www.microsoft.com/devicelogin');
+  assert.equal(c.find('onedrive-left').textContent, 'Time left: 9:55');
+  await c.tick(5000);
+  assert.equal(c.polls(), 2);
 });
 
 test('a Cancel that fails keeps the code and says so', async (t) => {

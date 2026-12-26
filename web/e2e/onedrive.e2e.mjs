@@ -142,7 +142,8 @@ test('not connected does not need you; a broken connection does, and Cancel keep
   await button('Connect OneDrive').click();
   await says('Waiting for Microsoft');
   await button('Cancel').click();
-  await says('Cancelled. OneDrive is not connected.');
+  await says('Cancelled. Microsoft still wants you to sign in again.');
+  assert.equal(await page.locator('#onedrive').getAttribute('data-state'), 'rejected');
   assert.deepEqual(server.calls, ['connect', 'cancel']);
   await context.close();
 });
