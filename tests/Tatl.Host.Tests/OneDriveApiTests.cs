@@ -49,6 +49,13 @@ public sealed class OneDriveApiTests : IDisposable
             return Task.FromResult(true);
         }
 
+        public Task<bool> SetFolder(OneDriveConnection connection, string folder, CancellationToken ct)
+        {
+            if (!rows.TryGetValue(connection.Tenant, out var r)) return Task.FromResult(false);
+            rows[connection.Tenant] = (r.Connection with { Folder = folder }, r.Token);
+            return Task.FromResult(true);
+        }
+
         public Task Delete(TenantId tenant, CancellationToken ct)
         {
             rows.TryRemove(tenant, out _);
@@ -84,7 +91,7 @@ public sealed class OneDriveApiTests : IDisposable
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (Before is { } before) await before(request);
+            if (Before is { } before) await before(request).WaitAsync(ct);
             return await base.SendAsync(request, ct);
         }
     }
@@ -526,6 +533,7 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.False(settings.GetProperty("available").GetBoolean());
         Assert.False(settings.GetProperty("connected").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await Send(client, HttpMethod.Delete, Settings)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Choose(client, new { folder = "Inbox" })).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(client, Connect)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Get(client, Connect)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Post(client, Inbox(recording))).Status);
@@ -552,7 +560,219 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.Equal("too-late", Text((await Get(two, Connect)).Json, "state"));
     }
 
+    private const string Folder = "/api/settings/onedrive/folder";
+
+    private async Task<(HttpStatusCode Status, JsonElement Json)> Choose(HttpClient client, object body)
+    {
+        using var response = await client.PutAsJsonAsync(Folder, body);
+        var text = await response.Content.ReadAsStringAsync();
+        output.WriteLine($"PUT {Folder} {JsonSerializer.Serialize(body)} -> {(int)response.StatusCode} {text}");
+        foreach (var secret in microsoft.Secrets) Assert.DoesNotContain(secret, text);
+        return (response.StatusCode, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement : default);
+    }
+
+    [Fact]
+    public async Task A_chosen_folder_is_made_and_the_notes_go_there_also_after_Tatl_moved()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+
+        var before = (await Get(client, Settings)).Json;
+        Assert.Equal(("", "Apps/Tatl"), (Text(before, "folder"), Text(before, "place")));
+
+        var (status, chosen) = await Choose(client, new { folder = " /Meetings/Inbox/ " });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(("Meetings/Inbox", "Apps/Tatl/Meetings/Inbox"), (Text(chosen, "folder"), Text(chosen, "place")));
+        Assert.Contains("Meetings/Inbox", microsoft.Folders);
+
+        microsoft.AppFolder = "SecondBrain/Inbox";
+        var (saved, _) = await Post(client, Inbox(await Add()));
+
+        Assert.Equal(HttpStatusCode.OK, saved);
+        Assert.Equal("Meetings/Inbox", Assert.Single(microsoft.Files).Folder);
+        var after = (await Get(client, Settings)).Json;
+        Assert.Equal(("Meetings/Inbox", "SecondBrain/Inbox/Meetings/Inbox"), (Text(after, "folder"), Text(after, "place")));
+    }
+
+    [Fact]
+    public async Task A_save_again_after_a_change_of_the_folder_updates_the_note_where_it_is()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        await Choose(client, new { folder = "Old" });
+        var recording = await Add();
+        await Post(client, Inbox(recording));
+
+        await Choose(client, new { folder = "New" });
+        await Write(recording, FinalizeStep.OutputArtifact, "# Other\n");
+        var (status, saved) = await Post(client, Inbox(recording));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("earlier").ValueKind);
+        var note = Assert.Single(microsoft.Files);
+        Assert.Equal("Old", note.Folder);
+        Assert.EndsWith("# Other\n", Encoding.UTF8.GetString(note.Content));
+    }
+
+    [Fact]
+    public async Task A_folder_that_was_deleted_shows_no_place_and_the_next_save_makes_it_again()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        await Choose(client, new { folder = "Inbox" });
+        await Post(client, Inbox(await Add()));
+        microsoft.DeleteFolder("Inbox");
+
+        var settings = (await Get(client, Settings)).Json;
+        Assert.Equal(("Inbox", (string?)null), (Text(settings, "folder"), Text(settings, "place")));
+        Assert.Empty(microsoft.Folders);
+
+        Assert.Equal(HttpStatusCode.OK, (await Post(client, Inbox(await Add()))).Status);
+        Assert.Equal("Inbox", Assert.Single(microsoft.Files).Folder);
+    }
+
     [Theory]
+    [InlineData("..", "dots")]
+    [InlineData("\\", "character")]
+    [InlineData("CON", "reserved")]
+    [InlineData("a:b", "character")]
+    [InlineData("Inbox.", "trailing-dot")]
+    [InlineData("a/b/c/d/e", "too-deep")]
+    public async Task A_refused_folder_name_gives_400_with_the_reason_and_changes_nothing(string folder, string reason)
+    {
+        var client = await SignedIn();
+        await Connected(client);
+
+        var (status, json) = await Choose(client, new { folder });
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(reason, Text(json, "reason"));
+        Assert.Empty(microsoft.Calls);
+        Assert.Equal("", (await connections.Get(Tenant("1"), default))!.Folder);
+    }
+
+    [Fact]
+    public async Task A_body_without_a_folder_gives_400_and_keeps_the_folder()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        await Choose(client, new { folder = "Inbox" });
+
+        var (status, json) = await Choose(client, new { });
+        using var broken = await client.PutAsync(Folder, new StringContent("{", Encoding.UTF8, "application/json"));
+
+        Assert.Equal((HttpStatusCode.BadRequest, "no-folder"), (status, Text(json, "reason")));
+        Assert.Equal(HttpStatusCode.BadRequest, broken.StatusCode);
+        Assert.Equal("Inbox", (await connections.Get(Tenant("1"), default))!.Folder);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InsufficientStorage, HttpStatusCode.InsufficientStorage, "full")]
+    [InlineData(HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable, "busy")]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadGateway, "refused")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway, "out-of-reach")]
+    public async Task A_folder_that_Microsoft_does_not_make_is_not_saved(HttpStatusCode microsoftStatus, HttpStatusCode expected, string reason)
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        microsoft.Instead = call => call.Method == HttpMethod.Post && call.Address.Host == "graph.microsoft.com"
+            ? FakeMicrosoft.Error(microsoftStatus, "no")
+            : null;
+
+        var (status, json) = await Choose(client, new { folder = "Inbox" });
+
+        Assert.Equal((expected, reason), (status, Text(json, "reason")));
+        Assert.Equal("", (await connections.Get(Tenant("1"), default))!.Folder);
+    }
+
+    [Fact]
+    public async Task A_file_with_the_name_of_the_folder_gives_409()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        microsoft.Add("Inbox", "a file");
+
+        var (status, json) = await Choose(client, new { folder = "Inbox" });
+
+        Assert.Equal((HttpStatusCode.Conflict, "not-a-folder"), (status, Text(json, "reason")));
+    }
+
+    [Fact]
+    public async Task A_folder_without_a_connection_or_with_an_ended_sign_in_gives_409()
+    {
+        var client = await SignedIn();
+        var (status, json) = await Choose(client, new { folder = "Inbox" });
+        Assert.Equal((HttpStatusCode.Conflict, "not-connected"), (status, Text(json, "reason")));
+
+        await Connected(client);
+        microsoft.EndSignIns();
+        for (var press = 0; press < 2; press++)
+        {
+            (status, json) = await Choose(client, new { folder = "Inbox" });
+            Assert.Equal((HttpStatusCode.Conflict, "signed-out"), (status, Text(json, "reason")));
+        }
+    }
+
+    [Fact]
+    public async Task The_settings_show_without_a_place_when_Microsoft_is_out_of_reach_or_ended_the_sign_in()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        microsoft.Instead = _ => throw new HttpRequestException("no network");
+
+        var offline = (await Get(client, Settings)).Json;
+        Assert.True(offline.GetProperty("connected").GetBoolean());
+        Assert.Null(Text(offline, "place"));
+        Assert.Null(Text(offline, "trouble"));
+
+        microsoft.Instead = null;
+        microsoft.EndSignIns();
+        var ended = (await Get(client, Settings)).Json;
+        Assert.Null(Text(ended, "place"));
+        Assert.Equal("signed-out", Text(ended, "trouble"));
+    }
+
+    [Fact]
+    public async Task The_settings_do_not_wait_long_for_Microsoft()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        var arrived = new TaskCompletionSource();
+        held.Before = _ =>
+        {
+            arrived.TrySetResult();
+            return new TaskCompletionSource().Task;
+        };
+
+        var settings = Get(client, Settings);
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Wait(10);
+
+        var json = (await settings.WaitAsync(TimeSpan.FromSeconds(30))).Json;
+        Assert.True(json.GetProperty("connected").GetBoolean());
+        Assert.Null(Text(json, "place"));
+    }
+
+    [Fact]
+    public async Task A_person_cannot_set_or_read_the_folder_of_another_person()
+    {
+        var one = await SignedIn("1");
+        var two = await SignedIn("2");
+        await Connected(one);
+        await Choose(one, new { folder = "Mine" });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Choose(two, new { folder = "Theirs" })).Status);
+        var seen = (await Get(two, Settings)).Json;
+        Assert.Null(Text(seen, "folder"));
+        Assert.Null(Text(seen, "place"));
+
+        await Connected(two, "2");
+        await Choose(two, new { folder = "Theirs" });
+        Assert.Equal("Mine", Text((await Get(one, Settings)).Json, "folder"));
+    }
+
+    [Theory]
+    [InlineData("PUT", "/api/settings/onedrive/folder")]
     [InlineData("GET", Settings)]
     [InlineData("DELETE", Settings)]
     [InlineData("GET", Connect)]

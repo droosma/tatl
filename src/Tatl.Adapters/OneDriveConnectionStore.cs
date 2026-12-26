@@ -14,6 +14,7 @@ public sealed class OneDriveConnectionRow
     public string Account { get; set; } = "";
     public DateTimeOffset SavedAt { get; set; }
     public string? Trouble { get; set; }
+    public string Folder { get; set; } = "";
 }
 
 public sealed class InboxNoteRow
@@ -37,8 +38,8 @@ public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionPro
         var protectedToken = Protect(tenant, refreshToken);
         var savedAt = DateTimeOffset.UtcNow;
         return db.Database.ExecuteSqlAsync($"""
-            INSERT INTO onedrive_connections (provider, user_id, protected_token, account, saved_at, trouble)
-            VALUES ({tenant.Provider}, {tenant.UserId}, {protectedToken}, {account}, {savedAt}, NULL)
+            INSERT INTO onedrive_connections (provider, user_id, protected_token, account, saved_at, trouble, folder)
+            VALUES ({tenant.Provider}, {tenant.UserId}, {protectedToken}, {account}, {savedAt}, NULL, '')
             ON CONFLICT (provider, user_id) DO UPDATE
             SET protected_token = excluded.protected_token, account = excluded.account, saved_at = excluded.saved_at, trouble = NULL
             """, ct);
@@ -46,7 +47,7 @@ public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionPro
 
     public async Task<OneDriveConnection?> Get(TenantId tenant, CancellationToken ct) =>
         await Rows(tenant).AsNoTracking().FirstOrDefaultAsync(ct) is { } r
-            ? new OneDriveConnection(tenant, r.Account, r.SavedAt, r.Trouble)
+            ? new OneDriveConnection(tenant, r.Account, r.SavedAt, r.Trouble, r.Folder)
             : null;
 
     public async Task<string?> UnprotectToken(TenantId tenant, CancellationToken ct)
@@ -69,6 +70,9 @@ public sealed class OneDriveConnectionStore(TatlDbContext db, IDataProtectionPro
 
     public async Task<bool> MarkTrouble(OneDriveConnection connection, string reason, CancellationToken ct) =>
         await SameSignIn(connection).ExecuteUpdateAsync(u => u.SetProperty(r => r.Trouble, reason), ct) > 0;
+
+    public async Task<bool> SetFolder(OneDriveConnection connection, string folder, CancellationToken ct) =>
+        await SameSignIn(connection).ExecuteUpdateAsync(u => u.SetProperty(r => r.Folder, folder), ct) > 0;
 
     public Task Delete(TenantId tenant, CancellationToken ct) => Rows(tenant).ExecuteDeleteAsync(ct);
 

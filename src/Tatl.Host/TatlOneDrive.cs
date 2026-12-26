@@ -17,6 +17,7 @@ public static class TatlOneDrive
     private const string Refused = "refused";
     private const string TooLate = "too-late";
     private static readonly TimeSpan SlowDownStep = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PlaceWait = TimeSpan.FromSeconds(10);
 
     public static void AddTatlOneDrive(this WebApplicationBuilder b)
     {
@@ -36,6 +37,8 @@ public static class TatlOneDrive
             var connection = available
                 ? await context.RequestServices.GetRequiredService<IOneDriveConnectionStore>().Get(Tenant(context), context.RequestAborted)
                 : null;
+            string? place = null;
+            if (connection is { Trouble: null } working) (connection, place) = await PresentPlace(context, working);
             return Results.Json(new
             {
                 available,
@@ -43,6 +46,8 @@ public static class TatlOneDrive
                 account = connection?.Account,
                 date = connection?.SavedAt,
                 trouble = connection?.Trouble,
+                folder = connection?.Folder,
+                place,
             });
         });
 
@@ -61,6 +66,7 @@ public static class TatlOneDrive
             return Results.NoContent();
         });
 
+        connected.MapPut("/folder", SetFolder);
         connected.MapPost("/connect", StartSignIn);
         connected.MapGet("/connect", PollSignIn);
 
@@ -85,6 +91,55 @@ public static class TatlOneDrive
         services.GetRequiredService<IOptions<OneDriveOptions>>().Value.ClientId is { Length: > 0 }
         && services.GetService<IOneDriveConnectionStore>() is not null
         && services.GetService<IInboxEntries>() is not null;
+
+    private static async Task<(OneDriveConnection? Connection, string? Place)> PresentPlace(HttpContext context, OneDriveConnection connection)
+    {
+        using var wait = new CancellationTokenSource(PlaceWait, context.RequestServices.GetRequiredService<TimeProvider>());
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(wait.Token, context.RequestAborted);
+        try
+        {
+            var found = await context.RequestServices.GetRequiredService<IOneDrive>().FindFolder(connection.Tenant, connection.Folder, either.Token);
+            return (connection, found?.Path);
+        }
+        catch (OneDriveException e)
+        {
+            var now = e.Failure == OneDriveFailure.SignedOut
+                ? await context.RequestServices.GetRequiredService<IOneDriveConnectionStore>().Get(connection.Tenant, context.RequestAborted)
+                : connection;
+            return (now, null);
+        }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            return (connection, null);
+        }
+    }
+
+    private static async Task<IResult> SetFolder(FolderChoice choice, HttpContext context)
+    {
+        NoStore(context);
+        var ct = context.RequestAborted;
+        var tenant = Tenant(context);
+        if (choice.Folder is null) return Invalid("no-folder");
+        if (!InboxFolder.TryParse(choice.Folder, out var folder, out var reason)) return Invalid(reason!);
+
+        var connections = context.RequestServices.GetRequiredService<IOneDriveConnectionStore>();
+        if (await connections.Get(tenant, ct) is not { } connection) return Conflict("not-connected");
+        if (connection.Trouble is not null) return Conflict(Reason(OneDriveFailure.SignedOut));
+
+        try
+        {
+            var place = await context.RequestServices.GetRequiredService<IOneDrive>().EnsureFolder(tenant, folder, ct);
+            return await connections.SetFolder(connection, folder, ct)
+                ? Results.Json(new { folder, place = place.Path })
+                : Conflict("not-connected");
+        }
+        catch (OneDriveException e)
+        {
+            return Failed(context, e);
+        }
+
+        static IResult Invalid(string reason) => Results.Json(new { reason }, statusCode: StatusCodes.Status400BadRequest);
+    }
 
     private static async Task<IResult> StartSignIn(HttpContext context, [FromServices] SignIns signIns, TimeProvider time)
     {
@@ -246,7 +301,7 @@ public static class TatlOneDrive
             context.Response.Headers.RetryAfter = ((int)Math.Ceiling(after.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Results.Json(new { reason = Reason(e.Failure) }, statusCode: e.Failure switch
         {
-            OneDriveFailure.SignedOut => StatusCodes.Status409Conflict,
+            OneDriveFailure.SignedOut or OneDriveFailure.NotAFolder => StatusCodes.Status409Conflict,
             OneDriveFailure.Full => StatusCodes.Status507InsufficientStorage,
             OneDriveFailure.Busy => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status502BadGateway,
@@ -259,12 +314,15 @@ public static class TatlOneDrive
         OneDriveFailure.Refused => "refused",
         OneDriveFailure.Full => "full",
         OneDriveFailure.Busy => "busy",
+        OneDriveFailure.NotAFolder => "not-a-folder",
         _ => "out-of-reach",
     };
 
     private static void NoStore(HttpContext context) => context.Response.Headers.CacheControl = "no-store";
 
     private static TenantId Tenant(HttpContext context) => TenantId.Of(context.Caller());
+
+    private sealed record FolderChoice(string? Folder);
 
     private sealed record Attempt(DeviceCode Code, string State, TimeSpan Pause, DateTimeOffset NextPoll, string? Trouble);
 
