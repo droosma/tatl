@@ -407,7 +407,7 @@ main() {
 
     log "Done. Tatl $(basename "$(readlink /opt/tatl/current)") listens on port $TATL_PORT for $TATL_NGINX_IP only."
     echo "    OAuth callback URL: https://$TATL_HOSTNAME/signin-github"
-    echo "    Commands: tatl-status, tatl-update, tatl-rollback, tatl-backup, tatl-otel"
+    echo "    Commands: update, tatl-status, tatl-rollback, tatl-backup, tatl-otel"
 }
 
 main "$@"
