@@ -628,6 +628,8 @@ public sealed class OneDriveClientTests : IDisposable
         await Fails(Call(d => d.Save(One, Name, "note"u8.ToArray(), null, default)));
 
         Assert.Contains(traced, t => t.Contains("url.full=") && t.Contains("/oauth2/v2.0/token"));
+        Assert.Contains(traced, t => t.Contains("/v1.0/me/drive"));
+        Assert.DoesNotContain(traced, t => t.Contains("Meeting"));
         Assert.Contains(log.All, l => l.Contains("ended the OneDrive sign-in"));
         Assert.True(microsoft.Secrets.Count >= 5);
         var written = log.All.Concat(traced).ToList();

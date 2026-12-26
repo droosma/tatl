@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -422,5 +423,31 @@ public static class OneDriveClientExtensions
         return services;
     }
 
-    public static SocketsHttpHandler Handler() => new() { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+    public static SocketsHttpHandler Handler() => new()
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ActivityHeadersPropagator = new NoNoteInSpans(DistributedContextPropagator.Current),
+    };
+
+    /// <summary>A Graph address holds the name of the note and of the folder, which never go into a span. The handler calls this after it set the tags of the span.</summary>
+    private sealed class NoNoteInSpans(DistributedContextPropagator inner) : DistributedContextPropagator
+    {
+        private const string Drive = "/me/drive";
+
+        public override IReadOnlyCollection<string> Fields => inner.Fields;
+
+        public override void Inject(Activity? activity, object? carrier, PropagatorSetterCallback? setter)
+        {
+            if (activity?.GetTagItem("url.full") is string full && full.IndexOf(Drive + "/", StringComparison.Ordinal) is >= 0 and var at)
+                activity.SetTag("url.full", full[..(at + Drive.Length)]);
+            inner.Inject(activity, carrier, setter);
+        }
+
+        public override void ExtractTraceIdAndState(object? carrier, PropagatorGetterCallback? getter, out string? traceId, out string? traceState) =>
+            inner.ExtractTraceIdAndState(carrier, getter, out traceId, out traceState);
+
+        public override IEnumerable<KeyValuePair<string, string?>>? ExtractBaggage(object? carrier, PropagatorGetterCallback? getter) =>
+            inner.ExtractBaggage(carrier, getter);
+    }
 }
