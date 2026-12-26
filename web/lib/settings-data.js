@@ -221,7 +221,7 @@ export function importCard() {
     if (bad) {
       result.append(h('p', { textContent: `${recordings(bad)} could not be read:` }),
         h('ul', {}, ...job.problems.map((p) => h('li', { textContent: `${p.folder}: ${PROBLEMS[p.reason] ?? 'it could not be read'}` }))),
-        h('p', { textContent: 'To get them, make a new export and import it again. Recordings that are already there are skipped.' }));
+        h('p', { textContent: 'To get what is missing, make a new export and import it again. Recordings that are already there are skipped.' }));
     }
     result.append(h('p', {}, h('a', { className: 'btn', href: '/', textContent: 'See your recordings' })));
   }

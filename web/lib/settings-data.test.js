@@ -212,7 +212,7 @@ test('import: the end lists what could not be read, with the reason', async (t) 
   const reasons = ['damaged', 'missing-file', 'hash-mismatch', 'bad-value', 'not-added', 'new-reason'];
   const c = await imports(t, job({ total: 6, problems: reasons.map((reason) => ({ folder: `<b>${reason}</b>`, reason })) }));
   assert.match(c.seen(), /6 recordings could not be read:/);
-  assert.match(c.seen(), /To get them, make a new export and import it again\. Recordings that are already there are skipped\./);
+  assert.match(c.seen(), /To get what is missing, make a new export and import it again\. Recordings that are already there are skipped\./);
   assert.deepEqual(all(c.root).filter((e) => e.tagName === 'li').map((e) => e.textContent.split('</b>: ')[1]),
     ['its details are damaged', 'one of its files is missing', 'one of its files is damaged', 'it has a value that Tatl does not take', 'its parts or steps repeat, or its id is in use', 'it could not be read']);
 });
