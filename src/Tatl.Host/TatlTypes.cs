@@ -18,7 +18,7 @@ public static class TatlTypes
             builder.Services.AddScoped<IOutputTypeRepository, PostgresOutputTypeRepository>();
     }
 
-    internal const string MeetingStatusLine = "Summarizing";
+    internal static readonly TypeSeed Seed = new("Meeting", OutputPrompts.MeetingType, "Summarizing");
 
     private static string? StatusOf(TypeBody b) => b.StatusLine?.Trim() is { Length: > 0 } s ? s : null;
 
@@ -40,7 +40,7 @@ public static class TatlTypes
             var tenant = Tenant(context);
             var types = await repository.List(tenant, context.RequestAborted);
             if (types.Count == 0)
-                types = [await repository.EnsureSeeded(tenant, "Meeting", OutputPrompts.MeetingType, context.RequestAborted, MeetingStatusLine)];
+                types = [await repository.EnsureSeeded(tenant, Seed.Name, Seed.Instructions, context.RequestAborted, Seed.StatusLine)];
             return Results.Ok(types.Select(View));
         });
 

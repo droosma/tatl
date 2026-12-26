@@ -490,8 +490,8 @@ data root. The host then reads it in the background. `GET /api/import` gives the
 or `refused`), the counts, the items that it could not read, the Speech address of the file, and whether the Speech key
 and the Claude token are missing. `DELETE /api/import` stops the import: what is added stays.
 
-**Only adds.** An import never changes or deletes a recording, a type or a setting that exists. The same file again adds
-no recording and no type a second time. The signed-in person is the owner of all that is added. Nothing in the file sets
+**Only adds.** An import never changes or deletes a recording, a type or a setting of the person that exists. The one
+change is an untouched seeded type (see **Types**). The same file again adds no recording and no type a second time. The signed-in person is the owner of all that is added. Nothing in the file sets
 an owner, a job, a lease or a path.
 
 **Ids.** A recording keeps the id of the file when that id is free. When this person has it, it is "already there" and
@@ -508,6 +508,10 @@ restart.
 **Types.** A type with the same name and the same instructions is the type that exists. The same name with other
 instructions is added as `<name> (imported)`, then `<name> (imported 2)`. The type ids of the recordings follow. A type
 over the limits of `OutputTypeValidator` is not added.
+
+A type that Tatl made itself is not something of the person while nobody edited it (name, instructions and status line
+equal the present text of the seed) and no recording uses it. When the file has a type with the same name, that type
+takes the text of the file and keeps its id. So a new Tatl keeps one Meeting type, and a new recording gets it by itself.
 
 **Step settings.** A setting is written only when the person never saved that step.
 

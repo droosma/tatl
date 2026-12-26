@@ -3,14 +3,17 @@ namespace Tatl.Core;
 /// <summary><see cref="Refused"/>: nothing was written, because the id is taken or the parts or steps of the file repeat.</summary>
 public enum ImportOutcome { Added, AlreadyThere, Refused }
 
-/// <summary>Adds exported data to one tenant. It changes nothing that exists, so an import can run again.</summary>
+/// <summary>The type that Tatl makes itself for a tenant without types.</summary>
+public sealed record TypeSeed(string Name, string Instructions, string? StatusLine);
+
+/// <summary>Adds exported data to one tenant. It changes nothing of the person that exists, so an import can run again.</summary>
 public interface IImportStore
 {
     /// <summary>The id that the recording <paramref name="source"/> of a file gets for this tenant. A result other than <paramref name="source"/> can show that another tenant has or had that id, so the caller must not show the change to the person as a conflict.</summary>
     Task<Guid> TargetId(TenantId tenant, Guid source, CancellationToken ct);
 
-    /// <summary>File type id to tenant type id. A type over the limits of <see cref="OutputTypeValidator"/> is not added and has no entry.</summary>
-    Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct);
+    /// <summary>File type id to tenant type id. A type over the limits of <see cref="OutputTypeValidator"/> is not added and has no entry. A type that still equals <paramref name="seed"/> and that no recording uses takes the text of a file type with the same name, and keeps its id.</summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, TypeSeed seed, CancellationToken ct);
 
     /// <summary>Writes each valid setting of a step that the tenant never saved. Returns the count.</summary>
     Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct);

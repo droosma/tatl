@@ -467,7 +467,7 @@ internal sealed class ImportReading(Imports imports, IServiceProvider services, 
         var entries = Names(zip);
         var contents = await Inspect(entries, ct);
         Set(j => j with { State = j.State with { Total = contents.Items.Count, SpeechEndpoint = contents.SpeechEndpoint } });
-        var types = await import.AddTypes(tenant, contents.Types?.Types ?? [], ct);
+        var types = await import.AddTypes(tenant, contents.Types?.Types ?? [], TatlTypes.Seed, ct);
         await import.AddStepSettings(tenant, contents.Steps?.Steps ?? [], ct);
 
         foreach (var item in contents.Items.Skip(job.State.Done))

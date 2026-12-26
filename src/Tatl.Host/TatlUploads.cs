@@ -155,7 +155,7 @@ public static class TatlUploads
     {
         if (services.GetService<IOutputTypeRepository>() is not { } types) return null;
         var all = await types.List(tenant, ct);
-        if (all.Count == 0) all = [await types.EnsureSeeded(tenant, "Meeting", OutputPrompts.MeetingType, ct, TatlTypes.MeetingStatusLine)];
+        if (all.Count == 0) all = [await types.EnsureSeeded(tenant, TatlTypes.Seed.Name, TatlTypes.Seed.Instructions, ct, TatlTypes.Seed.StatusLine)];
         return all is [var only] ? only.Id : null;
     }
 

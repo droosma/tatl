@@ -13,6 +13,8 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
     private static readonly DateTimeOffset Uploaded = new(2026, 1, 2, 10, 0, 0, TimeSpan.FromHours(2));
     private static readonly Dictionary<Guid, Guid> NoTypes = [];
 
+    private static readonly TypeSeed Seed = new("Meeting", "the seed", "Summarizing");
+
     private string connectionString = "";
     private TatlDbContext db = null!;
     private PostgresImport import = null!;
@@ -188,8 +190,8 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
         var other = Type("Meeting", "theirs");
         var third = Type("Meeting", "a third text");
 
-        var first = await import.AddTypes(One, [equal, other, third], default);
-        var second = await import.AddTypes(One, [equal, other, third], default);
+        var first = await import.AddTypes(One, [equal, other, third], Seed, default);
+        var second = await import.AddTypes(One, [equal, other, third], Seed, default);
 
         Assert.Equal(first, second);
         Assert.Equal(there.Id, first[equal.Id]);
@@ -221,7 +223,7 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
             Type(longest + "x", "text"),
             Type("Long text", new string('x', OutputTypeValidator.MaxInstructions + 1)),
             Type("Long status", "text", new string('x', OutputTypeValidator.MaxStatusLine + 1)),
-        ], default);
+        ], Seed, default);
 
         Assert.Equal([renamed.Id], ids.Keys);
         var name = (await types.Get(One, ids[renamed.Id], default))!.Name;
@@ -238,7 +240,7 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
         await types.Add(One, name, "mine", default);
         var renamed = Type(name, "theirs");
 
-        var ids = await import.AddTypes(One, [renamed], default);
+        var ids = await import.AddTypes(One, [renamed], Seed, default);
 
         Assert.Equal(new string('x', cut - 1) + " (imported)", (await types.Get(One, ids[renamed.Id], default))!.Name);
     }
@@ -252,8 +254,8 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
         await using var held = await blocker.Database.BeginTransactionAsync();
         await new PostgresOutputTypeRepository(blocker).Add(One, "Meeting", "never committed", default);
 
-        var first = import.AddTypes(One, list, default);
-        var second = new PostgresImport(other).AddTypes(One, list, default);
+        var first = import.AddTypes(One, list, Seed, default);
+        var second = new PostgresImport(other).AddTypes(One, list, Seed, default);
         // Both calls saw no type and now wait to insert it, so one of them gets the name conflict.
         await Blocked(2);
         await held.RollbackAsync();
@@ -261,6 +263,132 @@ public class ImportTests(PostgresTests.Server server) : IClassFixture<PostgresTe
 
         Assert.Equal(both[0], both[1]);
         Assert.Equal(["Interview", "Meeting"], (await new PostgresOutputTypeRepository(db).List(One, default)).Select(t => t.Name).Order(StringComparer.Ordinal));
+    }
+
+    private Task<OutputType> Seeded(string? name = null, string? instructions = null, string? statusLine = null) =>
+        new PostgresOutputTypeRepository(db).EnsureSeeded(One, name ?? Seed.Name, instructions ?? Seed.Instructions, default, statusLine ?? Seed.StatusLine);
+
+    private async Task<(Guid, string, string, string?)[]> TypesOfOne() =>
+        [.. (await new PostgresOutputTypeRepository(db).List(One, default)).OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (t.Id, t.Name, t.Instructions, t.StatusLine))];
+
+    [Theory]
+    [InlineData("Meeting", "my text", "Writing minutes")]
+    [InlineData("meeting", "my text", null)]
+    [InlineData("Meeting", "the seed", "Writing minutes")]
+    [InlineData("Meeting", "the seed", "Summarizing")]
+    public async Task An_unused_seed_takes_the_text_of_the_file_also_the_second_time(string name, string instructions, string? statusLine)
+    {
+        var seeded = await Seeded();
+        var mine = Type(name, instructions, statusLine);
+
+        var first = await import.AddTypes(One, [mine], Seed, default);
+        var second = await import.AddTypes(One, [mine], Seed, default);
+
+        Assert.Equal((seeded.Id, seeded.Id), (first[mine.Id], second[mine.Id]));
+        Assert.Equal([(seeded.Id, name, instructions, statusLine)], await TypesOfOne());
+    }
+
+    [Theory]
+    [InlineData("MEETING", null, null)]
+    [InlineData(null, "edited", null)]
+    [InlineData(null, null, "edited")]
+    public async Task An_edited_seed_stays(string? name, string? instructions, string? statusLine)
+    {
+        var seeded = await Seeded(name, instructions, statusLine);
+        var mine = Type("Meeting", "my text");
+
+        var ids = await import.AddTypes(One, [mine], Seed, default);
+
+        Assert.Equal(
+            [(seeded.Id, seeded.Name, seeded.Instructions, seeded.StatusLine), (ids[mine.Id], "Meeting (imported)", "my text", null)],
+            await TypesOfOne());
+    }
+
+    [Theory]
+    [InlineData(RecordingState.Done)]
+    [InlineData(RecordingState.Queued)]
+    public async Task A_used_seed_stays(RecordingState state)
+    {
+        var seeded = await Seeded();
+        var file = Exported(state, typeId: seeded.Id);
+        await import.Add(One, file.Id, file, NoTypes, default);
+        var mine = Type("Meeting", "my text");
+
+        var ids = await import.AddTypes(One, [mine], Seed, default);
+
+        Assert.Equal(
+            [(seeded.Id, "Meeting", "the seed", "Summarizing"), (ids[mine.Id], "Meeting (imported)", "my text", null)],
+            await TypesOfOne());
+    }
+
+    [Fact]
+    public async Task The_seed_and_the_recording_of_another_person_do_not_count()
+    {
+        var seeded = await Seeded();
+        var theirs = await new PostgresOutputTypeRepository(db).EnsureSeeded(Two, Seed.Name, Seed.Instructions, default, Seed.StatusLine);
+        var file = Exported(typeId: seeded.Id);
+        await import.Add(Two, file.Id, file, NoTypes, default);
+        var mine = Type("Meeting", "my text");
+
+        await import.AddTypes(One, [mine], Seed, default);
+
+        Assert.Equal([(seeded.Id, "Meeting", "my text", null)], await TypesOfOne());
+        Assert.Equal("the seed", (await new PostgresOutputTypeRepository(db).Get(Two, theirs.Id, default))!.Instructions);
+    }
+
+    [Fact]
+    public async Task Two_file_types_with_the_name_of_the_seed_give_two_types()
+    {
+        var seeded = await Seeded();
+        var one = Type("Meeting", "the seed", "Summarizing");
+        var two = Type("meeting", "my text");
+
+        var ids = await import.AddTypes(One, [one, two], Seed, default);
+
+        Assert.Equal(seeded.Id, ids[one.Id]);
+        Assert.NotEqual(seeded.Id, ids[two.Id]);
+        Assert.Equal(2, (await TypesOfOne()).Length);
+    }
+
+    [Theory]
+    [InlineData(true, new[] { "Meeting", "Meeting (imported)" })]
+    [InlineData(false, new[] { "Meeting" })]
+    public async Task A_recording_that_starts_to_use_the_seed_at_the_same_moment_is_waited_for(bool stored, string[] names)
+    {
+        var seeded = await Seeded();
+        await using var upload = Context();
+        await using var held = await upload.Database.BeginTransactionAsync();
+        await new PostgresRecordingRepository(upload).Add(
+            new Recording(Guid.NewGuid(), One, "a.m4a", "audio/mp4", 1, Uploaded.ToUniversalTime(), Uploaded.ToUniversalTime(), "a", [], [], "nl-NL",
+                RecordingState.Uploaded, null, DetailsConfirmed: false, TypeId: seeded.Id), default);
+
+        var adding = import.AddTypes(One, [Type("Meeting", "my text")], Seed, default);
+        await Blocked(1);
+        if (stored) await held.CommitAsync();
+        else await held.RollbackAsync();
+        await adding.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var types = await TypesOfOne();
+        Assert.Equal(names, types.Select(t => t.Item2));
+        Assert.Equal(stored ? "the seed" : "my text", types.Single(t => t.Item1 == seeded.Id).Item3);
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_replace_waits_leaves_the_seed()
+    {
+        var seeded = await Seeded();
+        await using var other = Context();
+        await using var held = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlRawAsync("LOCK TABLE recordings IN ROW EXCLUSIVE MODE");
+        using var stop = new CancellationTokenSource();
+
+        var adding = import.AddTypes(One, [Type("Meeting", "my text")], Seed, stop.Token);
+        await Blocked(1);
+        await stop.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adding.WaitAsync(TimeSpan.FromSeconds(30)));
+        await held.RollbackAsync();
+        Assert.Equal([(seeded.Id, "Meeting", "the seed", "Summarizing")], await TypesOfOne());
     }
 
     private async Task Blocked(int sessions)

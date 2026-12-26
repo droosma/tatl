@@ -22,7 +22,7 @@ public sealed class PostgresImport(TatlDbContext db, TimeProvider? clock = null)
         return taken.Any(r => r.Id == source) ? derived : source;
     }
 
-    public async Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, TypeSeed seed, CancellationToken ct)
     {
         var repository = new PostgresOutputTypeRepository(db);
         var ids = new Dictionary<Guid, Guid>();
@@ -33,10 +33,18 @@ public sealed class PostgresImport(TatlDbContext db, TimeProvider? clock = null)
             while (true)
             {
                 var name = ImportedName(type.Name.Trim(), number);
-                // The unique index compares lower(name), so the database does the same comparison here.
-                var there = await db.OutputTypes
-                    .FromSql($"SELECT * FROM output_types WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND lower(name) = lower({name})")
-                    .AsNoTracking().FirstOrDefaultAsync(ct);
+                var there = await Named(tenant, name, ct);
+                if (there?.Name == seed.Name && !ids.ContainsValue(there.Id))
+                {
+                    if (await ReplaceUnusedSeed(tenant, there.Id, seed, name, type, ct))
+                    {
+                        ids[type.Id] = there.Id;
+                        break;
+                    }
+
+                    there = await Named(tenant, name, ct);
+                }
+
                 if (there is not null)
                 {
                     if (there.Instructions != type.Instructions)
@@ -61,6 +69,28 @@ public sealed class PostgresImport(TatlDbContext db, TimeProvider? clock = null)
         }
 
         return ids;
+    }
+
+    // The unique index compares lower(name), so the database does the same comparison here.
+    private Task<OutputTypeRow?> Named(TenantId tenant, string name, CancellationToken ct) =>
+        db.OutputTypes
+            .FromSql($"SELECT * FROM output_types WHERE provider = {tenant.Provider} AND user_id = {tenant.UserId} AND lower(name) = lower({name})")
+            .AsNoTracking().FirstOrDefaultAsync(ct);
+
+    private async Task<bool> ReplaceUnusedSeed(TenantId tenant, Guid id, TypeSeed seed, string name, ExportedType type, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // A recording that starts to use the type is not visible before its commit. The lock waits for that commit and holds off the next one.
+        await db.Database.ExecuteSqlRawAsync("LOCK TABLE recordings IN SHARE MODE", ct);
+        var now = time.GetUtcNow();
+        var replaced = await db.OutputTypes
+            .Where(t => t.Provider == tenant.Provider && t.UserId == tenant.UserId && t.Id == id
+                && t.Name == seed.Name && t.Instructions == seed.Instructions && t.StatusLine == seed.StatusLine
+                && !db.Recordings.Any(r => r.Provider == tenant.Provider && r.UserId == tenant.UserId && r.TypeId == id))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Name, name).SetProperty(t => t.Instructions, type.Instructions)
+                .SetProperty(t => t.StatusLine, type.StatusLine).SetProperty(t => t.UpdatedAt, now), ct);
+        await tx.CommitAsync(ct);
+        return replaced > 0;
     }
 
     public async Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct)

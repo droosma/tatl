@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -74,7 +75,7 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
     private sealed class BrokenImport : IImportStore
     {
         public Task<Guid> TargetId(TenantId tenant, Guid source, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
-        public Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
+        public Task<IReadOnlyDictionary<Guid, Guid>> AddTypes(TenantId tenant, IReadOnlyList<ExportedType> types, TypeSeed seed, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
         public Task<int> AddStepSettings(TenantId tenant, IReadOnlyList<StepSetting> settings, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
         public Task<ImportOutcome> Add(TenantId tenant, Guid id, ExportedRecording recording, IReadOnlyDictionary<Guid, Guid> types, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
         public Task Join(TenantId tenant, Guid joinedId, IReadOnlyList<Guid> partIds, CancellationToken ct) => throw new InvalidOperationException("The database is down.");
@@ -398,6 +399,37 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         Assert.Equal(total, (await to.Recordings("2")).Count);
         Assert.Single(await to.With<IOutputTypeRepository, IReadOnlyList<OutputType>>(t => t.List(TenantOf("2"), default)));
         output.WriteLine($"second import: {again}");
+    }
+
+    [Fact]
+    public async Task An_import_in_a_new_Tatl_keeps_the_own_Meeting_type_and_a_new_upload_gets_it()
+    {
+        var from = Start();
+        var meeting = Assert.Single((await (await from.As("1")).GetFromJsonAsync<JsonElement>("/api/types")).EnumerateArray());
+        (await (await from.As("1")).PutAsJsonAsync($"/api/types/{meeting.GetProperty("id").GetString()}",
+            new { name = "Meeting", instructions = "My own notes.", statusLine = "Noting" })).EnsureSuccessStatusCode();
+        var zip = await (await from.As("1")).GetByteArrayAsync("/api/export");
+        var to = Start();
+        var client = await to.As("2");
+        var seeded = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/types")).EnumerateArray());
+        output.WriteLine($"types before: {seeded}");
+
+        await Import(client, zip);
+
+        var type = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/types")).EnumerateArray());
+        output.WriteLine($"types after: {type}");
+        Assert.Equal(seeded.GetProperty("id").GetString(), Text(type, "id"));
+        Assert.Equal(("Meeting", "My own notes.", "Noting"), (Text(type, "name"), Text(type, "instructions"), Text(type, "statusLine")));
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/uploads");
+        create.Headers.Add("Tus-Resumable", "1.0.0");
+        create.Headers.Add("Upload-Length", "3");
+        var created = await client.SendAsync(create);
+        using var send = new HttpRequestMessage(HttpMethod.Patch, created.Headers.Location) { Content = new ByteArrayContent([1, 2, 3]) };
+        send.Headers.Add("Tus-Resumable", "1.0.0");
+        send.Headers.Add("Upload-Offset", "0");
+        send.Content.Headers.ContentType = new("application/offset+octet-stream");
+        (await client.SendAsync(send)).EnsureSuccessStatusCode();
+        Assert.Equal(seeded.GetProperty("id").GetGuid(), Assert.Single(await to.Recordings("2")).TypeId);
     }
 
     [Fact]
