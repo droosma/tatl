@@ -26,6 +26,9 @@
 #   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
 #   tatl.sh restart             restarts both services and waits until they are healthy
 #   tatl.sh status              release, services, /health, newest backup, the OAuth callback URL
+#   tatl.sh setup [--reopen]    (tatl-setup) only for an install that is set up in the browser: makes a new key, valid for
+#                               24 hours, and prints the link. A setup that is done is opened again only after a question,
+#                               or with --reopen. --unless-done (the installer) leaves it closed without a question.
 # A release comes from GitHub (update) or as a file with its .sha256 and its .sigstore.json next to it.
 # A container without the update command runs this file once from GitHub, with tatl-update as $0 (README.md).
 # Every release is checked before anything in it runs:
@@ -52,7 +55,7 @@ TATL_RELEASE_URL="${TATL_RELEASE_URL:-https://github.com/$TATL_REPO/releases}"
 UPDATE_WAIT="${TATL_UPDATE_WAIT:-500}"
 UPDATE_LOG=/var/log/tatl/update.log
 UPDATE_LOCK=/run/tatl-update.lock
-COMMANDS="update rollback status backup wait-quiet os-upgrade otel"
+COMMANDS="update rollback status backup wait-quiet os-upgrade otel setup"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
 RUNTIME_PACKAGE=aspnetcore10-runtime
@@ -192,6 +195,7 @@ install_tools() {
     for cmd in $COMMANDS; do ln -sfn "$LIB_DIR/tatl.sh" "/usr/local/bin/tatl-$cmd"; done
     # In /usr/bin: the PATH of 'pct enter' and 'pct exec' has no /usr/local/bin.
     ln -sfn "$LIB_DIR/tatl.sh" /usr/bin/update
+    ln -sfn "$LIB_DIR/tatl.sh" /usr/bin/tatl-setup
 }
 
 switch_to() { ln -sfn "releases/$1" "$ROOT/current"; }
@@ -602,6 +606,61 @@ cmd_restart() {
     wait_healthy || die "tatl-web or tatl-worker is not healthy. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
 }
 
+# The first IPv4 address of the container, or nothing.
+container_address() {
+    ip -4 -o addr show scope global 2>/dev/null | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n 1
+}
+
+# The app makes the key and prints only the key: it is never in an argument. It runs as the user of the web service,
+# with the config of the web service in its environment. Exit 2: the setup is done and --reopen is not given.
+new_setup_key() {
+    (cd "$ROOT/current/app" && timeout 60 su -s /bin/sh tatl -c "exec dotnet Tatl.Host.dll setup-key $*")
+}
+
+cmd_setup() {
+    local usage="usage: tatl-setup [--reopen]" reopen=0 unless_done=0 address key status=0 answer arg
+    local opens="This Tatl is set up. A new setup opens it again: until the setup is done, the public address does not work, only visits from your home network do. The person who signs in at the end becomes an admin. Recordings and settings stay."
+    for arg in "$@"; do
+        case "$arg" in
+            --reopen) reopen=1 ;;
+            --unless-done) unless_done=1 ;;
+            *) die "$usage" ;;
+        esac
+    done
+    [ "$(id -u)" = 0 ] || die "only root can run tatl-setup: run it as root, for example with 'pct enter <ctid>'"
+    load_env
+    if [ "${Setup__Enabled:-}" != true ] || [ -n "${Auth__GitHub__ClientId:-}" ]; then
+        die "this Tatl has its settings in $ENV_FILE, so there is no setup in the browser. Change the values there, then run: bash $LIB_DIR/tatl.sh restart"
+    fi
+    address="$(container_address)"
+    [ -n "$address" ] || die "this container has no IPv4 address, so there is no link to print. Nothing changed. Run tatl-setup again when it has one"
+    if [ "$reopen" = 1 ]; then key="$(new_setup_key --reopen)" || status=$?; else key="$(new_setup_key)" || status=$?; fi
+    if [ "$status" = 2 ]; then
+        if [ "$unless_done" = 1 ]; then
+            echo "    The setup is done. To open it again: tatl-setup"
+            return 0
+        fi
+        if [ ! -t 0 ]; then die "$opens Nothing changed. To do this without a terminal: tatl-setup --reopen"; fi
+        echo "$opens"
+        read -r -p "Open the setup again? [y/N]: " answer || answer=""
+        case "$answer" in
+            y | Y | yes) ;;
+            *)
+                echo "Nothing changed"
+                return 0
+                ;;
+        esac
+        status=0
+        key="$(new_setup_key --reopen)" || status=$?
+    fi
+    if [ "$status" != 0 ] || [ -z "$key" ]; then die "no setup key was made. Check 'tatl-status', then run tatl-setup again"; fi
+    echo
+    echo "Open this on your home network to finish (the key works for 24 hours):"
+    echo
+    echo "    http://$address:${TATL_PORT:-8080}/setup#key=$key"
+    echo
+}
+
 cmd_status() {
     local service
     load_env
@@ -650,7 +709,8 @@ main() {
         otel) cmd_otel "$@" ;;
         otel-firewall) cmd_otel_firewall ;;
         status) cmd_status ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|wait-quiet|os-upgrade|otel|otel-firewall|restart|status> [args] (--skip-provenance only on check, release and update)" ;;
+        setup) cmd_setup "$@" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|wait-quiet|os-upgrade|otel|otel-firewall|restart|status|setup> [args] (--skip-provenance only on check, release and update)" ;;
     esac
 }
 main "$@"
