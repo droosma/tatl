@@ -7,19 +7,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import AxeBuilder from '@axe-core/playwright';
-import { base, browser, until } from './harness.mjs';
+import { base, browser, sleep, until } from './harness.mjs';
 
 const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` });
 const axe = async (page) => assert.deepEqual((await new AxeBuilder({ page }).include('header.top').include('#settings').analyze()).violations.map((v) => v.id), []);
 const fits = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
 
-async function open(path, { width = 1440, height = 900, scheme = 'light' } = {}) {
+async function open(path, { width = 1440, height = 900, scheme = 'light', before } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?userId=1&post_login_redirect_uri=/manifest.webmanifest`);
   await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 }));
+  await before?.(page);
   await page.goto(`${base}${path}`);
   await page.locator('details.profile .who strong').filter({ hasText: /./ }).waitFor({ state: 'attached' });
+  await summary(page).waitFor(); // the home page fills the name while it still hides its header, and a hidden button takes no focus
   return { context, page };
 }
 const summary = (page) => page.locator('details.profile > summary');
@@ -82,6 +84,15 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     }
   });
 }
+
+test('the menu takes the keyboard also when the first list answer is late', async () => {
+  const late = (page) => page.route('**/api/recordings', async (route) => { await sleep(1000); await route.continue(); });
+  const { context, page } = await open('/', { before: late });
+  await summary(page).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('details.profile').evaluate((e) => e.open), true);
+  await context.close();
+});
 
 for (const [status, json, text] of [[409, { reason: 'export-running' }, 'An export of yours is still running.'], [500, undefined, 'The export did not start.']]) {
   test(`a ${status} shows in the card with the way on, and the page stays`, async () => {
