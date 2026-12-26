@@ -295,7 +295,47 @@ Run the installer again in the container with the changed values. Values you do 
 pct exec <ctid> -- env TATL_NGINX_IP=192.168.1.11 bash /usr/local/lib/tatl/tatl-install.sh
 ```
 
+The installer writes `/etc/tatl/tatl.env` again. A line that you added by hand, such as `OneDrive__ClientId` (see OneDrive below),
+is then gone: add it again.
+
 People are not part of the config: add them in the app (see After the install).
+
+## OneDrive (Save to Obsidian)
+
+With a client id, Settings has a OneDrive card, and a finished recording has **Save to Obsidian**. Without one, neither
+shows. The client id is not a secret. There is no client secret.
+
+### Register the app at Microsoft
+
+Microsoft asks for an Azure account with a subscription and a directory (tenant) to register an app; the Default Directory
+is enough.
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), open **Entra ID** > **App registrations** >
+   **New registration**.
+2. **Name:** `Tatl`. OneDrive gives the folder of the app this name (`Apps/Tatl`) when it first makes it.
+3. **Supported account types:** **Personal accounts only**. Leave the redirect URI empty. Select **Register**.
+4. In **Authentication**, under **Advanced settings**, set **Allow public client flows** to **Yes** and save. The sign-in
+   with a code needs it.
+5. In **API permissions** > **Add a permission** > **Microsoft Graph** > **Delegated permissions**, add
+   `Files.ReadWrite.AppFolder` and `offline_access`. Add no other file permission.
+6. Copy the **Application (client) ID** from **Overview**.
+
+### Where the client id goes
+
+- **In the release.** The release workflow writes the repository variable `ONEDRIVE_CLIENT_ID` (GitHub Actions variable)
+  into `app/appsettings.json`. An install of such a release needs nothing more.
+- **Your own app.** Add it in the container. It wins over the id of the release:
+
+  ```bash
+  echo "OneDrive__ClientId='<client id>'" >> /etc/tatl/tatl.env
+  rc-service tatl-web restart
+  ```
+
+  `update` keeps the line. A run of the installer (see Change the config) removes it.
+
+Each person then opens Settings, Connections, and presses **Connect OneDrive**. The web host calls
+`login.microsoftonline.com` and `graph.microsoft.com`; the firewall of the container lets public addresses out. The notes
+take their `source` address from `TATL_HOSTNAME`.
 
 ## Telemetry (OTLP)
 

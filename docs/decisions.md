@@ -85,6 +85,18 @@ Sources: the plan files in `.factory/plans/`, the mockups `docs/design/mockup-da
   - The fingerprint does not change, so existing outputs are not marked outdated (#342).
 - The download links have a number in pipeline order. The most refined file has the highest number. Owner, 2026-12-06 (#331).
 
+## Obsidian inbox
+
+The design is in [Obsidian inbox](../DESIGN.md#obsidian-inbox).
+
+- The vault is in OneDrive, not in Git. Tatl does not write in it, because it needs work. Tatl delivers notes to an inbox, and another app of the owner files, links and enriches them. Owner, 2026-12-26 (#818).
+- One inbox, and one note per recording. No choice of a folder per note and no suggestion from tags. Owner, 2026-12-26 (#818).
+- The owner presses a button. Nothing is saved by itself. Owner, 2026-12-26 (#818).
+- Only the app folder (`Files.ReadWrite.AppFolder`) and `offline_access`, never a wider permission. Reading the vault is a later step with its own permission. Owner, 2026-12-26 (#818).
+- The sign-in uses a device code, because a Tatl at home has its own address and so no fixed return address to register at Microsoft (#818).
+- The person can set the place of the inbox inside the folder of Tatl, for example `Meetings/Inbox`, and can move that folder in OneDrive. It stays one inbox (#833).
+- A changed or moved note is normal. Tatl never overwrites a changed note; it writes a new one (#818, #822).
+
 ## Home list
 
 - Text search and saved filters are out of scope. Date: 2026-12-05 (#212).
