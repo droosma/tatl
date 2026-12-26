@@ -77,6 +77,13 @@ body { max-width: 70rem; }
 .od-sign { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .od-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .od-code { font-family: ui-monospace, monospace; font-size: 2rem; letter-spacing: .14em; overflow-wrap: anywhere; user-select: all; }
+.od-folder { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.od-folder[hidden] { display: none; }
+.od-place { overflow-wrap: anywhere; }
+.od-folder input { width: 100%; box-sizing: border-box; }
+.od-folder form .od-row { margin-top: var(--s3); }
+.od-wrong { display: block; margin-top: var(--s1); color: var(--state); font: var(--meta-strong); }
+.od-wrong:empty { display: none; }
 .od-left { color: var(--muted); font: var(--meta); font-variant-numeric: tabular-nums; }
 .set-help { display: block; margin-top: var(--s1); color: var(--muted); font: var(--meta); }
 @media (min-width: 700px) {

@@ -9,6 +9,7 @@ class Element {
   append(...kids) { this.children.push(...kids); }
   replaceChildren(...kids) { this.children = kids; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   focus() { document.activeElement = this; }
   contains(el) { return all(this).includes(el); }
 }
@@ -17,20 +18,21 @@ const listeners = {};
 globalThis.document = { createElement: (tag) => new Element(tag), addEventListener: (type, fn) => { listeners[type] = fn; }, hidden: false, activeElement: null };
 
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
-const CONNECTED = { available: true, connected: true, account: 'Mara Lind', date: '2026-12-02T10:00:00Z', trouble: null };
+const CONNECTED = { available: true, connected: true, account: 'Mara Lind', date: '2026-12-02T10:00:00Z', trouble: null, folder: '', place: 'Apps/Tatl' };
 const NONE = { available: true, connected: false, account: null, date: null, trouble: null };
 const view = (more = {}) => ({ state: 'waiting', code: 'ABCD1234', address: 'https://www.microsoft.com/link', expiresAt: new Date(900_000).toISOString(), pause: 5, trouble: null, ...more });
 
 // A card with a fake server. `server.status`, `.start` and `.poll` are answers [status, body]; null is no network, 'never' no answer.
 async function setup(t, server = {}) {
-  const s = { status: [200, NONE], start: [200, view()], poll: [200, { state: 'too-late' }], cancel: [204], remove: [204], ...server, asked: [] };
+  const s = { status: [200, NONE], start: [200, view()], poll: [200, { state: 'too-late' }], cancel: [204], remove: [204], folder: [200, { folder: 'Meetings', place: 'Apps/Tatl/Meetings' }], ...server, asked: [], sent: [] };
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   document.hidden = false;
   document.activeElement = null;
-  t.mock.method(globalThis, 'fetch', (path, { method, signal }) => {
+  t.mock.method(globalThis, 'fetch', (path, { method, signal, body: sent }) => {
     s.asked.push(`${method} ${path.replace('/api/settings/onedrive', '') || '/'}`);
     const signIn = path.endsWith('/connect');
-    const answer = method === 'GET' ? (signIn ? s.poll : s.status) : method === 'POST' ? s.start : signIn ? s.cancel : s.remove;
+    if (sent) s.sent.push(JSON.parse(sent));
+    const answer = method === 'PUT' ? s.folder : method === 'GET' ? (signIn ? s.poll : s.status) : method === 'POST' ? s.start : signIn ? s.cancel : s.remove;
     if (answer === 'never') return new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
     if (!answer) return Promise.reject(new TypeError('offline'));
     const [status, body] = answer;
@@ -40,7 +42,10 @@ async function setup(t, server = {}) {
   await flush();
   const loaded = s.asked.splice(0); // what the load asked
   const find = (id) => all(root).find((e) => e.id === id);
-  const button = (name) => all(root).find((e) => e.tagName === 'button' && e.textContent === name);
+  // Two buttons can have one name (Cancel): the one that the person sees wins.
+  const seen = (e) => (e.hidden ? [] : [e, ...e.children.filter((k) => k instanceof Element).flatMap(seen)]);
+  const named = (name) => (e) => e.tagName === 'button' && e.textContent === name;
+  const button = (name) => seen(root).find(named(name)) ?? all(root).find(named(name));
   return {
     s, root, find, button, loaded,
     say: () => find('onedrive-state').textContent,
@@ -71,7 +76,8 @@ test('not connected: what it does, what it may see, and one button', async (t) =
 test('connected: the account, since when and the folder', async (t) => {
   const c = await setup(t, { status: [200, CONNECTED] });
   assert.equal(c.say(), 'Connected');
-  assert.deepEqual(c.find('onedrive-current').children.map((e) => e.textContent), ['Mara Lind', `Connected since ${recentWhen(CONNECTED.date, { time: false })}`, 'Folder Apps/Tatl']);
+  assert.deepEqual(c.find('onedrive-current').children.map((e) => e.textContent), ['Mara Lind', `Connected since ${recentWhen(CONNECTED.date, { time: false })}`]);
+  assert.equal(c.find('onedrive-path').textContent, 'Apps/Tatl');
   assert.deepEqual(c.shown(), ['Disconnect']);
   assert.deepEqual(c.loaded, ['GET /']);
 });
@@ -358,4 +364,154 @@ test('Copy puts the code on the clipboard, and says when it cannot', async (t) =
   writeText.mock.mockImplementation(async () => { throw new Error('not allowed'); });
   await c.press('Copy');
   assert.equal(c.find('onedrive-copied').textContent, 'I could not copy. Select the code and copy it.');
+});
+
+const INBOX = { ...CONNECTED, folder: 'Inbox', place: 'Vault/Tatl/Inbox' };
+const folderForm = (c) => c.find('onedrive-folder-form');
+const submit = async (c, name) => {
+  c.find('onedrive-folder').value = name;
+  folderForm(c).onsubmit({ preventDefault() {} });
+  await flush();
+};
+async function editing(t, server) {
+  const c = await setup(t, { status: [200, INBOX], ...server });
+  await c.press('Change');
+  return c;
+}
+
+test('connected: where the notes go, Change and the help line', async (t) => {
+  const c = await setup(t, { status: [200, INBOX] });
+  assert.equal(c.find('onedrive-path').textContent, 'Vault/Tatl/Inbox');
+  assert.equal(c.find('onedrive-unseen').hidden, true);
+  assert.equal(c.find('onedrive-help').textContent, 'Want it inside your vault? Move the folder Tatl there in OneDrive. I will find it.');
+  assert.equal(folderForm(c).hidden, true);
+});
+
+for (const [folder, line] of [['', 'the folder Tatl'], ['Meetings/Inbox', 'Meetings/Inbox in the folder Tatl']]) {
+  test(`a place that Microsoft does not tell says so: ${line}`, async (t) => {
+    const c = await setup(t, { status: [200, { ...CONNECTED, folder, place: null }] });
+    assert.equal(c.find('onedrive-path').textContent, line);
+    assert.equal(c.find('onedrive-unseen').hidden, false);
+  });
+}
+
+test('a long place is shown in full', async (t) => {
+  const long = `Vault/${'a very long folder name '.repeat(8)}/Tatl`;
+  const c = await setup(t, { status: [200, { ...CONNECTED, place: long }] });
+  assert.equal(c.find('onedrive-path').textContent, long);
+});
+
+for (const [name, status] of [['not connected', NONE], ['broken', { ...INBOX, trouble: 'signed-out' }]]) {
+  test(`no folder on a card that is ${name}`, async (t) => {
+    const c = await setup(t, { status: [200, status] });
+    assert.equal(all(c.root).find((e) => e.className === 'od-folder').hidden, true);
+  });
+}
+
+test('Change opens the field with the folder; Cancel drops the text and gives the focus back', async (t) => {
+  const c = await editing(t);
+  const input = c.find('onedrive-folder');
+  assert.equal(folderForm(c).hidden, false);
+  assert.equal(c.find('onedrive-shown').hidden, true);
+  assert.equal(input.value, 'Inbox');
+  assert.equal(document.activeElement, input);
+  input.value = 'Other';
+  await c.press('Cancel');
+  assert.equal(folderForm(c).hidden, true);
+  assert.equal(input.value, 'Inbox');
+  assert.equal(document.activeElement, c.button('Change'));
+  assert.deepEqual(c.s.asked, []);
+});
+
+test('Save sends the name, shows the new place and gives the focus back', async (t) => {
+  const c = await editing(t);
+  await submit(c, ' /Meetings/ ');
+  assert.deepEqual(c.s.asked, ['PUT /folder']);
+  assert.deepEqual(c.s.sent, [{ folder: ' /Meetings/ ' }]);
+  assert.equal(c.find('onedrive-path').textContent, 'Apps/Tatl/Meetings');
+  assert.equal(folderForm(c).hidden, true);
+  assert.equal(c.find('onedrive-note').textContent, 'Saved. New notes go there.');
+  assert.equal(document.activeElement, c.button('Change'));
+});
+
+for (const [name, folder, line] of [
+  ...[
+    ['empty-name', 'A folder name between two / is empty.'],
+    ['dots', 'A folder cannot be named with dots only.'],
+    ['character', 'A folder name cannot have " * : < > ? \\ | in it.'],
+    ['trailing-dot', 'A folder name cannot end with a dot.'],
+    ['reserved', 'Microsoft keeps that name for itself. Choose another one.'],
+    ['too-deep', 'That is too deep. Use 4 folders at most.'],
+    ['too-long', 'That is too long. Use 200 characters at most.'],
+  ].map(([reason, line]) => [reason, [400, { reason }], line]),
+  ['not-a-folder', [409, { reason: 'not-a-folder' }], 'A file has that name. Choose another one.'],
+  ['full', [507, { reason: 'full' }], 'Your OneDrive is full. Make room, then try again.'],
+  ['busy', [503, { reason: 'busy' }], 'Microsoft is busy. Try again in a moment.'],
+  ['out-of-reach', [502, { reason: 'out-of-reach' }], 'I could not reach Microsoft. Try again in a moment.'],
+  ['refused', [502, { reason: 'refused' }], 'Microsoft did not make the folder. Try another name.'],
+  ['401', [401], 'Sign in on the home page first.'],
+  ['403', [403], 'This user is not allowed.'],
+  ['500', [500], 'I could not save the folder. Try again.'],
+  ['a 200 that says nothing', [200, {}], 'I could not save the folder. Try again.'],
+  ['no network', null, 'I could not reach Tatl. Check your connection, then try again.'],
+]) {
+  test(`a folder that is not saved says why at the field: ${name}`, async (t) => {
+    const c = await editing(t, { folder });
+    await submit(c, 'a:b');
+    const input = c.find('onedrive-folder');
+    assert.equal(c.find('onedrive-folder-wrong').textContent, line);
+    assert.equal(input.attributes['aria-invalid'], 'true');
+    assert.equal(input.value, 'a:b');
+    assert.equal(folderForm(c).hidden, false);
+    assert.equal(c.find('onedrive-path').textContent, 'Vault/Tatl/Inbox');
+    assert.equal(document.activeElement, input);
+    input.oninput();
+    assert.equal(c.find('onedrive-folder-wrong').textContent, '');
+    assert.equal(input.attributes['aria-invalid'], undefined);
+  });
+}
+
+test('a Save that never answers ends after 30 seconds; Save and Cancel wait until then', async (t) => {
+  const c = await editing(t, { folder: 'never' });
+  await submit(c, 'Meetings');
+  await submit(c, 'Meetings');
+  await c.press('Cancel');
+  c.root.reopen();
+  assert.equal(folderForm(c).hidden, false);
+  assert.equal(c.find('onedrive-saving').textContent, 'Saving…');
+  assert.deepEqual(c.s.asked, ['PUT /folder']);
+  await c.tick(30_000);
+  assert.equal(c.find('onedrive-folder-wrong').textContent, 'I could not reach Tatl. Check your connection, then try again.');
+  assert.equal(c.find('onedrive-saving').textContent, '');
+});
+
+for (const [name, folder, status, line] of [
+  ['the sign-in ended', [409, { reason: 'signed-out' }], { ...INBOX, trouble: 'signed-out' }, 'Microsoft wants you to sign in again'],
+  ['disconnected elsewhere', [409, { reason: 'not-connected' }], NONE, 'Not connected'],
+  ['the client id went away', [404], NONE, 'Not connected'],
+]) {
+  test(`a Save that finds no connection reads the card again: ${name}`, async (t) => {
+    const c = await editing(t, { folder });
+    c.s.status = [200, status];
+    await submit(c, 'Meetings');
+    assert.equal(c.say(), line);
+    assert.equal(all(c.root).find((e) => e.className === 'od-folder').hidden, true);
+  });
+}
+
+test('the section opens again: the place is read again', async (t) => {
+  const c = await setup(t, { status: [200, INBOX] });
+  c.button('Change').focus();
+  c.s.status = [200, { ...INBOX, place: 'Work/Tatl/Inbox' }];
+  c.root.reopen();
+  await flush();
+  assert.equal(c.find('onedrive-path').textContent, 'Work/Tatl/Inbox');
+  assert.equal(document.activeElement, c.button('Change'));
+});
+
+test('a read that answers after Change does not close the field', async (t) => {
+  const c = await setup(t, { status: [200, INBOX] });
+  c.root.reopen();
+  await c.press('Change');
+  assert.equal(folderForm(c).hidden, false);
 });
