@@ -49,10 +49,17 @@ public sealed class OneDriveApiTests : IDisposable
             return Task.FromResult(true);
         }
 
-        public Task<bool> SetFolder(OneDriveConnection connection, string folder, CancellationToken ct)
+        public Task<bool> SetFolder(OneDriveConnection connection, string folder, string? folderId, CancellationToken ct)
         {
             if (!rows.TryGetValue(connection.Tenant, out var r)) return Task.FromResult(false);
-            rows[connection.Tenant] = (r.Connection with { Folder = folder }, r.Token);
+            rows[connection.Tenant] = (r.Connection with { Folder = folder, FolderId = folderId }, r.Token);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SetFolderId(OneDriveConnection connection, string folderId, CancellationToken ct)
+        {
+            if (!rows.TryGetValue(connection.Tenant, out var r) || r.Connection.Folder != connection.Folder) return Task.FromResult(false);
+            rows[connection.Tenant] = (r.Connection with { FolderId = folderId }, r.Token);
             return Task.FromResult(true);
         }
 
@@ -610,6 +617,23 @@ public sealed class OneDriveApiTests : IDisposable
         Assert.Equal("Meetings/Inbox", Assert.Single(microsoft.Files).Folder);
         var after = (await Get(client, Settings)).Json;
         Assert.Equal(("Meetings/Inbox", "SecondBrain/Inbox/Meetings/Inbox"), (Text(after, "folder"), Text(after, "place")));
+    }
+
+    [Fact]
+    public async Task A_chosen_folder_that_the_person_moved_shows_its_present_place_and_gets_the_notes()
+    {
+        var client = await SignedIn();
+        await Connected(client);
+        await Choose(client, new { folder = "Meetings/Inbox" });
+        microsoft.MoveFolder("Meetings/Inbox", "Work/Inbox");
+
+        var settings = (await Get(client, Settings)).Json;
+        var (saved, _) = await Post(client, Inbox(await Add()));
+
+        Assert.Equal(("Meetings/Inbox", "Apps/Tatl/Work/Inbox"), (Text(settings, "folder"), Text(settings, "place")));
+        Assert.Equal(HttpStatusCode.OK, saved);
+        Assert.Equal("Work/Inbox", Assert.Single(microsoft.Files).Folder);
+        Assert.DoesNotContain("Meetings/Inbox", microsoft.Folders);
     }
 
     [Fact]

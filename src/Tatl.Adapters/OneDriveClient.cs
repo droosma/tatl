@@ -104,13 +104,12 @@ public sealed class OneDriveClient(
             };
         }
 
-        var folder = Parts(connection.Folder);
-        if (folder.Length > 0) await Ensure(connection, folder, ct);
-
-        var target = string.Join('/', folder.Append(name).Select(Uri.EscapeDataString));
-        var path = $"special/approot:/{target}:/content?@microsoft.graph.conflictBehavior=rename";
+        var folder = await Target(connection, ct);
+        var path = $"{folder}:/{Uri.EscapeDataString(name)}:/content?@microsoft.graph.conflictBehavior=rename";
         using var created = await Put(connection, path, content, null, ct);
-        return created.Ok ? Saved(outcome, created, content) : throw Failed(created, "create");
+        if (created.Ok) return Saved(outcome, created, content);
+        if (created.Status == HttpStatusCode.NotFound) throw new OneDriveException(OneDriveFailure.Busy);
+        throw Failed(created, "create");
     }
 
     public async Task<FolderPlace> EnsureFolder(TenantId tenant, string folder, CancellationToken ct)
@@ -119,15 +118,40 @@ public sealed class OneDriveClient(
         return await Ensure(connection, Parts(folder), ct);
     }
 
-    public async Task<FolderPlace?> FindFolder(TenantId tenant, string folder, CancellationToken ct)
+    public async Task<FolderPlace?> FindFolder(TenantId tenant, CancellationToken ct)
     {
         var connection = await connections.Get(tenant, ct) ?? throw new OneDriveException(OneDriveFailure.SignedOut);
-        var parts = Parts(folder);
+        var parts = Parts(connection.Folder);
+        if (parts.Length > 0 && await Kept(connection, ct) is { } kept) return kept;
         using var found = await GetFolder(connection, parts, ct);
         if (found.Status == HttpStatusCode.NotFound) return null;
         if (!found.Ok) throw Failed(found, "folder");
         return parts.Length > 0 && !found.IsFolder ? null : Place(found);
     }
+
+    private async Task<string> Target(OneDriveConnection connection, CancellationToken ct)
+    {
+        var parts = Parts(connection.Folder);
+        if (parts.Length == 0) return "special/approot";
+        if (await Kept(connection, ct) is { } kept) return Item(kept.ItemId!);
+
+        var made = await Ensure(connection, parts, ct);
+        await connections.SetFolderId(connection, made.ItemId!, ct);
+        return Item(made.ItemId!);
+    }
+
+    private async Task<FolderPlace?> Kept(OneDriveConnection connection, CancellationToken ct)
+    {
+        if (connection.FolderId is not { } id) return null;
+
+        using var found = await Graph(connection, HttpMethod.Get, Item(id), null, null, null, ct);
+        if (found.Status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden or HttpStatusCode.BadRequest) return null;
+        if (!found.Ok) throw Failed(found, "folder");
+        if (!found.IsFolder) throw Unreadable("folder");
+        return Place(found) with { ItemId = id };
+    }
+
+    private static string Item(string id) => $"items/{Uri.EscapeDataString(id)}";
 
     private async Task<FolderPlace> Ensure(OneDriveConnection connection, string[] parts, CancellationToken ct)
     {
@@ -143,7 +167,8 @@ public sealed class OneDriveClient(
 
             if (!found.Ok) throw Failed(found, "folder");
             if (parts.Length > 0 && !found.IsFolder) throw found.Text("name") is null ? Unreadable("folder") : NotAFolder();
-            return Place(found);
+            var place = Place(found);
+            return parts.Length == 0 ? place : place with { ItemId = found.Text("id") ?? throw Unreadable("folder") };
         }
         finally
         {

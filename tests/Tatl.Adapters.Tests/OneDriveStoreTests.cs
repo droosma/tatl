@@ -100,12 +100,19 @@ public class OneDriveStoreTests(PostgresTests.Server server) : IClassFixture<Pos
         var first = (await Store().Get(One, default))!;
         Assert.Equal("", first.Folder);
 
-        Assert.True(await Store().SetFolder(first, "Meetings/Inbox", default));
+        Assert.True(await Store().SetFolder(first, "Meetings/Inbox", "folder!1", default));
         await Store().Save(One, "piet@example.com", Token, default);
 
         Assert.Equal("Meetings/Inbox", (await Store().Get(One, default))!.Folder);
         Assert.Equal("", (await Store().Get(Two, default))!.Folder);
-        Assert.False(await Store().SetFolder(first, "Late", default));
+        Assert.False(await Store().SetFolder(first, "Late", null, default));
+
+        var again = (await Store().Get(One, default))!;
+        Assert.Equal("folder!1", again.FolderId);
+        Assert.True(await Store().SetFolderId(again, "folder!2", default));
+        Assert.False(await Store().SetFolderId(first, "folder!3", default));
+        Assert.False(await Store().SetFolderId(again with { Folder = "Other" }, "folder!4", default));
+        Assert.Equal("folder!2", (await Store().Get(One, default))!.FolderId);
     }
 
     [Fact]

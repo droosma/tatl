@@ -159,12 +159,12 @@ public sealed class OneDriveClientTests : IDisposable
 
     private Task<FolderPlace> Ensure(string folder) => With(d => d.EnsureFolder(One, folder, default));
 
-    private Task<FolderPlace?> Find(string folder) => With(d => d.FindFolder(One, folder, default));
+    private Task<FolderPlace?> Find() => With(d => d.FindFolder(One, default));
 
     private async Task Choose(string folder)
     {
         Connect();
-        await connections.SetFolder((await connections.Get(One, default))!, folder, default);
+        await connections.SetFolder((await connections.Get(One, default))!, folder, null, default);
     }
 
     [Fact]
@@ -185,11 +185,12 @@ public sealed class OneDriveClientTests : IDisposable
     public async Task A_folder_that_is_looked_up_is_not_made()
     {
         Connect();
+        Assert.Equal("Apps/Tatl", (await Find())!.Path);
 
-        Assert.Equal("Apps/Tatl", (await Find(""))!.Path);
-        Assert.Null(await Find("Inbox"));
+        await Choose("Inbox");
+        Assert.Null(await Find());
         microsoft.Add("Inbox", "a file");
-        Assert.Null(await Find("Inbox"));
+        Assert.Null(await Find());
 
         Assert.Empty(microsoft.Folders);
     }
@@ -218,6 +219,73 @@ public sealed class OneDriveClientTests : IDisposable
 
         Assert.Equal(SaveOutcome.GoneFromInbox, second.Outcome);
         Assert.Equal("Meetings/Inbox", Assert.Single(microsoft.Files).Folder);
+    }
+
+    private async Task<string?> FolderId() => (await connections.Get(One, default))!.FolderId;
+
+    [Fact]
+    public async Task A_folder_that_the_person_moved_keeps_the_notes_and_tells_its_present_place()
+    {
+        await Choose("Meetings/Inbox");
+        await Save();
+        var id = await FolderId();
+        microsoft.MoveFolder("Meetings/Inbox", "Work/Inbox #1");
+
+        var place = await Find();
+        await Save();
+
+        Assert.Equal(new FolderPlace("Apps/Tatl/Work/Inbox #1", id), place);
+        Assert.Equal(["Work/Inbox #1", "Work/Inbox #1"], microsoft.Files.Select(f => f.Folder));
+        Assert.DoesNotContain("Meetings/Inbox", microsoft.Folders);
+        Assert.Equal(id, await FolderId());
+    }
+
+    [Fact]
+    public async Task A_folder_that_was_moved_out_of_the_folder_of_Tatl_is_made_again_at_its_path()
+    {
+        await Choose("Inbox");
+        await Save();
+        var id = await FolderId();
+        microsoft.MoveFolderOut("Inbox");
+
+        Assert.Null(await Find());
+        await Save();
+
+        Assert.Equal("Inbox", Assert.Single(microsoft.Files).Folder);
+        Assert.NotEqual(id, await FolderId());
+    }
+
+    [Theory]
+    [InlineData(429, OneDriveFailure.Busy)]
+    [InlineData(500, OneDriveFailure.OutOfReach)]
+    [InlineData(200, OneDriveFailure.OutOfReach)]
+    public async Task A_kept_folder_that_Microsoft_cannot_tell_gives_the_reason_and_makes_no_second_folder(int status, OneDriveFailure reason)
+    {
+        await Choose("Inbox");
+        await Save();
+        microsoft.MoveFolder("Inbox", "Work");
+        microsoft.Instead = c => c.Method == HttpMethod.Get && c.Address.AbsolutePath.Contains("/items/")
+            ? new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("{}") }
+            : null;
+
+        Assert.Equal(reason, (await Fails(Find())).Failure);
+        Assert.Equal(reason, (await Fails(Save())).Failure);
+        Assert.Equal("Work", Assert.Single(microsoft.Folders));
+        Assert.Single(microsoft.Files);
+    }
+
+    [Fact]
+    public async Task A_folder_that_goes_away_before_the_write_gives_busy_and_the_next_save_makes_it()
+    {
+        await Choose("Inbox");
+        microsoft.Instead = c => c.Method == HttpMethod.Put ? FakeMicrosoft.Error(HttpStatusCode.NotFound, "itemNotFound") : null;
+
+        Assert.Equal(OneDriveFailure.Busy, (await Fails(Save())).Failure);
+
+        microsoft.Instead = null;
+        microsoft.DeleteFolder("Inbox");
+        await Save();
+        Assert.Equal("Inbox", Assert.Single(microsoft.Files).Folder);
     }
 
     [Fact]
@@ -676,10 +744,17 @@ public sealed class OneDriveClientTests : IDisposable
             return Task.FromResult(true);
         }
 
-        public Task<bool> SetFolder(OneDriveConnection of, string folder, CancellationToken ct)
+        public Task<bool> SetFolder(OneDriveConnection of, string folder, string? folderId, CancellationToken ct)
         {
             if (connection?.SavedAt != of.SavedAt) return Task.FromResult(false);
-            connection = connection with { Folder = folder };
+            connection = connection with { Folder = folder, FolderId = folderId };
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SetFolderId(OneDriveConnection of, string folderId, CancellationToken ct)
+        {
+            if (connection?.SavedAt != of.SavedAt || connection.Folder != of.Folder) return Task.FromResult(false);
+            connection = connection with { FolderId = folderId };
             return Task.FromResult(true);
         }
 

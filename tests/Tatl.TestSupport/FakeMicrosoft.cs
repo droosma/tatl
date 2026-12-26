@@ -27,15 +27,45 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
     /// <summary>The folders in the folder of Tatl, each as a path from it. A write into a folder that is not here is refused.</summary>
     public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, string> folderIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> movedOut = [];
+
     /// <summary>The place of the folder of Tatl from the top of the OneDrive.</summary>
     public string AppFolder { get; set; } = "Apps/Tatl";
 
     public void DeleteFolder(string path)
     {
-        bool Inside(string folder) => folder.Equals(path, StringComparison.OrdinalIgnoreCase) || folder.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase);
-        Folders.RemoveWhere(Inside);
-        Files.RemoveAll(f => Inside(f.Folder));
+        Folders.RemoveWhere(f => Inside(f, path));
+        Files.RemoveAll(f => Inside(f.Folder, path));
+        foreach (var gone in folderIds.Keys.Where(f => Inside(f, path)).ToList()) folderIds.Remove(gone);
     }
+
+    /// <summary>Another app moves or renames a folder inside the folder of Tatl. The folder and what is in it keep their ids.</summary>
+    public void MoveFolder(string from, string to)
+    {
+        string Moved(string folder) => Inside(folder, from) ? to + folder[from.Length..] : folder;
+        var above = to.Split('/');
+        for (var level = 1; level < above.Length; level++) Folders.Add(string.Join('/', above[..level]));
+        var folders = Folders.Select(Moved).ToList();
+        Folders.Clear();
+        Folders.UnionWith(folders);
+        for (var i = 0; i < Files.Count; i++) Files[i] = Files[i] with { Folder = Moved(Files[i].Folder) };
+        foreach (var (path, id) in folderIds.Where(p => Inside(p.Key, from)).ToList())
+        {
+            folderIds.Remove(path);
+            folderIds[Moved(path)] = id;
+        }
+    }
+
+    /// <summary>Another app moves a folder out of the folder of Tatl. Its id then answers 403.</summary>
+    public void MoveFolderOut(string path)
+    {
+        movedOut.UnionWith(folderIds.Where(p => Inside(p.Key, path)).Select(p => p.Value));
+        DeleteFolder(path);
+    }
+
+    private static bool Inside(string folder, string path) =>
+        folder.Equals(path, StringComparison.OrdinalIgnoreCase) || folder.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Every token and code that this Microsoft gave out.</summary>
     public List<string> Secrets { get; } = [];
@@ -149,6 +179,13 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         const string byId = "/v1.0/me/drive/items/";
         if (call.Method == HttpMethod.Get && path == approot) return Folder("");
 
+        if (call.Method == HttpMethod.Get && path.StartsWith(byId))
+        {
+            var id = Uri.UnescapeDataString(path[byId.Length..]);
+            if (movedOut.Contains(id)) return Error(HttpStatusCode.Forbidden, "accessDenied");
+            return FolderOf(id) is { } known ? Folder(known) : Error(HttpStatusCode.NotFound, "itemNotFound");
+        }
+
         if (call.Method == HttpMethod.Get && path.StartsWith(byName))
         {
             var wanted = Uri.UnescapeDataString(path[byName.Length..]);
@@ -164,12 +201,23 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
             return MakeFolder(Uri.UnescapeDataString(path[byName.Length..^":/children".Length]), call.Body);
         }
 
-        if (call.Method == HttpMethod.Put && path.StartsWith(byName) && path.EndsWith(":/content"))
+        if (call.Method == HttpMethod.Put && path.EndsWith(":/content") && (path.StartsWith(byName) || path.StartsWith(byId)))
         {
-            var target = Uri.UnescapeDataString(path[byName.Length..^":/content".Length]);
-            var slash = target.LastIndexOf('/');
-            var folder = slash < 0 ? "" : target[..slash];
-            var name = target[(slash + 1)..];
+            string folder, name;
+            if (path.StartsWith(byName))
+            {
+                var target = Uri.UnescapeDataString(path[byName.Length..^":/content".Length]);
+                var slash = target.LastIndexOf('/');
+                folder = slash < 0 ? "" : target[..slash];
+                name = target[(slash + 1)..];
+            }
+            else
+            {
+                var parts = path[byId.Length..^":/content".Length].Split(":/");
+                if (FolderOf(Uri.UnescapeDataString(parts[0])) is not { } known) return Error(HttpStatusCode.NotFound, "itemNotFound");
+                (folder, name) = (known, Uri.UnescapeDataString(parts[1]));
+            }
+
             if (folder.Length > 0 && !Folders.Contains(folder)) return Error(HttpStatusCode.NotFound, "itemNotFound");
             bool Taken(string n) => Files.Any(f => f.Name == n && f.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase));
             if (Taken(name))
@@ -198,6 +246,11 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 
     private static string Full(File f) => f.Folder.Length == 0 ? f.Name : $"{f.Folder}/{f.Name}";
 
+    private string? FolderOf(string id) => folderIds.FirstOrDefault(p => p.Value == id).Key is { } path && Folders.Contains(path) ? path : null;
+
+    private string FolderId(string path) =>
+        folderIds.TryGetValue(path, out var id) ? id : folderIds[path] = $"folder!{++numbers}";
+
     private HttpResponseMessage Folder(string path, HttpStatusCode status = HttpStatusCode.OK)
     {
         var place = path.Length == 0 ? AppFolder : $"{AppFolder}/{path}";
@@ -205,6 +258,7 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
         var above = slash < 0 ? "" : "/" + string.Join('/', place[..slash].Split('/').Select(Uri.EscapeDataString));
         return Json(status, new
         {
+            id = FolderId(path),
             name = place[(slash + 1)..],
             folder = new { },
             parentReference = new { path = "/drive/root:" + above },
