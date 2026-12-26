@@ -960,6 +960,8 @@ public static class TatlRecordings
         var shown = await ReadOutput(recording, artifacts, context.RequestAborted);
         node["outputEdited"] = shown?.Edited ?? false;
         node["outputVersion"] = shown?.Version;
+        if (TatlOneDrive.Available(context.RequestServices))
+            node["inbox"] = JsonSerializer.SerializeToNode(await TatlOneDrive.InboxView(context, recording, type?.Name), JsonOptionsOf(context));
         node["artifacts"] = new JsonObject
         {
             ["raw"] = await Exists(recording, artifacts, context.RequestAborted, TranscribeStep.TranscriptArtifact),
