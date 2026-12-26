@@ -285,6 +285,8 @@ test('a way back changes a step, or keeps it', async () => {
   await context.close();
 });
 
+const READY = { address: `https://${NAME}`, proxy: '192.168.1.5', clientId: 'Iv1.abc', saved: true, arrived: true };
+
 const PROBES = [
   ['another address', { result: 'other-address', from: '192.168.1.9', reason: 'The request came from 192.168.1.9, not from the proxy address that you saved.' }, /came from 192\.168\.1\.9/, /192\.168\.1\.9 is your proxy/],
   ['no https', { result: 'no-https', reason: 'The proxy did not say that the visit used https.' }, /used https/, /X-Forwarded-Proto/],
@@ -327,6 +329,82 @@ test('a probe that cannot start says why and can be tried again', async () => {
   await context.close();
 });
 
+for (const failing of ['POST /setup/probe', 'GET /setup/state']) {
+  for (const [kind, answer, expected] of [
+    ['refused', () => problem(503, 'Tatl cannot reach its database. Try again in a moment.'), /database/],
+    ['not answered', () => 'none', /does not answer/],
+  ]) {
+    test(`after a probe that arrived, ${failing} ${kind}: "Try again" probes again`, async () => {
+      const { context, page, s } = await open({ state: { ...READY, probed: { result: 'arrived' } } });
+      await at(page, 'signin');
+      s.answers[failing] = answer;
+      await page.getByRole('button', { name: 'Check again: Does it arrive?' }).click();
+      await page.locator('#problem').waitFor();
+      assert.match(await page.locator('#problem .what').innerText(), expected);
+      delete s.answers[failing];
+      const probes = () => s.calls.filter((c) => c === 'POST /setup/probe').length;
+      const before = probes();
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await until(async () => assert.equal(await page.locator('#probeSaid').innerText(), 'Yes, it arrives.'));
+      assert.equal(probes(), before + 1);
+      assert.equal(await view(page), 'probe');
+      await context.close();
+    });
+  }
+}
+
+test('a probe that arrives has one way on, to the sign-in', async () => {
+  const { context, page } = await open({ state: { ...READY, probed: { result: 'arrived' } } });
+  await at(page, 'signin');
+  await page.getByRole('button', { name: 'Check again: Does it arrive?' }).click();
+  await until(async () => assert.equal(await page.locator('#probeSaid').innerText(), 'Yes, it arrives.'));
+  assert.equal(await page.locator('[data-view="probe"] .back').isHidden(), true);
+  await page.getByRole('button', { name: 'Go on to sign in' }).click();
+  await at(page, 'signin');
+  await context.close();
+});
+
+test('a probe or a finish that comes too early goes to the step that is missing', async () => {
+  const early = problem(409, 'Finish the steps before this one first.');
+  const s = server({ ...READY, probed: { result: 'arrived' } });
+  const { context, page } = await open({ server: s });
+  await at(page, 'signin');
+  s.probe = 'none';
+  s.answers['POST /setup/finish'] = () => { s.arrived = false; return early; };
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await at(page, 'probe');
+  await page.locator('#problem').waitFor();
+  s.answers['POST /setup/probe'] = () => { s.saved = false; return early; };
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await at(page, 'github');
+  await context.close();
+});
+
+test('a key link in a browser that drops the cookie says to allow cookies', async () => {
+  const s = server();
+  s.answers['POST /setup/unlock'] = () => ({ status: 204 });
+  const { context, page } = await open({ server: s });
+  await at(page, 'key');
+  assert.match(await page.locator('[data-view="key"] [role="alert"]').innerText(), /Allow cookies/);
+  await context.close();
+});
+
+test('a page that comes back from GitHub out of the memory of the browser works again', async () => {
+  const { context, page } = await open({
+    state: { ...READY, active: true },
+  });
+  // An answer without content keeps the page where it is, as a page from the memory of the browser is.
+  await page.route(`https://${NAME}/setup/signin*`, (route) => route.fulfill({ status: 204 }));
+  await at(page, 'signin');
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await until(async () => assert.equal(await page.locator('#signinSaid').innerText(), 'Off to GitHub…'));
+  assert.equal(await page.locator('#signinGo').isDisabled(), true);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await until(async () => assert.equal(await page.locator('#signinGo').isEnabled(), true));
+  assert.equal(await page.locator('#signinSaid').innerText(), '');
+  await context.close();
+});
+
 test('a closed or reloaded page goes on at the right step', async () => {
   const { context, page, s } = await open();
   const reload = async (expected, change) => {
@@ -353,8 +431,6 @@ test('a closed or reloaded page goes on at the right step', async () => {
   await context.close();
 });
 
-const READY = { address: `https://${NAME}`, proxy: '192.168.1.5', clientId: 'Iv1.abc', saved: true, arrived: true };
-
 test('a restart that takes longer than a minute says where to look, and the button works again', async () => {
   const s = server({ ...READY, restartPolls: Infinity });
   const { context, page } = await open({ server: s, clock: true });
@@ -368,6 +444,55 @@ test('a restart that takes longer than a minute says where to look, and the butt
   for (let i = 0; i < 40; i++) await page.clock.runFor(1000);
   await until(async () => assert.match(await said.innerText(), /within a minute.*rc-service tatl-web status.*\/var\/log\/tatl\/web\.log/));
   assert.equal(await page.locator('#signinGo').isEnabled(), true);
+  await context.close();
+});
+
+const byHand = () => ({ json: { restart: 'manual' } });
+
+test('a restart by hand says what to do, waits, and goes on to GitHub', async () => {
+  const s = server(READY);
+  s.answers['POST /setup/finish'] = byHand;
+  const { context, page } = await open({ server: s, clock: true });
+  await at(page, 'signin');
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  const said = page.locator('#signinSaid');
+  await until(async () => assert.equal(await said.innerText(), 'Stop Tatl and start it again. I wait here.'));
+  s.answers['GET /setup/state'] = () => 'none'; // the person stops it
+  for (let i = 0; i < 45; i++) await page.clock.runFor(1000);
+  assert.equal(await page.locator('[data-view="signin"] [role="alert"]').innerText(), '');
+  delete s.answers['GET /setup/state'];
+  s.active = true;
+  await page.clock.runFor(1000);
+  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await context.close();
+});
+
+test('a restart by hand that takes longer than a minute says so, and the button goes on later', async () => {
+  const s = server(READY);
+  s.answers['POST /setup/finish'] = byHand;
+  const { context, page } = await open({ server: s, clock: true });
+  await at(page, 'signin');
+  const sign = page.getByRole('button', { name: 'Sign in with GitHub' });
+  await sign.click();
+  await until(async () => assert.match(await page.locator('#signinSaid').innerText(), /Stop Tatl/));
+  for (let i = 0; i < 70; i++) await page.clock.runFor(1000);
+  const alert = page.locator('[data-view="signin"] [role="alert"]');
+  await until(async () => assert.equal(await alert.innerText(), 'Tatl did not come back within a minute. When it runs again, press the button again.'));
+  assert.equal(await sign.isEnabled(), true);
+  s.active = true;
+  await sign.click();
+  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
+  await context.close();
+});
+
+test('a finish call without an answer waits for Tatl and goes on', async () => {
+  const s = server(READY);
+  s.answers['POST /setup/finish'] = () => { s.finished = true; return 'none'; };
+  const { context, page } = await open({ server: s });
+  await at(page, 'signin');
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await until(async () => assert.match(await page.locator('#signinSaid').innerText(), /I start again/));
+  await page.waitForURL(`https://${NAME}/setup/signin?ticket=t1`);
   await context.close();
 });
 
