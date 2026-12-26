@@ -15,7 +15,7 @@ const ASK = (id, login, name) => ({ provider: 'github', id, login, name, date: '
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#3A33A8"/><circle cx="20" cy="16" r="8" fill="#FFD66B"/></svg>';
 
 // Opens the page with invented people. `calls` collects every write. `o.answer` overrides the answer of a write,
-// `o.reply` the one to an access request.
+// `o.reply` the one to an access request, `o.list` the one to a read of the people.
 async function open(o = {}) {
   const context = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.width === 390 ? 844 : 900 }, colorScheme: o.scheme ?? 'light', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -40,7 +40,11 @@ async function open(o = {}) {
     const request = route.request();
     const method = request.method();
     const [, , , provider, id] = new URL(request.url()).pathname.split('/');
-    if (method === 'GET') return o.denied ? route.fulfill({ status: 403 }) : route.fulfill({ json: state.people });
+    if (method === 'GET') {
+      if (o.denied) return route.fulfill({ status: 403 });
+      const listed = await o.list?.();
+      return listed === 'none' ? route.abort() : route.fulfill({ json: state.people });
+    }
     const body = method === 'DELETE' ? null : request.postDataJSON();
     calls.push([method, provider ? `${provider}/${id}` : '', body]);
     const answer = await o.answer?.(method, body);
@@ -134,7 +138,7 @@ for (const width of [1440, 390]) {
     await question.getByRole('button', { name: 'Delete it all: Rex Removed' }).click();
     await page.locator('#users-status').getByText('The data of Rex Removed is gone.').waitFor();
     assert.deepEqual(calls, [['DELETE', 'github/3', null]]);
-    await row(page, 'Rex Removed').waitFor({ state: 'detached' }); // the page says it first, then reads the list again
+    await row(page, 'Rex Removed').waitFor({ state: 'detached' });
     await context.close();
   });
 
@@ -167,7 +171,47 @@ test('a row is busy until its change is done, and takes one request at a time', 
   assert.equal(calls.length, 1);
   release();
   await page.locator('#users-status').getByText('Uma User is an admin now.').waitFor();
-  assert.equal(await row(page, 'Uma User').getAttribute('aria-busy'), 'false');
+  await row(page, 'Uma User').and(page.locator('[aria-busy="false"]')).waitFor();
+  await context.close();
+});
+
+// The next read of the people waits for `end`. `asked` settles when the page asks for it.
+function heldList() {
+  let asked, end, held = false;
+  const wanted = new Promise((resolve) => { asked = resolve; });
+  const gate = new Promise((resolve) => { end = resolve; });
+  return { hold: () => { held = true; }, asked: wanted, end, list: () => { if (held) { asked(); return gate; } } };
+}
+
+for (const [what, start, target, said] of [
+  ['a change of a person', (page) => press(page, 'Uma User', 'Make admin'), (page) => row(page, 'Uma User'), 'Uma User is an admin now.'],
+  ['an answer to a request', (page) => page.locator('#ask-list').getByRole('button', { name: 'Add Nia New', exact: true }).click(), (page) => asks(page).filter({ hasText: 'Nia New' }), 'Nia New can use Tatl now.'],
+]) {
+  test(`${what}: the page says that it is done only when the row takes a press again`, async () => {
+    const held = heldList();
+    const { context, page } = await open({ requests: TWO(), list: held.list });
+    held.hold();
+    await start(page);
+    await held.asked;
+    assert.equal(await target(page).getAttribute('aria-busy'), 'true');
+    assert.equal(await page.textContent('#users-status'), '');
+    held.end();
+    await page.locator('#users-status').getByText(said).waitFor();
+    assert.equal(await page.locator('li[aria-busy="true"]').count(), 0);
+    await context.close();
+  });
+}
+
+test('a change with no new list after it: the page says both, and the row takes a press', async () => {
+  let fails = false;
+  const { context, page, calls } = await open({ list: () => (fails ? 'none' : null) });
+  fails = true;
+  await press(page, 'Uma User', 'Make admin');
+  await page.locator('#users-status').getByText('Uma User is an admin now.').waitFor();
+  await page.locator('#list-error').getByText('Could not load the people. Load the page again.').waitFor();
+  await row(page, 'Uma User').and(page.locator('[aria-busy="false"]')).waitFor();
+  await press(page, 'Uma User', 'Make admin');
+  await until(() => assert.equal(calls.length, 2));
   await context.close();
 });
 
@@ -230,7 +274,7 @@ for (const method of ['PATCH', 'DELETE']) {
       await page.locator('.user-question').getByRole('button', { name: `Delete it all: ${name}` }).click();
     }
     await page.locator('#users-status').getByText(`${name} is not in the list any more.`).waitFor();
-    await row(page, name).waitFor({ state: 'detached' }); // the page says it first, then reads the list again
+    await row(page, name).waitFor({ state: 'detached' });
     state.people.push(gone);
     await page.fill('#login', 'nia-new');
     await page.locator('#add').click();

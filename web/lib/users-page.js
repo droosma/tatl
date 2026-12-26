@@ -278,17 +278,20 @@ export function startUsersPage(doc = document, loc = location) {
     draw();
     const url = `/api/users/${encodeURIComponent(row.provider)}/${encodeURIComponent(row.id)}`;
     const response = await call(action === 'clear' ? fetch(`${url}/data`, { method: 'DELETE' }) : json('PATCH', url, CHANGES[action]));
+    let said = '';
     if (!response?.ok) {
       const reason = await reasonOf(response);
       // The next list has no row for this person, so the page says it.
-      if (reason === 'not-found') say(`${row.name} is not in the list any more.`);
+      if (reason === 'not-found') said = `${row.name} is not in the list any more.`;
       else errors.set(row.key, REASONS[reason] ?? 'That did not work. Try again.');
-    } else say(DONE[action](row.name));
+    } else said = DONE[action](row.name);
     if (asking === row.key) asking = null;
     await read();
     changed();
     busy.delete(row.key);
     draw();
+    // In the same step as the draw: a screen reader must not hear "done" while the row refuses a press.
+    if (said) say(said);
   }
 
   async function answer(row, yes) {
@@ -298,14 +301,16 @@ export function startUsersPage(doc = document, loc = location) {
     say('');
     draw();
     const response = await call(answerRequest(row, yes));
-    if (response?.ok) say(answerLine(row.name, yes));
-    else if (response?.status === 404) say(`${row.name} is not in the list any more.`); // another admin answered
+    let said = '';
+    if (response?.ok) said = answerLine(row.name, yes);
+    else if (response?.status === 404) said = `${row.name} is not in the list any more.`; // another admin answered
     else errors.set(row.key, PERSON_REFUSALS[await reasonOf(response)] ?? 'That did not work. Try again.');
     const held = heldPlace()?.key === row.key;
     await read();
     changed();
     busy.delete(row.key);
     draw();
+    if (said) say(said);
     // Never to the next request: a second Enter must not answer another person.
     if (held && !asks.some((a) => a.key === row.key)) (find(row.key, 'more') ?? input).focus();
   }
