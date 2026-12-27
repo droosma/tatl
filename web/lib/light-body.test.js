@@ -203,10 +203,13 @@ test('no movement and no small habit comes twice in a row, and the loop at most 
   assert.deepEqual([0, 39].map((now) => [eager.next(now), eager.next(now)]).flat().filter((n) => n === 'loop').length, 1);
 });
 
-test('only a movement with room is chosen; with no room she flutters on her seat; calm gives a small habit', () => {
+test('only a gesture with room is chosen; with no room she flutters on her seat, or else does a habit that stays in her resting box', () => {
   const idle = createIdle(line(3));
-  for (let now = 0; now < 500; now += 10) assert.ok(['turn', 'shiver'].includes(idle.next(now, { fits: (n) => n === 'turn' })));
-  assert.deepEqual([idle.next(600, { fits: () => false }), idle.next(610, { fits: () => false })], ['shiver', 'shiver']);
+  for (let now = 0; now < 500; now += 10) assert.ok(['turn', 'shiver'].includes(idle.next(now, { fits: (n) => n === 'turn' || n === 'shiver' })));
+  const onSeat = { fits: (n) => n === 'shiver' };
+  assert.deepEqual([idle.next(600, onSeat), idle.next(610, onSeat)], ['shiver', 'shiver']);
+  const none = { fits: () => false };
+  for (let now = 620; now < 690; now += 1) assert.ok(IDLE.still.includes(idle.next(now, none)) && IDLE.still.includes(idle.small(() => false)));
   const small = HABITS.rest.list.map(([name]) => name);
   for (let now = 700; now < 1200; now += 10) assert.ok(small.includes(idle.next(now, { calm: true })));
 });

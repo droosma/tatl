@@ -694,12 +694,20 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
       await page.evaluate(busy);
       await rest(page);
       const before = await page.evaluate(() => window.light.state().frames);
-      const { up, off } = await strayed(page, 9);
+      const seen = strayed(page, 9), on = new Set();
+      let done = false;
+      seen.finally(() => { done = true; });
+      while (what === 'text above her seat' && !done) {
+        (await covered(page)).on.forEach((text) => on.add(text));
+        await sleep(100);
+      }
+      const { up, off } = await seen;
       const frames = await page.evaluate(() => window.light.state().frames) - before;
       await context.close();
-      return { what, up, off, frames };
+      return { what, up, off, frames, on: [...on] };
     }));
-    for (const { what, up, off, frames } of found) {
+    for (const { what, up, off, frames, on } of found) {
+      assert.deepEqual(on, [], `${what}: nothing is under her`);
       assert.ok(frames > 20, `${what}: she still does something, ${frames} frames`);
       assert.ok(what === 'nothing' ? up >= 4 && up <= 10 : up < 4, `${what}: up ${up}`);
       assert.ok(off <= 1, `${what}: ${off} px from her place at the end`);
@@ -715,6 +723,38 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
     const to = await place(), off = Math.hypot(to[0] - from[0], to[1] - from[1]);
     assert.ok(far >= 20 && far <= 40, `${far} px`);
     assert.ok(off <= 1, `${off} px from her place at the end`);
+    await context.close();
+  });
+
+  test('with a control where only the far side of the loop would reach, she does not fly the loop', async () => {
+    const { context, page } = await chosen(0.999);
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<button style="position:absolute;left:465px;top:300px;width:20px;min-width:0;height:36px;min-height:0;padding:0;border:0"></button>'));
+    const seen = strayed(page, 18), on = new Set();
+    let done = false;
+    seen.finally(() => { done = true; });
+    while (!done) {
+      (await covered(page)).on.forEach((what) => on.add(what));
+      await sleep(100);
+    }
+    const { far } = await seen;
+    assert.ok(far < 15, `${far} px`);
+    assert.deepEqual([...on], []);
+    await context.close();
+  });
+
+  test('she does the habit of listening also while a sound keeps her frames running', async () => {
+    const { context, page } = await open();
+    await page.evaluate(() => {
+      Math.random = () => 0;
+      window.light.seat(document.getElementById('b'), 'listen');
+      setInterval(() => window.light.hear(0.5), 50);
+    });
+    await sleep(1800); // her first gesture of the mood is over, the first habit comes after 2.6 s
+    const frames = await page.evaluate(() => window.light.state().frames);
+    const { far } = await strayed(page, 5); // the habit rolls her, and her core goes with the lean
+    assert.ok(await page.evaluate(() => window.light.state().frames) - frames > 100, 'the sound keeps the frames running');
+    assert.ok(far > 0.6, `${far} px`);
     await context.close();
   });
 
