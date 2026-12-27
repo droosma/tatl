@@ -8,7 +8,7 @@ import { createMotion } from './light-flight.js';
 import { HABITS, MOODS, POSE, lightAt, mixLight } from './light-moods.js';
 import { lerp } from './light-wing.js';
 
-const HOME_SIZE = 30, DONE_MS = 4500, COLOR_S = 0.45, LQ = 0.5; // LQ: light is soft, it needs few pixels
+const HOME_SIZE = 30, HOME_WAIT_MS = 1000, DONE_MS = 4500, COLOR_S = 0.45, LQ = 0.5; // LQ: light is soft, it needs few pixels
 const COVERS = 'details.profile[open], .upload-bar details[open], dialog[open], [popover]:popover-open, #filters.open';
 const ACTS = ['nod', 'greet', 'shake', 'celebrate', 'startle'];
 
@@ -26,7 +26,7 @@ function layer(name) {
 const glowCanvas = layer('glow'), canvas = layer('body'), glow = glowCanvas.getContext('2d'), ctx = canvas.getContext('2d');
 
 let wanted = { el: null, mood: 'rest', size: 40 }; // what she does now
-let pending = null, queued = false, held = null, momentTimer = 0, doneTimer = 0, habitTimer = 0;
+let pending = null, queued = false, held = null, momentTimer = 0, doneTimer = 0, habitTimer = 0, homeTimer = 0;
 let motion = null, target = null, size = HOME_SIZE, goal = HOME_SIZE, shown = false, ratio = 1, drawn = null;
 let mood = 'rest', colors = lightAt('rest', night.matches), from = colors, mixed = 1;
 let raf = 0, last = 0, frames = 0, heard = 0, heardAt = 0, level = 0;
@@ -137,6 +137,13 @@ function halt() {
 }
 
 /* ---------------- following the page ---------------- */
+/** Her seat is gone and the page names no other: she stays where she is for a moment, so that a seat that comes now takes her straight there. */
+function lingers() {
+  if (still.matches || !shown || !target || target.matches('[data-home]')) return false;
+  homeTimer ||= setTimeout(() => { homeTimer = 0; target = null; sync(); }, HOME_WAIT_MS);
+  return true;
+}
+
 /** She is there, without a flight: the first time, after she was out of sight, and under reduced motion. */
 function place(point) {
   size = goal;
@@ -156,7 +163,14 @@ function sync(redraw = false) {
     calmed = setMood('rest');
     redraw = true;
   }
-  const own = wanted.el?.getClientRects().length ? wanted.el : null, el = own ?? home();
+  const own = wanted.el?.getClientRects().length ? wanted.el : null;
+  if (!own && lingers()) {
+    if (calmed) wake();
+    return;
+  }
+  clearTimeout(homeTimer);
+  homeTimer = 0;
+  const el = own ?? home();
   if (!el) { halt(); show(false); target = null; return; }
   goal = own ? wanted.size : HOME_SIZE;
   const r = el.getBoundingClientRect(), point = { x: r.left + r.width / 2, y: r.bottom - 1 };
@@ -266,7 +280,7 @@ export function hear(value) {
 }
 
 /** What she does now, for tests. x and y: the middle of her core in window pixels, as last drawn. */
-export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf });
+export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf && !homeTimer });
 
 /* ---------------- the page ---------------- */
 const follow = () => sync();

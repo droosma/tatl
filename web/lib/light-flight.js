@@ -16,6 +16,8 @@ const SPRING = {
   lx: [17, 0.8], ly: [15, 0.8], sq: [19, 0.4], amp: [14, 0.9], mean: [12, 0.8],
 };
 const AIR_TIP = -10;
+const PACE = 0.002; // seconds for each pixel of a long route: its time grows with its length
+const TOP = 1250, TURN = 6000; // px/s and px/s²: her most speed, and how fast her speed changes in the air
 const LOOK = 0.1, CROUCH = 0.24; // seconds from goTo to the look at the place, and to the leap
 const ZERO = { fa: 0, fe: 0, ha: 0, he: 0, ft: 0, ht: 0, fc: 0, hc: 0, nfa: 0, nfe: 0, nha: 0, ffa: 0, ffe: 0, yaw: 0, pit: 0, roll: 0, sit: 0,
   glow: 0, tip: 0, lx: 0, ly: 0, sq: 0, veil: 0 };
@@ -56,7 +58,7 @@ export function plan(from, to, box = ANYWHERE, { size = 64, velocity = { x: 0, y
     return { x: w[0] * a.x + w[1] * p1.x + w[2] * p2.x + w[3] * b.x, y: w[0] * a.y + w[1] * p1.y + w[2] * p2.y + w[3] * b.y };
   });
   for (let i = 1; i <= POINTS; i++) length += hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-  const seconds = clamp(0.33 + 0.0245 * sqrt(length * (64 / max(size, 40)) ** 0.3), 0.46, 1.12);
+  const seconds = max(clamp(0.33 + 0.0245 * sqrt(length * (64 / max(size, 40)) ** 0.3), 0.46, 1.12), PACE * length);
   return { points, seconds, side: sign(to.x - from.x) || 1 };
 }
 
@@ -274,13 +276,15 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     const off = seat.y - q.sit.x * S - y; // + while she is above the seat
     const down = abs(off) < 0.02 * S || (off < 0 && path.off > 0); // there, or she has just come down through it: a climb is not enough
     path.off = off;
-    if ((u > 0.8 && down && abs(x - seat.x) < 0.2 * S) || path.t > path.T + 0.14) return land();
+    const slow = hypot(vx, vy) < 8 * S; // a landing stops her at once: it must find her slow and at the seat
+    const late = path.t > path.T + 0.14 && hypot(x - seat.x, off) < 0.5 * S;
+    if (slow && ((u > 0.8 && down && abs(x - seat.x) < 0.2 * S) || late)) return land();
     const brake = smooth((path.t / path.T - 0.6) / 0.3), grip = path.turning ? lerp(0.1, 1, smooth(path.t / 0.25)) : 1;
     const k = lerp(210, 330, brake) * grip, c = lerp(24, 32, brake) * grip;
     const ax = k * (to.x - x) + c * (fx * 0.97 - vx), ay = -(k * (to.y - y) + c * (fy * 0.97 - vy)) + G; // ay up
     const lift = max(ay, 0.35 * abs(ax)), need = clamp(hypot(ax, lift), 0.25 * G, 4.6 * G);
-    const most = lerp(0.45, 1.05, smooth(path.d / (3 * S)));
-    let bank = clamp(atan2(ax, lift || 1), -most, most);
+    const tilt = lerp(0.45, 1.05, smooth(path.d / (3 * S)));
+    let bank = clamp(atan2(ax, lift || 1), -tilt, tilt);
     bank += TAU * round((lean - bank) / TAU);
     leanV += (210 * (bank - lean) - 19 * leanV) * dt;
     lean += leanV * dt;
@@ -288,13 +292,19 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     const glide = path.length > 6 * S && u > 0.42 && u < 0.6; // a short glide in the middle of a long way, wings held up
     q.amp.to = glide ? 12 : lerp(38, 58, clamp(pull / 2.4));
     q.mean.to = glide ? 34 : lerp(7, 0, clamp(pull / 3)) + brake * 14;
-    const f = need * lerp(1, push(beat), 0.85 * clamp(q.amp.x / 40));
+    const f = need * lerp(1, push(beat), 0.85 * clamp(q.amp.x / 40)), wasX = vx, wasY = vy;
     // the wings give most of it; what the tilt cannot give fast enough, a light creature may cheat
     vx += (f * sin(lean) + (ax - need * sin(lean)) * 0.8) * dt;
     vy += (G - f * cos(lean) - (ay - need * cos(lean)) * 0.8) * dt;
     if (y < box.y0 + 0.5 * S) vy += (box.y0 + 0.5 * S - y) * 160 * dt; // the sides of the box push her back
     if (x < box.x0 + 0.45 * S && vx < 0) vx += (box.x0 + 0.45 * S - x) * 90 * dt;
     if (x > box.x1 - 0.45 * S && vx > 0) vx -= (x - box.x1 + 0.45 * S) * 90 * dt;
+    const turn = min(1, TURN * dt / (hypot(vx - wasX, vy - wasY) || 1));
+    vx = wasX + (vx - wasX) * turn;
+    vy = wasY + (vy - wasY) * turn;
+    const most = min(1, TOP / (hypot(vx, vy) || 1));
+    vx *= most;
+    vy *= most;
     x += vx * dt;
     y += vy * dt;
   }
