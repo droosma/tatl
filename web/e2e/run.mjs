@@ -18,7 +18,7 @@ const SECONDS = {
   'reactions.e2e.mjs': 25, 'upload-top.e2e.mjs': 24, 'walk.e2e.mjs': 23, 'pane.e2e.mjs': 23,
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
-  'export.e2e.mjs': 60, 'rounds.e2e.mjs': 270, 'onedrive.e2e.mjs': 37, 'inbox.e2e.mjs': 33, 'setup.e2e.mjs': 60,
+  'export.e2e.mjs': 60, 'rounds.e2e.mjs': 170, 'rounds-seats.e2e.mjs': 65, 'onedrive.e2e.mjs': 37, 'inbox.e2e.mjs': 33, 'setup.e2e.mjs': 60,
   'label-fit.e2e.mjs': 50, 'offline.e2e.mjs': 41, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
 };
 // A file that is not in the table yet.
@@ -37,6 +37,7 @@ const SETTINGS = [...CONNECTIONS, 'settings-sections', 'settings-types'];
 // The tests of each module, style sheet and page under web/, by the name of the test file.
 // Name only the tests that own the file: the limit drops the longest ones first.
 export const TESTS = {
+  'e2e/rounds-open.mjs': ['rounds', 'rounds-seats'],
   'e2e/settings-open.mjs': SETTINGS,
 
   'add.html': ['add', 'layout'],
@@ -87,14 +88,14 @@ export const TESTS = {
   'lib/gate.js': ['signin'],
   'lib/index-boot.js': ['offline', 'signin'],
   'lib/index-filters.js': ['empty', 'home-frame', 'rows'],
-  'lib/index-page.js': ['empty', 'home-frame', 'offline', 'pages', 'pane', 'rounds', 'rows', 'signin', 'todo'],
+  'lib/index-page.js': ['empty', 'home-frame', 'offline', 'pages', 'pane', 'rounds', 'rounds-seats', 'rows', 'signin', 'todo'],
   'lib/index-select.js': ['bulk', 'todo'],
   'lib/labels.js': ['parts', 'settings-sections'],
   'lib/light-body.js': ['light', 'signin'],
   'lib/light-boot.js': ['light'],
   'lib/light-flight.js': ['light', 'signin'],
   'lib/light-moods.js': ['light', 'signin'],
-  'lib/light-rounds.js': ['rounds'],
+  'lib/light-rounds.js': ['rounds', 'rounds-seats'],
   'lib/light-wing.js': ['light', 'signin'],
   'lib/light.js': SHARED,
   'lib/list-filter.js': ['home-frame', 'walk'],
