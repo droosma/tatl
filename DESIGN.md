@@ -285,6 +285,9 @@ Tatl only delivers.
 - There is no choice of a folder for each note, and no suggestion from tags. The person can set where the inbox is, inside
   the folder of Tatl (#833).
 - The person presses a button. Tatl saves nothing by itself.
+- The button reads **Save to OneDrive** and shows only with a connection. Without one, the recording page has no button
+  and no link, and a recording that was saved earlier keeps its line. Settings, Connections is the place to connect
+  (owner, #906).
 - Reading the vault to improve the texts is a later step with its own permission.
 
 Out of scope: saving by itself, saving many at once, the full transcript in the note, attachments, reading the vault,

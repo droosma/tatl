@@ -16,16 +16,16 @@ const ON = { available: true, connected: true, trouble: null };
 const view = (record, status, extra) => inboxView({ ...DONE, ...record }, status === undefined ? ON : status, { now: NOW, ...extra });
 
 for (const [name, record, status, extra, expected] of [
-  ['never saved', {}, ON, {}, { kind: 'ready', label: 'Save to Obsidian', text: '' }],
+  ['never saved', {}, ON, {}, { kind: 'ready', label: 'Save to OneDrive', text: '' }],
   ['while it saves', {}, ON, { saving: true }, { kind: 'saving', label: 'Saving…', text: '' }],
   ['saved', { inbox: { date: AT, changed: false } }, ON, {}, { kind: 'saved', label: SAID, text: '' }],
   ['changed after the save', { inbox: { date: AT, changed: true } }, ON, {}, { kind: 'changed', label: 'Save again', text: SAID }],
   ['the earlier note was changed', { inbox: { date: AT, changed: false } }, ON, { earlier: 'changed' }, { kind: 'saved', label: SAID, text: 'You changed the earlier note, so I made a new one.' }],
   ['the earlier note was gone', { inbox: { date: AT, changed: false } }, ON, { earlier: 'gone' }, { kind: 'saved', label: SAID, text: 'The earlier note was gone, so I made a new one.' }],
-  ['not connected', {}, { available: true, connected: false }, {}, { kind: 'connect' }],
+  ['not connected and never saved', {}, { available: true, connected: false }, {}, { kind: 'hidden' }],
   ['a broken connection', {}, { ...ON, trouble: 'signed-out' }, {}, { kind: 'lost', text: 'Microsoft wants you to sign in to OneDrive again.' }],
   ['a connection that is gone', {}, { ...ON, trouble: 'not-connected' }, {}, { kind: 'lost', text: 'OneDrive is not connected any more.' }],
-  ['saved, then not connected', { inbox: { date: AT, changed: false } }, { available: true, connected: false }, {}, { kind: 'connect', text: SAID }],
+  ['saved, then not connected', { inbox: { date: AT, changed: false } }, { available: true, connected: false }, {}, { kind: 'unconnected', text: SAID }],
   ['saved, then a broken connection', { inbox: { date: AT, changed: false } }, { ...ON, trouble: 'signed-out' }, {}, { kind: 'lost', text: `Microsoft wants you to sign in to OneDrive again. ${SAID}` }],
   ['Save again that loses the sign-in', { inbox: { date: AT, changed: true } }, ON, { reason: 'signed-out' }, { kind: 'lost', text: `Microsoft wants you to sign in to OneDrive again. ${SAID}` }],
   ['Save again that fails', { inbox: { date: AT, changed: true } }, ON, { reason: 'full' }, { kind: 'failed', label: 'Try again', text: `Your OneDrive is full. ${SAID}` }],

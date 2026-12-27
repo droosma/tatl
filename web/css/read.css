@@ -1,12 +1,12 @@
 /* The read view of a finished recording: the title row, tabs, notices, the text, and the side. Phone: a fixed bar per tab. */
 .title-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s4); }
-.title-row > h1, .title-row > h2 { flex: 1 1 16rem; min-width: 0; }
+.title-row > h1, .title-row > h2 { flex: 1 1 15rem; min-width: 0; }
 .title-row > h1.long, .title-row > h2.long { font-size: 1.375rem; line-height: 1.25; }
 .title-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; }
 .read-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .read-actions .glyph { width: 18px; height: 18px; }
 .read-actions:not(:has(> button:not([hidden]))) { display: none; }
-/* Save to Obsidian (lib/recording/inbox.js): the button, and the line that says what happened. */
+/* Save to OneDrive (lib/recording/inbox.js): the button, and the line that says what happened. */
 .inbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s2); }
 .inbox[hidden], .inbox > [hidden] { display: none; }
 .inbox-says { max-width: 22rem; }

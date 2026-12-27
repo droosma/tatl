@@ -1,4 +1,4 @@
-// Run: node web/e2e/inbox.e2e.mjs. Save to Obsidian on a finished recording: every state, the keyboard and the phone bar.
+// Run: node web/e2e/inbox.e2e.mjs. Save to OneDrive on a finished recording: every state, the keyboard and the phone bar.
 // The recording and OneDrive are answers of this file. SHOTS=<folder> also writes the screens of a save.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,15 +158,55 @@ test('without a network it says why and offers Try again, which works once the n
   await context.close();
 });
 
-test('not connected: no button, one quiet link to Settings beside the text', async () => {
-  const { context, page } = await open({ status: { available: true, connected: false } });
-  const link = page.getByRole('link', { name: 'Connect OneDrive to save to Obsidian' });
-  await link.waitFor();
-  assert.equal(await link.getAttribute('href'), '/settings.html#connections');
-  assert.equal(await page.locator('.read-side #inboxConnect').count(), 1);
-  assert.equal(await button(page).isVisible(), false);
-  await context.close();
-});
+const OFF = { available: true, connected: false };
+for (const viewport of [PHONE, DESKTOP]) {
+  const at = `at ${viewport.width} px`;
+  const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${viewport.width}.png` }); };
+  const nothingOffered = async (page) => {
+    assert.equal(await button(page).isVisible(), false);
+    assert.equal(await page.locator('a[href*="settings.html#connections"]:visible').count(), 0);
+  };
+
+  test(`${at}, connected: the button reads Save to OneDrive`, async () => {
+    const { context, page } = await open({ viewport });
+    await reads(button(page), /^Save to OneDrive$/);
+    if (viewport === DESKTOP) {
+      const title = await page.getByRole('heading', { name: 'Weekly sync' }).boundingBox();
+      assert.ok((await button(page).boundingBox()).y < title.y + title.height, 'a short title keeps the actions beside it');
+    }
+    await shot(page, 'connected');
+    await context.close();
+  });
+
+  test(`${at}, not connected and never saved: no button, no link and no line`, async () => {
+    let asked = 0;
+    const { context, page, drive, errors } = await open({ viewport, status: (route) => { asked += 1; return route.fulfill({ json: OFF }); } });
+    await page.locator('.inbox').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('.inbox').isVisible(), false);
+    await nothingOffered(page);
+    assert.equal(asked, 1);
+    assert.equal(drive.saves, 0);
+    assert.deepEqual(errors, []);
+    await shot(page, 'unconnected');
+    await context.close();
+  });
+
+  test(`${at}, not connected and saved earlier: one quiet line, no button and no link`, async () => {
+    const { context, page } = await open({ viewport, status: OFF, over: { inbox: { name: 'note.md', date: AT(), changed: false } } });
+    await reads(says(page), /^Saved to your inbox, /);
+    await nothingOffered(page);
+    await shot(page, 'unconnected-saved');
+    await context.close();
+  });
+
+  test(`${at}, a connection that broke: the reason and Open Settings`, async () => {
+    const { context, page } = await open({ viewport, status: { ...CONNECTED, trouble: 'signed-out' } });
+    await reads(says(page), /^Microsoft wants you to sign in to OneDrive again\.$/);
+    assert.equal(await page.getByRole('link', { name: 'Open Settings' }).isVisible(), true);
+    assert.equal(await button(page).isVisible(), false);
+    await context.close();
+  });
+}
 
 test('without a client id nothing about OneDrive shows and nothing is asked', async () => {
   let asked = 0;
@@ -204,7 +244,7 @@ for (const [name, answer] of [['never answers', () => {}], ['answers with nothin
 
 test('the list view has the button beside Copy and Edit', async () => {
   const { context, page } = await open({ path: '/?open=r1' });
-  await reads(button(page), /^Save to Obsidian$/);
+  await reads(button(page), /^Save to OneDrive$/);
   assert.equal(await page.locator('#paneActions #saveInbox').count(), 1);
   await context.close();
 });
@@ -243,7 +283,7 @@ for (const [viewport, colorScheme] of [[PHONE, 'light'], [PHONE, 'dark'], [DESKT
       assert.deepEqual(await faults(page), [], name);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${viewport.width}-${colorScheme}.png` });
     };
-    await reads(button(page), /^Save to Obsidian$/);
+    await reads(button(page), /^Save to OneDrive$/);
     await shot('before');
     await button(page).click();
     await reads(button(page), /^Saving…$/);
