@@ -876,7 +876,6 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         await Upload(client, Zip(Entries(Two("one"))));
         await blocked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var listed = new TaskCompletionSource();
-        bool Gone() => !tatl.ImportFiles().Any(f => f.EndsWith(".owner", StringComparison.Ordinal));
         int stops = 0, sweeps = 0;
         files.OnList = (pattern, list) =>
         {
@@ -890,7 +889,8 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
             {
                 Assert.NotEmpty(names);
                 listed.SetResult();
-                Wait(Gone);
+                // Only these files: the next upload can put its own there before this looks.
+                Wait(() => !names.Any(File.Exists));
             }
 
             return names;
