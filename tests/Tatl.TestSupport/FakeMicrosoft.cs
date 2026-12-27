@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Tatl.TestSupport;
 
 /// <summary>
-/// The sign-in with a device code and the app folder of one personal account, as Microsoft answered on 2026-12-26.
+/// The sign-in with a device code and the app folder of one personal account, as Microsoft answered on 2026-12-26 and 2026-12-27.
 /// It refuses each address of another host.
 /// </summary>
 public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandler
@@ -231,10 +231,13 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
             return Named(Uri.UnescapeDataString(path[byName.Length..]));
         }
 
-        if (call.Method == HttpMethod.Post && path == approot + "/children") return MakeFolder("", call.Body);
-        if (call.Method == HttpMethod.Post && path.StartsWith(byName) && path.EndsWith(":/children"))
+        if (call.Method == HttpMethod.Post && path == approot + "/children") return Error(HttpStatusCode.BadRequest, "invalidRequest");
+        if (call.Method == HttpMethod.Post && path.StartsWith(byId) && path.EndsWith("/children"))
         {
-            return MakeFolder(Uri.UnescapeDataString(path[byName.Length..^":/children".Length]), call.Body);
+            var parentId = Uri.UnescapeDataString(path[byId.Length..^"/children".Length]);
+            if (movedOut.Contains(parentId)) return Error(HttpStatusCode.Forbidden, "accessDenied");
+            if (Files.Any(f => f.Id == parentId)) return Error(HttpStatusCode.BadRequest, "invalidRequest");
+            return FolderOf(parentId) is { } into ? MakeFolder(into, call.Body) : Error(HttpStatusCode.NotFound, "itemNotFound");
         }
 
         if (call.Method == HttpMethod.Put && path.EndsWith(":/content") && (path.StartsWith(byName) || path.StartsWith(byId)))
@@ -292,7 +295,7 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
 
     private static string Full(string folder, string name) => folder.Length == 0 ? name : $"{folder}/{name}";
 
-    private string? FolderOf(string id) => folderIds.FirstOrDefault(p => p.Value == id).Key is { } path && Folders.Contains(path) ? path : null;
+    private string? FolderOf(string id) => folderIds.FirstOrDefault(p => p.Value == id).Key is { } path && (path.Length == 0 || Folders.Contains(path)) ? path : null;
 
     private string FolderId(string path) =>
         folderIds.TryGetValue(path, out var id) ? id : folderIds[path] = $"folder!{++numbers}";
@@ -315,14 +318,7 @@ public sealed class FakeMicrosoft(TimeProvider? time = null) : HttpMessageHandle
     private HttpResponseMessage MakeFolder(string parent, string body)
     {
         var name = JsonDocument.Parse(body).RootElement.GetProperty("name").GetString()!;
-        if (parent.Length > 0 && !Folders.Contains(parent))
-        {
-            return Files.Any(f => Full(f).Equals(parent, StringComparison.OrdinalIgnoreCase))
-                ? Error(HttpStatusCode.BadRequest, "invalidRequest")
-                : Error(HttpStatusCode.NotFound, "itemNotFound");
-        }
-
-        var path = parent.Length == 0 ? name : $"{parent}/{name}";
+        var path = Full(parent, name);
         if (Folders.Contains(path) || Files.Any(f => Full(f).Equals(path, StringComparison.OrdinalIgnoreCase)))
         {
             return Error(HttpStatusCode.Conflict, "nameAlreadyExists");
