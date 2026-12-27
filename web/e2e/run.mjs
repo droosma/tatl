@@ -11,7 +11,7 @@ import { join } from 'node:path';
 // Seconds of each file, from `# duration_ms` in the log of a green run on main.
 const SECONDS = {
   'pages.e2e.mjs': 162, 'read.e2e.mjs': 101, 'bulk.e2e.mjs': 95,
-  'settings-test-desktop.e2e.mjs': 95, 'settings-test-phone.e2e.mjs': 94, 'light.e2e.mjs': 77, 'progress.e2e.mjs': 66, 'words.e2e.mjs': 64, 'layout.e2e.mjs': 64,
+  'settings-test-desktop.e2e.mjs': 95, 'settings-test-phone.e2e.mjs': 94, 'light.e2e.mjs': 145, 'progress.e2e.mjs': 66, 'words.e2e.mjs': 64, 'layout.e2e.mjs': 64,
   'add.e2e.mjs': 57, 'rows.e2e.mjs': 40, 'who.e2e.mjs': 38, 'backdrop.e2e.mjs': 37,
   'parts.e2e.mjs': 36, 'settings-types.e2e.mjs': 36, 'settings-sections.e2e.mjs': 32, 'first-paint.e2e.mjs': 35, 'questions.e2e.mjs': 34, 'share.e2e.mjs': 32,
   'users.e2e.mjs': 30, 'signin.e2e.mjs': 29, 'blocked.e2e.mjs': 29, 'todo.e2e.mjs': 25,

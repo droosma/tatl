@@ -1,5 +1,6 @@
 /**
- * The fairy's seven moods: their light, their poses, her gestures and habits. Data and color only. Ported from docs/design/one-light/js/fairy.js.
+ * The fairy's seven moods: their light, their poses, her gestures and habits. Data, color and
+ * the choice of her habits at rest. Ported from docs/design/one-light/js/fairy.js.
  * Angles are in degrees, seconds are seconds.
  */
 import { clamp, lerp } from './light-wing.js';
@@ -130,6 +131,15 @@ export const GESTURE = {
   flick: [[0.07, { fa: -26, ha: -20 }], [0.08, { fa: 10, ha: 6 }], [0.08, { fa: -16, ha: -14 }], [0.25, {}]],
   breath: [[0.9, { sq: 0.09, fa: -8, ha: -7, glow: 0.2, sit: 0.012 }], [0.9, { sq: -0.03, glow: -0.04 }], END],
   curl: [[0.3, { tip: 60, ly: 0.4 }], [0.3, { tip: -30, ly: 0.6, roll: 5 }], [0.3, { tip: 40 }], [0.2, {}]],
+  // movements at rest that one sees across the room (IDLE). bounce: a hop in pixels. turn: she turns to the other side and stays so.
+  // loop: she flies a small round from her seat and back, in the time of the keys that carry it.
+  flutter: [[0.08, { sq: -0.14 }], [0.2, { bounce: 7, flap: 1, sq: 0.12, glow: 0.2 }], [0.36, { flap: 1, glow: 0.2 }], [0.2, {}]],
+  shiver: [[0.45, { flap: 0.6, glow: 0.2 }], [0.2, {}]],
+  spread: [[0.22, { fa: -40, fe: 20, ha: -30, yaw: -24, sq: -0.08 }],
+    [0.55, { fa: -62, fe: 46, fc: -34, ha: -70, he: 2, yaw: -46, sit: 0.035, pit: -8, sq: 0.14, glow: 0.3, ly: -0.4 }],
+    [0.2, { fa: -20, fe: 8, ha: -14 }], [0.25, {}]],
+  turn: [[0.12, { sq: -0.1 }], [0.3, { turn: 1, flap: 0.7, sq: 0.08 }], [0.25, {}]],
+  loop: [[1.6, { loop: 1, flap: 1, glow: 0.2 }], [0.2, {}]],
   // listen
   perk: [[0.1, { sq: -0.12, roll: -10 }], [0.26, { sq: 0.16, fa: -20, fe: 20, roll: -14, pit: -14, glow: 0.2 }], [0.3, {}]],
   catch: [[0.5, { roll: 3, fe: 5 }], [0.5, { roll: 6, fe: 9, glow: 0.12, pit: 4 }], [0.45, { fe: 3 }], END],
@@ -162,7 +172,7 @@ GESTURE.celebrate = [...GESTURE.greet.slice(0, 2), ...GESTURE.bow];
 /** enter: the gesture when the mood begins. list: [habit, weight], a habit is a gesture. every: pause between habits in seconds.
  *  A mood without a list has no habits. */
 export const HABITS = {
-  rest: { enter: 'flick', every: [10, 16], list: [['look', 3], ['breath', 3], ['flick', 2], ['peek', 2], ['stretch', 1.6], ['curl', 1.6]] },
+  rest: { enter: 'flick', list: [['look', 3], ['breath', 3], ['flick', 2], ['peek', 2], ['stretch', 1.6], ['curl', 1.6]] },
   listen: { enter: 'perk', every: [2.6, 4.6], list: [['catch', 1]] },
   think: { enter: null },
   ask: { enter: 'hand', every: [3, 4.2], list: [['hand', 3], ['peek', 1]] },
@@ -170,3 +180,33 @@ export const HABITS = {
   trouble: { enter: 'drop', every: [16, 28], list: [['try', 2], ['sigh', 1]] },
   sleep: { enter: 'nestle', every: [5, 8], list: [['slumber', 8], ['twitch', 1]] },
 };
+
+/** What she does at rest so that one sees she lives. wait: seconds between two movements. A small habit goes in the middle of a wait
+ *  of `between` seconds or more, so that she mostly sits still. loopEvery: the least seconds between two loops. */
+export const IDLE = { wait: [6, 14], between: 12, loopEvery: 40, list: [['flutter', 3], ['spread', 2], ['turn', 2], ['loop', 0.6]] };
+
+const draw = (list, random) => {
+  let pick = random() * list.reduce((n, [, w]) => n + w, 0);
+  return (list.find(([, w]) => (pick -= w) < 0) ?? list[0])[0];
+};
+
+/** The choice of her habits at rest. random gives 0 to 1, as Math.random. */
+export function createIdle(random = Math.random) {
+  let last = null, lastSmall = null, looped = -Infinity;
+  const small = () => (lastSmall = draw(HABITS.rest.list.filter(([name]) => name !== lastSmall), random));
+  return {
+    /** Seconds to the next movement. */
+    wait: () => lerp(IDLE.wait[0], IDLE.wait[1], random()),
+    small,
+    /** The next movement, never the one before. now: seconds. fits(name): is there room for it? calm: only a small habit.
+     *  Where no movement has room, she only flutters on her seat. */
+    next(now, { fits = () => true, calm = false } = {}) {
+      if (calm) return small();
+      const open = IDLE.list.filter(([name]) => name !== last && (name !== 'loop' || now - looped >= IDLE.loopEvery) && fits(name));
+      if (!open.length) return (last = 'shiver');
+      last = draw(open, random);
+      if (last === 'loop') looped = now;
+      return last;
+    },
+  };
+}

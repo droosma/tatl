@@ -234,7 +234,7 @@ export function drawBody(ctx, glowCtx, state) {
   const d = {
     x, y, size, face, pose, dark, air, roll, light: colors, motion: wings,
     glow: clamp(pose.glow ?? 0.8, 0.1, 1.4),
-    floor: air < 0.1 ? max(0.06, sit) : 9,
+    floor: wings.floor ?? (air < 0.1 ? max(0.06, sit) : 9),
     view: makeView(lerp(pose.pit ?? 0, 6, air), face * (pose.yaw ?? 0), roll),
   };
   drawHalo(glowCtx, d);

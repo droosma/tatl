@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { drawBody } from './light-body.js';
-import { GESTURE, HABITS, MOODS, POSE, css, lightAt, mixLight } from './light-moods.js';
+import { GESTURE, HABITS, IDLE, MOODS, POSE, createIdle, css, lightAt, mixLight } from './light-moods.js';
 
 const SIZES = [24, 132];
 const THEMES = [false, true];
@@ -148,7 +148,7 @@ test('the speed of each wing on a seat bends it', () => {
 });
 
 test('a gesture moves only what her motion reads', () => {
-  const read = new Set([...Object.values(POSE).flatMap(Object.keys), 'hop', 'flap', 'lx', 'sq', 'nfa', 'nfe', 'nha', 'ffa', 'ffe']);
+  const read = new Set([...Object.values(POSE).flatMap(Object.keys), 'hop', 'bounce', 'turn', 'loop', 'flap', 'lx', 'sq', 'nfa', 'nfe', 'nha', 'ffa', 'ffe']);
   for (const [name, keys] of Object.entries(GESTURE)) for (const [, off] of keys) {
     for (const channel of Object.keys(off)) assert.ok(read.has(channel), `${name} moves ${channel}`);
   }
@@ -173,4 +173,40 @@ test('drawBody banks her with the roll the caller gives, in the air too', () => 
   const level = drawn('rest', 132, false, { wings }).ctx.log.points;
   assert.notDeepEqual(drawn('rest', 132, false, { wings, roll: 30 }).ctx.log.points, level);
   assert.deepEqual(drawn('rest', 132, false, { wings, roll: 0 }).ctx.log.points, level);
+});
+
+/** A random source with the same line each run. */
+const line = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const BIG = IDLE.list.map(([name]) => name);
+
+test('the wait between two movements is 6 to 14 s', () => {
+  assert.equal(createIdle(() => 0).wait(), 6);
+  assert.ok(Math.abs(createIdle(() => 1).wait() - 14) < 1e-9);
+});
+
+test('no movement and no small habit comes twice in a row, and the loop at most once in 40 s', () => {
+  const idle = createIdle(line()), seen = new Set();
+  let last, lastSmall, loop = -Infinity;
+  for (let now = 0; now < 20_000; now += 10) {
+    const big = idle.next(now), small = idle.small();
+    assert.ok(BIG.includes(big) && big !== last, `${big} after ${last}`);
+    assert.ok(HABITS.rest.list.some(([name]) => name === small) && small !== lastSmall, `${small} after ${lastSmall}`);
+    if (big === 'loop') {
+      assert.ok(now - loop >= IDLE.loopEvery, `a loop ${now - loop} s after the last`);
+      loop = now;
+    }
+    seen.add(big);
+    [last, lastSmall] = [big, small];
+  }
+  assert.deepEqual([...seen].sort(), [...BIG].sort());
+  const eager = createIdle(() => 0.999); // it takes the last of the list, the loop, when it may
+  assert.deepEqual([0, 39].map((now) => [eager.next(now), eager.next(now)]).flat().filter((n) => n === 'loop').length, 1);
+});
+
+test('only a movement with room is chosen; with no room she flutters on her seat; calm gives a small habit', () => {
+  const idle = createIdle(line(3));
+  for (let now = 0; now < 500; now += 10) assert.ok(['turn', 'shiver'].includes(idle.next(now, { fits: (n) => n === 'turn' })));
+  assert.deepEqual([idle.next(600, { fits: () => false }), idle.next(610, { fits: () => false })], ['shiver', 'shiver']);
+  const small = HABITS.rest.list.map(([name]) => name);
+  for (let now = 700; now < 1200; now += 10) assert.ok(small.includes(idle.next(now, { calm: true })));
 });

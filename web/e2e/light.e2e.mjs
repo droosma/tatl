@@ -1,5 +1,5 @@
 // Run: node web/e2e/light.e2e.mjs. The one fairy of a page: one pair of canvases, her seats, and when she draws.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { base, browser, sleep, holds } from './harness.mjs';
 
@@ -375,7 +375,7 @@ const covered = (page) => page.evaluate(() => {
     range.selectNodeContents(node);
     if ([...range.getClientRects()].some(hits)) on.push(node.data.trim());
   }
-  return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on, bottom: bottom + 1 / k }; // the lower edge of her last row
+  return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on, left, top, right, bottom: bottom + 1 / k }; // the lower edge of her last row
 });
 
 /** The top of the ink of the last letter of the wordmark. The text's box starts at the font's ascent, above the baseline. */
@@ -416,7 +416,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const path of PAGES) {
       await go(path);
       await sleep(500);
-      const { bottom, ...found } = await covered(page);
+      const { bottom, left, top, right, ...found } = await covered(page);
       assert.deepEqual(found, { drawn: true, inWindow: true, on: [] }, path);
       if (width === 1440 && (path === '/' || path.startsWith('/recording'))) { // she sits on the last letter
         const contact = bottom - await letterTop(page);
@@ -609,4 +609,126 @@ test('a seat that comes in the wait takes her straight there, and reduced motion
     if (reducedMotion !== 'reduce') assert.ok(leftmost > 80, `she went by way of home: x ${leftmost}`); // home is at x 14, a at x 120
     await context.close();
   }
+});
+
+/* ---------------- she is seen to live at rest (#908) ---------------- */
+
+/** Her drawn box, and what it lies on, ten times a second for 60 s. A move: an edge of the box goes 4 px or more from where it was at rest.
+ *  She may stay turned to the other side, so each move is measured from the rest before it. */
+async function watched(width, height) {
+  const { context, page, go } = await openApp({ viewport: { width, height } });
+  await go('/');
+  await rest(page);
+  await sleep(1000);
+  const home = await covered(page), start = await place(page);
+  let moves = 0, base = home, counted = false, stopped = 0, samples = 0, farthest = 0;
+  const on = new Set();
+  for (const end = Date.now() + 60_000; Date.now() < end; samples++) {
+    const found = await covered(page), now = await page.evaluate(() => window.light.state());
+    found.on.forEach((what) => on.add(what));
+    if (now.resting) {
+      stopped++;
+      base = found;
+      counted = false;
+    } else if (!counted && ['left', 'top', 'right', 'bottom'].some((side) => Math.abs(found[side] - base[side]) >= 4)) {
+      counted = true;
+      moves++;
+    }
+    farthest = Math.max(farthest, Math.hypot(now.x - start.x, now.y - start.y));
+    await sleep(100);
+  }
+  await rest(page);
+  const end = await place(page);
+  await context.close();
+  return { width, moves, on: [...on], stopped: stopped / samples, farthest, off: Math.hypot(end.x - start.x, end.y - start.y) };
+}
+
+/** The sample page with a random source that always gives `random`: 0 waits 6 s and takes the first movement that may come,
+ *  0.999 waits 14 s, does a small habit in the middle and takes the last one, the loop. */
+async function chosen(random, options) {
+  const opened = await open(options);
+  await opened.page.evaluate((random) => { Math.random = () => random; }, random);
+  await opened.page.evaluate(() => window.light.seat(document.getElementById('b'), 'ask'));
+  await opened.page.evaluate(() => window.light.seat(document.getElementById('b'), 'rest')); // the change of mood starts the habits with this source
+  await rest(opened.page);
+  return opened;
+}
+
+/** For `seconds`: how far above her seat place and how far from it she came, and how far from it she is at the end. */
+async function strayed(page, seconds) {
+  const found = await page.evaluate((seconds) => new Promise((done) => {
+    const at = window.light.state();
+    let up = 0, far = 0;
+    const timer = setInterval(() => {
+      const s = window.light.state();
+      up = Math.max(up, at.y - s.y);
+      far = Math.max(far, Math.hypot(s.x - at.x, s.y - at.y));
+    }, 16);
+    setTimeout(() => { clearInterval(timer); const s = window.light.state(); done({ up, far, off: Math.hypot(s.x - at.x, s.y - at.y) }); }, seconds * 1000);
+  }), seconds);
+  return found;
+}
+
+const BUSY = { // what the page does while she waits for her next movement
+  nothing: () => {},
+  typing: () => document.body.appendChild(document.createElement('textarea')).focus(),
+  'an open dialog': () => { const d = document.body.appendChild(document.createElement('dialog')); d.style.cssText = 'margin:0 0 0 700px;width:100px'; d.show(); },
+  'an open menu of Users': () => document.body.insertAdjacentHTML('beforeend', '<div class="user-more" style="position:absolute;left:700px;top:0"><div class="menu">x</div></div>'),
+  'text above her seat': () => document.body.insertAdjacentHTML('beforeend', '<p style="position:absolute;left:480px;top:295px;margin:0;font-size:14px;line-height:16px">text above</p>'),
+};
+
+describe('at rest, in real time: side by side', { concurrency: true }, () => {
+  test('at rest she moves so that one sees it three times a minute, comes back, covers nothing and mostly sits still', async () => {
+    for (const found of await Promise.all([watched(1440, 900), watched(390, 844)])) {
+      console.log(JSON.stringify(found));
+      assert.ok(found.moves >= 3, `${found.width}: ${found.moves} moves`);
+      assert.deepEqual(found.on, [], `${found.width}`);
+      assert.ok(found.stopped >= 0.7, `${found.width}: stopped ${found.stopped}`);
+      assert.ok(found.farthest <= 40 && found.off <= 1, `${found.width}: ${JSON.stringify(found)}`);
+    }
+  });
+
+  test('she hops on a free seat; while the person types, a dialog or a menu is open or text is above her, she does not leave her place', async () => {
+    const found = await Promise.all(Object.entries(BUSY).map(async ([what, busy]) => {
+      const { context, page } = await chosen(0);
+      await page.evaluate(busy);
+      await rest(page);
+      const before = await page.evaluate(() => window.light.state().frames);
+      const { up, off } = await strayed(page, 9);
+      const frames = await page.evaluate(() => window.light.state().frames) - before;
+      await context.close();
+      return { what, up, off, frames };
+    }));
+    for (const { what, up, off, frames } of found) {
+      assert.ok(frames > 20, `${what}: she still does something, ${frames} frames`);
+      assert.ok(what === 'nothing' ? up >= 4 && up <= 10 : up < 4, `${what}: up ${up}`);
+      assert.ok(off <= 1, `${what}: ${off} px from her place at the end`);
+    }
+  });
+
+  test('the seldom loop takes her at most 40 px from her seat and back', async () => {
+    const { context, page } = await chosen(0.999);
+    const place = () => page.evaluate(() => { const s = window.light.state(); return [s.x, s.y]; });
+    const from = await place();
+    const { far } = await strayed(page, 18); // the small habit of the middle of the wait, then the loop after 14 s
+    await rest(page);
+    const to = await place(), off = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    assert.ok(far >= 20 && far <= 40, `${far} px`);
+    assert.ok(off <= 1, `${off} px from her place at the end`);
+    await context.close();
+  });
+
+  test('at rest with reduced motion or in a hidden tab, no movement starts', async () => {
+    const still = await chosen(0, { reducedMotion: 'reduce' }), hidden = await chosen(0);
+    await hidden.page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const frames = (page) => page.evaluate(() => window.light.state().frames);
+    const before = await frames(hidden.page);
+    await sleep(9000);
+    assert.deepEqual([await frames(still.page), await frames(hidden.page)], [0, before]);
+    await still.context.close();
+    await hidden.context.close();
+  });
 });
