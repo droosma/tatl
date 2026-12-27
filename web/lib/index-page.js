@@ -1,4 +1,5 @@
-import { formatWhen } from '/lib/status.js';
+import { formatWhen, stageOf } from '/lib/status.js';
+import { createRounds } from '/lib/light-rounds.js';
 import { groundLoaded } from '/lib/backdrop.js';
 import { dateGroups, listDate, rowWhen, msToNextDay } from '/lib/date-groups.js';
 import { addToOutbox, removeForRecording } from '/lib/outbox.js';
@@ -76,7 +77,16 @@ function rowFor(r, dateText = when(r)) {
   tagBox.append(...tags.map((t) => el('span', 'tag', t)));
   meta.append(tagBox);
   const main = el('span', 'row-main');
-  main.append(el('span', 'row-title', r.title), meta);
+  const title = el('span', 'row-title', r.title);
+  // A row of work keeps a free place for her beside its title. So does the row she is at when it finishes.
+  if (stageOf(r) || (r.state === 'Done' && rounds.at === r.id)) {
+    const head = el('span', 'row-head');
+    const perch = el('span', 'row-perch');
+    perch.setAttribute('data-perch', '');
+    perch.setAttribute('aria-hidden', 'true');
+    head.append(title, perch);
+    main.append(head, meta);
+  } else main.append(title, meta);
   a.append(main);
   line.append(pickButton, a);
   const del = button('del', `Delete ${r.title}`, glyph('delete'));
@@ -494,21 +504,73 @@ function renderNeeds() {
   seatStrip();
 }
 // She sits by a list that did not load, above the words of an empty list, or at the left of Start while somebody
-// needs the owner and the work area is empty. Else she is at home.
-let asked = false; // what this page asked for last: only a change sends her home, a seat in the work area stays hers
+// needs the owner and the work area is empty. Else she works at the rows that are worked on (lib/light-rounds.js), or is at home.
+let asked = null; // the seat this page asked for last: only a change sends her home, a seat in the work area stays hers
 const SEATS = { errorSeat: ['trouble'], emptySeat: ['rest', { size: 88 }], startSeat: ['ask'] };
-function seatStrip() {
+const rounds = createRounds();
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+let heardAt = null; // the last news of the server about the states, in performance.now()
+let roundTimer;
+
+/** Is all of her place in this row in sight, and not under the day head, a bar or a panel? */
+function inSight(perch) {
+  const r = perch.getBoundingClientRect();
+  if (!r.width || r.top < 0 || r.bottom > innerHeight) return false;
+  const row = perch.closest('li');
+  return [r.left + 1, r.right - 1].every((x) => [r.top + 1, r.bottom - 1].every((y) => row.contains(document.elementFromPoint(x, y))));
+}
+function workRows() {
+  const byId = new Map(records.map((r) => [r.id, r]));
+  return listItems().flatMap((li) => {
+    const record = byId.get(li.dataset.id), perch = li.querySelector('.row-perch');
+    return record && perch ? [{ id: record.id, mood: stageOf(record)?.mood ?? null, done: record.state === 'Done', seen: inSight(perch), perch }] : [];
+  });
+}
+
+// drawn anew: the page asks again for its seat. A timer or a scroll asks only for a change, so it takes her from nobody.
+function seatStrip({ fresh = true } = {}) {
+  clearTimeout(roundTimer);
   if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
   let spot = null;
   if (!busy && !$('loadError').hidden) spot = 'errorSeat';
   else if (!sheet && !$('empty').hidden) spot = 'emptySeat';
   else if (!busy && !selection.size() && !$('needsStrip').hidden) spot = 'startSeat'; // while you select she is at home
-  if (!spot && !asked) return;
-  asked = !!spot;
-  light.then(({ seat }) => (spot ? seat($(spot), ...SEATS[spot]) : seat(null)));
+  const rows = spot === 'errorSeat' || spot === 'emptySeat' ? [] : workRows();
+  const now = performance.now();
+  const next = rounds.next({ rows, start: spot === 'startSeat', selecting: selection.size() > 0, heardAt, still: still.matches }, now);
+  if (next.id && spot === 'startSeat') spot = null; // her short round from Start
+  if (next.wake !== null) roundTimer = setTimeout(seatStrip, Math.max(next.wake - now, 50), { fresh: false });
+  const perch = rows.find((r) => r.id === next.id)?.perch ?? null;
+  const ask = spot !== asked || (fresh && !!spot);
+  asked = spot;
+  light.then(({ seat, work }) => {
+    work(perch, next.mood, { key: next.id });
+    if (ask) (spot ? seat($(spot), ...SEATS[spot]) : seat(null));
+  });
 }
-matchMedia(WIDE).addEventListener('change', seatStrip);
+let looking = 0;
+const lookAgain = () => { looking ||= requestAnimationFrame(() => { looking = 0; seatStrip({ fresh: false }); }); };
+document.addEventListener('scroll', lookAgain, { passive: true, capture: true });
+addEventListener('resize', lookAgain, { passive: true });
+document.addEventListener('visibilitychange', lookAgain);
+still.addEventListener('change', lookAgain);
+
+// The server tells a change only once. While work is shown the list is asked again, so that she works only at what is still true.
+// The same states are news too, and draw nothing anew.
+const NEWS_MS = 10000;
+const statesOf = (list) => list.map((r) => `${r.id} ${r.state}`).sort().join();
+setInterval(async () => {
+  if (document.hidden || !mayLoad || reloading || !records.some((r) => stageOf(r))) return;
+  const response = await fetch('/api/recordings', { signal: AbortSignal.timeout(NEWS_MS - 1000) }).catch(() => null);
+  if (response?.status === 401 || response?.status === 403) return reload();
+  const body = response?.ok ? await response.json().catch(() => null) : null;
+  if (!Array.isArray(body)) return; // no news: after 20 s she goes home
+  if (statesOf(body) !== statesOf(records)) return reload();
+  heardAt = performance.now();
+  seatStrip({ fresh: false });
+}, NEWS_MS);
+matchMedia(WIDE).addEventListener('change', () => seatStrip());
 // The one stuck recording opens as its row does. Several show in the list.
 $('stuckLink').addEventListener('click', (e) => {
   if (!isPlainClick(e)) return;
@@ -614,6 +676,7 @@ async function loadList() {
   if (!body) { showLoadError(true, !list); return false; }
   records = body;
   loaded = true;
+  heardAt = performance.now();
   const retried = document.activeElement === $('tryNow'); // read it before the button hides
   showLoadError(false);
   selection.redraw(); // a waiting change stays on the screen
@@ -652,6 +715,7 @@ navigator.serviceWorker?.addEventListener('message', (event) => { if (event.data
 async function onLive(m) {
   if (m.type !== 'state') return;
   for (const fn of subscribers) fn(m); // the open recording view reads its own state
+  heardAt = performance.now();
   const known = records.find((r) => r.id === m.id);
   if (known) {
     known.state = m.state;
