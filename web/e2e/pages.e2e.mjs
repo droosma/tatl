@@ -228,7 +228,9 @@ test('every page has the top bar brand link, and the inner pages a back link', a
     assert.equal(await brand.getAttribute('href'), '/', path);
     assert.equal(await brand.locator('img').count(), 0, path);
     assert.equal(await brand.locator('[data-home]').evaluate((e) => e.getBoundingClientRect().width), 16, path); // her seat, on the last letter
-    if (path !== '/') assert.equal(await page.getByRole('link', { name: 'Recordings', exact: true }).getAttribute('href'), '/', path);
+    // From 1024 px a recording on its own page leads back to the list with itself open.
+    const [back, target] = path.startsWith('/recording.html') ? ['Back to the list', '/?open=r1'] : ['Recordings', '/'];
+    if (path !== '/') assert.equal(await page.getByRole('link', { name: back, exact: true }).getAttribute('href'), target, path);
   }
   await context.close();
 });
