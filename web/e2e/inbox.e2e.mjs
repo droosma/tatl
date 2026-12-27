@@ -173,6 +173,7 @@ for (const viewport of [PHONE, DESKTOP]) {
     if (viewport === DESKTOP) {
       const title = await page.getByRole('heading', { name: 'Weekly sync' }).boundingBox();
       assert.ok((await button(page).boundingBox()).y < title.y + title.height, 'a short title keeps the actions beside it');
+      assert.ok(title.height < 60, 'and stays on one line');
     }
     await shot(page, 'connected');
     await context.close();
