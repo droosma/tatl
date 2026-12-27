@@ -506,6 +506,7 @@ function renderNeeds() {
 // She sits by a list that did not load, above the words of an empty list, or at the left of Start while somebody
 // needs the owner and the work area is empty. Else she works at the rows that are worked on (lib/light-rounds.js), or is at home.
 let asked = null; // the seat this page asked for last: only a change sends her home, a seat in the work area stays hers
+let mine = null; // the element of that seat
 const SEATS = { errorSeat: ['trouble'], emptySeat: ['rest', { size: 88 }], startSeat: ['ask'] };
 const rounds = createRounds();
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -528,10 +529,14 @@ function workRows() {
   });
 }
 
-// drawn anew: the page asks again for its seat. A timer or a scroll asks only for a change, so it takes her from nobody.
+// drawn anew: the page asks again for its seat. A timer or a scroll asks only for a change, and only while no other part of
+// the page asked for a seat after this function, so it takes her from nobody.
 function seatStrip({ fresh = true } = {}) {
   clearTimeout(roundTimer);
-  if (document.querySelector('.edit-buttons:not([hidden])')) return; // she is at Save of the open text
+  if (document.querySelector('.edit-buttons:not([hidden])')) { // she is at Save of the open text
+    light.then(({ work }) => work(null)); // no timer watches the news now, so no work is left for later
+    return;
+  }
   const busy = matchMedia(WIDE).matches && (pane.id || sheet);
   let spot = null;
   if (!busy && !$('loadError').hidden) spot = 'errorSeat';
@@ -545,9 +550,13 @@ function seatStrip({ fresh = true } = {}) {
   const perch = rows.find((r) => r.id === next.id)?.perch ?? null;
   const ask = spot !== asked || (fresh && !!spot);
   asked = spot;
-  light.then(({ seat, work }) => {
+  light.then(({ seat, work, claimed }) => {
     work(perch, next.mood, { key: next.id });
-    if (ask) (spot ? seat($(spot), ...SEATS[spot]) : seat(null));
+    const other = claimed();
+    if (!ask || (!fresh && other && other !== mine)) return;
+    mine = spot ? $(spot) : null;
+    if (spot) seat(mine, ...SEATS[spot]);
+    else seat(null);
   });
 }
 let looking = 0;

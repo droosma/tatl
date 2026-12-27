@@ -333,6 +333,12 @@ export function seat(el, name = 'rest', options) {
   else schedule(next);
 }
 
+/** The seat on the page that was asked for last, by seat() or moment(); null: none, or its element does not show. */
+export function claimed() {
+  const { el } = held ?? pending ?? wanted;
+  return displayed(el) ? el : null;
+}
+
 /** Where she works while no seat() wants her: el is an empty element the page keeps free, key names what she works at. el null ends it.
  *  mood 'think': she writes. 'listen': she listens. 'done': she is glad for a moment. */
 export function work(el, name, { key } = {}) {

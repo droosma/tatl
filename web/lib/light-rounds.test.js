@@ -77,6 +77,13 @@ test('a row that stops working during a round sends her back to Start', () => {
   assert.equal(at(rounds, VISIT_EVERY_MS + 100, { start: true, rows: [row('a', null), row('b')] }).id, null);
 });
 
+test('when Start begins to want her at a working row, she goes to Start at once', () => {
+  const rounds = make();
+  assert.equal(at(rounds, 0).id, 'a');
+  assert.deepEqual(at(rounds, 1000, { start: true }), { id: null, mood: null, wake: 1000 + Math.min(VISIT_EVERY_MS, QUIET_MS) });
+  assert.equal(at(rounds, 2000, { start: true }).id, null);
+});
+
 test('while rows are selected she does not work', () => {
   const rounds = make();
   at(rounds, 0);
