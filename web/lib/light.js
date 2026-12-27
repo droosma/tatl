@@ -253,25 +253,31 @@ function sync(redraw = false) {
 }
 
 /* ---------------- mood and habits ---------------- */
+/** Is it kept for a screen reader only, as .vh and its like do? It has a box, but nobody sees it. */
+function clipped(e) {
+  for (; e; e = e.parentElement) if (getComputedStyle(e).clipPath === 'inset(50%)') return true;
+  return false;
+}
+
 /** Is the box around her seat in the window and free of text and controls? What holds her seat is where she sits: it does not count. */
 function free(left, top, right, bottom) {
   if (left < 0 || top < -0.4 * size || right > innerWidth) return false; // a wing tip may pass the top of the window
   const hits = (r) => r.width > 1 && r.height > 1 && r.left < right && r.right > left && r.top < bottom && r.bottom > top;
-  const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !clipped(e);
   const controls = document.querySelectorAll('a, button, input, select, textarea, summary, label');
   if ([...controls].some((e) => !e.contains(target) && hits(e.getBoundingClientRect()) && seen(e))) return false;
   const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
   for (let node; (node = texts.nextNode());) {
     const holder = node.parentElement;
-    if (!node.data.trim() || holder === target.parentElement || holder.closest('.vh, script, style')) continue;
+    if (!node.data.trim() || holder === target.parentElement || holder.closest('script, style')) continue;
     range.selectNodeContents(node);
     if ([...range.getClientRects()].some(hits) && seen(holder)) return false;
   }
   return true;
 }
 
-/** Is there room for the gesture? Both sides are checked: her loop goes to both. */
-function room(name) {
+/** Is there room for the gesture? Both sides are checked: her loop goes to both. Exported for tests. */
+export function room(name) {
   const r = target.getBoundingClientRect(), x = r.left + r.width / 2, y = r.bottom - 1;
   const [side, up] = REACH[name].map(([part, px]) => part * size + px);
   return free(x - side, y - up, x + side, y);

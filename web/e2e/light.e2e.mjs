@@ -616,6 +616,24 @@ test('a seat that comes in the wait takes her straight there, and reduced motion
 
 /* ---------------- she is seen to live at rest (#908) ---------------- */
 
+// The font of the name differs per machine, and with it the place of her seat. So the spacing of the name sets the seat here.
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`at ${width} a control that nobody sees takes no room from her, wherever the name puts her seat`, async () => {
+    const { context, page, go } = await openApp({ viewport: { width, height } });
+    await go('/');
+    await rest(page);
+    const seatLeft = () => page.evaluate(() => window.light.state().seat.getBoundingClientRect().left);
+    const start = await seatLeft();
+    for (const spacing of [-5, -4, -3, 0, 3, 4, 5]) { // px for each of the 4 letters: the seat moves up to 20 px to each side
+      await page.evaluate((spacing) => { document.querySelector('.brand').style.letterSpacing = `${spacing}px`; }, spacing);
+      await frames(page, 3);
+      const found = await page.evaluate(() => ['flutter', 'spread', 'turn'].filter((name) => !window.light.room(name)));
+      assert.deepEqual(found, [], `seat ${await seatLeft() - start} px from its place: no room`);
+    }
+    await context.close();
+  });
+}
+
 /** Her drawn box, and what it lies on, many times a second for 60 s. A move: an edge of the box goes 4 px or more from where it was
  *  at rest. She may stay turned to the other side, so each move is measured from the rest before it. The watch runs in the page and
  *  reads only around her seat: a loaded runner takes most of a second to send and read the whole window, and movements pass unseen. */
