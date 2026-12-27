@@ -76,3 +76,36 @@ test('a row that fails is left for the next one below, not for the first', async
   assert.equal((await light(page)).job, 'c');
   await context.close();
 });
+
+test('a round from Start takes her from no seat that another part of the page asked for', async () => {
+  const data = [rec('ask', 'Release planning', 'AwaitingAnswers', '19'), rec('write', 'Budget', 'Writing', '16')];
+  const { context, page } = await open({ viewport: VIEWS[0] }, data);
+  await sitsAt(page, 'startSeat');
+  await page.evaluate(async () => {
+    const e = document.createElement('span');
+    e.id = 'otherSeat';
+    e.setAttribute('data-perch', '');
+    e.style.cssText = 'position:fixed;left:900px;top:300px;width:40px;height:30px';
+    document.body.append(e);
+    (await import('/lib/light.js')).seat(e);
+  });
+  await sitsAt(page, 'otherSeat');
+  const seats = new Set();
+  for (const end = Date.now() + 33000; Date.now() < end; await sleep(100)) seats.add((await light(page)).seat);
+  assert.deepEqual([...seats], ['otherSeat']);
+  await context.close();
+});
+
+test('while a text is edited no work is left behind, so she goes to no row without news', async () => {
+  const { context, page } = await open({ viewport: VIEWS[0] }, [rec('write', 'Budget', 'Writing', '16')]);
+  await sitsAt(page, 'write');
+  await page.evaluate(() => {
+    const buttons = document.createElement('div'); // the Save and Cancel of an open text
+    buttons.className = 'edit-buttons';
+    document.body.append(buttons);
+    dispatchEvent(new Event('resize'));
+  });
+  await sitsAt(page, 'home');
+  assert.equal((await light(page)).job, null);
+  await context.close();
+});

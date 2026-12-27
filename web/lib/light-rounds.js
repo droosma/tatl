@@ -70,7 +70,7 @@ export function createRounds({ random = Math.random } = {}) {
       // Start keeps her. `visitAt` is when the next round begins; a round runs while `at` is a row.
       if (!visitAt) {
         visitAt = now + VISIT_EVERY_MS;
-        at = null;
+        return none(Math.min(visitAt, quietAt));
       }
       if (stays && now < until) return go(stays, until, now, quietAt);
       if (now >= visitAt) {
