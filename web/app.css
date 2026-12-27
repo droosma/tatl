@@ -187,7 +187,13 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .top-title { display: none; }
 .avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; color: var(--ink); background: var(--pick); border: 1px solid var(--edge); transition: background-color var(--t-fast) var(--ease); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
-.backlink { flex: none; justify-content: flex-start; font-size: var(--size-meta); text-decoration: none; }
+.backlink { flex: none; }
+/* A recording on its own page: the button that leads back stands where the one that zoomed in stood (css/read.css). */
+#zoomOut { display: none; }
+@media (min-width: 1024px) {
+  #zoomOut { display: inline-flex; }
+  body:has(> .title-row:not([hidden]) #zoomOut) > .top .backlink { display: none; }
+}
 /* On a phone one row of 56 px: back, the title once the h1 is scrolled away, profile. */
 @media (max-width: 699px) {
   :root { --top-h: 56px; }
@@ -197,7 +203,8 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
   body:not(.home) h1:not(.vh) { padding-right: 48px; }
   .title-perch { position: relative; display: inline-block; width: 0; height: 1px; }
   .title-perch [data-home] { position: absolute; left: 10px; bottom: -4px; width: 30px; height: 30px; }
-  .backlink { justify-content: center; margin-left: -10px; }
+  .backlink { margin-left: -10px; padding: 0; color: var(--link); background: none; }
+  .backlink:active { transform: none; }
   .back-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the link keeps its name */
   .top-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ui-strong); opacity: 0; transform: translateY(6px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .top-title[data-shown] { opacity: 1; transform: none; }
@@ -254,6 +261,7 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 .g-copy { mask-image: url(/icons/glyph-copy.svg); }
 .g-cloud { mask-image: url(/icons/glyph-cloud.svg); }
 .g-expand { mask-image: url(/icons/glyph-expand.svg); }
+.g-shrink { mask-image: url(/icons/glyph-shrink.svg); }
 .g-chevron-left { mask-image: url(/icons/glyph-chevron-left.svg); }
 .g-chevron-right { mask-image: url(/icons/glyph-chevron-right.svg); }
 .g-plus { mask-image: url(/icons/glyph-plus.svg); }

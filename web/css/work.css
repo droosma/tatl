@@ -1,6 +1,5 @@
 /* The work area of the home page: the recording view next to the list. The wrappers of the view add no box. */
 .title-actions [hidden] { display: none; }
-.title-slot { display: contents; }
 .pane[data-open] { padding: var(--s5); } /* the text keeps 640 px beside the side column at 1440 */
 .pane-body:has(.rec-view) { max-width: none; }
 .pane-body:has(.rec-view) { margin-top: var(--s2); }
