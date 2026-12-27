@@ -37,7 +37,7 @@ const speedOf = (s) => Math.hypot(s.vx, s.vy);
 
 test('a flight takes its time by the distance, after at most 0.25 s of look and crouch', () => {
   const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.8, 0.6], [-0.8, -0.6]];
-  const bounds = [[100, 0.4, 0.6], [400, 0.5, 0.95], [1000, 0, 1.2]];
+  const bounds = [[100, 0.4, 0.6], [400, 0.5, 0.95], [1000, 1.7, 2.4]];
   for (const [distance, least, most] of bounds) {
     for (const [dx, dy] of directions) {
       if (Math.abs(dy * distance) > 600) continue; // taller than the box
@@ -48,6 +48,49 @@ test('a flight takes its time by the distance, after at most 0.25 s of look and 
       assert.ok(took >= least - 1e-9 && took <= most + 1e-9, `${what}: takes ${took}`);
     }
   }
+});
+
+test('over ways of 20 to 1800 px, also with a new goal at each tenth, her speed has a limit and no jump, and she ends at the seat', () => {
+  const box = { x0: 0, y0: 0, x1: 2200, y1: 1200 }, other = { x: 1100, y: 300 };
+  const fly = (size, from, to, turnAt) => {
+    const motion = createMotion({ seed: 1, box, size });
+    motion.goTo(from);
+    run(motion, 2);
+    motion.goTo(to);
+    let goal = to, last = motion.step(0), speed = { x: 0, y: 0 }, leap, landed;
+    for (let i = 1; i <= 900; i++) {
+      if (i === turnAt) motion.goTo(goal = other);
+      const s = motion.step(FRAME), now = { x: (s.x - last.x) / FRAME, y: (s.y - last.y) / FRAME };
+      const what = `size ${size}, from ${from.x}, ${from.y} to ${to.x}, ${to.y}, turn at ${turnAt}, frame ${i}`;
+      const most = s.phase === 'fly' && last.phase === 'fly' ? 120 : 300; // the leap and the landing push harder than a turn
+      assert.ok(Math.hypot(now.x, now.y) <= 1300, `${what}: ${Math.hypot(now.x, now.y)} px/s`);
+      assert.ok(Math.hypot(now.x - speed.x, now.y - speed.y) <= most, `${what}: her speed jumps by ${Math.hypot(now.x - speed.x, now.y - speed.y)} px/s`);
+      if (s.phase === 'fly') leap ??= i * FRAME;
+      if (leap !== undefined && s.phase === 'sit') landed ??= i * FRAME;
+      last = s;
+      speed = now;
+      if (s.resting && landed !== undefined && i > turnAt) break;
+    }
+    assert.ok(last.resting && Math.abs(last.x - goal.x) < 2 && Math.abs(last.y - (goal.y - POSE.rest.sit * size)) < 2, `ends at ${last.x}, ${last.y}`);
+    return landed - leap;
+  };
+  for (const size of [30, 88]) {
+    for (const distance of [20, 200, 820, 1800]) {
+      for (const [dx, dy] of [[1, 0], [-0.8, -0.6], [0, 1]]) {
+        if (Math.abs(dy * distance) > 1000) continue; // taller than the box
+        const from = { x: dx < 0 ? 2000 : dx > 0 ? 150 : 1000, y: dy < 0 ? 1150 : dy > 0 ? 100 : 500 };
+        const to = { x: from.x + dx * distance, y: from.y + dy * distance };
+        const took = fly(size, from, to, 0);
+        for (let tenth = 1; tenth <= 10; tenth++) fly(size, from, to, Math.round((took + 0.3) * tenth / 10 / FRAME));
+      }
+    }
+  }
+});
+
+test('the time of a flight grows with its length, also over a long way', () => {
+  const box = { x0: 0, y0: 0, x1: 2200, y1: 1200 };
+  const seconds = [200, 400, 800, 1200, 1800].map((d) => plan({ x: 100, y: 500 }, { x: 100 + d, y: 500 }, box).seconds);
+  seconds.slice(1).forEach((s, i) => assert.ok(s > seconds[i] * 1.15, `${seconds}`));
 });
 
 test('a flight straight up slows down into the seat, with no jump at the landing', () => {

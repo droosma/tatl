@@ -455,3 +455,158 @@ test('home, a finished recording, Settings and Users have no running animation 5
   }
   await context.close();
 });
+
+/* ---------------- her home at the name, and calm flights (#907) ---------------- */
+
+/** Where she is from the last letter of the wordmark: across from its left edge, and down into the top of its ink. */
+const atLetter = async (page) => {
+  const top = await letterTop(page);
+  const left = await page.evaluate(() => {
+    const text = document.querySelector('.brand').firstChild, range = document.createRange();
+    range.setStart(text, text.length - 1);
+    range.setEnd(text, text.length);
+    return range.getBoundingClientRect().left;
+  });
+  const { bottom } = await covered(page);
+  return { across: await page.evaluate(() => window.light.state().x) - left, into: bottom - top };
+};
+
+test('at every width she rests on the last letter of the name, on home, a recording and Settings', async () => {
+  const places = [];
+  for (const width of [390, 768, 1024, 1440, 1920]) {
+    const { context, page, go } = await openApp({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    for (const path of width < 700 ? ['/'] : ['/', '/recording.html?id=r1', '/settings.html#tags']) { // a phone shows the name on home only
+      await go(path);
+      await holds(page, () => window.light.state().seat?.closest('.brand') != null);
+      await sleep(300);
+      const found = await atLetter(page);
+      places.push({ width, path, ...found });
+      assert.ok(Math.abs(found.into) <= 2, `${width} ${path}: ${found.into} px into the last letter`);
+    }
+    await context.close();
+  }
+  const across = places.map((p) => p.across);
+  assert.ok(Math.max(...across) - Math.min(...across) <= 2, JSON.stringify(places));
+  assert.ok(across.every((x) => x > -4 && x < 16), `she is not over the letter: ${JSON.stringify(places)}`);
+});
+
+const WORKING = ['Queued', 'Transcribing', 'Writing', 'Correcting'];
+
+/** The home page at 1440 with one finished recording and four that are worked on. Her place is noted after each frame of the page. */
+async function openWorking(options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', ...options });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__path = [];
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf((now) => {
+      cb(now);
+      const s = window.light?.state();
+      if (!s?.shown) return;
+      if (window.__path.at(-1)?.now === now) window.__path.pop();
+      window.__path.push({ now, x: s.x, y: s.y });
+    });
+  });
+  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const all = ['Done', ...WORKING].map((state, i) => ({ id: `w${i}`, title: `${state} recording`, state, uploadedAt: `2026-12-0${9 - i}T10:00:00Z` }));
+  await page.routeWebSocket('**/api/live', () => {});
+  await page.route('**/api/recordings', (route) => route.fulfill({ json: all }));
+  await page.route('**/api/recordings/w*', async (route) => {
+    await sleep(300); // a real answer takes a moment: the old seat is gone and the new one is not there yet
+    const row = all.find((r) => route.request().url().endsWith(`/${r.id}`));
+    return route.fulfill({ json: { ...row, attendees: [], tags: [], locales: 'nl-NL', artifacts: {} } });
+  });
+  await page.goto(`${base}/?open=none`, { waitUntil: 'networkidle' });
+  await page.locator('canvas.light-body').waitFor({ state: 'visible' });
+  await page.evaluate(async () => { window.light = await import('/lib/light.js'); });
+  await rest(page);
+  const press = (i) => page.locator(`#recordings li[data-id="w${i}"] a.row`).click();
+  const onStep = () => holds(page, () => !!window.light.state().seat?.closest('.step-seat, .coming') && window.light.state().resting);
+  return { context, page, press, onStep };
+}
+
+/** Of the noted path: the most speed of a frame, and how many times she set off after she stood still for 0.2 s. */
+const flown = (page) => page.evaluate(() => {
+  let top = 0, flights = 0, still = Infinity;
+  window.__path.slice(1).forEach((p, i) => {
+    const q = window.__path[i], dt = (p.now - q.now) / 1000, gone = Math.hypot(p.x - q.x, p.y - q.y);
+    const speed = gone / Math.min(Math.max(dt, 1 / 60), 0.05); // the frame loop takes at most 0.05 s in a frame
+    top = Math.max(top, speed);
+    if (speed > 60) {
+      if (still > 0.2) flights++;
+      still = 0;
+    } else still += dt;
+  });
+  return { top, flights, frames: window.__path.length };
+});
+
+test('four quick presses on recordings give one flight to the last seat, and no frame is over 1300 px/s', async () => {
+  const { context, page, press, onStep } = await openWorking();
+  await page.evaluate(() => { window.__path.length = 0; });
+  for (const i of [1, 2, 3, 4]) {
+    await press(i);
+    await sleep(350);
+  }
+  await onStep();
+  await sleep(1500); // longer than the wait: she does not set off for home
+  await rest(page);
+  const { top, flights, frames: noted } = await flown(page);
+  assert.ok(noted > 30, `${noted} frames`);
+  assert.ok(top <= 1300, `${top} px/s`);
+  assert.equal(flights, 1);
+  assert.equal(await page.evaluate(() => !!window.light.state().seat.closest('.step-seat')), true);
+  await context.close();
+});
+
+const place = (page) => page.evaluate(() => { const s = window.light.state(); return { x: s.x, y: s.y, home: !!s.seat?.matches('[data-home]') }; });
+
+test('a finished recording opened after a working one: she goes home after the wait', async () => {
+  const { context, page, press, onStep } = await openWorking();
+  await press(2);
+  await onStep();
+  const before = await place(page);
+  await press(0);
+  await sleep(500);
+  const waiting = await place(page);
+  assert.ok(Math.hypot(waiting.x - before.x, waiting.y - before.y) < 30 && !waiting.home, JSON.stringify([before, waiting]));
+  await holds(page, () => window.light.state().seat.matches('[data-home]') && window.light.state().resting);
+  assert.ok((await flown(page)).top <= 1300);
+  await context.close();
+});
+
+test('a recording that never answers: she waits, then goes home, and the list takes the next press', async () => {
+  const { context, page, press, onStep } = await openWorking();
+  await press(2);
+  await onStep();
+  await page.route('**/api/recordings/w1', () => {});
+  await press(1);
+  await holds(page, () => window.light.state().seat.matches('[data-home]') && window.light.state().resting);
+  await press(3);
+  await onStep();
+  await context.close();
+});
+
+test('a seat that comes in the wait takes her straight there, and reduced motion does not wait', async () => {
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const { context, page } = await open({ reducedMotion });
+    await page.evaluate(() => window.light.seat(document.getElementById('b'), 'ask'));
+    await rest(page);
+    const before = await place(page);
+    await page.evaluate(() => document.getElementById('b').remove());
+    await sleep(400);
+    const gone = await place(page);
+    if (reducedMotion === 'reduce') assert.equal(gone.home, true, 'home at once');
+    else assert.ok(!gone.home && Math.hypot(gone.x - before.x, gone.y - before.y) < 30, JSON.stringify([before, gone]));
+    const lowest = page.evaluate(() => new Promise((done) => {
+      let low = Infinity;
+      const timer = setInterval(() => { low = Math.min(low, window.light.state().x); }, 20);
+      setTimeout(() => { clearInterval(timer); done(low); }, 1500);
+    }));
+    await page.evaluate(() => window.light.seat(document.getElementById('a'), 'ask'));
+    const leftmost = await lowest;
+    await rest(page);
+    assert.equal(await onSeat(page, 'a'), true, reducedMotion);
+    if (reducedMotion !== 'reduce') assert.ok(leftmost > 80, `she went by way of home: x ${leftmost}`); // home is at x 14, a at x 120
+    await context.close();
+  }
+});
