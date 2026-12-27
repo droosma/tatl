@@ -353,14 +353,16 @@ test('she moves nothing when she comes to a page', async () => {
   await context.close();
 });
 
-/** The box of what is drawn of her, and every text, field, link and button that it lies on. */
-const covered = (page) => page.evaluate(() => {
+/** The box of what is drawn of her, and every text, field, link and button that it lies on. It runs in the page.
+ *  area: the part of the window to read, [left, top, width, height]. Without it, the whole canvas. */
+function look(area) {
   const c = document.querySelector('.light-body'), k = c.width / c.clientWidth;
-  const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const [ax, ay, aw, ah] = area ? area.map((v) => Math.round(v * k)) : [0, 0, c.width, c.height];
+  const data = c.getContext('2d').getImageData(ax, ay, aw, ah).data;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] <= 40) continue; // the faint edge of her light
-    const x = (i >> 2) % c.width / k, y = Math.floor((i >> 2) / c.width) / k;
+    const x = (ax + (i >> 2) % aw) / k, y = (ay + Math.floor((i >> 2) / aw)) / k;
     left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
   }
   const hits = (r) => r.width > 1 && r.height > 1 && r.left < right && r.right > left && r.top < bottom && r.bottom > top;
@@ -376,7 +378,8 @@ const covered = (page) => page.evaluate(() => {
     if ([...range.getClientRects()].some(hits)) on.push(node.data.trim());
   }
   return { drawn: right > left, inWindow: top >= 0 && right <= innerWidth, on, left, top, right, bottom: bottom + 1 / k }; // the lower edge of her last row
-});
+}
+const covered = (page) => page.evaluate(look);
 
 /** The top of the ink of the last letter of the wordmark. The text's box starts at the font's ascent, above the baseline. */
 const letterTop = (page) => page.evaluate(() => {
@@ -613,34 +616,41 @@ test('a seat that comes in the wait takes her straight there, and reduced motion
 
 /* ---------------- she is seen to live at rest (#908) ---------------- */
 
-/** Her drawn box, and what it lies on, ten times a second for 60 s. A move: an edge of the box goes 4 px or more from where it was at rest.
- *  She may stay turned to the other side, so each move is measured from the rest before it. */
+/** Her drawn box, and what it lies on, many times a second for 60 s. A move: an edge of the box goes 4 px or more from where it was
+ *  at rest. She may stay turned to the other side, so each move is measured from the rest before it. The watch runs in the page and
+ *  reads only around her seat: a loaded runner takes most of a second to send and read the whole window, and movements pass unseen. */
 async function watched(width, height) {
   const { context, page, go } = await openApp({ viewport: { width, height } });
   await go('/');
   await rest(page);
   await sleep(1000);
-  const home = await covered(page), start = await place(page);
-  let moves = 0, base = home, counted = false, stopped = 0, samples = 0, farthest = 0;
-  const on = new Set();
-  for (const end = Date.now() + 60_000; Date.now() < end; samples++) {
-    const found = await covered(page), now = await page.evaluate(() => window.light.state());
-    found.on.forEach((what) => on.add(what));
-    if (now.resting) {
-      stopped++;
-      base = found;
-      counted = false;
-    } else if (!counted && ['left', 'top', 'right', 'bottom'].some((side) => Math.abs(found[side] - base[side]) >= 4)) {
-      counted = true;
-      moves++;
-    }
-    farthest = Math.max(farthest, Math.hypot(now.x - start.x, now.y - start.y));
-    await sleep(100);
-  }
+  const start = await place(page);
+  await page.evaluate(`window.look = ${look}`);
+  const found = await page.evaluate((start) => new Promise((done) => {
+    const around = [start.x - 100, start.y - 100, 200, 200], on = new Set(), from = performance.now();
+    let moves = 0, base = window.look(around), counted = false, stopped = 0, farthest = 0, before = from;
+    const timer = setInterval(() => {
+      const found = window.look(around), now = window.light.state(), at = performance.now();
+      found.on.forEach((what) => on.add(what));
+      if (now.resting) {
+        stopped += at - before;
+        base = found;
+        counted = false;
+      } else if (!counted && ['left', 'top', 'right', 'bottom'].some((side) => Math.abs(found[side] - base[side]) >= 4)) {
+        counted = true;
+        moves++;
+      }
+      farthest = Math.max(farthest, Math.hypot(now.x - start.x, now.y - start.y));
+      before = at;
+      if (at - from < 60_000) return;
+      clearInterval(timer);
+      done({ moves, on: [...on], stopped: stopped / (at - from), farthest });
+    }, 50);
+  }), start);
   await rest(page);
   const end = await place(page);
   await context.close();
-  return { width, moves, on: [...on], stopped: stopped / samples, farthest, off: Math.hypot(end.x - start.x, end.y - start.y) };
+  return { width, ...found, off: Math.hypot(end.x - start.x, end.y - start.y) };
 }
 
 /** The sample page with a random source that always gives `random`: 0 waits 6 s and takes the first movement that may come,
