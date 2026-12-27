@@ -160,9 +160,20 @@ test('not connected does not need you; a broken connection does, and Cancel keep
 test('keyboard only: change the folder, cancel and a refused name; the focus goes back to Change', async () => {
   const { context, page, server, card, button } = await onedrive({ status: MINE });
   await button('Change').waitFor();
-  assert.match(await card.innerText(), /Notes go to Apps\/Tatl\s+Change\s+Want it inside your vault\?\s+Leave the folder field empty\./);
-  assert.match(await card.innerText(), /move the folder Tatl to where you want it[\s\S]+Open this page again\. I show the new place\./);
-  assert.equal(await card.getByRole('link', { name: 'onedrive.com' }).getAttribute('href'), 'https://onedrive.live.com');
+  assert.match(await card.innerText(), /Notes go to Apps\/Tatl\s+i\s+Change/);
+  assert.doesNotMatch(await card.innerText(), /vault/);
+  const tip = page.locator('#tip-onedrive');
+  await tabTo(page, 'i');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'About the folder of Tatl');
+  await page.keyboard.press('Enter');
+  await tip.waitFor();
+  assert.match(await tip.innerText(), /I cannot see anything outside it\. The folder can move[\s\S]+Leave the folder field empty\.[\s\S]+move the folder Tatl to where you want it[\s\S]+Open this page again\. I show the new place\./);
+  await page.keyboard.press('Tab');
+  assert.equal(await focused(page), 'onedrive.com');
+  assert.equal(await tip.getByRole('link', { name: 'onedrive.com' }).getAttribute('href'), 'https://onedrive.live.com');
+  await page.keyboard.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+  assert.equal(await focused(page), 'i');
   const field = page.getByLabel('Folder inside the folder of Tatl');
   await tabTo(page, 'Change');
   await page.keyboard.press('Enter');
@@ -215,6 +226,10 @@ test('320 px: a long place wraps, also with the field open', async () => {
     && [...document.querySelectorAll('#onedrive *')].every((el) => el.getBoundingClientRect().right <= innerWidth));
   await button('Change').waitFor();
   assert.ok(await fits());
+  await button('About the folder of Tatl').click();
+  await page.locator('#tip-onedrive').waitFor();
+  assert.ok(await fits());
+  await page.keyboard.press('Escape');
   await button('Change').click();
   assert.equal(await page.textContent('#onedrive-folder-front'), `${place} /`);
   assert.ok(await fits());
@@ -247,6 +262,12 @@ for (const viewport of [PHONE, WIDE]) {
       server.poll = 'done';
       await says('Connected');
       await check('connected');
+      await button('About the folder of Tatl').click();
+      await page.locator('#tip-onedrive').waitFor();
+      const box = await page.locator('#tip-onedrive').boundingBox();
+      assert.ok(box.width >= 260 && box.x >= 0 && box.y >= 0 && box.y + box.height <= viewport.height, `the info text is readable: ${JSON.stringify(box)}`);
+      await check('info');
+      await page.keyboard.press('Escape');
       await button('Change').click();
       await check('folder');
       await page.getByLabel('Folder inside the folder of Tatl').fill('a:b');

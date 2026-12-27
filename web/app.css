@@ -341,8 +341,12 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
   #tip-locales { position-anchor: --tip-locales; }
   .info[popovertarget="tip-questions"] { anchor-name: --tip-questions; }
   #tip-questions { position-anchor: --tip-questions; }
+  .info[popovertarget="tip-onedrive"] { anchor-name: --tip-onedrive; }
+  #tip-onedrive { position-anchor: --tip-onedrive; }
   .tip { inset: auto; position-area: bottom span-right; margin: var(--s1) 0 0; position-try-fallbacks: flip-block, flip-inline; }
 }
+/* A long text beside a button at the right of a phone would be a narrow column: it stays centred there. */
+@media (max-width: 699px) { #tip-onedrive { inset: 0; margin: auto; position-area: none; } }
 
 /* --- recording: questions --- */
 .ctx-window { margin: var(--s2) 0; }
