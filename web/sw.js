@@ -48,6 +48,7 @@ export const SHELL_FILES = [
   '/lib/light-body.js',
   '/lib/light-flight.js',
   '/lib/light-moods.js',
+  '/lib/light-rounds.js',
   '/lib/light-wing.js',
   '/lib/add-page.js',
   '/lib/add-run.js',

@@ -890,6 +890,7 @@ These pages call them; else she sits at home, in mood `rest`:
 | Page | Her seat | Mood |
 |---|---|---|
 | Home | Start (the strip), above the words of an empty list, or by a list that did not load | `ask`, `rest`, `trouble` |
+| Home, while recordings are worked on (#909) | the free place beside the title of a working row, one row after the other | `listen` while it listens or writes down, `think` after; `done` for a moment when it finishes |
 | Adding files | Start, until the owner presses it | `ask` |
 | Adding files, a new file | its row, for a moment | `listen` |
 | Files dragged over the window | the half of the frame where the pointer is | `listen` |
@@ -925,7 +926,17 @@ The rule for a seat: a seat is an empty element with `data-perch` that the page 
 - At rest she does a short gesture now and then. The frame loop stops while she does not move and while the tab is hidden.
 - Reduced motion: no flight and no gesture. She stands at the new seat in the pose and color of the mood.
 
-The ink that she writes with in the prototype is not drawn.
+**Work in the list** (#909, `web/lib/light-rounds.js`). The order on the home page is: a seat of an open recording or of another part of the page, then Start, then the work, then home. `light.js` takes the work from `work(el, mood, { key })`: it applies only while no `seat()` wants her.
+
+- A working row (`statusGroup` `working`) keeps a free place of 52 px beside its title. The row keeps its height, with her or without her.
+- She stays 6 to 12 s at a row, then goes to the next working row in sight, from top to bottom and again. With none in sight she is at home.
+- In mood `think` she writes: strokes of 24 px with a thin line of light that fades in 1 s. In mood `listen` she moves as to a voice. A burst takes 2 s and a rest 3.5 s.
+- While Start wants her, she goes to a working row for 5 s about each 25 s. While rows are selected she is at home.
+- A row that fails or waits is left at once. A row that finishes gets a short `done` of 0.8 s.
+- 20 s without news of the server she goes home. News is an answer of the list or a live message. While work shows, the page asks for the list each 10 s, and draws nothing when the states are the same.
+- Reduced motion: she stands at the first working row in sight, without strokes.
+
+The ink that she writes with in the prototype is not drawn: the line of light of her work in the list is the only trace.
 
 **Dates, messages and errors** (#660). `formatWhen` and `formatSpan` (`web/lib/status.js`) write each date: "Today", "Yesterday", else the day and month in the order of the browser language, with the year only when it is not this year. The home page shows one message at a time for 4 s, or 8 s when it has Undo or a link; it stays while the pointer or the focus is on it. `recording.html` shows the shape of the page when the load takes more than 200 ms. A recording that did not load is one sentence with one button.
 

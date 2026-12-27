@@ -2,13 +2,15 @@
  * The one fairy of a page (One light). Importing this module puts her at [data-home]; seat() sends her to another empty element
  * ([data-perch]) that the page keeps free. It owns two fixed canvases in window coordinates and one frame loop, which runs only while
  * she moves. light-flight.js moves her and light-body.js draws her. Ported from docs/design/one-light/js/app.js and fairy.js.
+ * work() names a place where she works while no seat() wants her: she writes or listens there in bursts (light-rounds.js).
  */
 import { drawBody } from './light-body.js';
 import { createMotion } from './light-flight.js';
-import { HABITS, MOODS, POSE, lightAt, mixLight } from './light-moods.js';
+import { HABITS, MOODS, POSE, css, lightAt, mixLight } from './light-moods.js';
+import { BURST_MS, REST_MS, SETTLE_MS, stroke, voice } from './light-rounds.js';
 import { lerp } from './light-wing.js';
 
-const HOME_SIZE = 30, HOME_WAIT_MS = 1000, DONE_MS = 4500, COLOR_S = 0.45, LQ = 0.5; // LQ: light is soft, it needs few pixels
+const HOME_SIZE = 30, WORK_SIZE = 26, TRAIL_MS = 1000, HOME_WAIT_MS = 1000, DONE_MS = 4500, COLOR_S = 0.45, LQ = 0.5; // LQ: light is soft, it needs few pixels
 const COVERS = 'details.profile[open], .upload-bar details[open], dialog[open], [popover]:popover-open, #filters.open';
 const ACTS = ['nod', 'greet', 'shake', 'celebrate', 'startle'];
 
@@ -32,6 +34,12 @@ let mood = 'rest', colors = lightAt('rest', night.matches), from = colors, mixed
 let raf = 0, last = 0, frames = 0, heard = 0, heardAt = 0, level = 0;
 
 const boxOf = () => ({ x0: -goal, y0: -goal, x1: innerWidth + goal, y1: innerHeight + goal }); // wide: a seat is never moved
+
+let chore = null, onJob = false, jobKey = null; // chore: where she works while nothing else wants her
+let spot = null, offset = { x: 0, y: 0 }, burstFrom = 0, burstTimer = 0, trail = [], trailBox = null;
+const displayed = (el) => !!el?.getClientRects().length;
+/** Her work, when no seat of `claim` is on the page. */
+const jobFor = (claim = wanted) => (!displayed(claim.el) && displayed(chore?.el) ? chore : null);
 
 /* ---------------- where ---------------- */
 const visible = (selector) => [...document.querySelectorAll(selector)].find((e) => e.getClientRects().length) ?? null;
@@ -91,6 +99,7 @@ function paint(state) {
     g.setTransform(k, 0, 0, k, 0, 0);
     for (const d of [drawn, state]) if (d) g.clearRect(d.x - 2 * d.size, d.y - 2 * d.size, 4 * d.size, 4 * d.size);
   }
+  drawTrail();
   const pose = { ...state.pose };
   if (level > 0.01 && mood === 'listen') { // each sound moves her: wings open like ears, the core swells
     for (const k of ['nfa', 'ffa']) pose[k] -= level * 26;
@@ -100,6 +109,26 @@ function paint(state) {
   }
   drawBody(ctx, glow, { ...state, pose, size, light: colors, dark: night.matches });
   drawn = { x: state.x, y: state.y, size };
+}
+
+/** The thin line of light that her writing leaves. It fades in TRAIL_MS. */
+function drawTrail() {
+  const now = performance.now();
+  if (trailBox) glow.clearRect(...trailBox);
+  trailBox = null;
+  trail = trail.filter((p) => now - p.t < TRAIL_MS);
+  if (trail.length < 2) return;
+  glow.lineWidth = 1.5;
+  glow.lineCap = 'round';
+  for (let i = 1; i < trail.length; i++) {
+    glow.strokeStyle = css(colors.halo, 0.9 * (1 - (now - trail[i].t) / TRAIL_MS));
+    glow.beginPath();
+    glow.moveTo(trail[i - 1].x, trail[i - 1].y);
+    glow.lineTo(trail[i].x, trail[i].y);
+    glow.stroke();
+  }
+  const xs = trail.map((p) => p.x), ys = trail.map((p) => p.y);
+  trailBox = [Math.min(...xs) - 3, Math.min(...ys) - 3, Math.max(...xs) - Math.min(...xs) + 6, Math.max(...ys) - Math.min(...ys) + 6];
 }
 
 function show(on) {
@@ -119,12 +148,22 @@ function frame(now) {
   frames++;
   size = Math.abs(goal - size) < 0.2 ? goal : lerp(size, goal, 1 - Math.exp(-dt * 7));
   motion.resize(boxOf(), size);
+  const busy = burstFrom && spot ? jobFor() : null;
+  if (busy?.mood === 'think') {
+    offset = stroke(now - burstFrom);
+    const x = spot.x + offset.x, y = spot.y + offset.y;
+    motion.ride({ x, y });
+    trail.push({ x, y, t: now });
+  } else if (busy?.mood === 'listen') {
+    heard = voice(now - burstFrom);
+    heardAt = now;
+  }
   mixed = Math.min(1, mixed + dt / COLOR_S);
   colors = mixLight(from, lightAt(mood, night.matches), mixed);
   level += ((mood === 'listen' && now - heardAt < 300 ? heard : 0) - level) * (1 - Math.exp(-dt * 12));
   const state = motion.step(dt);
   paint(state);
-  if (state.resting && mixed === 1 && size === goal && level < 0.01) last = 0;
+  if (state.resting && mixed === 1 && size === goal && level < 0.01 && !busy && !trail.length) last = 0;
   else raf = requestAnimationFrame(frame);
 }
 function wake() {
@@ -163,18 +202,27 @@ function sync(redraw = false) {
     calmed = setMood('rest');
     redraw = true;
   }
-  const own = wanted.el?.getClientRects().length ? wanted.el : null;
-  if (!own && lingers()) {
+  const own = displayed(wanted.el) ? wanted.el : null, job = jobFor();
+  // A lost seat of the page has its wait before the work takes her. Work that ends is left at once; a row that is drawn anew
+  // brings its new place in the same turn.
+  if (!own && !(onJob && (job || !chore)) && lingers()) {
     if (calmed) wake();
     return;
   }
   clearTimeout(homeTimer);
   homeTimer = 0;
-  const el = own ?? home();
+  const el = own ?? job?.el ?? home();
   if (!el) { halt(); show(false); target = null; return; }
-  goal = own ? wanted.size : HOME_SIZE;
-  const r = el.getBoundingClientRect(), point = { x: r.left + r.width / 2, y: r.bottom - 1 };
-  if (!inSight(el, r)) { halt(); show(false); target = null; return; }
+  if (setMood(job?.mood ?? wanted.mood)) calmed = redraw = true;
+  const redrawn = !!job && onJob && job.key === jobKey; // the same row on a new element: she rides along, without a flight
+  onJob = !!job;
+  jobKey = job?.key ?? null;
+  if (!job) offset = { x: 0, y: 0 };
+  goal = own ? wanted.size : job ? WORK_SIZE : HOME_SIZE;
+  const r = el.getBoundingClientRect();
+  spot = { x: r.left + r.width / 2, y: r.bottom - 1 };
+  const point = { x: spot.x + offset.x, y: spot.y + offset.y };
+  if (!inSight(el, r)) { halt(); show(false); target = null; trail = []; return; }
 
   const covers = [...document.querySelectorAll(COVERS)].filter((c) => !c.contains(el));
   // Under a panel or a dialog she is not seen at all; beside one she is dim.
@@ -183,12 +231,13 @@ function sync(redraw = false) {
 
   const moved = el !== target, appeared = !shown;
   target = el;
+  if (moved && !redrawn) trail = [];
   show(true);
   if (!motion || appeared || (still.matches && (moved || redraw || size !== goal))) place(point);
-  else if (moved) motion.goTo(point);
+  else if (moved && !redrawn) motion.goTo(point);
   else if (!motion.ride(point) && !redraw) return;
   if (!raf) paint(motion.step(0));
-  if (moved || calmed) wake();
+  if ((moved && !redrawn) || calmed) wake();
 }
 
 /* ---------------- mood and habits ---------------- */
@@ -200,7 +249,7 @@ function habit() {
   habitTimer = setTimeout(() => {
     let pick = Math.random() * list.reduce((n, [, w]) => n + w, 0);
     const [name] = list.find(([, w]) => (pick -= w) <= 0) ?? list[0];
-    if (shown && !document.hidden && !still.matches) { motion.gesture(name); wake(); }
+    if (shown && !document.hidden && !still.matches && !jobFor()) { motion.gesture(name); wake(); } // her work has its own rhythm
     habit();
   }, (every[0] + Math.random() * (every[1] - every[0])) * 1000);
 }
@@ -215,10 +264,10 @@ function setMood(next) {
 }
 
 function apply(next) {
-  const changed = setMood(next.mood);
+  const changed = setMood(jobFor(next)?.mood ?? next.mood);
   if (changed || next.el !== wanted.el) {
     clearTimeout(doneTimer);
-    if (mood === 'done') doneTimer = setTimeout(() => apply({ ...wanted, mood: 'rest' }), DONE_MS);
+    if (next.mood === 'done') doneTimer = setTimeout(() => apply({ ...wanted, mood: 'rest' }), DONE_MS);
   }
   wanted = { el: next.el, mood: next.mood, size: next.size };
   sync(changed);
@@ -247,6 +296,27 @@ function endMoment() {
   apply(next);
 }
 
+/* ---------------- work ---------------- */
+function calm() {
+  clearTimeout(burstTimer);
+  burstFrom = 0;
+  offset = { x: 0, y: 0 };
+}
+
+/** A burst of work, a rest, and again, for as long as she has work. */
+function begin() {
+  if (jobFor() && !document.hidden) {
+    burstFrom = performance.now();
+    wake();
+  }
+  burstTimer = setTimeout(() => {
+    calm();
+    sync();
+    wake();
+    burstTimer = setTimeout(begin, REST_MS);
+  }, BURST_MS);
+}
+
 /* ---------------- what a page calls ---------------- */
 const request = (el, name, { size: px = 40, act: gesture } = {}) => ({ el: el ?? null, mood: MOODS.includes(name) ? name : 'rest', size: px, act: gesture });
 
@@ -255,6 +325,25 @@ export function seat(el, name = 'rest', options) {
   const next = request(el, name, options);
   if (held) held = next;
   else schedule(next);
+}
+
+/** Where she works while no seat() wants her: el is an empty element the page keeps free, key names what she works at. el null ends it.
+ *  mood 'think': she writes. 'listen': she listens. 'done': she is glad for a moment. */
+export function work(el, name, { key } = {}) {
+  if (!el && !chore) return;
+  const same = !!el && chore?.key === key && chore.mood === name;
+  chore = el ? { el, mood: name, key } : null;
+  if (!same) calm();
+  sync(!same);
+  if (same) return;
+  const job = jobFor();
+  if (job) {
+    const gesture = job.mood === 'done' ? 'nod' : HABITS[job.mood].enter;
+    if (gesture) act(gesture);
+    if (job.mood !== 'done' && !still.matches) burstTimer = setTimeout(begin, SETTLE_MS);
+  } else if (chore) burstTimer = setTimeout(begin, SETTLE_MS);
+  habit();
+  wake();
 }
 
 /** A seat that nothing takes from her for ms. What asks for her meanwhile waits, and the last call wins then. */
@@ -280,7 +369,7 @@ export function hear(value) {
 }
 
 /** What she does now, for tests. x and y: the middle of her core in window pixels, as last drawn. */
-export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf && !homeTimer });
+export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf && !homeTimer, job: onJob ? jobKey : null, writing: trail.length > 0 });
 
 /* ---------------- the page ---------------- */
 const follow = () => sync();
@@ -293,7 +382,7 @@ new MutationObserver((list) => { if (list.some((m) => m.target !== canvas && m.t
   .observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) halt(); else { sync(); wake(); } });
 night.addEventListener('change', () => { blend(); from = colors = lightAt(mood, night.matches); mixed = 1; sync(true); });
-still.addEventListener('change', () => { halt(); target = null; shown = false; sync(); wake(); });
+still.addEventListener('change', () => { halt(); calm(); trail = []; if (chore && !still.matches) burstTimer = setTimeout(begin, SETTLE_MS); target = null; shown = false; sync(); wake(); });
 
 blend();
 sync();

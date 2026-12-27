@@ -560,7 +560,7 @@ test('four quick presses on recordings give one flight to the last seat, and no 
 
 const place = (page) => page.evaluate(() => { const s = window.light.state(); return { x: s.x, y: s.y, home: !!s.seat?.matches('[data-home]') }; });
 
-test('a finished recording opened after a working one: she goes home after the wait', async () => {
+test('a finished recording opened after a working one: after the wait she goes back to the work in the list', async () => {
   const { context, page, press, onStep } = await openWorking();
   await press(2);
   await onStep();
@@ -569,18 +569,18 @@ test('a finished recording opened after a working one: she goes home after the w
   await sleep(500);
   const waiting = await place(page);
   assert.ok(Math.hypot(waiting.x - before.x, waiting.y - before.y) < 30 && !waiting.home, JSON.stringify([before, waiting]));
-  await holds(page, () => window.light.state().seat.matches('[data-home]') && window.light.state().resting);
+  await holds(page, () => !!window.light.state().seat.closest('#recordings') && window.light.state().resting);
   assert.ok((await flown(page)).top <= 1300);
   await context.close();
 });
 
-test('a recording that never answers: she waits, then goes home, and the list takes the next press', async () => {
+test('a recording that never answers: she waits, then goes back to the work, and the list takes the next press', async () => {
   const { context, page, press, onStep } = await openWorking();
   await press(2);
   await onStep();
   await page.route('**/api/recordings/w1', () => {});
   await press(1);
-  await holds(page, () => window.light.state().seat.matches('[data-home]') && window.light.state().resting);
+  await holds(page, () => !!window.light.state().seat.closest('#recordings') && window.light.state().resting);
   await press(3);
   await onStep();
   await context.close();

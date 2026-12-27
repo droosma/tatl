@@ -179,10 +179,9 @@ test('the strip counts who needs you without a paused one, and Start opens the n
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForFunction(() => document.getElementById('paneTitle').textContent === 'Questions here'); // #451: on a wide screen Start opens the work area
   assert.equal(new URL(page.url()).searchParams.get('open'), 'n2');
-  await until(async () => { // something is open: home
-    const [seat, mood] = await seated();
-    assert.notEqual(seat, 'startSeat');
-    assert.equal(mood, 'rest');
+  await until(async () => { // something is open and asks for no seat: she works at the busy row
+    assert.deepEqual(await seated(), ['', 'think']);
+    assert.equal(await page.evaluate(async () => (await import('/lib/light.js')).state().job), 'w');
   });
   await context.close();
 });
