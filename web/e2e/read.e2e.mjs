@@ -512,7 +512,10 @@ for (const size of SIZES) {
     await startEdit(page);
     await field(page).press('End');
     await page.keyboard.type(' more');
-    await page.getByRole('link', { name: 'Recordings' }).click();
+    // From 1024 px the header has no way back, and the button gives its place to Save and Cancel: the wordmark leads out.
+    assert.equal(await page.locator('#zoomOut').isVisible(), false);
+    const out = page.getByRole('link', { name: size.width >= 1024 ? 'Tatl' : 'Recordings', exact: true });
+    await out.click();
     await sleep(300);
     await page.evaluate(() => history.back());
     await sleep(300);
@@ -521,7 +524,7 @@ for (const size of SIZES) {
     assert.match(await field(page).inputValue(), / more/);
     d.say.yes = true;
     d.asked.length = 0;
-    await page.getByRole('link', { name: 'Recordings' }).click();
+    await out.click();
     await page.waitForURL(`${base}/`);
     assert.deepEqual(d.asked, [LOSE]); // one question only
     await context.close();
