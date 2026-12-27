@@ -379,11 +379,19 @@ async function editing(t, server) {
   return c;
 }
 
-test('connected: where the notes go, Change and the help line', async (t) => {
+test('connected: where the notes go, Change and the steps to the vault', async (t) => {
   const c = await setup(t, { status: [200, INBOX] });
   assert.equal(c.find('onedrive-path').textContent, 'Vault/Tatl/Inbox');
   assert.equal(c.find('onedrive-unseen').hidden, true);
-  assert.equal(c.find('onedrive-help').textContent, 'Want it inside your vault? Move the folder Tatl there in OneDrive. I will find it.');
+  const help = all(c.find('onedrive-help'));
+  assert.equal(help.find((e) => e.tagName === 'p').textContent, 'Want it inside your vault?');
+  assert.deepEqual(help.filter((e) => e.tagName === 'li').map((e) => (e.textContent || e.children.map((k) => k.textContent ?? k).join(''))), [
+    'Leave the folder field empty.',
+    'On onedrive.com, move the folder Tatl to where you want it. Is a folder named Tatl there already? Remove or rename that one first.',
+    'Open this page again. I show the new place.',
+  ]);
+  assert.equal(c.find('onedrive-web').href, 'https://onedrive.live.com');
+  assert.match(c.find('onedrive-folder-help').textContent, /inside the folder Tatl.*I make it when it is not there\. I cannot see or use a folder elsewhere in your OneDrive\./);
   assert.equal(folderForm(c).hidden, true);
 });
 
@@ -407,6 +415,48 @@ for (const [name, status] of [['not connected', NONE], ['broken', { ...INBOX, tr
     assert.equal(all(c.root).find((e) => e.className === 'od-folder').hidden, true);
   });
 }
+
+const LONG = `Documents/${'a very long folder name '.repeat(8)}/Tatl`;
+for (const [name, folder, place, line] of [
+  ['the folder of Tatl itself', '', 'Apps/Tatl', 'Apps/Tatl /'],
+  ['a moved folder of Tatl', '', 'SecondBrain/Inbox/Tatl', 'SecondBrain/Inbox/Tatl /'],
+  ['a set folder', 'Meetings/Inbox', 'Apps/Tatl/Meetings/Inbox', 'Apps/Tatl /'],
+  ['a set folder that Microsoft names with other capitals', 'inbox', 'Apps/Tatl/Inbox', 'Apps/Tatl /'],
+  ['no place', '', null, 'Tatl /'],
+  ['no place with a set folder', 'Inbox', null, 'Tatl /'],
+  ['a set folder that was moved away', 'Inbox', 'Documents/Elsewhere', 'Tatl /'],
+  ['a long place', '', LONG, `${LONG} /`],
+]) {
+  test(`in front of the field stands the place of the folder Tatl: ${name}`, async (t) => {
+    const c = await editing(t, { status: [200, { ...CONNECTED, folder, place }] });
+    assert.equal(c.find('onedrive-folder-front').textContent, line);
+    assert.match(c.find('onedrive-folder').attributes['aria-describedby'], /onedrive-folder-front/);
+  });
+}
+
+test('a path with backslashes is sent with slashes', async (t) => {
+  const c = await editing(t);
+  await submit(c, 'a\\b\\c');
+  assert.deepEqual(c.s.sent, [{ folder: 'a/b/c' }]);
+});
+
+test('a refused path with backslashes stays in the field as typed', async (t) => {
+  const c = await editing(t, { folder: [400, { reason: 'empty-name' }] });
+  await submit(c, 'a\\\\b');
+  assert.deepEqual(c.s.sent, [{ folder: 'a//b' }]);
+  assert.equal(c.find('onedrive-folder').value, 'a\\\\b');
+  assert.equal(c.find('onedrive-folder-wrong').textContent, 'A folder name between two / is empty.');
+});
+
+test('with the code the card says what Microsoft asks, once', async (t) => {
+  const c = await setup(t);
+  await c.press('Connect OneDrive');
+  assert.equal(c.find('onedrive-asks').textContent, 'Then Microsoft asks if Tatl may use its own folder in your OneDrive. I use it only to save the notes that you send there, and I cannot see your other files.');
+  assert.equal(c.signing(), true);
+  assert.equal(c.find('onedrive-sees').hidden, true);
+  await c.press('Cancel');
+  assert.equal(c.find('onedrive-sees').hidden, false);
+});
 
 test('Change opens the field with the folder; Cancel drops the text and gives the focus back', async (t) => {
   const c = await editing(t);
@@ -438,7 +488,7 @@ for (const [name, folder, line] of [
   ...[
     ['empty-name', 'A folder name between two / is empty.'],
     ['dots', 'A folder cannot be named with dots only.'],
-    ['character', 'A folder name cannot have " * : < > ? \\ | in it.'],
+    ['character', 'A folder name cannot have " * : < > ? | in it.'],
     ['trailing-dot', 'A folder name cannot end with a dot.'],
     ['reserved', 'Microsoft keeps that name for itself. Choose another one.'],
     ['too-deep', 'That is too deep. Use 4 folders at most.'],
