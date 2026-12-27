@@ -21,6 +21,7 @@ const TOP = 1250, TURN = 6000; // px/s and px/s²: her most speed, and how fast 
 const LOOK = 0.1, CROUCH = 0.24; // seconds from goTo to the look at the place, and to the leap
 const ZERO = { fa: 0, fe: 0, ha: 0, he: 0, ft: 0, ht: 0, fc: 0, hc: 0, nfa: 0, nfe: 0, nha: 0, ffa: 0, ffe: 0, yaw: 0, pit: 0, roll: 0, sit: 0,
   glow: 0, tip: 0, lx: 0, ly: 0, sq: 0, veil: 0 };
+const LOOP = { x: 14, y: 17 }; // half the width and half the height of her small loop, in pixels
 const ANYWHERE = { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
 const POINTS = 28;
 
@@ -120,7 +121,7 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
   const noise = noiseOf(seed);
   let pose = POSE.rest, placed = false, phase = 'sit', seat = { x: 0, y: 0 }, base = seat, path = null, gather = null;
   let x = 0, y = 0, vx = 0, vy = 0, face = 1, lean = 0, leanV = 0, beat = 0, air = 0, pull = 1, hop = 0, hopV = 0, live = 0, quiet = 0;
-  let playing = null, offsets = {}, waiting = [];
+  let playing = null, offsets = {}, waiting = [], loop = null, turning = false, loopSide = 1;
   const q = Object.fromEntries(Object.keys(SPRING).map((k) => [k, { x: 0, v: 0, to: 0 }]));
 
   const coreOf = (edge) => ({ x: edge.x, y: edge.y - pose.sit * S });
@@ -138,7 +139,7 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     }
     const looking = gather ? 1 : 0;
     const yaw = flying ? clamp(32 + abs(vx) / S * 9, 32, 62) : lerp(p.yaw, 90 * abs(ex) * (sign(ex) === face ? 0.75 : -0.35), looking * 0.55) + o.yaw;
-    q.yaw.to = face * yaw;
+    q.yaw.to = face * yaw * (turning ? -1 : 1);
     q.pit.to = (flying ? 6 : p.pit) + o.pit;
     q.roll.to = face * ((flying ? 0 : p.roll) + o.roll);
     q.sit.to = p.sit + o.sit;
@@ -186,6 +187,8 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     seat = to;
     playing = null;
     offsets = {};
+    loop = null;
+    turning = false;
     if (abs(seat.x - x) > 0.3 * S) face = sign(seat.x - x);
     if (phase === 'fly') takeRoute(true); // from the present place and speed
     else if (!gather) {
@@ -250,6 +253,11 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
       if (hop <= 0) { q.sq.v -= clamp(-hopV / S, 0, 5) * 1.05; hop = hopV = 0; }
     }
     const at = gather ? base : seat;
+    if (loop) return circle(dt, at);
+    if (turning && sign(q.yaw.x) === -face) { // she is past the middle of the turn: now the other side of her is near
+      face = -face;
+      turning = false;
+    }
     const gx = at.x + sin(q.roll.x * DEG) * 0.3 * S; // the body leans from where she sits: the core goes with it
     const gy = at.y - q.sit.x * (1 + 0.55 * clamp(q.sq.x, -0.5, 0.4)) * S - hop;
     vx += (520 * (gx - x) - 36 * vx) * dt;
@@ -260,6 +268,19 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     leanV += (150 * -lean - 13 * leanV) * dt;
     lean += leanV * dt;
     lean -= TAU * round(lean / TAU);
+  }
+
+  /** The small loop: up and to one side, over the top and back to her seat. */
+  function circle(dt, at) {
+    loop.t += dt;
+    const u = smooth(loop.t / loop.T), px = x, py = y;
+    x = at.x + loop.side * LOOP.x * sin(TAU * u);
+    y = at.y - q.sit.x * S - LOOP.y * (1 - cos(TAU * u));
+    vx = (x - px) / dt;
+    vy = (y - py) / dt;
+    if (loop.t < loop.T) return;
+    loop = null;
+    vx = vy = 0;
   }
 
   /** In the air: the wish becomes a force, the force comes in beats along her axis. */
@@ -323,7 +344,10 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
         if (!key) { playing = null; offsets = {}; break; }
         playing.left += key[0];
         offsets = key[1];
-        if (offsets.hop && phase === 'sit') { hopV = offsets.hop * S; q.sq.v += 2.4; beat = 0; }
+        const up = offsets.bounce ? sqrt(30 * S * offsets.bounce) : (offsets.hop ?? 0) * S; // sit() pulls her down with 15 * S
+        if (up && phase === 'sit') { hopV = up; q.sq.v += 2.4; beat = 0; }
+        if (offsets.turn && phase === 'sit') turning = true;
+        if (offsets.loop && phase === 'sit') loop = { t: 0, T: key[0], side: loopSide };
       }
     }
     if (phase === 'sit' && !playing && !hop && waiting.length) play(waiting.shift());
@@ -351,10 +375,13 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     if (x < box.x0 || x > box.x1) { x = clamp(x, box.x0, box.x1); vx = 0; }
     if (y < box.y0 || y > box.y1) { y = clamp(y, box.y0, box.y1); vy = 0; }
     const small = (k) => (k === 'sit' || k === 'sq' || k === 'glow' || k === 'lx' || k === 'ly' ? 0.03 : 1.6);
-    const calm = phase === 'sit' && !playing && !waiting.length && air === 0 && !hop && abs(vx) + abs(vy) < 0.4 && abs(leanV) < 0.02
+    const calm = phase === 'sit' && !playing && !loop && !turning && !waiting.length && air === 0 && !hop && abs(vx) + abs(vy) < 0.4 && abs(leanV) < 0.02
       && Object.keys(q).every((k) => abs(q[k].v) < small(k));
     quiet = calm ? quiet + dt : 0;
   }
+
+  /** A flap on her seat keeps the wings above the edge, also in a hop: it is so far below her core, in S. */
+  const floorOf = () => (phase === 'sit' && offsets.flap !== undefined ? (seat.y - y) / S : undefined);
 
   /** What drawBody takes. The pose gives each side of her wings as its own angle. */
   function state() {
@@ -370,7 +397,7 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
         ha: 0, nha: q['ha' + n].x, fha: q['ha' + f].x,
         yaw: face * q.yaw.x, roll: face * q.roll.x, lx: face * (q.lx.x - sin(q.yaw.x * DEG) * 0.55),
       },
-      wings: { air: clamp(air), beat, amp: q.amp.x, mean: q.mean.x, speed: { fa0: q.fa0.v, fa1: q.fa1.v, ha0: q.ha0.v, ha1: q.ha1.v } },
+      wings: { air: clamp(air), floor: floorOf(), beat, amp: q.amp.x, mean: q.mean.x, speed: { fa0: q.fa0.v, fa1: q.fa1.v, ha0: q.ha0.v, ha1: q.ha1.v } },
       resting: quiet > 0.08,
     };
   }
@@ -398,9 +425,11 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
       box = next;
       keep = inside(box, S);
     },
-    gesture(name) {
+    /** side: 1 or -1, where her loop goes. */
+    gesture(name, { side = 1 } = {}) {
       if (!GESTURE[name]) return;
       quiet = 0;
+      loopSide = side;
       if (phase === 'sit') play(name);
       else waiting.push(name);
     },

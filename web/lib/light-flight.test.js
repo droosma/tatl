@@ -261,3 +261,54 @@ test('the module has no page access, no clock and no unseeded random', () => {
   assert.doesNotMatch(code, /\b(document|window|navigator|matchMedia|getComputedStyle|setTimeout|setInterval|requestAnimationFrame|performance|Date)\b|Math\.random/);
   for (const line of code.split('\n')) assert.ok(line.length <= 160, line);
 });
+
+/** She rests on her seat, does a gesture and rests again: every step of it. */
+function idles(name, options) {
+  const motion = createMotion({ seed: 1, box: BOX, size: 30 });
+  motion.goTo({ x: 300, y: 300 });
+  run(motion, 2);
+  const start = motion.step(0);
+  motion.gesture(name, options);
+  return { motion, start, steps: run(motion, 4) };
+}
+const backAt = ({ start, steps }) => {
+  const end = steps.at(-1);
+  assert.ok(end.resting && Math.hypot(end.x - start.x, end.y - start.y) <= 1, `ends at ${end.x}, ${end.y}`);
+};
+
+test('a flutter hops 4 to 10 px with the wings above the edge, and a flutter on the seat does not hop', () => {
+  const hop = idles('flutter'), up = Math.max(...hop.steps.map((s) => hop.start.y - s.y));
+  assert.ok(up >= 4 && up <= 10, `${up} px`);
+  assert.ok(hop.steps.some((s) => s.wings.air > 0.5));
+  for (const s of hop.steps) if (s.wings.floor !== undefined) assert.ok(Math.abs(s.y + s.wings.floor * 30 - 300) < 0.01);
+  backAt(hop);
+  const low = idles('shiver');
+  assert.ok(Math.max(...low.steps.map((s) => low.start.y - s.y)) < 2);
+  backAt(low);
+});
+
+test('a turn leaves her on the other side, without a jump of her yaw', () => {
+  const turn = idles('turn'), end = turn.steps.at(-1);
+  assert.equal(end.face, -turn.start.face);
+  turn.steps.reduce((last, s) => {
+    assert.ok(Math.abs(s.face * s.pose.yaw - last.face * last.pose.yaw) < 20);
+    return s;
+  }, turn.start);
+  backAt(turn);
+});
+
+test('the loop goes at most 40 px to the side that was asked and ends at the seat; a new seat in it takes her there', () => {
+  for (const side of [1, -1]) {
+    const loop = idles('loop', { side }), away = loop.steps.map((s) => Math.hypot(s.x - loop.start.x, s.y - loop.start.y));
+    assert.ok(Math.max(...away) >= 30 && Math.max(...away) <= 40, `${Math.max(...away)} px`);
+    assert.ok((loop.steps[25].x - loop.start.x) * side > 5);
+    assert.ok(loop.steps.slice(0, 120).some((s) => loop.start.y - s.y > 25) && away.slice(150).every((d) => d < 3), 'back in 2.5 s');
+    backAt(loop);
+  }
+  const { motion } = idles('rest');
+  motion.gesture('loop');
+  run(motion, 0.5);
+  motion.goTo({ x: 800, y: 300 });
+  const end = run(motion, 4).at(-1);
+  assert.ok(end.resting && Math.abs(end.x - 800) < 2, `${end.x}`);
+});

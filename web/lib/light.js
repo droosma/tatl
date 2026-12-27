@@ -6,13 +6,18 @@
  */
 import { drawBody } from './light-body.js';
 import { createMotion } from './light-flight.js';
-import { HABITS, MOODS, POSE, css, lightAt, mixLight } from './light-moods.js';
+import { HABITS, IDLE, MOODS, POSE, createIdle, css, lightAt, mixLight } from './light-moods.js';
 import { BURST_MS, REST_MS, SETTLE_MS, stroke, voice } from './light-rounds.js';
 import { lerp } from './light-wing.js';
 
 const HOME_SIZE = 30, WORK_SIZE = 26, TRAIL_MS = 1000, HOME_WAIT_MS = 1000, DONE_MS = 4500, COLOR_S = 0.45, LQ = 0.5; // LQ: light is soft, it needs few pixels
 const COVERS = 'details.profile[open], .upload-bar details[open], dialog[open], [popover]:popover-open, #filters.open';
 const ACTS = ['nod', 'greet', 'shake', 'celebrate', 'startle'];
+const FIELDS = 'textarea, [contenteditable]:not([contenteditable="false"]), '
+  + 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])';
+const MENUS = `${COVERS}, .user-more > .menu:not([hidden])`; // all that is open over the page
+// What a movement at rest takes around her seat, at most: [to each side, up], each as [parts of her size, pixels].
+const REACH = { flutter: [[0.75, 0], [1.05, 0]], spread: [[0.75, 0], [0.85, 0]], turn: [[0.75, 0], [1, 0]], loop: [[0.75, 14], [1.15, 34]] };
 
 const still = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
 const phone = matchMedia('(max-width: 699px)');
@@ -29,6 +34,7 @@ const glowCanvas = layer('glow'), canvas = layer('body'), glow = glowCanvas.getC
 
 let wanted = { el: null, mood: 'rest', size: 40 }; // what she does now
 let pending = null, queued = false, held = null, momentTimer = 0, doneTimer = 0, habitTimer = 0, homeTimer = 0;
+const idle = createIdle(() => Math.random()); // looked up each time: a test gives its own
 let motion = null, target = null, size = HOME_SIZE, goal = HOME_SIZE, shown = false, ratio = 1, drawn = null;
 let mood = 'rest', colors = lightAt('rest', night.matches), from = colors, mixed = 1;
 let raf = 0, last = 0, frames = 0, heard = 0, heardAt = 0, level = 0;
@@ -244,17 +250,62 @@ function sync(redraw = false) {
 }
 
 /* ---------------- mood and habits ---------------- */
+/** Is the box around her seat in the window and free of text and controls? What holds her seat is where she sits: it does not count. */
+function free(left, top, right, bottom) {
+  if (left < 0 || top < -0.4 * size || right > innerWidth) return false; // a wing tip may pass the top of the window
+  const hits = (r) => r.width > 1 && r.height > 1 && r.left < right && r.right > left && r.top < bottom && r.bottom > top;
+  const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const controls = document.querySelectorAll('a, button, input, select, textarea, summary, label');
+  if ([...controls].some((e) => !e.contains(target) && hits(e.getBoundingClientRect()) && seen(e))) return false;
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let node; (node = texts.nextNode());) {
+    const holder = node.parentElement;
+    if (!node.data.trim() || holder === target.parentElement || holder.closest('.vh, script, style')) continue;
+    range.selectNodeContents(node);
+    if ([...range.getClientRects()].some(hits) && seen(holder)) return false;
+  }
+  return true;
+}
+
+/** Room for a movement: 1 or -1, the side a loop goes to, or false. */
+function room(name) {
+  const r = target.getBoundingClientRect(), x = r.left + r.width / 2, y = r.bottom - 1;
+  const [side, up] = REACH[name].map(([part, px]) => [part * size, px]);
+  for (const way of [1, -1]) {
+    const more = (to) => side[0] + (name === 'loop' && to === way ? side[1] : 0);
+    if (free(x - more(-1), y - up[0] - up[1], x + more(1), y)) return way;
+  }
+  return false;
+}
+
+/** A movement at rest that one can see. While the person types, or a panel is open, only a small habit. */
+function move() {
+  const calm = !!document.activeElement?.matches(FIELDS) || !!document.querySelector(MENUS);
+  let side = 1;
+  const name = idle.next(performance.now() / 1000, { calm, fits: (n) => { const way = room(n); if (way && n === 'loop') side = way; return !!way; } });
+  motion.gesture(name, { side });
+}
+
 /** What she does by herself now and then. Between two habits no frame runs. */
 function habit() {
   clearTimeout(habitTimer);
   const { list, every } = HABITS[mood];
   if (!list) return;
-  habitTimer = setTimeout(() => {
+  const can = () => shown && target && !raf && !homeTimer && !document.hidden && !still.matches && !jobFor(); // her work has its own rhythm
+  const later = (seconds, run) => { habitTimer = setTimeout(run, seconds * 1000); };
+  const play = (act) => { if (can()) { act(); wake(); } };
+  if (mood === 'rest') {
+    const wait = idle.wait(), big = () => { play(move); habit(); };
+    if (wait < IDLE.between) later(wait, big);
+    else later(wait / 2, () => { play(() => motion.gesture(idle.small())); later(wait / 2, big); });
+    return;
+  }
+  later(every[0] + Math.random() * (every[1] - every[0]), () => {
     let pick = Math.random() * list.reduce((n, [, w]) => n + w, 0);
     const [name] = list.find(([, w]) => (pick -= w) <= 0) ?? list[0];
-    if (shown && !document.hidden && !still.matches && !jobFor()) { motion.gesture(name); wake(); } // her work has its own rhythm
+    play(() => motion.gesture(name));
     habit();
-  }, (every[0] + Math.random() * (every[1] - every[0])) * 1000);
+  });
 }
 
 function setMood(next) {
