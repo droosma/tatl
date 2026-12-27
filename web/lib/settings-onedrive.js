@@ -49,12 +49,13 @@ const FOLDER_TROUBLE = {
 };
 const denied = (status) => ({ 401: 'Sign in on the home page first.', 403: 'This user is not allowed.' })[status];
 
-/** The place of the folder Tatl: `place` without `folder` at its end. Only the name when the API gives no such place. */
+/** The place of the folder Tatl: `place` without `folder` at its end. Only the name when the API gives no such place or the folder was moved out of it. */
 function home({ folder, place }) {
   if (!place) return 'Tatl';
   if (!folder) return place;
   const end = `/${folder}`;
-  return place.toLowerCase().endsWith(end.toLowerCase()) ? place.slice(0, -end.length) : 'Tatl';
+  const cut = place.slice(0, -end.length);
+  return place.toLowerCase().endsWith(end.toLowerCase()) && /(^|\/)tatl$/i.test(cut) ? cut : 'Tatl';
 }
 
 /** The answer of the API as { status, ok, body }, null when none came. */
@@ -167,8 +168,8 @@ export function oneDriveCard() {
   function rest(end) {
     const { connected, account, date } = connection;
     const broken = connected && !!connection.trouble;
-    // Change keeps the focus when the card is read again.
-    const focused = holdsFocus() && !(document.activeElement === changeButton && connected && !broken);
+    // Change, the info button and its link keep the focus when the card is read again.
+    const focused = holdsFocus() && !(shown.contains?.(document.activeElement) && connected && !broken);
     signBox.hidden = true;
     sees.hidden = false;
     place.hidden = !connected || broken;

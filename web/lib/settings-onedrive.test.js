@@ -432,6 +432,8 @@ for (const [name, folder, place, line] of [
   ['no place', '', null, 'Tatl /'],
   ['no place with a set folder', 'Inbox', null, 'Tatl /'],
   ['a set folder that was moved away', 'Inbox', 'Documents/Elsewhere', 'Tatl /'],
+  ['a set folder that was moved away with its name', 'Inbox', 'Documents/Inbox', 'Tatl /'],
+  ['a set folder moved into a folder that ends with the word tatl', 'Inbox', 'Documents/Not Tatl/Inbox', 'Tatl /'],
   ['a long place', '', LONG, `${LONG} /`],
 ]) {
   test(`in front of the field stands the place of the folder Tatl: ${name}`, async (t) => {
@@ -565,6 +567,19 @@ test('the section opens again: the place is read again', async (t) => {
   assert.equal(c.find('onedrive-path').textContent, 'Work/Tatl/Inbox');
   assert.equal(document.activeElement, c.button('Change'));
 });
+
+for (const [name, get] of [
+  ['the info button', (c) => all(c.root).find((e) => e.className === 'info')],
+  ['the onedrive.com link', (c) => c.find('onedrive-web')],
+]) {
+  test(`the section opens again: ${name} keeps the focus`, async (t) => {
+    const c = await setup(t, { status: [200, INBOX] });
+    get(c).focus();
+    c.root.reopen();
+    await flush();
+    assert.equal(document.activeElement, get(c));
+  });
+}
 
 test('a read that answers after Change does not close the field', async (t) => {
   const c = await setup(t, { status: [200, INBOX] });
