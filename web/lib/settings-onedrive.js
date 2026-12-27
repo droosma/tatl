@@ -8,6 +8,7 @@ const API = '/api/settings/onedrive';
 const CONNECT = `${API}/connect`;
 const ANSWER_LIMIT = 30_000;
 const SEES = 'I save your notes in your OneDrive. I get my own folder, Apps/Tatl. I cannot see your other files.';
+const ASKS = 'Then Microsoft asks if Tatl may use its own folder in your OneDrive. I use it only to save the notes that you send there, and I cannot see your other files.';
 const CONFIRM = 'Disconnect OneDrive? The notes that I saved stay in your OneDrive.';
 
 const off = (text = 'Not connected', tone = 'muted', shape = 'waiting', state = 'off') => ({ text, tone, shape, state });
@@ -31,11 +32,11 @@ const POLL_TROUBLE = {
   busy: 'Microsoft is busy. I keep trying.',
   'out-of-reach': 'I cannot reach Microsoft now. I keep trying.',
 };
-const HELP = 'Want it inside your vault? Move the folder Tatl there in OneDrive. I will find it.';
+const FIELD_HELP = 'A folder inside the folder Tatl, for example Meetings/Inbox. I make it when it is not there. I cannot see or use a folder elsewhere in your OneDrive. Empty is the folder Tatl itself.';
 const FOLDER_TROUBLE = {
   'empty-name': 'A folder name between two / is empty.',
   dots: 'A folder cannot be named with dots only.',
-  character: 'A folder name cannot have " * : < > ? \\ | in it.',
+  character: 'A folder name cannot have " * : < > ? | in it.',
   'trailing-dot': 'A folder name cannot end with a dot.',
   reserved: 'Microsoft keeps that name for itself. Choose another one.',
   'too-deep': 'That is too deep. Use 4 folders at most.',
@@ -47,6 +48,14 @@ const FOLDER_TROUBLE = {
   refused: 'Microsoft did not make the folder. Try another name.',
 };
 const denied = (status) => ({ 401: 'Sign in on the home page first.', 403: 'This user is not allowed.' })[status];
+
+/** The place of the folder Tatl: `place` without `folder` at its end. Only the name when the API gives no such place. */
+function home({ folder, place }) {
+  if (!place) return 'Tatl';
+  if (!folder) return place;
+  const end = `/${folder}`;
+  return place.toLowerCase().endsWith(end.toLowerCase()) ? place.slice(0, -end.length) : 'Tatl';
+}
 
 /** The answer of the API as { status, ok, body }, null when none came. */
 async function call(method, path, body) {
@@ -78,6 +87,7 @@ export function oneDriveCard() {
   const trouble = h('p', { role: 'status', id: 'onedrive-trouble' });
   const signBox = h('div', { className: 'od-sign', hidden: true },
     h('p', { textContent: 'Open Microsoft and type this code. Choose the personal account that has your notes.' }),
+    h('p', { id: 'onedrive-asks', textContent: ASKS }),
     h('p', { className: 'od-row' }, code, copyButton, copied),
     h('div', { className: 'od-row' }, microsoft, btn('Cancel', () => cancel(), 'quiet')),
     left, trouble);
@@ -87,15 +97,24 @@ export function oneDriveCard() {
   const changeButton = btn('Change', () => edit(), 'quiet');
   const input = h('input', { id: 'onedrive-folder', type: 'text', autocomplete: 'off', spellcheck: false, autocapitalize: 'off' });
   const wrong = h('span', { role: 'alert', className: 'od-wrong tone-bad', id: 'onedrive-folder-wrong' });
-  input.setAttribute('aria-describedby', 'onedrive-folder-help onedrive-folder-wrong');
+  const front = h('span', { className: 'od-front', id: 'onedrive-folder-front' });
+  input.setAttribute('aria-describedby', 'onedrive-folder-front onedrive-folder-help onedrive-folder-wrong');
   const saving = h('span', { role: 'status', id: 'onedrive-saving' });
   const form = h('form', { id: 'onedrive-folder-form', hidden: true, noValidate: true },
-    h('p', {}, h('label', { htmlFor: input.id, textContent: 'Folder inside the folder of Tatl' }), input,
-      h('span', { className: 'set-help', id: 'onedrive-folder-help', textContent: 'For example Meetings/Inbox. Empty is the folder Tatl itself.' }), wrong),
+    h('p', {}, h('label', { htmlFor: input.id, textContent: 'Folder inside the folder of Tatl' }),
+      h('span', { className: 'od-field' }, front, input),
+      h('span', { className: 'set-help', id: 'onedrive-folder-help', textContent: FIELD_HELP }), wrong),
     h('div', { className: 'od-row' }, h('button', { type: 'submit', className: 'primary', textContent: 'Save' }), btn('Cancel', () => closeEdit(), 'quiet'), saving));
   form.onsubmit = (event) => { event.preventDefault(); save(); };
   const shown = h('div', { id: 'onedrive-shown' }, h('p', { className: 'od-place' }, 'Notes go to ', path), unseen, changeButton);
-  const place = h('div', { className: 'od-folder', hidden: true }, shown, form, h('p', { className: 'set-help', id: 'onedrive-help', textContent: HELP }));
+  const drive = h('a', { id: 'onedrive-web', href: 'https://onedrive.live.com', target: '_blank', rel: 'noopener noreferrer', textContent: 'onedrive.com' });
+  const vault = h('div', { className: 'set-help', id: 'onedrive-help' },
+    h('p', { textContent: 'Want it inside your vault?' }),
+    h('ol', { className: 'od-steps' },
+      h('li', { textContent: 'Leave the folder field empty.' }),
+      h('li', {}, 'On ', drive, ', move the folder Tatl to where you want it. Is a folder named Tatl there already? Remove or rename that one first.'),
+      h('li', { textContent: 'Open this page again. I show the new place.' })));
+  const place = h('div', { className: 'od-folder', hidden: true }, shown, form, vault);
 
   const connectButton = btn('Connect OneDrive', () => connect(), 'tonal');
   const disconnectButton = btn('Disconnect', () => disconnect(), 'danger');
@@ -106,10 +125,11 @@ export function oneDriveCard() {
   spoken.setAttribute('aria-live', 'polite');
   const perch = h('span', { className: 'conn-perch', ariaHidden: 'true' });
   perch.setAttribute('data-perch', '');
+  const sees = h('p', { id: 'onedrive-sees', textContent: SEES });
   const root = h('section', { className: 'card set-card conn', id: 'onedrive', hidden: true },
     h('div', { className: 'set-head' }, h('span', { className: 'set-icon' }, h('span', { className: 'glyph g-cloud', ariaHidden: 'true' })),
       h('div', { className: 'conn-name' }, h('h2', { textContent: 'OneDrive' }), h('p', { className: 'tattle', textContent: 'Where I put your notes.' })), perch),
-    current, row, h('p', { id: 'onedrive-sees', textContent: SEES }), place, signBox,
+    current, row, sees, place, signBox,
     h('div', { className: 'actions' }, connectButton, disconnectButton, retry), note, spoken);
 
   let connection = { connected: false };
@@ -144,6 +164,7 @@ export function oneDriveCard() {
     // Change keeps the focus when the card is read again.
     const focused = holdsFocus() && !(document.activeElement === changeButton && connected && !broken);
     signBox.hidden = true;
+    sees.hidden = false;
     place.hidden = !connected || broken;
     closeForm();
     showPlace();
@@ -161,7 +182,7 @@ export function oneDriveCard() {
 
   function unknown(text) {
     signBox.hidden = place.hidden = current.hidden = connectButton.hidden = disconnectButton.hidden = true;
-    retry.hidden = false;
+    retry.hidden = sees.hidden = false;
     show(failed(text));
   }
 
@@ -186,6 +207,7 @@ export function oneDriveCard() {
     const { folder, place: full } = connection;
     path.textContent = full || (folder ? `${folder} in the folder Tatl` : 'the folder Tatl');
     unseen.hidden = !!full;
+    front.textContent = `${home(connection)} /`;
   }
   function refuse(text) {
     wrong.textContent = text;
@@ -222,7 +244,7 @@ export function oneDriveCard() {
     const mine = run;
     refuse('');
     saving.textContent = 'Saving…';
-    const answer = await call('PUT', `${API}/folder`, { folder: input.value });
+    const answer = await call('PUT', `${API}/folder`, { folder: input.value.replaceAll('\\', '/') });
     writing = false;
     saving.textContent = '';
     if (mine !== run) return;
@@ -269,7 +291,7 @@ export function oneDriveCard() {
     copied.textContent = '';
     trouble.textContent = POLL_TROUBLE[view.trouble] ?? '';
     signBox.hidden = false;
-    place.hidden = current.hidden = connectButton.hidden = disconnectButton.hidden = retry.hidden = true;
+    sees.hidden = place.hidden = current.hidden = connectButton.hidden = disconnectButton.hidden = retry.hidden = true;
     show(WAITING);
     spoken.textContent = `Your code is ${[...view.code].join(' ')}.`;
     if (focused) copyButton.focus();

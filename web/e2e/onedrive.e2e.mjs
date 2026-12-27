@@ -68,6 +68,7 @@ test('connect: the code, Microsoft in a new tab, and the card goes on by itself;
   await says('Waiting for Microsoft');
   assert.equal(await page.textContent('#onedrive-code'), 'HX7K9QPL');
   assert.match(await card.innerText(), /Choose the personal account that has your notes\./);
+  assert.match(await card.innerText(), /Microsoft asks if Tatl may use its own folder in your OneDrive\. I use it only to save the notes that you send there, and I cannot see your other files\./);
   assert.match(await page.textContent('#onedrive-left'), /^Time left: 1[45]:\d\d$/);
   const tab = context.waitForEvent('page');
   await card.getByRole('link', { name: 'Open Microsoft' }).click();
@@ -159,7 +160,9 @@ test('not connected does not need you; a broken connection does, and Cancel keep
 test('keyboard only: change the folder, cancel and a refused name; the focus goes back to Change', async () => {
   const { context, page, server, card, button } = await onedrive({ status: MINE });
   await button('Change').waitFor();
-  assert.match(await card.innerText(), /Notes go to Apps\/Tatl\s+Change\s+Want it inside your vault\? Move the folder Tatl there in OneDrive\. I will find it\./);
+  assert.match(await card.innerText(), /Notes go to Apps\/Tatl\s+Change\s+Want it inside your vault\?\s+Leave the folder field empty\./);
+  assert.match(await card.innerText(), /move the folder Tatl to where you want it[\s\S]+Open this page again\. I show the new place\./);
+  assert.equal(await card.getByRole('link', { name: 'onedrive.com' }).getAttribute('href'), 'https://onedrive.live.com');
   const field = page.getByLabel('Folder inside the folder of Tatl');
   await tabTo(page, 'Change');
   await page.keyboard.press('Enter');
@@ -172,13 +175,14 @@ test('keyboard only: change the folder, cancel and a refused name; the focus goe
   assert.equal(await focused(page), 'Change');
   await page.keyboard.press('Enter');
   assert.equal(await field.inputValue(), '');
+  assert.equal(await page.textContent('#onedrive-folder-front'), 'Apps/Tatl /');
   await page.keyboard.type('a:b');
   await page.keyboard.press('Enter');
-  await card.getByRole('alert').getByText('A folder name cannot have " * : < > ? \\ | in it.').waitFor();
+  await card.getByRole('alert').getByText('A folder name cannot have " * : < > ? | in it.').waitFor();
   assert.equal(await field.getAttribute('aria-invalid'), 'true');
   assert.equal(await field.inputValue(), 'a:b');
   await page.keyboard.press('Control+A');
-  await page.keyboard.type('Meetings/Inbox');
+  await page.keyboard.type('Meetings\\Inbox');
   assert.equal(await field.getAttribute('aria-invalid'), null);
   await page.keyboard.press('Enter');
   await card.getByText('Saved. New notes go there.').waitFor();
@@ -212,6 +216,7 @@ test('320 px: a long place wraps, also with the field open', async () => {
   await button('Change').waitFor();
   assert.ok(await fits());
   await button('Change').click();
+  assert.equal(await page.textContent('#onedrive-folder-front'), `${place} /`);
   assert.ok(await fits());
   await context.close();
 });

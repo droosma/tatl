@@ -310,7 +310,7 @@ other clouds, and OneDrive for a work account.
 
 `PUT /api/settings/onedrive/folder` takes a path inside the folder of Tatl, for example `Meetings/Inbox`: at most 4
 folders and 200 characters, and no name that OneDrive refuses (`InboxFolder`). Empty, the default, is the folder of Tatl
-itself. Tatl makes the folder at Microsoft before it stores the choice. It keeps the id of the folder, so a folder that the
+itself. The card takes a `\` as `/`. Tatl makes the folder at Microsoft before it stores the choice. It keeps the id of the folder, so a folder that the
 person moved still gets the notes, also outside the folder of Tatl while Microsoft lets Tatl reach it. When Tatl cannot
 reach it by that id, the next note that is new makes the folder again at its path inside the folder of Tatl. A changed
 folder is for new notes: the notes that are there do not move.
