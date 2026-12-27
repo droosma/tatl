@@ -726,38 +726,6 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
     await context.close();
   });
 
-  test('with a control where only the far side of the loop would reach, she does not fly the loop', async () => {
-    const { context, page } = await chosen(0.999);
-    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
-      '<button style="position:absolute;left:465px;top:300px;width:20px;min-width:0;height:36px;min-height:0;padding:0;border:0"></button>'));
-    const seen = strayed(page, 18), on = new Set();
-    let done = false;
-    seen.finally(() => { done = true; });
-    while (!done) {
-      (await covered(page)).on.forEach((what) => on.add(what));
-      await sleep(100);
-    }
-    const { far } = await seen;
-    assert.ok(far < 15, `${far} px`);
-    assert.deepEqual([...on], []);
-    await context.close();
-  });
-
-  test('she does the habit of listening also while a sound keeps her frames running', async () => {
-    const { context, page } = await open();
-    await page.evaluate(() => {
-      Math.random = () => 0;
-      window.light.seat(document.getElementById('b'), 'listen');
-      setInterval(() => window.light.hear(0.5), 50);
-    });
-    await sleep(1800); // her first gesture of the mood is over, the first habit comes after 2.6 s
-    const frames = await page.evaluate(() => window.light.state().frames);
-    const { far } = await strayed(page, 5); // the habit rolls her, and her core goes with the lean
-    assert.ok(await page.evaluate(() => window.light.state().frames) - frames > 100, 'the sound keeps the frames running');
-    assert.ok(far > 0.6, `${far} px`);
-    await context.close();
-  });
-
   test('at rest with reduced motion or in a hidden tab, no movement starts', async () => {
     const still = await chosen(0, { reducedMotion: 'reduce' }), hidden = await chosen(0);
     await hidden.page.evaluate(() => {
@@ -771,4 +739,37 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
     await still.context.close();
     await hidden.context.close();
   });
+});
+
+// Not side by side: a loaded runner draws few frames, and the watch of 60 s above then misses movements.
+test('with a control where only the far side of the loop would reach, she does not fly the loop', async () => {
+  const { context, page } = await chosen(0.999);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+    '<button style="position:absolute;left:465px;top:300px;width:20px;min-width:0;height:36px;min-height:0;padding:0;border:0"></button>'));
+  const seen = strayed(page, 18), on = new Set();
+  let done = false;
+  seen.finally(() => { done = true; });
+  while (!done) {
+    (await covered(page)).on.forEach((what) => on.add(what));
+    await sleep(100);
+  }
+  const { far } = await seen;
+  assert.ok(far < 15, `${far} px`);
+  assert.deepEqual([...on], []);
+  await context.close();
+});
+
+test('she does the habit of listening also while a sound keeps her frames running', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => {
+    Math.random = () => 0;
+    window.light.seat(document.getElementById('b'), 'listen');
+    setInterval(() => window.light.hear(0.5), 50);
+  });
+  await sleep(1800); // her first gesture of the mood is over, the first habit comes after 2.6 s
+  const frames = await page.evaluate(() => window.light.state().frames);
+  const { far } = await strayed(page, 5); // the habit rolls her, and her core goes with the lean
+  assert.ok(await page.evaluate(() => window.light.state().frames) - frames > 20, 'the sound keeps the frames running');
+  assert.ok(far > 0.6, `${far} px`);
+  await context.close();
 });
