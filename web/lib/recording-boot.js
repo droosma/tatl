@@ -2,16 +2,46 @@ import { guard } from '/lib/session.js';
 import { topTitle } from '/lib/top-title.js';
 import { stateView, formatWhen } from '/lib/status.js';
 import { userKey } from '/lib/profile-menu.js';
-import { nextNeeding, thanks } from '/lib/walk.js';
-import { LONG_TITLE } from '/lib/work-pane.js';
+import { nextNeeding, thanks, LOSE_TEXT } from '/lib/walk.js';
+import { LONG_TITLE, WIDE, isPlainClick } from '/lib/work-pane.js';
 import { backdrop, groundLoaded } from '/lib/backdrop.js';
 import '/lib/light-boot.js';
 const PHONE_LONG_TITLE = 28; // about two lines of a 27 px title on a phone
+// What has the Escape for itself: a menu, a dialog, a tip, or a clip that loads or sounds.
+const HOLDS_ESCAPE = 'details.profile[open], .upload-bar details[open], dialog[open], [popover]:popover-open, .play[data-on], .play[aria-busy]';
 backdrop();
 // The recording request starts with the sign-in check; load() takes this promise. A 401 is still decided by guard().
 const id = new URLSearchParams(location.search).get('id');
 if (id) globalThis.tatlEarly = { id, response: fetch('/api/recordings/' + encodeURIComponent(id)).catch(() => null) };
 if (await guard()) {
+  // From 1024 px: back to the list with this recording open, the opposite of the button in the work area.
+  const zoomOut = document.getElementById('zoomOut');
+  let shownId = id;
+  const leadTo = (recordingId) => {
+    shownId = recordingId;
+    zoomOut.href = recordingId ? '/?open=' + encodeURIComponent(recordingId) : '/';
+  };
+  leadTo(id);
+  // The list asked for the focus when the keyboard zoomed in.
+  const zoomed = sessionStorage.getItem('tatl.zoom');
+  sessionStorage.removeItem('tatl.zoom');
+  if (id && zoomed === id) zoomOut.focus();
+  let view = null;
+  zoomOut.addEventListener('click', (e) => {
+    if (!isPlainClick(e)) return;
+    if (view?.dirty()) {
+      if (!confirm(LOSE_TEXT)) { e.preventDefault(); return; }
+      view.unmount(); // the page does not ask a second time
+    }
+    if (e.detail === 0 && shownId) sessionStorage.setItem('tatl.zoom', shownId); // the keyboard goes on in the list
+  });
+  // Escape does the same. The capture phase looks first: a menu closes itself at this key before the handler below runs.
+  let held = false;
+  document.addEventListener('keydown', (e) => { held = !!document.querySelector(HOLDS_ESCAPE); }, true);
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || held || e.defaultPrevented || e.repeat || e.isComposing || !matchMedia(WIDE).matches) return;
+    if (!e.target.closest?.('input, textarea, select, [contenteditable]')) zoomOut.click();
+  });
   topTitle(document.querySelector('#heading'), document.querySelector('.top-title'));
   // The list wrote what it knows for this id and user. It paints the head only, after the sign-in check named the same
   // user; the real answer replaces it. textContent only.
@@ -27,11 +57,12 @@ if (await guard()) {
   await import('/lib/sync-boot.js');
   const { mountRecording } = await import('/lib/recording-view.js');
   let recordingTitle = 'Recording';
-  const view = mountRecording(document.getElementById('recording'), {
+  view = mountRecording(document.getElementById('recording'), {
     id,
     actionsHost: document.getElementById('titleActions'),
     head: { title: document.getElementById('heading'), meta: document.getElementById('when') },
     localId: new URLSearchParams(location.search).get('local'),
+    onRecord: (record) => leadTo(record.id),
     onTitle(title, when) {
       recordingTitle = title;
       document.getElementById('heading').textContent = title;

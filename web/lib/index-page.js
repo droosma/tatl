@@ -339,6 +339,9 @@ function syncUrl() {
   const open = id ? `${search ? '&' : '?'}open=${encodeURIComponent(id)}` : '';
   history.replaceState(null, '', location.pathname + search + open);
 }
+// The keyboard zoomed out from this recording: it goes on at the button that zooms in.
+const zoomedOut = sessionStorage.getItem('tatl.zoom');
+sessionStorage.removeItem('tatl.zoom');
 // Only once, after the first load: a live update never replaces what the owner reads. It takes no focus.
 function openFirst() {
   if (sheet || pane.id || !matchMedia(WIDE).matches) return;
@@ -347,11 +350,19 @@ function openFirst() {
   if (!record) return;
   openInPane(record, false);
   untouched = true;
+  if (id === zoomedOut) $('paneOpen').focus();
 }
 // Escape empties the pane and gives the focus back to its row.
 $('paneOpen').addEventListener('click', (e) => {
-  if (!isPlainClick(e) || !view?.dirty()) return;
-  if (!mayLeave()) e.preventDefault(); else closeWork(); // unmounted: the page does not ask a second time
+  if (!isPlainClick(e)) return;
+  const record = records.find((r) => r.id === pane.id);
+  if (view?.dirty()) {
+    if (!mayLeave()) { e.preventDefault(); return; }
+    closeWork(); // unmounted: the page does not ask a second time
+  }
+  if (!record) return;
+  keepForNext(record); // the way back finds the list at the same place
+  if (e.detail === 0) sessionStorage.setItem('tatl.zoom', record.id);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !pane.id || selection.size() || e.target.closest?.('input, textarea, select, .asking')) return;

@@ -3,6 +3,7 @@
 .title-row > h1, .title-row > h2 { flex: 1 1 15rem; min-width: 0; }
 .title-row > h1.long, .title-row > h2.long { font-size: 1.375rem; line-height: 1.25; }
 .title-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; }
+.title-slot { display: contents; }
 .read-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .read-actions .glyph { width: 18px; height: 18px; }
 .read-actions:not(:has(> button:not([hidden]))) { display: none; }
@@ -97,7 +98,7 @@
 .edit-acts > p { flex: 1 0 100%; max-width: 20rem; margin: 0; text-align: right; }
 .edit-acts > p:empty { display: none; }
 .edit-seat { flex: none; width: 40px; height: 40px; }
-.title-actions:has(.edit-buttons:not([hidden])) > #paneOpen { display: none; }
+.title-actions:has(.edit-buttons:not([hidden])) > :is(#paneOpen, #zoomOut) { display: none; }
 /* The title row stays while the text scrolls under it. The ring of the field stays behind it. */
 @media (min-width: 701px) {
   body > .title-row:has(.edit-buttons:not([hidden])) { position: sticky; top: var(--top-h); z-index: 3; margin-inline: -13px; padding-inline: 13px; }
@@ -177,7 +178,7 @@
   .details-two { grid-template-columns: 1fr; }
   div:not(.rec-bar) > .details-save .primary { flex: 1 1 100%; }
 }
-body.booting .read, body.booting .title-actions { display: none; }
+body.booting .read, body.booting .title-slot { display: none; }
 .output-text table, .output-text td:nth-child(n), .output-text th { font: inherit; color: inherit; white-space: normal; }
 .output-text th { font-weight: 600; }
 .output-text th, .output-text td { overflow-wrap: normal; }
