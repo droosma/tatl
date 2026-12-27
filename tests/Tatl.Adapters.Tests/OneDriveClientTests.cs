@@ -189,6 +189,105 @@ public sealed class OneDriveClientTests : IDisposable
         Assert.Equal(2, microsoft.Calls.Count(c => c.Method == HttpMethod.Post && c.Address.Host == "graph.microsoft.com"));
     }
 
+    private IEnumerable<FakeMicrosoft.Call> Posts =>
+        microsoft.Calls.Where(c => c.Method == HttpMethod.Post && c.Address.Host == "graph.microsoft.com");
+
+    [Theory]
+    [InlineData("a", 0)]
+    [InlineData("a/b", 0)]
+    [InlineData("a/b/c", 0)]
+    [InlineData("a/b/c/d", 0)]
+    [InlineData("a/b/c", 1)]
+    [InlineData("a/b/c", 2)]
+    [InlineData("a/b/c", 3)]
+    public async Task Each_level_is_made_on_the_id_of_its_parent(string folder, int there)
+    {
+        Connect();
+        var parts = folder.Split('/');
+        if (there > 0) await Ensure(string.Join('/', parts[..there]));
+        microsoft.Calls.Clear();
+
+        var place = await Ensure(folder);
+
+        Assert.Equal($"Apps/Tatl/{folder}", place.Path);
+        Assert.Contains(folder, microsoft.Folders);
+        Assert.Equal(there == parts.Length ? 0 : parts.Length, Posts.Count());
+        Assert.All(Posts, c => Assert.Matches("^/v1\\.0/me/drive/items/[^/:]+/children$", c.Address.AbsolutePath));
+        Assert.Equal(Posts.Count(), Posts.Select(c => c.Address.AbsolutePath).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task The_fake_Microsoft_refuses_a_new_folder_on_the_address_of_the_app_folder()
+    {
+        using var client = new HttpClient(microsoft, disposeHandler: false);
+        var token = await client.PostAsync(
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+            new FormUrlEncodedContent([new("grant_type", "refresh_token"), new("refresh_token", microsoft.NewRefreshToken())]));
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://graph.microsoft.com/v1.0/me/drive/special/approot/children")
+        {
+            Content = new StringContent("""{"name":"Inbox","folder":{}}"""),
+        };
+        using var json = System.Text.Json.JsonDocument.Parse(await token.Content.ReadAsStringAsync());
+        request.Headers.Authorization = new("Bearer", json.RootElement.GetProperty("access_token").GetString());
+
+        using var answer = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Contains("invalidRequest", await answer.Content.ReadAsStringAsync());
+        Assert.Empty(microsoft.Folders);
+    }
+
+    [Theory]
+    [InlineData("GET", 403, "{}", OneDriveFailure.Refused)]
+    [InlineData("GET", 200, """{"name":"Tatl","folder":{}}""", OneDriveFailure.OutOfReach)]
+    [InlineData("POST", 201, "{}", OneDriveFailure.OutOfReach)]
+    [InlineData("POST", 404, "{}", OneDriveFailure.Busy)]
+    public async Task A_parent_or_a_new_folder_that_Microsoft_does_not_tell_gives_the_reason(string method, int status, string body, OneDriveFailure reason)
+    {
+        Connect();
+        microsoft.Instead = c =>
+            c.Method.Method == method && c.Address.Host == "graph.microsoft.com"
+            && (method == "POST" || c.Address.AbsolutePath.EndsWith("/special/approot"))
+                ? new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) }
+                : null;
+
+        Assert.Equal(reason, (await Fails(Ensure("Inbox"))).Failure);
+        Assert.Empty(microsoft.Folders);
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_there_already_and_has_no_id_gives_out_of_reach()
+    {
+        Connect();
+        microsoft.Instead = c =>
+            c.Method == HttpMethod.Post && c.Address.Host == "graph.microsoft.com" ? FakeMicrosoft.Error(HttpStatusCode.Conflict, "nameAlreadyExists")
+            : c.Address.AbsolutePath.Contains("/items/") ? FakeMicrosoft.Json(HttpStatusCode.OK, new { name = "Inbox", folder = new { } })
+            : null;
+
+        Assert.Equal(OneDriveFailure.OutOfReach, (await Fails(Ensure("Inbox"))).Failure);
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"code":"invalidRequest","message":"Secret/path"}}""", "400 invalidRequest to the new folder")]
+    [InlineData("""{"error":{"code":"Secret/path","message":"Secret"}}""", "400 - to the new folder")]
+    [InlineData("""{"error":{"code":"Secret Name"}}""", "400 - to the new folder")]
+    [InlineData("""{"error":{"code":"Secret0123456789012345678901234567890123456789012345678901234567890"}}""", "400 - to the new folder")]
+    [InlineData("""{"error":{"code":7}}""", "400 - to the new folder")]
+    [InlineData("""{"error":"Secret"}""", "400 - to the new folder")]
+    [InlineData("<html>Secret</html>", "400 - to the new folder")]
+    public async Task The_log_of_a_refused_request_has_only_the_code_of_Microsoft(string body, string line)
+    {
+        Connect();
+        microsoft.Instead = c => c.Method == HttpMethod.Post && c.Address.Host == "graph.microsoft.com"
+            ? new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(body) }
+            : null;
+
+        Assert.Equal(OneDriveFailure.Refused, (await Fails(Ensure("Inbox"))).Failure);
+
+        Assert.Contains(log.All, l => l.Contains(line));
+        Assert.DoesNotContain(log.All, l => l.Contains("Secret"));
+    }
+
     [Fact]
     public async Task A_folder_that_is_looked_up_is_not_made()
     {
@@ -214,6 +313,21 @@ public sealed class OneDriveClientTests : IDisposable
         else microsoft.Add("Inbox", "a file");
 
         Assert.Equal(OneDriveFailure.NotAFolder, (await Fails(Ensure(folder))).Failure);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task A_file_in_the_way_at_each_level_is_not_a_folder(int level)
+    {
+        Connect();
+        string[] parts = ["a", "b", "c", "d"];
+        if (level > 0) await Ensure(string.Join('/', parts[..level]));
+        microsoft.Add(parts[level], "a file", string.Join('/', parts[..level]));
+
+        Assert.Equal(OneDriveFailure.NotAFolder, (await Fails(Ensure("a/b/c/d"))).Failure);
     }
 
     [Fact]
@@ -334,6 +448,7 @@ public sealed class OneDriveClientTests : IDisposable
     [InlineData("GET", 429, OneDriveFailure.Busy)]
     [InlineData("GET", 500, OneDriveFailure.OutOfReach)]
     [InlineData("GET", 200, OneDriveFailure.OutOfReach)]
+    [InlineData("POST", 400, OneDriveFailure.Refused)]
     [InlineData("POST", 403, OneDriveFailure.Refused)]
     [InlineData("POST", 507, OneDriveFailure.Full)]
     [InlineData("POST", 409, OneDriveFailure.Busy)]

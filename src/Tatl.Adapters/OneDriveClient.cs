@@ -239,7 +239,8 @@ public sealed class OneDriveClient(
         {
             if (found.Status == HttpStatusCode.NotFound && parts.Length > 0)
             {
-                for (var level = 0; level < parts.Length; level++) await Make(connection, parts[..level], parts[level], ct);
+                var parentId = await AppFolderId(connection, ct);
+                foreach (var name in parts) parentId = await Make(connection, parentId, name, ct);
                 found.Dispose();
                 found = await GetFolder(connection, parts, ct);
             }
@@ -255,7 +256,15 @@ public sealed class OneDriveClient(
         }
     }
 
-    private async Task Make(OneDriveConnection connection, string[] parent, string name, CancellationToken ct)
+    private async Task<string> AppFolderId(OneDriveConnection connection, CancellationToken ct)
+    {
+        using var found = await GetFolder(connection, [], ct);
+        if (!found.Ok) throw Failed(found, "folder");
+        return found.Text("id") ?? throw Unreadable("folder");
+    }
+
+    /// <summary>Gives the id of the folder, new or already there. Microsoft refuses this request on the address of the app folder, so it goes to the id of the parent.</summary>
+    private async Task<string> Make(OneDriveConnection connection, string parentId, string name, CancellationToken ct)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
         {
@@ -263,14 +272,16 @@ public sealed class OneDriveClient(
             ["folder"] = new { },
             ["@microsoft.graph.conflictBehavior"] = "fail",
         });
-        var path = parent.Length == 0 ? "special/approot/children" : $"{Folder(parent)}:/children";
-        using var made = await Graph(connection, HttpMethod.Post, path, body, "application/json", null, ct);
-        if (made.Ok) return;
+        using var made = await Graph(connection, HttpMethod.Post, $"{Item(parentId)}/children", body, "application/json", null, ct);
+        if (made.Ok) return made.Text("id") ?? throw Unreadable("new folder");
+        // The parent went away after Tatl got its id. The next try makes it again.
+        if (made.Status == HttpStatusCode.NotFound) throw new OneDriveException(OneDriveFailure.Busy);
         if (made.Status != HttpStatusCode.Conflict) throw Failed(made, "new folder");
 
-        using var there = await GetFolder(connection, [.. parent, name], ct);
+        using var there = await Graph(connection, HttpMethod.Get, $"{Item(parentId)}:/{Uri.EscapeDataString(name)}", null, null, null, ct);
         if (!there.Ok) throw Failed(made, "new folder");
         if (!there.IsFolder) throw NotAFolder();
+        return there.Text("id") ?? throw Unreadable("folder");
     }
 
     private Task<Answer> GetFolder(OneDriveConnection connection, string[] parts, CancellationToken ct) =>
@@ -454,7 +465,7 @@ public sealed class OneDriveClient(
             >= 400 and < 500 => OneDriveFailure.Refused,
             _ => OneDriveFailure.OutOfReach,
         };
-        logger.LogWarning("Microsoft answered {Status} to the {Step}: {Failure}.", (int)answer.Status, step, failure);
+        logger.LogWarning("Microsoft answered {Status} {Code} to the {Step}: {Failure}.", (int)answer.Status, answer.ErrorCode, step, failure);
         return new OneDriveException(failure, answer.RetryAfter);
     }
 
@@ -474,6 +485,14 @@ public sealed class OneDriveClient(
 
         private JsonElement? Property(string name) =>
             Json is { RootElement.ValueKind: JsonValueKind.Object } json && json.RootElement.TryGetProperty(name, out var p) ? p : null;
+
+        /// <summary>Only a code of letters and digits goes into the log, so that no name and no path does.</summary>
+        public string ErrorCode =>
+            Property("error") is { ValueKind: JsonValueKind.Object } error
+            && error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String
+            && code.GetString() is { Length: > 0 and <= 64 } text && text.All(char.IsAsciiLetterOrDigit)
+                ? text
+                : "-";
 
         public bool IsFolder => Property("folder") is { ValueKind: JsonValueKind.Object };
 
