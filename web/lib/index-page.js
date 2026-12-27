@@ -519,11 +519,12 @@ function inSight(perch) {
   const row = perch.closest('li');
   return [r.left + 1, r.right - 1].every((x) => [r.top + 1, r.bottom - 1].every((y) => row.contains(document.elementFromPoint(x, y))));
 }
+/** All rows from top to bottom, also those without work: the rounds go on from the place of a row that stopped. */
 function workRows() {
   const byId = new Map(records.map((r) => [r.id, r]));
   return listItems().flatMap((li) => {
     const record = byId.get(li.dataset.id), perch = li.querySelector('.row-perch');
-    return record && perch ? [{ id: record.id, mood: stageOf(record)?.mood ?? null, done: record.state === 'Done', seen: inSight(perch), perch }] : [];
+    return record ? [{ id: record.id, mood: stageOf(record)?.mood ?? null, done: record.state === 'Done', seen: !!perch && inSight(perch), perch }] : [];
   });
 }
 
