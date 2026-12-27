@@ -59,7 +59,8 @@ public class HealthTests
     [Fact]
     public async Task No_heartbeat_yet_passes_during_the_start_grace_and_fails_after()
     {
-        Assert.Equal(HttpStatusCode.OK, (await Get(new FakeHeartbeat(() => null), graceMinutes: 5)).Item1);
+        var longerThanTheTestRun = TimeSpan.FromDays(365).TotalMinutes;
+        Assert.Equal(HttpStatusCode.OK, (await Get(new FakeHeartbeat(() => null), longerThanTheTestRun)).Item1);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Get(new FakeHeartbeat(() => null), graceMinutes: 0)).Item1);
     }
 }
