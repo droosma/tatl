@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy statement: Tatl</title>
+<meta name="description" content="What a Tatl stores, what leaves its server and how to delete it.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/icon.svg" alt="" width="36" height="36">Tatl</a>
+    <nav aria-label="Main">
+      <a href="./#how">How it works</a>
+      <a href="./#features">Features</a>
+      <a href="./#install">Install</a>
+      <a href="https://github.com/droosma/tatl">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+  <section>
+    <div class="wrap">
+      <div class="text">
+        <h1>Privacy statement</h1>
+        <p class="muted">Last changed: 27 December 2026</p>
+        <p>Tatl is free software that people install on their own server. I, Duncan Roosma, make it. I don't run a Tatl for others, and I receive none of your recordings, texts, notes, keys or usage data.</p>
+        <p><strong>Who is responsible:</strong> the person who runs the Tatl you use. Ask that person about your data.</p>
+        <h2>What a Tatl stores, on its own server</h2>
+        <ul>
+          <li>Recordings, transcripts and the texts made from them, with titles, dates, names and tags.</li>
+          <li>Your GitHub number, user name and display name, to let you in.</li>
+          <li>Your Azure Speech key, your Claude token and the key to your OneDrive, encrypted. The name of your OneDrive account and your other settings are stored without encryption.</li>
+          <li>One cookie that keeps you signed in. It ends at the latest after 90 days without a visit, and visits renew it. There are no advertising or tracking cookies.</li>
+        </ul>
+        <p>Your browser also keeps recordings that are still waiting to be uploaded.</p>
+        <h2>What leaves the server</h2>
+        <ul>
+          <li><strong>Microsoft Azure Speech</strong> gets the audio, through your own Azure account.</li>
+          <li><strong>Anthropic (Claude)</strong> gets the transcript, title, date, names and your instructions, through your own Claude account. Its program, Claude Code, may also send technical usage data to Anthropic.</li>
+          <li><strong>GitHub</strong> handles the sign-in and provides your profile picture. New versions of Tatl come from there too.</li>
+          <li><strong>OneDrive</strong> gets a note only when you press Save to Obsidian. Tatl can use only its own folder and can't see your other files. I get no access to your OneDrive.</li>
+          <li>The person who runs Tatl can send technical measurements to a system of their choice. This is off by default, and it never contains recordings or their texts.</li>
+        </ul>
+        <p>Those companies follow their own privacy rules.</p>
+        <h2>Deleting</h2>
+        <ul>
+          <li>Deleting a recording removes it and its texts from Tatl. Database backups on the server are replaced after about two weeks. The person who runs Tatl may keep other backups for longer.</li>
+          <li>Disconnect makes Tatl forget your OneDrive connection. Notes you saved stay in your OneDrive.</li>
+          <li>The person who runs Tatl can remove you and all your data.</li>
+        </ul>
+        <h2>This website</h2>
+        <p>This website has no cookies and no statistics. GitHub hosts it and can log your IP address.</p>
+        <h2>Questions?</h2>
+        <p>Open an issue at <a href="https://github.com/droosma/tatl/issues">github.com/droosma/tatl</a>. Issues are public, so don't put private data in them.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p>Tatl is open source under the MIT license. <a href="https://github.com/droosma/tatl">Tatl on GitHub</a></p>
+    <nav aria-label="Legal">
+      <a href="privacystatement">Privacy</a>
+      <a href="termsofservice">Terms</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
