@@ -30,6 +30,28 @@ public class DiskArtifactStoreTests : IDisposable
         await store.DeletePrefix(tenant, Guid.NewGuid(), "clip.corrections.", default); // no folder: no error
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removals_of_one_folder_that_meet_all_succeed(bool wholeTenant)
+    {
+        var store = new DiskArtifactStore(root);
+        for (var round = 0; round < 100; round++)
+        {
+            var id = Guid.NewGuid();
+            for (var i = 0; i < 20; i++) await store.Write(tenant, id, $"{i}.wav", new MemoryStream([1]), default);
+            using var start = new Barrier(4);
+
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() =>
+            {
+                start.SignalAndWait();
+                return wholeTenant ? store.DeleteTenant(tenant, default) : store.DeleteAll(tenant, id, default);
+            }, TaskCreationOptions.LongRunning).Unwrap()));
+
+            Assert.Empty(await store.List(tenant, id, default));
+        }
+    }
+
     [Fact]
     public async Task Write_then_read_back_per_tenant()
     {

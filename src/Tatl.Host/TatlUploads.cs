@@ -103,15 +103,15 @@ public static class TatlUploads
 
     // The id comes from the URL. Only a plain id may reach the file system.
     internal static async Task<TenantId?> ReadOwner(string dir, string fileId, CancellationToken ct) =>
-        fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && File.Exists(OwnerPath(dir, fileId)) ? TenantId.Parse(await File.ReadAllTextAsync(OwnerPath(dir, fileId), ct)) : null;
+        fileId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && await UploadFileRules.ReadIfThere(OwnerPath(dir, fileId), ct) is { } owner ? TenantId.Parse(owner) : null;
 
     /// <summary>Removes the uploads of the tenant that are not a recording yet.</summary>
-    internal static async Task DeleteUploads(TenantId tenant, TusDiskStore store, string dir, CancellationToken ct)
+    internal static async Task DeleteUploads(TenantId tenant, IUploadFiles files, TusDiskStore store, string dir, CancellationToken ct)
     {
-        foreach (var owner in Directory.GetFiles(dir, "*.owner"))
+        foreach (var owner in files.List(dir, "*.owner"))
         {
             // Compared as text: a damaged owner file of someone else must not stop this.
-            if (await File.ReadAllTextAsync(owner, ct) != tenant.ToString()) continue;
+            if (await UploadFileRules.ReadIfThere(owner, ct) != tenant.ToString()) continue;
             await store.DeleteFileAsync(Path.GetFileNameWithoutExtension(owner), ct);
             File.Delete(owner);
         }
@@ -220,10 +220,11 @@ public class UploadSweeper(TusDiskStore store, string directory, IServiceProvide
 
     private async Task Recover(CancellationToken ct)
     {
-        foreach (var owner in System.IO.Directory.GetFiles(Directory, "*.owner"))
+        var files = services.GetRequiredService<IUploadFiles>();
+        foreach (var owner in files.List(Directory, "*.owner"))
         {
             var fileId = Path.GetFileNameWithoutExtension(owner);
-            if (await store.GetUploadLengthAsync(fileId, ct) is not { } length || await store.GetUploadOffsetAsync(fileId, ct) != length) continue;
+            if (await files.ProgressIfThere(store, fileId, ct) is not { } upload || upload.Offset != upload.Length) continue;
             using var scope = services.CreateScope();
             try { await TatlUploads.Finalize(fileId, scope.ServiceProvider, store, Directory, CancellationToken.None); }
             catch (Exception e) when (e is IOException or InvalidOperationException or DbException) { scope.ServiceProvider.GetService<ILogger<UploadSweeper>>()?.LogError(e, "Could not finish upload {FileId}.", fileId); }
