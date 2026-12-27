@@ -159,6 +159,7 @@ The target and stack are in [Hosting and stack](../DESIGN.md#hosting-and-stack).
 - The Claude version pin in `worker.env` has no apk `-r<n>` suffix. The apk pin keeps the full version. Date: 2026-12-04 (#148).
 - The app checks for a new version when it becomes visible, gets focus or goes online, at most once a minute, and every 15 minutes while visible. An automatic reload without a click is out of scope. Owner report, 2026-12-07 (#380).
 - Install on the host, update in the container. The pasted line on the Proxmox host only installs, and `--update` only says how to update. `update` in the container is the one way to update. The host makes no snapshot: the owner makes one first with `pct snapshot <ctid> <name>` if wanted. This replaces the host update of #507. Owner, 2026-12-26 (#798).
+- The console of the container opens as root without a login. Root has a locked password, so nobody could sign in there, and the owner could not run `update`. Proxmox decides who may open the console, and the container has no SSH server. Root keeps the locked password: with an empty one each service user could become root with `su`. Owner, 2026-12-27 (#898).
 
 ## Observability
 

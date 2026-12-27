@@ -300,6 +300,12 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy
 
 The `update` command comes with the release that the line installs, so the newest release must have it.
 
+### The console of the container
+
+The console of the container in Proxmox opens as root without a login, so whoever may open it in Proxmox (`VM.Console`) is root in the container. Root keeps its locked password, and the container has no SSH server.
+
+An install and an update set this up. The OpenRC service `tatl-console` sets it again at each start of the container, because Proxmox writes `/etc/inittab` again then. A terminal that somebody uses at that moment keeps its login until the next start of the container. `tatl-rollback` leaves the setting in place. When the step fails, the install or update prints a warning and goes on.
+
 ### No snapshot from the host
 
 The host makes no snapshot any more. `update` makes a database backup, and it switches back when the new release is not healthy. To have a snapshot too, make one on the host before the update:

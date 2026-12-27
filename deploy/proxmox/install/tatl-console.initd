@@ -1,0 +1,44 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034 # openrc-run reads these variables
+
+name="tatl-console"
+description="Opens the console of the container as root without a login"
+
+terminal_in_use() {
+	device="$(stat -L -c '%t:%T' "/dev/$1" 2>/dev/null)" || return 1
+	for pid in $(pgrep -P 1); do
+		[ "$(stat -L -c '%t:%T' "/proc/$pid/fd/0" 2>/dev/null)" = "$device" ] || continue
+		tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -qE "^/sbin/(getty [0-9]+ $1 |openrc )" || return 0
+	done
+	return 1
+}
+
+start() {
+	ebegin "Opening the console without a login"
+	if [ ! -f /etc/inittab ]; then
+		eend 1 "/etc/inittab is missing"
+		return 1
+	fi
+	changed=0
+	terminals="$(sed -n -E 's#^(tty[0-9]+)?::respawn:/sbin/getty [0-9]+ (tty[0-9]+|console)$#\2#p' /etc/inittab)"
+	for terminal in $terminals; do
+		if terminal_in_use "$terminal"; then
+			ewarn "$terminal is in use: it opens without a login after the next start of the container"
+			continue
+		fi
+		if ! sed -i -E "s#^((tty[0-9]+)?::respawn:/sbin/getty) ([0-9]+ $terminal)\$#\\1 -n -l /usr/local/lib/tatl/console-login \\3#" /etc/inittab; then
+			eend 1 "/etc/inittab cannot be changed"
+			return 1
+		fi
+		changed=1
+	done
+	if [ "$changed" = 1 ]; then
+		if ! kill -HUP 1; then
+			eend 1 "init did not take the signal"
+			return 1
+		fi
+		sleep 1
+		pkill -f '^/sbin/getty [0-9]+ (tty[0-9]+|console)$' || true
+	fi
+	eend 0
+}
