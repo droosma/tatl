@@ -1,4 +1,4 @@
-// Save to Obsidian: one finished recording as a note in the inbox in OneDrive. The record says in `inbox` when it was saved
+// Save to OneDrive: one finished recording as a note in the inbox in OneDrive. The record says in `inbox` when it was saved
 // (the key is absent without a client id), and `status` is the answer of GET /api/settings/onedrive.
 import { recentWhen } from '/lib/status.js';
 import { html } from '/lib/recording/dom.js';
@@ -51,20 +51,20 @@ export async function saveNote(id, send = fetch) {
 const when = (date, now) => recentWhen(date, { now }).replace(/^today, /, '');
 
 /**
- * What shows. Pure. kind: hidden, connect (not connected), lost (a new sign-in is needed), ready, saving, saved, changed or
- * failed. `label` is the text of the button and `text` the line beside it.
+ * What shows. Pure. kind: hidden, unconnected (saved earlier, no connection now), lost (a new sign-in is needed), ready,
+ * saving, saved, changed or failed. `label` is the text of the button and `text` the line beside it.
  */
 export function inboxView(record, status, { saving = false, reason = null, earlier = null, now = new Date() } = {}) {
   if (record.state !== 'Done' || record.artifacts?.output !== true || !('inbox' in record) || !status?.available) return { kind: 'hidden' };
   const saved = record.inbox;
   const said = saved ? `Saved to your inbox, ${when(saved.date, now)}` : '';
   const after = (sentence) => [sentence, said].filter(Boolean).join(' ');
-  if (!status.connected) return saved ? { kind: 'connect', text: said } : { kind: 'connect' };
+  if (!status.connected) return saved ? { kind: 'unconnected', text: said } : { kind: 'hidden' };
   if (status.trouble) return { kind: 'lost', text: after(Object.hasOwn(LOST, status.trouble) ? LOST[status.trouble] : LOST['signed-out']) };
   if (saving) return { kind: 'saving', label: 'Saving…', text: '' };
   if (Object.hasOwn(LOST, reason)) return { kind: 'lost', text: after(LOST[reason]) };
   if (reason) return { kind: 'failed', label: 'Try again', text: after(FAILURES[reason] ?? FAILURES.failed) };
-  if (!saved) return { kind: 'ready', label: 'Save to Obsidian', text: '' };
+  if (!saved) return { kind: 'ready', label: 'Save to OneDrive', text: '' };
   const note = EARLIER[earlier] ?? '';
   if (saved.changed) return { kind: 'changed', label: 'Save again', text: [said, note].filter(Boolean).join('. ') };
   return { kind: 'saved', label: said, text: note };
@@ -74,13 +74,12 @@ const MARKUP = `<span class="inbox" hidden>
   <button id="saveInbox" type="button" hidden><span class="glyph g-upload" aria-hidden="true"></span><span></span></button>
   <span class="inbox-says meta" role="status"></span>
   <a id="inboxSettings" class="btn" href="${SETTINGS}" hidden>Open Settings</a>
-  <a id="inboxConnect" class="link" href="${SETTINGS}" hidden>Connect OneDrive to save to Obsidian</a>
   <span class="vh" role="status"></span>
 </span>`;
 
 export function inboxButton(recording, status) {
   const element = html(MARKUP);
-  const [button, says, settings, connect, announce] = element.children;
+  const [button, says, settings, announce] = element.children;
   const label = button.lastElementChild;
   let record = recording, saving = false, reason = null, earlier = null;
 
@@ -96,7 +95,6 @@ export function inboxButton(recording, status) {
     button.setAttribute('aria-disabled', String(view.kind === 'saving' || view.kind === 'saved'));
     put(says, view.text ?? '');
     settings.hidden = view.kind !== 'lost';
-    connect.hidden = view.kind !== 'connect';
     if (focused && button.hidden && !settings.hidden) settings.focus();
   };
 

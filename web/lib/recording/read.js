@@ -207,8 +207,8 @@ export const read = (ctx, { onProcessed, actionsHost, barNodes, typing } = {}) =
       if ($(button).textContent !== label) $(button).textContent = label;
     }
   };
-  // Save to Obsidian stands beside Edit when OneDrive is connected, else its link stands beside the text. The connection
-  // is asked for once, and again after a failed answer.
+  // Save to OneDrive stands beside Edit when OneDrive is connected, else the line of an earlier save stands beside the
+  // text. The connection is asked for once, and again after a failed answer.
   let inbox = null, asking = false;
   const offerInbox = async () => {
     if (inbox || asking || last?.state !== 'Done' || !('inbox' in last)) return;

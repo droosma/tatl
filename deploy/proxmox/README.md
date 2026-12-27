@@ -380,10 +380,10 @@ by hand is then gone: add it again.
 
 People are not part of the config: add them in the app (see After the install).
 
-## OneDrive (Save to Obsidian)
+## OneDrive (Save to OneDrive)
 
-With a client id, Settings has a OneDrive card, and a finished recording has **Save to Obsidian**. Without one, neither
-shows. The client id is not a secret. There is no client secret.
+With a client id, Settings has a OneDrive card, and a finished recording has **Save to OneDrive** for a person who
+connected OneDrive there. Without a client id, neither shows. The client id is not a secret. There is no client secret.
 
 ### Register the app at Microsoft
 
