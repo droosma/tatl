@@ -40,7 +40,7 @@ if (await guard()) {
   document.addEventListener('keydown', (e) => { held = !!document.querySelector(HOLDS_ESCAPE); }, true);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || held || e.defaultPrevented || e.repeat || e.isComposing || !matchMedia(WIDE).matches) return;
-    if (!e.target.closest?.('input, textarea, select, [contenteditable]')) zoomOut.click();
+    if (!e.target.closest?.('input, textarea, select, [contenteditable], .asking')) zoomOut.click();
   });
   topTitle(document.querySelector('#heading'), document.querySelector('.top-title'));
   // The list wrote what it knows for this id and user. It paints the head only, after the sign-in check named the same

@@ -337,9 +337,11 @@ test('zoom in and out keeps the recording, the button has one place and Back doe
 });
 
 test('the keyboard zooms in, zooms out and leaves with Escape, and the focus stays at the button', async () => {
-  const { context, page } = await open({ width: 1440, height: 900 });
-  await page.getByRole('link', { name: /Budget call/ }).click();
+  const { context, page } = await open({ width: 1440, height: 900 }, {}, '');
   await page.locator('#paneBody h3').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'a plain load takes no focus');
+  await page.getByRole('link', { name: /Budget call/ }).click();
+  await page.locator('#paneBody h3', { hasText: 'Budget' }).waitFor();
   await page.locator('#paneOpen').press('Enter');
   await page.waitForURL(`${base}/recording.html?id=d2`);
   await page.waitForFunction(() => document.activeElement.id === 'zoomOut');
@@ -354,16 +356,18 @@ test('the keyboard zooms in, zooms out and leaves with Escape, and the focus sta
   await context.close();
 });
 
-test('Escape in a field, a menu, a dialog or a playing clip stays on the recording', async () => {
+test('Escape in a field, a question, a menu, a dialog or a playing clip stays on the recording', async () => {
   const { context, page } = await zoomedIn();
   const stays = async (what) => {
     await sleep(300);
     assert.equal(new URL(page.url()).pathname, '/recording.html', what);
   };
-  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="probe"><dialog id="box"><button>x</button></dialog><button class="play" data-on="1">p</button>'));
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="probe"><dialog id="box"><button>x</button></dialog><button class="play" data-on="1">p</button><div class="asking"><button id="keep">Keep</button></div>'));
   await page.locator('#probe').press('Escape');
   await stays('field');
-  await page.locator('#probe').evaluate((e) => e.blur());
+  await page.locator('#keep').press('Escape');
+  await stays('question');
+  await page.locator('#keep').evaluate((e) => e.blur());
   await page.keyboard.press('Escape');
   await stays('clip');
   await page.locator('button.play').evaluate((e) => e.remove());
@@ -375,6 +379,22 @@ test('Escape in a field, a menu, a dialog or a playing clip stays on the recordi
   await page.keyboard.press('Escape');
   await stays('dialog');
   await page.keyboard.press('Escape');
+  await page.waitForURL(`${base}/?open=d2`);
+  await context.close();
+});
+
+test('an upload that became a recording leads back to that recording, without an id in the address', async () => {
+  const { context, page } = await open({ width: 1440, height: 900 });
+  const localId = await page.evaluate(async () => {
+    const outbox = await import('/lib/outbox.js');
+    const added = await outbox.addToOutbox(new File([new Uint8Array(4096)], 'One.m4a', { type: 'audio/mp4' }));
+    await outbox.markUploaded(added, 'd2');
+    return added;
+  });
+  await page.goto(`${base}/recording.html?local=${localId}`);
+  await page.locator('#recording h3').waitFor();
+  assert.equal(await way(page).getAttribute('href'), '/?open=d2');
+  await way(page).click();
   await page.waitForURL(`${base}/?open=d2`);
   await context.close();
 });
