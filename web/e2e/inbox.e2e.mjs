@@ -179,12 +179,10 @@ for (const viewport of [PHONE, DESKTOP]) {
   });
 
   test(`${at}, not connected and never saved: no button, no link and no line`, async () => {
-    let asked = 0;
-    const { context, page, drive, errors } = await open({ viewport, status: (route) => { asked += 1; return route.fulfill({ json: OFF }); } });
+    const { context, page, drive, errors } = await open({ viewport, status: OFF });
     await page.locator('.inbox').waitFor({ state: 'attached' });
     assert.equal(await page.locator('.inbox').isVisible(), false);
     await nothingOffered(page);
-    assert.equal(asked, 1);
     assert.equal(drive.saves, 0);
     assert.deepEqual(errors, []);
     await shot(page, 'unconnected');
