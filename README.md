@@ -142,6 +142,16 @@ Config keys:
 | `OneDrive:ClientId` | host | Client id of the app at Microsoft, not a secret. Empty: no OneDrive card and no **Save to OneDrive**. See [deploy/proxmox/README.md](deploy/proxmox/README.md#onedrive-save-to-onedrive). |
 | `AllowedHosts` | host | Its first host name without `*` is the address in the `source` property of a saved note. With `*` only (the default), a save gives `409 no-address`. |
 
+### Website
+
+The website (`site/`, published by the merge) has its pictures in `site/assets`. All of them come from the real app with invented data. One command makes them again:
+
+```bash
+node web/scripts/site-shots.mjs
+```
+
+It needs what the browser tests need (Docker, the .NET SDK, Chromium of Playwright) and takes about two minutes. Set `FONTCONFIG_FILE` to a fontconfig file with Palatino and Segoe UI for the look of a normal PC. CI does not run it. `npm test --prefix web` checks the pages, the pictures and their sizes.
+
 ### Web design
 
 The pages use the night fairy design: `docs/design/one-light/` is the reference (`docs/design/redesign/` and `docs/design/mockup.html` are older). Colors, type and spacing are tokens in `web/app.css` only, with the values of `docs/design/one-light/`. Edit that file, then run `python3 docs/design/build.py` to refresh the docs copies.
