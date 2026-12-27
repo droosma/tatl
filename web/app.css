@@ -193,7 +193,8 @@ html:has(body:not(.home) > .top) { scroll-padding-top: var(--top-h); }
 @media (min-width: 1024px) {
   #zoomOut { display: inline-flex; }
   body:has(> .title-row:not([hidden]) #zoomOut) > .top .backlink { display: none; }
-  body > .title-row:has(#zoomOut) > h1 { flex-basis: 11rem; }
+  body > .title-row:has(#zoomOut) > h1 { flex-basis: 14rem; }
+  body > .title-row:has(#zoomOut) .title-actions button { padding-inline: var(--s3); }
 }
 /* On a phone one row of 56 px: back, the title once the h1 is scrolled away, profile. */
 @media (max-width: 699px) {
