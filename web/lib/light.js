@@ -83,6 +83,9 @@ function under(cover, point, size) {
   return !!r && r.width > 0 && r.left < point.x + 2 * size && r.right > point.x - 2 * size && r.top < point.y + 2 * size && r.bottom > point.y - 2 * size;
 }
 
+/** She sits at the row of her work: not at another seat, and not on the way. Only there does she work. */
+const atWork = () => shown && onJob && motion?.step(0).phase === 'sit';
+
 /* ---------------- drawing ---------------- */
 function fit() {
   ratio = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
@@ -118,16 +121,17 @@ function drawTrail() {
   trailBox = null;
   trail = trail.filter((p) => now - p.t < TRAIL_MS);
   if (trail.length < 2) return;
+  const line = trail.map((p) => ({ x: spot.x + p.x, y: spot.y + p.y, t: p.t })); // a point is kept from her seat: it moves with the row
   glow.lineWidth = 1.5;
   glow.lineCap = 'round';
-  for (let i = 1; i < trail.length; i++) {
-    glow.strokeStyle = css(colors.halo, 0.9 * (1 - (now - trail[i].t) / TRAIL_MS));
+  for (let i = 1; i < line.length; i++) {
+    glow.strokeStyle = css(colors.halo, 0.9 * (1 - (now - line[i].t) / TRAIL_MS));
     glow.beginPath();
-    glow.moveTo(trail[i - 1].x, trail[i - 1].y);
-    glow.lineTo(trail[i].x, trail[i].y);
+    glow.moveTo(line[i - 1].x, line[i - 1].y);
+    glow.lineTo(line[i].x, line[i].y);
     glow.stroke();
   }
-  const xs = trail.map((p) => p.x), ys = trail.map((p) => p.y);
+  const xs = line.map((p) => p.x), ys = line.map((p) => p.y);
   trailBox = [Math.min(...xs) - 3, Math.min(...ys) - 3, Math.max(...xs) - Math.min(...xs) + 6, Math.max(...ys) - Math.min(...ys) + 6];
 }
 
@@ -148,12 +152,11 @@ function frame(now) {
   frames++;
   size = Math.abs(goal - size) < 0.2 ? goal : lerp(size, goal, 1 - Math.exp(-dt * 7));
   motion.resize(boxOf(), size);
-  const busy = burstFrom && spot ? jobFor() : null;
+  const busy = burstFrom && atWork() ? jobFor() : null;
   if (busy?.mood === 'think') {
     offset = stroke(now - burstFrom);
-    const x = spot.x + offset.x, y = spot.y + offset.y;
-    motion.ride({ x, y });
-    trail.push({ x, y, t: now });
+    motion.ride({ x: spot.x + offset.x, y: spot.y + offset.y });
+    trail.push({ x: offset.x, y: offset.y, t: now });
   } else if (busy?.mood === 'listen') {
     heard = voice(now - burstFrom);
     heardAt = now;
@@ -303,12 +306,15 @@ function calm() {
   offset = { x: 0, y: 0 };
 }
 
-/** A burst of work, a rest, and again, for as long as she has work. */
+/** A burst of work, a rest, and again, for as long as she has work. A burst waits until she is at the row. */
 function begin() {
-  if (jobFor() && !document.hidden) {
-    burstFrom = performance.now();
-    wake();
+  if (still.matches) return;
+  if (!atWork() || !jobFor() || document.hidden) {
+    burstTimer = setTimeout(begin, SETTLE_MS);
+    return;
   }
+  burstFrom = performance.now();
+  wake();
   burstTimer = setTimeout(() => {
     calm();
     sync();
@@ -340,7 +346,7 @@ export function work(el, name, { key } = {}) {
   if (job) {
     const gesture = job.mood === 'done' ? 'nod' : HABITS[job.mood].enter;
     if (gesture) act(gesture);
-    if (job.mood !== 'done' && !still.matches) burstTimer = setTimeout(begin, SETTLE_MS);
+    if (job.mood !== 'done') burstTimer = setTimeout(begin, SETTLE_MS);
   } else if (chore) burstTimer = setTimeout(begin, SETTLE_MS);
   habit();
   wake();
@@ -369,7 +375,7 @@ export function hear(value) {
 }
 
 /** What she does now, for tests. x and y: the middle of her core in window pixels, as last drawn. */
-export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf && !homeTimer, job: onJob ? jobKey : null, writing: trail.length > 0 });
+export const state = () => ({ mood, seat: target, shown, x: drawn?.x, y: drawn?.y, size, frames, resting: !raf && !homeTimer, job: onJob ? jobKey : null, writing: trail.length > 0, line: trail.length > 1 ? trailBox : null });
 
 /* ---------------- the page ---------------- */
 const follow = () => sync();
@@ -382,7 +388,7 @@ new MutationObserver((list) => { if (list.some((m) => m.target !== canvas && m.t
   .observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) halt(); else { sync(); wake(); } });
 night.addEventListener('change', () => { blend(); from = colors = lightAt(mood, night.matches); mixed = 1; sync(true); });
-still.addEventListener('change', () => { halt(); calm(); trail = []; if (chore && !still.matches) burstTimer = setTimeout(begin, SETTLE_MS); target = null; shown = false; sync(); wake(); });
+still.addEventListener('change', () => { halt(); calm(); trail = []; if (chore) burstTimer = setTimeout(begin, SETTLE_MS); target = null; shown = false; sync(); wake(); });
 
 blend();
 sync();
