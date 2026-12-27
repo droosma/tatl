@@ -51,7 +51,11 @@ ol.steps p, .card p { margin: 0; color: var(--muted); }
 .gallery { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
 .gallery figure { margin: 0; }
 .gallery figcaption { margin-top: 8px; color: var(--muted); font-size: .875rem; max-width: 390px; }
+.text { max-width: 65ch; }
+.text h2 { margin-top: 32px; }
+.text li { margin-bottom: 8px; }
 code { font-family: var(--font-mono); font-size: .9em; }
+footer nav a { min-width: 44px; }
 footer { border-top: 1px solid var(--hairline); margin-top: 24px; padding: 24px 0 40px; color: var(--muted); }
 @media (min-width: 48rem) {
   h1 { font-size: 2.75rem; }

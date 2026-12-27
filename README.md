@@ -2,6 +2,8 @@
 
 Landing page: <https://droosma.github.io/tatl/>
 
+Tatl is free software under the [MIT license](LICENSE).
+
 Self-hosted meeting transcription. Share a recording from your phone, answer a few questions, get a clean transcript and an output.
 
 Pipeline: Convert, Transcribe, Correct, Output, then `AwaitingAnswers` (a pause for your answers), Finalize and `Done`. Recording states: `Uploaded`, `Queued`, `Converting`, `Transcribing`, `Correcting`, `Writing`, `AwaitingAnswers`, `Finalizing`, `Done`, `Failed`, `BlockedAuth`, `BlockedQuota`.
