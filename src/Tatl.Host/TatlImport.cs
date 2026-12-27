@@ -44,6 +44,7 @@ public static class TatlImport
     public static void AddTatlImport(this WebApplicationBuilder b)
     {
         b.Services.TryAddSingleton<IDiskSpace, DriveDiskSpace>();
+        b.Services.TryAddSingleton<IUploadFiles, DiskUploadFiles>();
         b.Services.AddSingleton<Imports>();
         b.Services.AddSingleton<IImportStopper>(sp => sp.GetRequiredService<Imports>());
         b.Services.AddHostedService<ImportRunner>();
@@ -149,15 +150,17 @@ internal sealed class Imports : IImportStopper
 
     private readonly Lock gate = new();
     private readonly IDiskSpace disk;
+    private readonly IUploadFiles files;
     private readonly IServiceScopeFactory scopes;
     private readonly long reserve;
     private readonly Lazy<string> directory;
     private readonly Lazy<TusDiskStore> store;
     private Run? running;
 
-    public Imports(IOptions<TatlStorageOptions> storage, IConfiguration configuration, IDiskSpace disk, IServiceScopeFactory scopes)
+    public Imports(IOptions<TatlStorageOptions> storage, IConfiguration configuration, IDiskSpace disk, IServiceScopeFactory scopes, IUploadFiles files)
     {
         this.disk = disk;
+        this.files = files;
         this.scopes = scopes;
         reserve = configuration.GetValue("Import:DiskReserveBytes", DefaultReserve);
         directory = new(() => System.IO.Directory.CreateDirectory(Path.Combine(storage.Value.DataRoot, ".imports")).FullName);
@@ -182,9 +185,17 @@ internal sealed class Imports : IImportStopper
 
     public void MayBeLoose(TenantId tenant, Guid id) => File.WriteAllText(LoosePath(tenant, id), tenant.ToString());
 
-    public IReadOnlyList<(TenantId Tenant, Guid Id)> Loose() =>
-        [.. System.IO.Directory.GetFiles(Directory, "*" + LooseSuffix)
-            .Select(f => (TenantId.Parse(File.ReadAllText(f)), Guid.Parse(Path.GetFileNameWithoutExtension(f).Split('.')[1])))];
+    public async Task<IReadOnlyList<(TenantId Tenant, Guid Id)>> Loose(CancellationToken ct)
+    {
+        var loose = new List<(TenantId, Guid)>();
+        foreach (var file in files.List(Directory, "*" + LooseSuffix))
+        {
+            if (await UploadFileRules.ReadIfThere(file, ct) is { } owner)
+                loose.Add((TenantId.Parse(owner), Guid.Parse(Path.GetFileNameWithoutExtension(file).Split('.')[1])));
+        }
+
+        return loose;
+    }
 
     private ImportJob? Read(string path) => File.Exists(path) ? JsonSerializer.Deserialize<ImportJob>(File.ReadAllBytes(path)) : null;
 
@@ -217,7 +228,7 @@ internal sealed class Imports : IImportStopper
         lock (gate) job = Read(StatePath(tenant));
         if (job?.State.Phase != ImportPhases.Uploading) return job;
 
-        if (!await Store.FileExistAsync(job.FileId, ct))
+        if (await files.ProgressIfThere(Store, job.FileId, ct) is not { } upload)
         {
             lock (gate)
             {
@@ -227,11 +238,11 @@ internal sealed class Imports : IImportStopper
             return null;
         }
 
-        if (await Store.GetUploadLengthAsync(job.FileId, ct) is { } length && await Store.GetUploadOffsetAsync(job.FileId, ct) == length)
+        if (upload.Offset == upload.Length)
         {
             Uploaded(tenant, job.FileId);
         }
-        else if (await Store.GetExpirationAsync(job.FileId, ct) is { } expires && expires < DateTimeOffset.UtcNow)
+        else if (upload.Expires < DateTimeOffset.UtcNow)
         {
             Finish(tenant, job.FileId, ImportPhases.Refused, ImportReasons.Expired);
             await DeleteUpload(job.FileId, ct);
@@ -270,12 +281,14 @@ internal sealed class Imports : IImportStopper
 
     public async Task DeleteLeftovers(CancellationToken ct)
     {
-        foreach (var owner in System.IO.Directory.GetFiles(Directory, "*.owner"))
+        foreach (var owner in files.List(Directory, "*.owner"))
         {
+            if (await UploadFileRules.ReadIfThere(owner, ct) is not { } text) continue;
+            var tenant = TenantId.Parse(text);
             var fileId = Path.GetFileNameWithoutExtension(owner);
             bool needed;
             lock (gate)
-                needed = TenantId.Parse(File.ReadAllText(owner)) is var tenant && Read(StatePath(tenant)) is { } job && job.FileId == fileId && Active(job);
+                needed = Read(StatePath(tenant)) is { } job && job.FileId == fileId && Active(job);
             if (!needed) await DeleteUpload(fileId, ct);
         }
     }
@@ -324,7 +337,7 @@ internal sealed class Imports : IImportStopper
             await RemoveLooseFiles(scope.ServiceProvider, tenant, half, ct);
         }
 
-        await TatlUploads.DeleteUploads(tenant, Store, Directory, ct);
+        await TatlUploads.DeleteUploads(tenant, files, Store, Directory, ct);
     }
 
     public async Task RemoveLooseFiles(IServiceProvider services, TenantId tenant, Guid id, CancellationToken ct)
@@ -378,7 +391,7 @@ internal sealed class ImportRunner(Imports imports, IServiceScopeFactory scopes,
 
     private async Task RemoveLooseFiles(CancellationToken ct)
     {
-        foreach (var (tenant, id) in imports.Loose())
+        foreach (var (tenant, id) in await imports.Loose(ct))
         {
             try
             {

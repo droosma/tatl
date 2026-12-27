@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
+using tusdotnet.Stores;
 using Tatl.Adapters;
 using Tatl.Adapters.Postgres;
 using Tatl.Core;
@@ -70,6 +71,21 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         public string TempPath(TenantId t, Guid id, string name) => disk.TempPath(t, id, name);
         public Task DeleteAll(TenantId t, Guid id, CancellationToken ct) => disk.DeleteAll(t, id, ct);
         public Task DeletePrefix(TenantId t, Guid id, string prefix, CancellationToken ct) => disk.DeletePrefix(t, id, prefix, ct);
+    }
+
+    private sealed class HookedFiles : IUploadFiles
+    {
+        private readonly DiskUploadFiles disk = new();
+        public Func<string, Func<string[]>, string[]>? OnList;
+        public Action<string>? OnProgress;
+        public string[] List(string directory, string pattern) =>
+            OnList is { } hook ? hook(pattern, () => disk.List(directory, pattern)) : disk.List(directory, pattern);
+
+        public Task<UploadProgress> Progress(TusDiskStore store, string fileId, CancellationToken ct)
+        {
+            OnProgress?.Invoke(fileId);
+            return disk.Progress(store, fileId, ct);
+        }
     }
 
     private sealed class BrokenImport : IImportStore
@@ -836,6 +852,152 @@ public sealed class ImportApiTests(ImportDatabase databases, Xunit.Abstractions.
         var state = await Import(await tatl.As("1"), Zip(Entries(Two("one") with { Tags = ["Team"] })));
 
         Assert.Equal(("done", 1), (Text(state, "phase"), Number(state, "added")));
+    }
+
+    private Tatl StartHooked(HookedFiles files) =>
+        Start(services: s => s.AddSingleton<IUploadFiles>(files), settings: new() { ["Import:SweepInterval"] = "01:00:00" });
+
+    private static void Wait(Func<bool> met) => Assert.True(SpinWait.SpinUntil(met, TimeSpan.FromSeconds(30)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stop_and_the_sweep_that_remove_the_same_upload_both_succeed_and_the_next_import_starts_at_once(bool sweepRemovesFirst)
+    {
+        var files = new HookedFiles();
+        var tatl = StartHooked(files);
+        var blocked = new TaskCompletionSource();
+        tatl.Store.OnWrite = async (_, _, ct) =>
+        {
+            blocked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        var client = await tatl.As("1");
+        await Upload(client, Zip(Entries(Two("one"))));
+        await blocked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var listed = new TaskCompletionSource();
+        bool Gone() => !tatl.ImportFiles().Any(f => f.EndsWith(".owner", StringComparison.Ordinal));
+        int stops = 0, sweeps = 0;
+        files.OnList = (pattern, list) =>
+        {
+            if (pattern != "*.owner") return list();
+            var sweep = Environment.StackTrace.Contains(nameof(Imports.DeleteLeftovers), StringComparison.Ordinal);
+            if (Interlocked.Increment(ref sweep ? ref sweeps : ref stops) > 1) return list();
+            var readsLate = sweep != sweepRemovesFirst;
+            if (!readsLate) Wait(() => listed.Task.IsCompleted);
+            var names = list();
+            if (readsLate)
+            {
+                Assert.NotEmpty(names);
+                listed.SetResult();
+                Wait(Gone);
+            }
+
+            return names;
+        };
+
+        var stopped = await client.DeleteAsync("/api/import");
+
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+        Assert.True(listed.Task.IsCompleted);
+        Assert.Empty(tatl.ImportFiles());
+        tatl.Store.OnWrite = null;
+        await Upload(client, Zip(Entries(Two("two"))));
+        Assert.Equal("done", Text(await Finished(client), "phase"));
+    }
+
+    [Fact]
+    public async Task A_loose_file_that_goes_away_between_the_list_and_the_read_does_not_delay_the_next_import()
+    {
+        var files = new HookedFiles();
+        var tatl = StartHooked(files);
+        var client = await tatl.As("1");
+        var loose = Path.Combine(tatl.Root, ".imports", $"{new string('0', 32)}.{Guid.NewGuid():N}.loose");
+        var met = new TaskCompletionSource();
+        files.OnList = (pattern, list) =>
+        {
+            var names = list();
+            if (pattern == "*.loose" && names.Contains(loose))
+            {
+                File.Delete(loose);
+                met.TrySetResult();
+            }
+
+            return names;
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(loose)!);
+        await File.WriteAllTextAsync(loose, "github:1");
+
+        await Upload(client, Zip(Entries(Two("one"))));
+        await met.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("done", Text(await Finished(client), "phase"));
+        await Upload(client, Zip(Entries(Two("two"))));
+
+        Assert.Equal("done", Text(await Finished(client), "phase"));
+    }
+
+    [Fact]
+    public async Task An_upload_that_goes_away_while_its_progress_is_read_leaves_no_import()
+    {
+        var files = new HookedFiles();
+        var tatl = StartHooked(files);
+        var client = await tatl.As("1");
+        await Create(client, 10);
+        files.OnProgress = id => File.Delete(Path.Combine(tatl.Root, ".imports", id));
+
+        var answer = await client.GetAsync("/api/import");
+
+        Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+        files.OnProgress = null;
+        Assert.Equal(HttpStatusCode.Created, (await Create(client, 10)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recording_upload_that_goes_away_does_not_fail_the_upload_sweep_or_the_clear(bool clear)
+    {
+        var files = new HookedFiles();
+        var tatl = StartHooked(files);
+        var client = await tatl.As("1");
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/uploads");
+        request.Headers.Add("Tus-Resumable", "1.0.0");
+        request.Headers.Add("Upload-Length", "10");
+        Assert.Equal(HttpStatusCode.Created, (await client.SendAsync(request)).StatusCode);
+        var tus = Path.Combine(tatl.Root, ".tus");
+        var met = false;
+        files.OnList = (_, list) =>
+        {
+            var names = list();
+            if (names.Length > 0 && Path.GetDirectoryName(names[0]) == tus)
+            {
+                foreach (var file in Directory.GetFiles(tus)) File.Delete(file);
+                met = true;
+            }
+
+            return names;
+        };
+
+        if (clear) await tatl.With<UserDataCleaner, bool>(async c => { await c.Clear(TenantOf("1"), default); return true; });
+        else await tatl.Host.Services.GetRequiredService<UploadSweeper>().Sweep(default);
+
+        Assert.True(met);
+        Assert.Empty(Directory.GetFiles(tus));
+    }
+
+    [Fact]
+    public async Task A_read_of_an_owner_file_that_fails_for_another_reason_is_still_an_error()
+    {
+        var folder = Directory.CreateTempSubdirectory("tatl-owner-");
+        try
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => UploadFileRules.ReadIfThere(folder.FullName, default));
+            Assert.Null(await UploadFileRules.ReadIfThere(Path.Combine(folder.FullName, "gone.owner"), default));
+        }
+        finally
+        {
+            folder.Delete();
+        }
     }
 
     private static async Task Until(Func<bool> met)

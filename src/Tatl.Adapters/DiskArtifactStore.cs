@@ -5,6 +5,8 @@ namespace Tatl.Adapters;
 /// <summary>Layout: {root}/{provider}/{userId}/{recordingId}/{name}. A write goes to a temp file, then an atomic rename.</summary>
 public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenantFiles
 {
+    private static readonly Lock Removal = new();
+
     public async Task Write(TenantId tenant, Guid recordingId, string name, Stream content, CancellationToken ct)
     {
         var path = LocalPath(tenant, recordingId, name);
@@ -40,7 +42,7 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenant
     public Task DeleteAll(TenantId tenant, Guid recordingId, CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(LocalPath(tenant, recordingId, "x"))!;
-        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        Remove(dir);
         return Task.CompletedTask;
     }
 
@@ -73,7 +75,7 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenant
     public Task DeleteTenant(TenantId tenant, CancellationToken ct)
     {
         var dir = Path.Combine(Root(dataRoot), Segment(tenant.Provider), Segment(tenant.UserId));
-        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        Remove(dir);
         return Task.CompletedTask;
     }
 
@@ -83,6 +85,15 @@ public sealed class DiskArtifactStore(string dataRoot) : IArtifactStore, ITenant
         if (Directory.Exists(dir))
             foreach (var file in Directory.EnumerateFiles(dir, Segment(prefix) + "*")) File.Delete(file);
         return Task.CompletedTask;
+    }
+
+    // Two removals of one folder that run together fail, for example a stop of an import and its sweep.
+    private static void Remove(string dir)
+    {
+        lock (Removal)
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
     }
 
     private static string Root(string root) => Path.GetFullPath(root);
