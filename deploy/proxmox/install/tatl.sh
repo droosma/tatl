@@ -199,6 +199,16 @@ install_tools() {
     ln -sfn "$LIB_DIR/tatl.sh" /usr/bin/tatl-setup
 }
 
+setup_console() {
+    local source="$1/deploy/proxmox/install"
+    { mkdir -p "$LIB_DIR" \
+        && install -m 0755 "$source/console-login" "$LIB_DIR/console-login" \
+        && install -m 0755 "$source/tatl-console.initd" /etc/init.d/tatl-console \
+        && rc-update add tatl-console default >/dev/null \
+        && rc-service tatl-console restart; } \
+        || echo "warning: the console of the container still asks for a login. Everything else goes on" >&2
+}
+
 switch_to() { ln -sfn "releases/$1" "$ROOT/current"; }
 
 restart_services() {
@@ -711,7 +721,10 @@ main() {
             cmd_update --from "$tarball" "$@"
             ;;
         update) cmd_update "$@" ;;
-        tools) install_tools "${1:?usage: tatl.sh tools <release-dir>}" ;;
+        tools)
+            install_tools "${1:?usage: tatl.sh tools <release-dir>}"
+            setup_console "$1"
+            ;;
         rollback) cmd_rollback ;;
         backup) cmd_backup ;;
         wait-quiet) cmd_wait_quiet "$@" ;;

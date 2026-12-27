@@ -80,6 +80,20 @@ docker cp deploy/proxmox/install/tatl-install.sh "$LXC:/root/"
 docker cp deploy/proxmox/install/tatl.sh "$LXC:/root/"
 check "sshd runs before the install (template stand-in)" lxc "pgrep sshd"
 
+# A pty stands in for each terminal of the LXC, as Proxmox binds one to it: no session has it until getty takes it.
+# /tmp/<name>.in types on it, /tmp/<name>.out is what it shows. The sleep in a subshell holds it open.
+lxc "apk add -q socat"
+for terminal in tty1 tty2 console; do
+    "${lxc_exec[@]}" -d "$LXC" sh -c "mkfifo /tmp/$terminal.in; exec 3<>/tmp/$terminal.in; socat PTY,link=/dev/$terminal STDIO <&3 >/tmp/$terminal.out & sleep 1; (exec 4<>/dev/$terminal; exec sleep 100000); true"
+done
+sleep 2
+# The lines of /etc/inittab as Proxmox writes them at each start of the container.
+proxmox_inittab() {
+    lxc "sed -i '/getty/d' /etc/inittab && printf '%s\n' 'tty1::respawn:/sbin/getty 38400 tty1' 'tty2::respawn:/sbin/getty 38400 tty2' '::respawn:/sbin/getty 38400 console' >> /etc/inittab"
+}
+proxmox_inittab
+lxc "kill -HUP 1"
+
 echo "== Refused tarball on a fresh container"
 # The same tarball with a checksum of zeros: the install must stop before the package step.
 lxc "mkdir -p /root/bad && cp $V1_FILE /root/bad/ && printf '%064d  %s\n' 0 $(basename "$V1_FILE") > /root/bad/$(basename "$V1_FILE").sha256"
@@ -207,6 +221,68 @@ check "no password in a process argument during the install" no_password_in_ps
 lxc "/usr/local/bin/tatl-status" || fail "tatl-status exits 0"
 check "tatl-status shows the OAuth callback URL" lxc "/usr/local/bin/tatl-status | grep -qx 'OAuth callback: https://$HOST/signin-github'"
 
+echo "== The console opens as root without a login"
+LOGIN_FREE='/sbin/getty -n -l /usr/local/lib/tatl/console-login 38400'
+login_free() { lxc "for l in 'tty1::respawn:$LOGIN_FREE tty1' 'tty2::respawn:$LOGIN_FREE tty2' '::respawn:$LOGIN_FREE console'; do grep -qxF \"\$l\" /etc/inittab || { grep getty /etc/inittab; exit 1; }; done"; }
+# root_shell <terminal>: a typed command runs as root, without a name or a password before it.
+root_shell() {
+    lxc "sleep 2; echo 'echo uid=\$(id -u)-$1' > /tmp/$1.in; for i in \$(seq 40); do grep -q 'uid=0-$1' /tmp/$1.out && exit 0; sleep 0.5; done; tail -n 5 /tmp/$1.out; exit 1"
+}
+in_default_runlevel() { lxc "rc-update show default | grep -qw tatl-console"; }
+root_locked() { lxc "grep -q '^root:[*!]' /etc/shadow"; }
+console_start() { lxc "rc-service tatl-console restart" 2>&1; }
+# The process ids of the gettys and of the shells on the terminals.
+console_pids() { lxc "pgrep -P 1 -f '^(-|/sbin/getty|/bin/login)' | sort | tr '\n' ' '"; }
+check "after the install tatl-console is in the runlevel default" in_default_runlevel
+check "after the install the three lines of /etc/inittab have no login" login_free
+for terminal in tty1 tty2 console; do check "$terminal is a root shell" root_shell "$terminal"; done
+check "root keeps its locked password" root_locked
+
+# A second start: the same file, the same shells, and no signal (init would start the marker line after one).
+second_start() {
+    local before out
+    lxc "echo '::respawn:/bin/sleep 4242' >> /etc/inittab"
+    before="$(console_pids) $(lxc "sha256sum /etc/inittab")"
+    out="$(console_start)" || { echo "$out"; return 1; }
+    sleep 2
+    { [ "$before" = "$(console_pids) $(lxc "sha256sum /etc/inittab")" ] && lxc "! pgrep -f '^/bin/sleep 4242'"; } || { echo "$out"; return 1; }
+}
+check "a second start changes nothing and sends no signal" second_start
+lxc "sed -i '/sleep 4242/d' /etc/inittab"
+
+# Proxmox writes its lines again, somebody types a name on tty2, then the service starts.
+used_terminal() {
+    local out session
+    proxmox_inittab
+    lxc "kill -HUP 1; sleep 2; echo root > /tmp/tty2.in; sleep 2"
+    session="$(lxc "pgrep -f '^/bin/login -- root'")" || { echo "no session on tty2"; return 1; }
+    out="$(console_start)" || { echo "$out"; return 1; }
+    sleep 2
+    { lxc "kill -0 $session && grep -qxF 'tty2::respawn:/sbin/getty 38400 tty2' /etc/inittab && grep -qxF 'tty1::respawn:$LOGIN_FREE tty1' /etc/inittab" \
+        && [[ "$out" == *"tty2 is in use"* ]]; } || { echo "$out"; lxc "grep getty /etc/inittab; ps -o pid,args"; return 1; }
+}
+check "a session that somebody uses is not ended, its terminal keeps its line" used_terminal
+check "the other terminals are root shells again after the lines of Proxmox" root_shell tty1
+free_again() {
+    lxc "pkill -f '^/bin/login -- root'; sleep 2"
+    console_start >/dev/null && login_free && root_shell tty2
+}
+check "the next start changes the terminal that was in use" free_again
+
+# tools_warns <release-dir>: the step fails, tools still exits 0 and says so.
+tools_warns() {
+    local out
+    out="$(lxc "bash /usr/local/lib/tatl/tatl.sh tools $1" 2>&1)" || { echo "$out"; return 1; }
+    [[ "$out" == *"warning: the console of the container still asks for a login"* ]] || { echo "$out"; return 1; }
+}
+lxc "mv /etc/inittab /root/inittab.real"
+check "without /etc/inittab the step warns and goes on" tools_warns /opt/tatl/current
+lxc "mv /root/inittab.real /etc/inittab"
+lxc "rm -rf /root/noconsole && cp -R /opt/tatl/releases/$V1 /root/noconsole && rm /root/noconsole/deploy/proxmox/install/console-login"
+check "a failed step warns and goes on" tools_warns /root/noconsole
+lxc "rm -rf /root/noconsole"
+check "no SSH server after the console step" lxc "[ -z \"\$(apk info -e openssh-server openssh dropbear)\" ]"
+
 echo "== Second run: only the given value changes"
 snapshot() { lxc "cat /etc/tatl/tatl.env /etc/tatl/worker.env /etc/tatl/migrate.env; sha256sum /etc/tatl/dp.pfx"; }
 before="$(snapshot)"
@@ -294,7 +370,14 @@ update_ok() {
     lxc "/usr/local/bin/tatl-update --from /root/$(basename "$(tarball "$V2")") --skip-provenance" >/dev/null && status_row "$V2" && healthy \
         && [ "$(psql_tatl "SELECT count(*) FROM recordings WHERE title = 'before-update'")" = 1 ]
 }
+# The installed release has no console step: its tatl.sh only calls the tools command of the new one.
+lxc "sed -i '/^ *setup_console \"\$1\"\$/d' /usr/local/lib/tatl/tatl.sh && rc-update del tatl-console default >/dev/null && rm /etc/init.d/tatl-console /usr/local/lib/tatl/console-login"
+proxmox_inittab
+lxc "kill -HUP 1; sleep 2"
 check "update from $V1 to $V2: tatl-status shows $V2, /health is 200, the recording row is kept" update_ok
+check "after an update from a release without it, tatl-console is in the runlevel default" in_default_runlevel
+check "after that update the three lines have no login" login_free
+check "after that update tty1 is a root shell" root_shell tty1
 
 update_unhealthy() {
     local status=0
@@ -790,6 +873,15 @@ reopen_flag() {
     [ -n "$key" ] && soon is 204 unlock "$key"
 }
 check "tatl-setup --reopen needs no terminal" reopen_flag
+
+echo "== A start of the container"
+restart_keeps_console() {
+    proxmox_inittab
+    docker restart "$LXC" >/dev/null
+    for _ in $(seq 60); do lxc "rc-service tatl-console status" >/dev/null 2>&1 && break; sleep 1; done
+    lxc "rc-service tatl-console status" && login_free && root_locked
+}
+check "after a start with the lines of Proxmox the three lines have no login again" restart_keeps_console
 
 echo
 if [ "$failures" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$failures CHECK(S) FAILED"; exit 1; fi
