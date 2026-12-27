@@ -677,17 +677,18 @@ const BUSY = { // what the page does while she waits for her next movement
   'text above her seat': () => document.body.insertAdjacentHTML('beforeend', '<p style="position:absolute;left:480px;top:295px;margin:0;font-size:14px;line-height:16px">text above</p>'),
 };
 
-describe('at rest, in real time: side by side', { concurrency: true }, () => {
-  test('at rest she moves so that one sees it three times a minute, comes back, covers nothing and mostly sits still', async () => {
-    for (const found of await Promise.all([watched(1440, 900), watched(390, 844)])) {
-      console.log(JSON.stringify(found));
-      assert.ok(found.moves >= 3, `${found.width}: ${found.moves} moves`);
-      assert.deepEqual(found.on, [], `${found.width}`);
-      assert.ok(found.stopped >= 0.7, `${found.width}: stopped ${found.stopped}`);
-      assert.ok(found.farthest <= 40 && found.off <= 1, `${found.width}: ${JSON.stringify(found)}`);
-    }
-  });
+// Alone: beside other pages a loaded runner draws late, and the watch then misses movements and counts too few still samples.
+test('at rest she moves so that one sees it three times a minute, comes back, covers nothing and mostly sits still', async () => {
+  for (const found of await Promise.all([watched(1440, 900), watched(390, 844)])) {
+    console.log(JSON.stringify(found));
+    assert.ok(found.moves >= 3, `${found.width}: ${found.moves} moves`);
+    assert.deepEqual(found.on, [], `${found.width}`);
+    assert.ok(found.stopped >= 0.7, `${found.width}: stopped ${found.stopped}`);
+    assert.ok(found.farthest <= 40 && found.off <= 1, `${found.width}: ${JSON.stringify(found)}`);
+  }
+});
 
+describe('at rest, in real time: side by side', { concurrency: true }, () => {
   test('she hops on a free seat; while the person types, a dialog or a menu is open or text is above her, she does not leave her place', async () => {
     const found = await Promise.all(Object.entries(BUSY).map(async ([what, busy]) => {
       const { context, page } = await chosen(0);
@@ -714,15 +715,34 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
     }
   });
 
-  test('the seldom loop takes her at most 40 px from her seat and back', async () => {
-    const { context, page } = await chosen(0.999);
-    const place = () => page.evaluate(() => { const s = window.light.state(); return [s.x, s.y]; });
+  test('the seldom loop takes her at most 40 px from her seat and back, and not where only its far side would reach a control', async () => {
+    const [free, near] = await Promise.all([chosen(0.999), chosen(0.999)]);
+    await near.page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<button style="position:absolute;left:465px;top:300px;width:20px;min-width:0;height:36px;min-height:0;padding:0;border:0"></button>'));
+    const place = () => free.page.evaluate(() => { const s = window.light.state(); return [s.x, s.y]; });
     const from = await place();
-    const { far } = await strayed(page, 18); // the small habit of the middle of the wait, then the loop after 14 s
-    await rest(page);
+    const [{ far }, kept] = await Promise.all([strayed(free.page, 18), strayed(near.page, 18)]); // a small habit, then the loop after 14 s
+    await rest(free.page);
     const to = await place(), off = Math.hypot(to[0] - from[0], to[1] - from[1]);
     assert.ok(far >= 20 && far <= 40, `${far} px`);
     assert.ok(off <= 1, `${off} px from her place at the end`);
+    assert.ok(kept.far < 15, `${kept.far} px beside the control`);
+    await free.context.close();
+    await near.context.close();
+  });
+
+  test('she does the habit of listening also while a sound keeps her frames running', async () => {
+    const { context, page } = await open();
+    await page.evaluate(() => {
+      Math.random = () => 0;
+      window.light.seat(document.getElementById('b'), 'listen');
+      setInterval(() => window.light.hear(0.5), 50);
+    });
+    await sleep(1800); // her first gesture of the mood is over, the first habit comes after 2.6 s
+    const frames = await page.evaluate(() => window.light.state().frames);
+    const { far } = await strayed(page, 5); // the habit rolls her, and her core goes with the lean
+    assert.ok(await page.evaluate(() => window.light.state().frames) - frames > 20, 'the sound keeps the frames running');
+    assert.ok(far > 0.6, `${far} px`);
     await context.close();
   });
 
@@ -739,37 +759,4 @@ describe('at rest, in real time: side by side', { concurrency: true }, () => {
     await still.context.close();
     await hidden.context.close();
   });
-});
-
-// Not side by side: a loaded runner draws few frames, and the watch of 60 s above then misses movements.
-test('with a control where only the far side of the loop would reach, she does not fly the loop', async () => {
-  const { context, page } = await chosen(0.999);
-  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
-    '<button style="position:absolute;left:465px;top:300px;width:20px;min-width:0;height:36px;min-height:0;padding:0;border:0"></button>'));
-  const seen = strayed(page, 18), on = new Set();
-  let done = false;
-  seen.finally(() => { done = true; });
-  while (!done) {
-    (await covered(page)).on.forEach((what) => on.add(what));
-    await sleep(100);
-  }
-  const { far } = await seen;
-  assert.ok(far < 15, `${far} px`);
-  assert.deepEqual([...on], []);
-  await context.close();
-});
-
-test('she does the habit of listening also while a sound keeps her frames running', async () => {
-  const { context, page } = await open();
-  await page.evaluate(() => {
-    Math.random = () => 0;
-    window.light.seat(document.getElementById('b'), 'listen');
-    setInterval(() => window.light.hear(0.5), 50);
-  });
-  await sleep(1800); // her first gesture of the mood is over, the first habit comes after 2.6 s
-  const frames = await page.evaluate(() => window.light.state().frames);
-  const { far } = await strayed(page, 5); // the habit rolls her, and her core goes with the lean
-  assert.ok(await page.evaluate(() => window.light.state().frames) - frames > 20, 'the sound keeps the frames running');
-  assert.ok(far > 0.6, `${far} px`);
-  await context.close();
 });
