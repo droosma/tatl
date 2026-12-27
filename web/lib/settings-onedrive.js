@@ -106,15 +106,21 @@ export function oneDriveCard() {
       h('span', { className: 'set-help', id: 'onedrive-folder-help', textContent: FIELD_HELP }), wrong),
     h('div', { className: 'od-row' }, h('button', { type: 'submit', className: 'primary', textContent: 'Save' }), btn('Cancel', () => closeEdit(), 'quiet'), saving));
   form.onsubmit = (event) => { event.preventDefault(); save(); };
-  const shown = h('div', { id: 'onedrive-shown' }, h('p', { className: 'od-place' }, 'Notes go to ', path), unseen, changeButton);
+  const about = h('button', { type: 'button', className: 'info' }, h('span', { ariaHidden: 'true', textContent: 'i' }));
+  about.setAttribute('aria-label', 'About the folder of Tatl');
+  about.setAttribute('popovertarget', 'tip-onedrive');
   const drive = h('a', { id: 'onedrive-web', href: 'https://onedrive.live.com', target: '_blank', rel: 'noopener noreferrer', textContent: 'onedrive.com' });
-  const vault = h('div', { className: 'set-help', id: 'onedrive-help' },
-    h('p', { textContent: 'Want it inside your vault?' }),
+  const tip = h('div', { className: 'tip', id: 'tip-onedrive' },
+    h('p', { textContent: 'Microsoft gives me one folder of my own, and I cannot see anything outside it. The folder can move, and I stay with it.' }),
+    h('p', { textContent: 'To have the notes in your vault:' }),
     h('ol', { className: 'od-steps' },
       h('li', { textContent: 'Leave the folder field empty.' }),
       h('li', {}, 'On ', drive, ', move the folder Tatl to where you want it. Is a folder named Tatl there already? Remove or rename that one first.'),
       h('li', { textContent: 'Open this page again. I show the new place.' })));
-  const place = h('div', { className: 'od-folder', hidden: true }, shown, form, vault);
+  tip.setAttribute('popover', '');
+  const shown = h('div', { id: 'onedrive-shown' },
+    h('div', { className: 'label-row od-place-row' }, h('p', { className: 'od-place' }, 'Notes go to ', path), about), tip, unseen, changeButton);
+  const place = h('div', { className: 'od-folder', hidden: true }, shown, form);
 
   const connectButton = btn('Connect OneDrive', () => connect(), 'tonal');
   const disconnectButton = btn('Disconnect', () => disconnect(), 'danger');

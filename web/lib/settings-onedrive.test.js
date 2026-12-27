@@ -379,12 +379,19 @@ async function editing(t, server) {
   return c;
 }
 
-test('connected: where the notes go, Change and the steps to the vault', async (t) => {
+test('connected: where the notes go, Change and the info button with the steps to the vault', async (t) => {
   const c = await setup(t, { status: [200, INBOX] });
   assert.equal(c.find('onedrive-path').textContent, 'Vault/Tatl/Inbox');
   assert.equal(c.find('onedrive-unseen').hidden, true);
-  const help = all(c.find('onedrive-help'));
-  assert.equal(help.find((e) => e.tagName === 'p').textContent, 'Want it inside your vault?');
+  const about = all(c.root).find((e) => e.className === 'info');
+  assert.equal(about.attributes['aria-label'], 'About the folder of Tatl');
+  assert.equal(about.attributes.popovertarget, 'tip-onedrive');
+  assert.equal(c.find('tip-onedrive').attributes.popover, '');
+  const help = all(c.find('tip-onedrive'));
+  assert.deepEqual(help.filter((e) => e.tagName === 'p').map((e) => e.textContent), [
+    'Microsoft gives me one folder of my own, and I cannot see anything outside it. The folder can move, and I stay with it.',
+    'To have the notes in your vault:',
+  ]);
   assert.deepEqual(help.filter((e) => e.tagName === 'li').map((e) => (e.textContent || e.children.map((k) => k.textContent ?? k).join(''))), [
     'Leave the folder field empty.',
     'On onedrive.com, move the folder Tatl to where you want it. Is a folder named Tatl there already? Remove or rename that one first.',
