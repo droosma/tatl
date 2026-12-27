@@ -16,8 +16,11 @@ const ACTS = ['nod', 'greet', 'shake', 'celebrate', 'startle'];
 const FIELDS = 'textarea, [contenteditable]:not([contenteditable="false"]), '
   + 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])';
 const MENUS = `${COVERS}, .user-more > .menu:not([hidden])`; // all that is open over the page
-// What a movement at rest takes around her seat, at most: [to each side, up], each as [parts of her size, pixels].
-const REACH = { flutter: [[0.75, 0], [1.05, 0]], spread: [[0.75, 0], [0.85, 0]], turn: [[0.75, 0], [1, 0]], loop: [[0.75, 14], [1.15, 34]] };
+// What a gesture that leaves her resting box takes around her seat, at most: [to each side, up], each as [parts of her size, pixels].
+const REACH = {
+  flutter: [[0.75, 0], [1.05, 0]], shiver: [[0.75, 0], [0.9, 0]], spread: [[0.75, 0], [0.85, 0]], turn: [[0.75, 0], [1, 0]], loop: [[0.75, 14], [1.15, 34]],
+  peek: [[0.75, 0], [1, 0]], stretch: [[0.8, 0], [0.75, 0]],
+};
 
 const still = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
 const phone = matchMedia('(max-width: 699px)');
@@ -267,23 +270,17 @@ function free(left, top, right, bottom) {
   return true;
 }
 
-/** Room for a movement: 1 or -1, the side a loop goes to, or false. */
+/** Is there room for the gesture? Both sides are checked: her loop goes to both. */
 function room(name) {
   const r = target.getBoundingClientRect(), x = r.left + r.width / 2, y = r.bottom - 1;
-  const [side, up] = REACH[name].map(([part, px]) => [part * size, px]);
-  for (const way of [1, -1]) {
-    const more = (to) => side[0] + (name === 'loop' && to === way ? side[1] : 0);
-    if (free(x - more(-1), y - up[0] - up[1], x + more(1), y)) return way;
-  }
-  return false;
+  const [side, up] = REACH[name].map(([part, px]) => part * size + px);
+  return free(x - side, y - up, x + side, y);
 }
 
 /** A movement at rest that one can see. While the person types, or a panel is open, only a small habit. */
 function move() {
   const calm = !!document.activeElement?.matches(FIELDS) || !!document.querySelector(MENUS);
-  let side = 1;
-  const name = idle.next(performance.now() / 1000, { calm, fits: (n) => { const way = room(n); if (way && n === 'loop') side = way; return !!way; } });
-  motion.gesture(name, { side });
+  motion.gesture(idle.next(performance.now() / 1000, { calm, fits: room }));
 }
 
 /** What she does by herself now and then. Between two habits no frame runs. */
@@ -291,13 +288,14 @@ function habit() {
   clearTimeout(habitTimer);
   const { list, every } = HABITS[mood];
   if (!list) return;
-  const can = () => shown && target && !raf && !homeTimer && !document.hidden && !still.matches && !jobFor(); // her work has its own rhythm
   const later = (seconds, run) => { habitTimer = setTimeout(run, seconds * 1000); };
+  // While she works at a row she has none: her work has its own rhythm. At rest only a still fairy on her seat starts one. The other moods may draw frames all the time, as listen does to a sound.
+  const can = () => shown && !document.hidden && !still.matches && !jobFor() && (mood !== 'rest' || (!raf && !homeTimer));
   const play = (act) => { if (can()) { act(); wake(); } };
   if (mood === 'rest') {
     const wait = idle.wait(), big = () => { play(move); habit(); };
     if (wait < IDLE.between) later(wait, big);
-    else later(wait / 2, () => { play(() => motion.gesture(idle.small())); later(wait / 2, big); });
+    else later(wait / 2, () => { play(() => motion.gesture(idle.small(room))); later(wait / 2, big); });
     return;
   }
   later(every[0] + Math.random() * (every[1] - every[0]), () => {

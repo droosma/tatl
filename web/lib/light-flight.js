@@ -121,7 +121,7 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
   const noise = noiseOf(seed);
   let pose = POSE.rest, placed = false, phase = 'sit', seat = { x: 0, y: 0 }, base = seat, path = null, gather = null;
   let x = 0, y = 0, vx = 0, vy = 0, face = 1, lean = 0, leanV = 0, beat = 0, air = 0, pull = 1, hop = 0, hopV = 0, live = 0, quiet = 0;
-  let playing = null, offsets = {}, waiting = [], loop = null, turning = false, loopSide = 1;
+  let playing = null, offsets = {}, waiting = [], loop = null, turning = false;
   const q = Object.fromEntries(Object.keys(SPRING).map((k) => [k, { x: 0, v: 0, to: 0 }]));
 
   const coreOf = (edge) => ({ x: edge.x, y: edge.y - pose.sit * S });
@@ -270,11 +270,11 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
     lean -= TAU * round(lean / TAU);
   }
 
-  /** The small loop: up and to one side, over the top and back to her seat. */
+  /** The small loop: up and to one side, over the top, down the other side and back to her seat. */
   function circle(dt, at) {
     loop.t += dt;
     const u = smooth(loop.t / loop.T), px = x, py = y;
-    x = at.x + loop.side * LOOP.x * sin(TAU * u);
+    x = at.x + LOOP.x * sin(TAU * u);
     y = at.y - q.sit.x * S - LOOP.y * (1 - cos(TAU * u));
     vx = (x - px) / dt;
     vy = (y - py) / dt;
@@ -347,7 +347,7 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
         const up = offsets.bounce ? sqrt(30 * S * offsets.bounce) : (offsets.hop ?? 0) * S; // sit() pulls her down with 15 * S
         if (up && phase === 'sit') { hopV = up; q.sq.v += 2.4; beat = 0; }
         if (offsets.turn && phase === 'sit') turning = true;
-        if (offsets.loop && phase === 'sit') loop = { t: 0, T: key[0], side: loopSide };
+        if (offsets.loop && phase === 'sit') loop = { t: 0, T: key[0] };
       }
     }
     if (phase === 'sit' && !playing && !hop && waiting.length) play(waiting.shift());
@@ -425,11 +425,9 @@ export function createMotion({ seed = 0, size = 64, box: within = ANYWHERE } = {
       box = next;
       keep = inside(box, S);
     },
-    /** side: 1 or -1, where her loop goes. */
-    gesture(name, { side = 1 } = {}) {
+    gesture(name) {
       if (!GESTURE[name]) return;
       quiet = 0;
-      loopSide = side;
       if (phase === 'sit') play(name);
       else waiting.push(name);
     },

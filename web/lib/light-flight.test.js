@@ -263,12 +263,12 @@ test('the module has no page access, no clock and no unseeded random', () => {
 });
 
 /** She rests on her seat, does a gesture and rests again: every step of it. */
-function idles(name, options) {
+function idles(name) {
   const motion = createMotion({ seed: 1, box: BOX, size: 30 });
   motion.goTo({ x: 300, y: 300 });
   run(motion, 2);
   const start = motion.step(0);
-  motion.gesture(name, options);
+  motion.gesture(name);
   return { motion, start, steps: run(motion, 4) };
 }
 const backAt = ({ start, steps }) => {
@@ -297,14 +297,13 @@ test('a turn leaves her on the other side, without a jump of her yaw', () => {
   backAt(turn);
 });
 
-test('the loop goes at most 40 px to the side that was asked and ends at the seat; a new seat in it takes her there', () => {
-  for (const side of [1, -1]) {
-    const loop = idles('loop', { side }), away = loop.steps.map((s) => Math.hypot(s.x - loop.start.x, s.y - loop.start.y));
-    assert.ok(Math.max(...away) >= 30 && Math.max(...away) <= 40, `${Math.max(...away)} px`);
-    assert.ok((loop.steps[25].x - loop.start.x) * side > 5);
-    assert.ok(loop.steps.slice(0, 120).some((s) => loop.start.y - s.y > 25) && away.slice(150).every((d) => d < 3), 'back in 2.5 s');
-    backAt(loop);
-  }
+test('the loop goes at most 40 px, to both sides of the seat, and ends there; a new seat in it takes her there', () => {
+  const loop = idles('loop'), away = loop.steps.map((s) => Math.hypot(s.x - loop.start.x, s.y - loop.start.y));
+  const across = loop.steps.map((s) => s.x - loop.start.x);
+  assert.ok(Math.max(...away) >= 30 && Math.max(...away) <= 40, `${Math.max(...away)} px`);
+  assert.ok(Math.max(...across) > 10 && Math.min(...across) < -10, `from ${Math.min(...across)} to ${Math.max(...across)} px`);
+  assert.ok(loop.steps.slice(0, 120).some((s) => loop.start.y - s.y > 25) && away.slice(150).every((d) => d < 3), 'back in 2.5 s');
+  backAt(loop);
   const { motion } = idles('rest');
   motion.gesture('loop');
   run(motion, 0.5);

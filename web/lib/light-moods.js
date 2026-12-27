@@ -182,8 +182,12 @@ export const HABITS = {
 };
 
 /** What she does at rest so that one sees she lives. wait: seconds between two movements. A small habit goes in the middle of a wait
- *  of `between` seconds or more, so that she mostly sits still. loopEvery: the least seconds between two loops. */
-export const IDLE = { wait: [6, 14], between: 12, loopEvery: 40, list: [['flutter', 3], ['spread', 2], ['turn', 2], ['loop', 0.6]] };
+ *  of `between` seconds or more, so that she mostly sits still. loopEvery: the least seconds between two loops.
+ *  still: the small habits that stay in her resting box. Each other gesture needs room. */
+export const IDLE = {
+  wait: [6, 14], between: 12, loopEvery: 40, list: [['flutter', 3], ['spread', 2], ['turn', 2], ['loop', 0.6]],
+  still: ['look', 'breath', 'flick', 'curl'],
+};
 
 const draw = (list, random) => {
   let pick = random() * list.reduce((n, [, w]) => n + w, 0);
@@ -193,17 +197,19 @@ const draw = (list, random) => {
 /** The choice of her habits at rest. random gives 0 to 1, as Math.random. */
 export function createIdle(random = Math.random) {
   let last = null, lastSmall = null, looped = -Infinity;
-  const small = () => (lastSmall = draw(HABITS.rest.list.filter(([name]) => name !== lastSmall), random));
+  const small = (fits = () => true) => (lastSmall = draw(
+    HABITS.rest.list.filter(([name]) => name !== lastSmall && (IDLE.still.includes(name) || fits(name))), random,
+  ));
   return {
     /** Seconds to the next movement. */
     wait: () => lerp(IDLE.wait[0], IDLE.wait[1], random()),
     small,
     /** The next movement, never the one before. now: seconds. fits(name): is there room for it? calm: only a small habit.
-     *  Where no movement has room, she only flutters on her seat. */
+     *  Where no movement has room, she only flutters on her seat; where that has no room either, a small habit. */
     next(now, { fits = () => true, calm = false } = {}) {
-      if (calm) return small();
+      if (calm) return small(fits);
       const open = IDLE.list.filter(([name]) => name !== last && (name !== 'loop' || now - looped >= IDLE.loopEvery) && fits(name));
-      if (!open.length) return (last = 'shiver');
+      if (!open.length) return fits('shiver') ? (last = 'shiver') : small(fits);
       last = draw(open, random);
       if (last === 'loop') looped = now;
       return last;
