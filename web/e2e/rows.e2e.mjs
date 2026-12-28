@@ -6,6 +6,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { base, browser, sleep } from './harness.mjs';
 
 const at = (day) => `2026-12-${day}T10:05:00Z`;
+// The day of the page, so that the groups and the dates of these rows stay the same. Time still runs from here.
+const NOW = '2026-12-22T12:00:00Z';
 const rec = (id, title, state, day, extra = {}) => ({ id, title, state, uploadedAt: at(day), processedAt: null, attendees: ['Mara', 'Bram'], tags: ['weekly'], ...extra });
 const rows = () => [
   rec('ask', 'Release planning Q1', 'AwaitingAnswers', '20', { questionCount: 3 }),
@@ -28,6 +30,7 @@ const open = async (options, data = rows(), search = '') => {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   const calls = [];
+  await page.clock.install({ time: NOW });
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   await page.route('**/api/recordings', (route) => route.fulfill({ json: data.filter((r) => !r.gone) }));
   await page.route(/\/api\/recordings\/[^/?]+$/, (route) => {
@@ -256,6 +259,7 @@ test('a live failure names the problem', async () => {
   const page = await context.newPage();
   await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
   let live;
+  await page.clock.install({ time: NOW });
   await page.routeWebSocket('**/api/live', (ws) => { live = ws; });
   await page.route('**/api/recordings', (route) => route.fulfill({ json: data }));
   await page.route(/\/api\/recordings\/work$/, (route) => route.fulfill({ json: { ...data[4], state: 'Failed', failureReason: 'speech-empty' } }));
