@@ -10,3 +10,9 @@ Read `HANDOFF.md`, then `DESIGN.md`, before you change code.
 - Identity enters shared code only as `(provider, userId)`. Authorize on immutable ids (`github:<numeric id>`), never on user name or email.
 - No secrets in files. Config comes from environment variables or git-ignored local settings.
 - LF line endings.
+
+## Factory workers
+
+- Failure paths: each new way in which your change can fail (a request that is refused or never answers, an empty or unknown answer, a missing permission, a time-out) gets a test that shows what the person sees or what the caller gets, also when the work item does not name it. Name these tests in your summary.
+- Browser tests: the verify step `test-e2e-changed` runs the `web/e2e/*.e2e.mjs` files that belong to your changed files, and `factory finish` runs that step. `node web/e2e/run.mjs --changed origin/main --list` shows the choice and the files that it leaves for CI. While you work, run only the file that you need. Do not run the full set (`npm run e2e`) on this machine: CI runs all of it on every push in about 7 minutes, and `factory finish` waits for that result.
+- Rebase your branch onto main. Never merge main into it: GitHub refuses to rebase a branch with a merge commit, and the verify step `no-merge-commits` fails.
