@@ -295,7 +295,9 @@ The web host has no root rights, so it only asks. It leaves the empty file `upda
 group `tatl`, mode 0770). The service `tatl-requests` runs as root and looks there every 2 seconds. It runs `update`
 without an argument and with only `PATH` and `HOME` in the environment. It reads no file in the folder and follows no
 link. It removes everything that is not this empty file, and a request older than 2 minutes, with a line in
-`/var/log/tatl/requests.log`. While an update runs, a request starts no second one. A stop or restart of the service
+`/var/log/tatl/requests.log`. While an update runs, a request starts no second one. When an update runs
+for 10 seconds and has written no state, for example on a full disk, the service removes the request: the app does not
+say that the server did not start it. A stop or restart of the service
 does not end an update. When a request stays for more than 2 minutes and no update runs, the app says that the server
 did not start the update: look at `rc-service tatl-requests status` and the log.
 
@@ -315,7 +317,7 @@ It asks no question. It does these steps:
 4. It runs the `release` command of the `tatl.sh` in the new release. That command switches back when the new release is not healthy.
 5. It shows the release that runs. To go back, run `/usr/local/bin/tatl-rollback`.
 
-While it runs, `update` writes how far it is to `/var/lib/tatl/update-state.json`: the state (`running`, `done` or `failed`), the step (`checking`, `waiting`, `saving` or `installing`), the two releases and, after a failure, one line that says why. A state that stays `running` while its process is gone (`pid` and `start`) is an update that died. `update --from` and `tatl-rollback` write no state.
+While it runs, `update` writes how far it is to `/var/lib/tatl/update-state.json`: the state (`running`, `done` or `failed`), the step (`checking`, `waiting`, `saving` or `installing`), the two releases and, after a failure, one line that says why. It removes the state of the update before it first, so that an update that cannot write (a full disk) does not show an older result. When the new release of a failed or stopped update runs after all, for example after a restart of the container, the app says that the update is done. A state that stays `running` while its process is gone (`pid` and `start`) is an update that died. `update --from` and `tatl-rollback` write no state.
 
 A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end, also after Ctrl-C. The output is also in `/var/log/tatl/update.log`. Only root can run it. A second `update` in the container stops while one runs.
 

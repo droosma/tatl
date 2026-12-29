@@ -323,7 +323,6 @@ install_release() {
         log "Tatl $new is running and healthy"
         return 0
     fi
-    if [ -n "${TATL_UNHEALTHY_MARK:-}" ]; then : > "$TATL_UNHEALTHY_MARK" || true; fi
     if [ -n "$old" ]; then
         echo "error: release $new is not healthy, switching back to $old" >&2
         switch_to "$old"
@@ -411,6 +410,14 @@ write_update_state() {
     echo "warning: the state of the update could not be written to $UPDATE_STATE. The update goes on" >&2 || true
 }
 
+# A path or a quote cannot take a capital: such a line gets words in front.
+sentence() {
+    case "${1%% *}" in
+        */* | [!A-Za-z]*) printf 'The update failed: %s' "$1" ;;
+        *) printf '%s' "${1^}" ;;
+    esac
+}
+
 # Removes the download, then waits until tee has written the last lines.
 end_update() {
     local status=$? message
@@ -418,10 +425,10 @@ end_update() {
         write_update_state "done" ""
     else
         message="$(cat "$UPDATE_ERROR" 2>/dev/null || true)"
-        write_update_state failed "" "${message:-the update stopped before its end. Log: $UPDATE_LOG}"
+        write_update_state failed "" "$(sentence "${message:-the update stopped before its end. Log: $UPDATE_LOG}")"
     fi
     rm -rf "${DOWNLOAD:-}"
-    rm -f "$UPDATE_ERROR" "$UPDATE_ERROR.unhealthy"
+    rm -f "$UPDATE_ERROR"
     if [ -n "${TEE_PID:-}" ]; then
         exec >&3 2>&3
         wait "$TEE_PID" || true
@@ -432,7 +439,7 @@ update_hung_up() { die "the terminal closed: the update stops, nothing changed";
 
 # update without a file: <tag or empty for the newest> <skip>.
 update_from_github() {
-    local tag="$1" skip="$2" old new tarball status=0 notice flags=()
+    local tag="$1" skip="$2" old new tarball status=0 notice output reason flags=()
     [ "$(id -u)" = 0 ] || die "only root can update Tatl: run update as root, for example with 'pct enter <ctid>'"
     [ -L "$ROOT/current" ] || die "Tatl is not installed here: $ROOT/current is missing"
     exec 9>"$UPDATE_LOCK"
@@ -441,9 +448,11 @@ update_from_github() {
     UPDATE_TO=""
     UPDATE_DONE=0
     UPDATE_ERROR="$UPDATE_LOCK.error"
-    rm -f "$UPDATE_ERROR" "$UPDATE_ERROR.unhealthy"
+    rm -f "$UPDATE_ERROR"
     trap end_update EXIT
     trap update_hung_up HUP
+    # An older result must not stay when this update cannot write its own.
+    rm -f "$UPDATE_STATE" 2>/dev/null || true
     write_update_state running checking
     open_update_log
     echo "--- update $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$UPDATE_LOG"
@@ -487,11 +496,21 @@ update_from_github() {
     write_update_state running installing
     # Without the lock and the terminal: the services that it restarts must not keep them.
     # In its own session: openrc-run and psql set their own SIGINT handlers, so Ctrl-C must not reach them.
-    TATL_UNHEALTHY_MARK="$UPDATE_ERROR.unhealthy" setsid bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
+    output="$DOWNLOAD/release.out"
+    setsid bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 2>&1 3>&- 9>&- \
+        | (trap '' PIPE; exec tee -i "$output" 3>&- 9>&-) || status=${PIPESTATUS[0]}
     if [ "$status" != 0 ]; then
-        notice=""
-        if [ -f "$UPDATE_ERROR.unhealthy" ]; then notice=" Release $new is not healthy."; fi
-        die "the update to $new failed. Tatl $(current_version) is the current release.$notice Log: $UPDATE_LOG"
+        # The release command is the one of the new release: only its exit status, the current release and its error lines count.
+        notice="The log is $UPDATE_LOG on the server."
+        if grep -q '^error: release .* is not healthy either$' "$output"; then
+            die "Tatl $new did not start well. I went back to $old, but it did not start well either. $notice"
+        fi
+        if grep -q '^error: release .* is not healthy, switching back to ' "$output" && [ "$(current_version)" = "$old" ]; then
+            die "Tatl $new did not start well, so I went back to $old. $notice"
+        fi
+        reason="$(sed -n 's/^error: //p' "$output" | tail -n 1)"
+        reason="${reason:-the update to $new failed}"
+        die "${reason%.}. $notice"
     fi
     UPDATE_DONE=1
     log "Tatl $(current_version) runs. Go back to $old with: /usr/local/bin/tatl-rollback"
@@ -706,10 +725,14 @@ update_reported() {
     [ "$now" != "$2" ] && [[ "$now" == *"\"pid\":$1,"* ]]
 }
 
+# True when the update with process id <pid> has the lock open. One that did not get the lock ends at once.
+holds_lock() { [ "$(readlink "/proc/$1/fd/9" 2>/dev/null)" = "$UPDATE_LOCK" ]; }
+
 # run_request update: starts it in its own session, so that it survives a stop of this service. The request file goes
-# away when the first state is there or the command has ended: the web host always sees one of the two.
+# away when the first state is there, when the command has ended, or when the update runs for 10 s without a state
+# (a full disk): the web host does not say that such an update did not start.
 run_request() {
-    local before pid
+    local before pid ticks=0
     before="$(cat "$UPDATE_STATE" 2>/dev/null || true)"
     # A shell without job control ignores SIGINT and SIGQUIT in the background: the update must not inherit that.
     (
@@ -718,7 +741,14 @@ run_request() {
         exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root setsid "/usr/bin/$1"
     ) </dev/null &
     pid=$!
-    until update_reported "$pid" "$before" || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    until update_reported "$pid" "$before" || ! kill -0 "$pid" 2>/dev/null; do
+        sleep 0.2
+        ticks=$((ticks + 1))
+        if [ "$ticks" -ge 50 ] && holds_lock "$pid"; then
+            log "The update runs and has written no state: removing the request"
+            break
+        fi
+    done
     drop_request "$REQUESTS/$1"
 }
 

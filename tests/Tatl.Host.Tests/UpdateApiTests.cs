@@ -343,6 +343,21 @@ public sealed class UpdateApiTests(Xunit.Abstractions.ITestOutputHelper output) 
     }
 
     [Theory]
+    [InlineData("failed", "0.4.0", "0.5.0", "done", null)]
+    [InlineData("running", "0.4.0", "0.5.0", "done", null)]
+    [InlineData("failed", "0.4.0", "0.6.0", "failed", "Tatl is not quiet.")]
+    [InlineData("running", "0.4.0", "0.6.0", "failed", Stopped)]
+    [InlineData("failed", "0.5.0", "0.5.0", "failed", "Tatl is not quiet.")]
+    [InlineData("running", "0.5.0", "0.5.0", "failed", Stopped)]
+    public async Task An_update_to_the_running_release_has_not_failed(string state, string from, string to, string expected, string? message)
+    {
+        using var host = Host();
+        State(state, null, from, to, state == "failed" ? "Tatl is not quiet." : null);
+
+        Assert.Equal((expected, null, from, to, message), Progress(await Get(await SignedIn(host))));
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("empty")]
     [InlineData("half")]
