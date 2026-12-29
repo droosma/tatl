@@ -568,7 +568,9 @@ assert len({(s["pid"], s["start"]) for s in states}) == 1, states' "$@"
 state_is_protected() {
     modes "$STATE" 'root:root 644' && lxc "[ \"\$(stat -c %U /var/lib/tatl)\" = root ] && su -s /bin/sh tatl -c 'cat $STATE' >/dev/null \
         && ! su -s /bin/sh tatl -c 'echo x >> $STATE' && ! su -s /bin/sh tatl -c 'rm $STATE' \
-        && ! su -s /bin/sh tatl -c 'touch /var/lib/tatl/x'"
+        && ! su -s /bin/sh tatl -c 'touch /var/lib/tatl/x' \
+        && ! su -s /bin/sh tatl-worker -c 'echo x >> $STATE' && ! su -s /bin/sh tatl-worker -c 'rm $STATE' \
+        && ! su -s /bin/sh tatl-worker -c 'touch /var/lib/tatl/x'"
 }
 update_newest() {
     local before
@@ -588,7 +590,7 @@ if update_newest > /tmp/update_newest.log 2>&1; then pass "update installs the n
 sed 's/^/      /' /tmp/update_newest.log
 check "a good update writes checking, waiting, saving, installing and done" states_of_success 0.0.8-test8 "$W1"
 echo "      state after a good update: $(state_file)"
-check "the state file is root's, 0644: tatl reads it and cannot write it" state_is_protected
+check "the state file is root's, 0644: tatl reads it, and tatl and tatl-worker cannot change it" state_is_protected
 check "update is /usr/bin/update, found with the PATH of pct exec" lxc "[ \"\$(command -v update)\" = /usr/bin/update ]"
 
 already_current() {

@@ -209,7 +209,7 @@ test('each refusal of the start shows its own end', async () => {
     if (post === 'never') {
       await until(async () => assert.equal(s.posts, 1));
       assert.equal(await page.getByRole('button', { name: 'Update now' }).getAttribute('aria-disabled'), 'true');
-      await page.clock.runFor(10_000);
+      await page.clock.runFor(15_000);
     }
     await says(page, line);
     await until(async () => assert.equal(await note(page).textContent(), said, name));
@@ -224,7 +224,7 @@ test('a first read without a usable answer says so and offers Try again', async 
     const { context, page, s } = await version(bad);
     if (bad === 'never') {
       await until(async () => assert.ok(s.gets > 0));
-      await page.clock.runFor(10_000);
+      await page.clock.runFor(15_000);
     }
     await says(page, 'I could not read the version of Tatl.');
     assert.deepEqual(await buttons(page), ['Try again'], JSON.stringify(bad));
@@ -234,6 +234,16 @@ test('a first read without a usable answer says so and offers Try again', async 
     assert.equal(await inCard(page), true);
     await context.close();
   }
+});
+
+test('a server that waits its full time for GitHub still gets its answer on the page', async () => {
+  let held;
+  const { context, page } = await open({ me: ADMIN, hash: '#version', update: (route) => { held ??= route; }, clock: NOW });
+  await until(async () => assert.ok(held, 'the page asks'));
+  await page.clock.runFor(11_000);
+  await held.fulfill({ json: { ...RELEASE, latest: null, notesUrl: null } });
+  await says(page, 'I could not ask GitHub for a newer release. Try again later.');
+  await context.close();
 });
 
 test('403: the role was taken away, so no button; 401 goes to the sign-in', async () => {

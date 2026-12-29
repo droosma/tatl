@@ -2,7 +2,7 @@ import { h, btn, json } from './settings-dom.js';
 
 const API = '/api/update';
 const EVERY = 3000;
-const ANSWER_LIMIT = 10_000;
+const ANSWER_LIMIT = 15_000;
 const GIVE_UP = 10 * 60_000;
 
 const CANNOT = 'This Tatl cannot update itself from here.';

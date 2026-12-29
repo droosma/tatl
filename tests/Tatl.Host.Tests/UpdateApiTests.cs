@@ -64,7 +64,7 @@ public sealed class UpdateApiTests(Xunit.Abstractions.ITestOutputHelper output) 
     private WebApplicationFactory<Program> Host(string version = "0.5.0", bool folder = true)
     {
         if (folder) Directory.CreateDirectory(Requests);
-        users.Rows.AddRange(new[] { ("1", UserRole.Admin), ("2", UserRole.User), ("3", UserRole.Admin) }
+        users.Rows.AddRange(new[] { ("1", UserRole.Admin), ("2", UserRole.User), ("3", UserRole.Admin), ("4", UserRole.Admin) }
             .Select(u => new AppUser("github", u.Item1, null, null, u.Item2, UserStatus.Active, DateTimeOffset.UnixEpoch)));
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Development")
@@ -139,8 +139,11 @@ public sealed class UpdateApiTests(Xunit.Abstractions.ITestOutputHelper output) 
         var former = await SignedIn(host, "3");
         var change = await (await SignedIn(host)).PatchAsJsonAsync("/api/users/github/3", new { role = "user" });
         Assert.Equal(HttpStatusCode.OK, change.StatusCode);
+        var blocked = await SignedIn(host, "4");
+        var block = await (await SignedIn(host)).PatchAsJsonAsync("/api/users/github/4", new { status = "blocked" });
+        Assert.Equal(HttpStatusCode.OK, block.StatusCode);
 
-        foreach (var (client, expected) in new[] { (anonymous, HttpStatusCode.Unauthorized), (user, HttpStatusCode.Forbidden), (former, HttpStatusCode.Forbidden) })
+        foreach (var (client, expected) in new[] { (anonymous, HttpStatusCode.Unauthorized), (user, HttpStatusCode.Forbidden), (former, HttpStatusCode.Forbidden), (blocked, HttpStatusCode.Forbidden) })
         {
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
             {
@@ -168,6 +171,21 @@ public sealed class UpdateApiTests(Xunit.Abstractions.ITestOutputHelper output) 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False(File.Exists(RequestFile));
         Assert.Equal(0, gitHub.Calls);
+    }
+
+    [Fact]
+    public async Task Another_site_cannot_read_the_state()
+    {
+        using var host = Host();
+        var admin = Client(host);
+        var login = await admin.GetAsync("/.auth/login/github?userId=1");
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/update");
+        request.Headers.Add("Origin", "https://evil.example");
+
+        var response = await admin.SendAsync(request);
+
+        Assert.Contains("samesite=lax", Assert.Single(login.Headers.GetValues("Set-Cookie")), StringComparison.OrdinalIgnoreCase);
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     [Fact]
