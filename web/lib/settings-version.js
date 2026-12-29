@@ -1,6 +1,3 @@
-// The Version section of an admin: the release that runs, a newer one, and the update to it.
-// updateText is pure. versionCard draws it and asks the server again while an update runs and the section is on screen.
-// Tatl restarts during an update: a call without an answer is then no failure. Text of the server goes in with textContent only.
 import { h, btn, json } from './settings-dom.js';
 
 const API = '/api/update';
@@ -42,8 +39,6 @@ export function updateText(view) {
 }
 
 const isView = (body) => typeof body?.supported === 'boolean' && typeof body.state === 'string';
-
-/** The answer of the API as { status, ok, body }, null when none came. */
 function call(method) {
   let limit;
   const late = new Promise((done) => { limit = setTimeout(done, ANSWER_LIMIT, null); });
@@ -65,10 +60,10 @@ export function versionCard() {
   const card = h('section', { className: 'card set-card', id: 'version' },
     h('h2', { textContent: 'Version' }), title, said, h('p', {}, notes), h('div', { className: 'actions' }, update, retry));
 
-  let view = null; // the last answer that could be read
-  let run = 0; // only the newest read is drawn
+  let view = null;
+  let run = 0;
   let timer;
-  let awaySince = null; // when the first call without an answer was sent
+  let awaySince = null;
   let posting = false;
   let refusal = '';
 
@@ -104,7 +99,6 @@ export function versionCard() {
     draw(text);
     if (text.busy) later();
     if (!before) return;
-    // The new pages wait in the service worker: ask for them now, and the bar "A new version is ready" comes.
     if (before.state === 'running' && view.state === 'done') navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
     if (['state', 'current', 'available'].some((key) => before[key] !== view[key])) card.dispatchEvent(new Event('tatl:settings', { bubbles: true }));
   }
