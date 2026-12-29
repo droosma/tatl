@@ -101,7 +101,7 @@ test('8 requests without an answer during an update are cancelled, and the page 
 test('an answer whose body never ends counts as no answer, and its request is cancelled', async (t) => {
   for (const status of [200, 401, 403]) {
     const s = await front(t, { endless: status });
-    const { context, page } = await version(s.now, { origin: s.origin, update: null });
+    const { context, page } = await version(s.now, { origin: s.origin, update: null, viewport: PHONE });
     t.after(() => context.close());
     await until(async () => assert.ok(s.open > 0));
     await page.clock.runFor(15_000);
