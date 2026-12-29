@@ -56,6 +56,8 @@ TATL_RELEASE_URL="${TATL_RELEASE_URL:-https://github.com/$TATL_REPO/releases}"
 UPDATE_WAIT="${TATL_UPDATE_WAIT:-500}"
 UPDATE_LOG=/var/log/tatl/update.log
 UPDATE_LOCK=/run/tatl-update.lock
+UPDATE_STATE=/var/lib/tatl/update-state.json
+UPDATE_ERROR=""
 COMMANDS="update rollback status backup wait-quiet os-upgrade otel setup"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
@@ -68,7 +70,11 @@ COSIGN_URL=https://github.com/sigstore/cosign/releases/download/v2.6.6
 COSIGN_SHA256_AMD64=5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
 COSIGN_SHA256_ARM64=542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+    echo "error: $*" >&2 || true
+    if [ -n "$UPDATE_ERROR" ]; then { printf '%s' "$*" > "$UPDATE_ERROR"; } 2>/dev/null || true; fi
+    exit 1
+}
 log() { echo "==> $*"; }
 
 load_env() {
@@ -301,6 +307,7 @@ install_release() {
         log "Tatl $new is running and healthy"
         return 0
     fi
+    if [ -n "${TATL_UNHEALTHY_MARK:-}" ]; then : > "$TATL_UNHEALTHY_MARK" || true; fi
     if [ -n "$old" ]; then
         echo "error: release $new is not healthy, switching back to $old" >&2
         switch_to "$old"
@@ -362,17 +369,50 @@ open_update_log() {
     TEE_PID=$!
 }
 
-# Removes the download, then waits until tee has written the last lines.
-end_update() {
-    rm -rf "${DOWNLOAD:-}"
-    exec >&3 2>&3
-    wait "$TEE_PID" || true
+json_text() {
+    local text="$1"
+    text="${text//\\/\\\\}"
+    text="${text//\"/\\\"}"
+    text="${text//$'\t'/\\t}"
+    text="${text//$'\n'/ }"
+    printf '%s' "$text" | tr -d '\000-\037\177'
 }
 
-update_hung_up() {
-    echo "error: the terminal closed: the update stops, nothing changed" >&2
-    exit 1
+json_value() { if [ -n "$1" ]; then printf '"%s"' "$(json_text "$1")"; else printf null; fi; }
+
+write_update_state() {
+    local tmp="" stat
+    if stat="$(cat "/proc/$$/stat")" \
+        && stat="$(echo "${stat##*) }" | cut -d ' ' -f 20)" \
+        && tmp="$(mktemp "$UPDATE_STATE.XXXXXX")" \
+        && printf '{"state":"%s","step":%s,"from":%s,"to":%s,"message":%s,"at":"%s","pid":%s,"start":%s}\n' \
+            "$1" "$(json_value "$2")" "$(json_value "$UPDATE_FROM")" "$(json_value "$UPDATE_TO")" "$(json_value "${3:-}")" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$stat" > "$tmp" \
+        && chown root:root "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$UPDATE_STATE"; then
+        return 0
+    fi
+    if [ -n "$tmp" ]; then rm -f "$tmp" || true; fi
+    echo "warning: the state of the update could not be written to $UPDATE_STATE. The update goes on" >&2 || true
 }
+
+# Removes the download, then waits until tee has written the last lines.
+end_update() {
+    local status=$? message
+    if [ "$status" = 0 ] && [ "$UPDATE_DONE" = 1 ]; then
+        write_update_state "done" ""
+    else
+        message="$(cat "$UPDATE_ERROR" 2>/dev/null || true)"
+        write_update_state failed "" "${message:-the update stopped before its end. Log: $UPDATE_LOG}"
+    fi
+    rm -rf "${DOWNLOAD:-}"
+    rm -f "$UPDATE_ERROR" "$UPDATE_ERROR.unhealthy"
+    if [ -n "${TEE_PID:-}" ]; then
+        exec >&3 2>&3
+        wait "$TEE_PID" || true
+    fi
+}
+
+update_hung_up() { die "the terminal closed: the update stops, nothing changed"; }
 
 # update without a file: <tag or empty for the newest> <skip>.
 update_from_github() {
@@ -381,16 +421,24 @@ update_from_github() {
     [ -L "$ROOT/current" ] || die "Tatl is not installed here: $ROOT/current is missing"
     exec 9>"$UPDATE_LOCK"
     flock -n 9 || die "another update runs already. Wait until it ends"
-    open_update_log
+    UPDATE_FROM="$(current_version)"
+    UPDATE_TO=""
+    UPDATE_DONE=0
+    UPDATE_ERROR="$UPDATE_LOCK.error"
+    rm -f "$UPDATE_ERROR" "$UPDATE_ERROR.unhealthy"
     trap end_update EXIT
     trap update_hung_up HUP
+    write_update_state running checking
+    open_update_log
     echo "--- update $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$UPDATE_LOG"
     if [ -z "$tag" ]; then tag="$(latest_tag)"; fi
     check_tag "$tag"
-    old="$(current_version)"
+    old="$UPDATE_FROM"
     new="${tag#v}"
+    UPDATE_TO="$new"
     if [ "$new" = "$old" ]; then
         log "Tatl $old is already the current release. Nothing changed"
+        UPDATE_DONE=1
         return 0
     fi
     echo "release: $old -> $new"
@@ -400,8 +448,10 @@ update_from_github() {
     check_tarball "$tarball" "$skip"
     tar -xzf "$tarball" -O deploy/proxmox/install/tatl.sh > "$DOWNLOAD/tatl.sh" 2>/dev/null \
         || die "the release $new has no deploy/proxmox/install/tatl.sh. Nothing changed"
+    write_update_state running waiting
     log "Waiting until Tatl is quiet (up to $UPDATE_WAIT s)"
     cmd_wait_quiet "$UPDATE_WAIT" || die "Tatl is not quiet: nothing changed. Run update again later"
+    write_update_state running saving
     log "Backing up"
     # Not in a condition: there bash ignores set -e, and a failed pg_dump would pass.
     set +e
@@ -418,10 +468,16 @@ update_from_github() {
     (trap '' PIPE; echo "$notice" >&3) 2>/dev/null || die "nobody reads the output: the update stops, nothing changed"
     echo "$notice" >> "$UPDATE_LOG"
     if [ "$skip" = 1 ]; then flags=(--skip-provenance); fi
+    write_update_state running installing
     # Without the lock and the terminal: the services that it restarts must not keep them.
     # In its own session: openrc-run and psql set their own SIGINT handlers, so Ctrl-C must not reach them.
-    setsid bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
-    [ "$status" = 0 ] || die "the update to $new failed. Tatl $(current_version) is the current release. Log: $UPDATE_LOG"
+    TATL_UNHEALTHY_MARK="$UPDATE_ERROR.unhealthy" setsid bash "$DOWNLOAD/tatl.sh" release "$tarball" "${flags[@]}" 3>&- 9>&- || status=$?
+    if [ "$status" != 0 ]; then
+        notice=""
+        if [ -f "$UPDATE_ERROR.unhealthy" ]; then notice=" Release $new is not healthy."; fi
+        die "the update to $new failed. Tatl $(current_version) is the current release.$notice Log: $UPDATE_LOG"
+    fi
+    UPDATE_DONE=1
     log "Tatl $(current_version) runs. Go back to $old with: /usr/local/bin/tatl-rollback"
 }
 
