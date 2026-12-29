@@ -17,11 +17,13 @@ test('no hash is the list on a phone and the first section on a wide screen', ()
   assert.equal(sectionOf(''), 'connections');
 });
 
-test('Users is only there for an admin', () => {
+test('Users and Version are only there for an admin', () => {
   assert.deepEqual(sectionsFor(false).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'data']);
-  assert.deepEqual(sectionsFor(true).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'data', 'users']);
+  assert.deepEqual(sectionsFor(true).map((s) => s.id), ['connections', 'care', 'types', 'people', 'tags', 'data', 'users', 'version']);
   assert.equal(sectionOf('#users', { admin: false }), 'connections');
   assert.equal(sectionOf('#users', { admin: true }), 'users');
+  assert.equal(sectionOf('#version', { admin: false }), 'connections');
+  assert.equal(sectionOf('#version', { admin: true }), 'version');
 });
 
 test('a row of the list says the present value', () => {
@@ -53,4 +55,15 @@ test('OneDrive is a choice: only a broken connection needs you', () => {
   assert.equal(value('connections', { ...ok, onedrive: broken }), 'OneDrive needs you');
   assert.equal(alert({ ...ok, onedrive: broken }), '!');
   assert.equal(value('connections', { speech: false, claude: false, onedrive: broken }), 'Azure Speech, Claude and OneDrive need you');
+});
+
+test('the row of Version says the release, and has a mark only when a newer one is there', () => {
+  const section = SECTIONS.find((s) => s.id === 'version');
+  assert.deepEqual([section.icon, section.admin, section.reads], ['download', true, ['update']]);
+  const row = (update) => [section.value({ update }), section.alert({ update })];
+  assert.deepEqual(row({ current: '0.5.0', latest: '0.5.0', available: false }), ['Tatl 0.5.0', '']);
+  assert.deepEqual(row({ current: '0.5.0', latest: '0.6.0', available: true }), ['Tatl 0.5.0, 0.6.0 is ready', '!']);
+  assert.deepEqual(row({ current: null, latest: null, available: false }), ['No release number', '']);
+  assert.deepEqual(row(null), ['Could not load', '']);
+  assert.deepEqual(row(false), ['Could not load', '']);
 });

@@ -114,6 +114,7 @@ export const SHELL_FILES = [
   '/lib/settings-sections.js',
   '/lib/settings-seat.js',
   '/lib/settings-steps.js',
+  '/lib/settings-version.js',
   '/lib/status.js',
   '/lib/types-page.js',
   '/lib/sync-boot.js',

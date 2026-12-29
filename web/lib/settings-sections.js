@@ -6,6 +6,7 @@ import { peopleCard, tagsCard } from './settings-labels.js';
 import { typesCard } from './settings-types.js';
 import { exportCard, importCard } from './settings-data.js';
 import { usersCards, startUsersPage } from './users-page.js';
+import { versionCard } from './settings-version.js';
 import { expiresSoon } from './claude-expiry.js';
 import { h } from './settings-dom.js';
 
@@ -56,6 +57,13 @@ export const SECTIONS = [
       return requests?.length ? `${people}, ${requests.length} ${requests.length === 1 ? 'asks' : 'ask'} for access` : people;
     },
     alert: ({ requests }) => (requests?.length ? String(requests.length) : '') },
+  { id: 'version', title: 'Version', icon: 'download', admin: true, reads: ['update'], build: () => [versionCard()],
+    value: ({ update }) => {
+      if (!update) return NO_ANSWER;
+      const runs = update.current ? `Tatl ${update.current}` : 'No release number';
+      return update.available ? `${runs}, ${update.latest} is ready` : runs;
+    },
+    alert: ({ update }) => (update?.available ? '!' : '') },
 ];
 
 export const sectionsFor = (admin) => SECTIONS.filter((s) => admin || !s.admin);

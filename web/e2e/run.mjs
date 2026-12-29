@@ -19,7 +19,7 @@ const SECONDS = {
   'profile-menu.e2e.mjs': 22, 'work.e2e.mjs': 21, 'remove.e2e.mjs': 15, 'home-frame.e2e.mjs': 15,
   'settings.e2e.mjs': 15, 'recording-view.e2e.mjs': 12, 'header.e2e.mjs': 11, 'start.e2e.mjs': 10, 'list-fit.e2e.mjs': 10,
   'export.e2e.mjs': 60, 'rounds.e2e.mjs': 170, 'rounds-seats.e2e.mjs': 65, 'onedrive.e2e.mjs': 37, 'inbox.e2e.mjs': 33, 'setup.e2e.mjs': 60,
-  'label-fit.e2e.mjs': 50, 'offline.e2e.mjs': 41, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20,
+  'label-fit.e2e.mjs': 50, 'offline.e2e.mjs': 41, 'update-check.e2e.mjs': 7, 'accept.e2e.mjs': 7, 'details.e2e.mjs': 20, 'settings-version.e2e.mjs': 85,
 };
 // A file that is not in the table yet.
 const OTHER_SECONDS = 15;
@@ -139,6 +139,7 @@ export const TESTS = {
   'lib/settings-sections.js': ['parts', 'settings', 'settings-sections'],
   'lib/settings-steps.js': ['parts', 'settings'],
   'lib/settings-types.js': ['parts', 'settings-types'],
+  'lib/settings-version.js': ['settings-version'],
   'lib/setup-page.js': ['setup'],
   'lib/share-origin.js': ['share'],
   'lib/speakers.js': ['walk', 'who'],
