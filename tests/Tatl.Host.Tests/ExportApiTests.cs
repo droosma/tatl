@@ -528,8 +528,8 @@ public sealed class ExportApiTests : IDisposable
     public void The_version_is_the_file_of_the_release_or_dev()
     {
         var app = Directory.CreateDirectory(Path.Combine(root, "release", "app")).FullName + Path.DirectorySeparatorChar;
-        Assert.Equal("dev", TatlExport.VersionAt(app));
+        Assert.Equal("dev", ReleaseFolder.VersionAt(app));
         File.WriteAllText(Path.Combine(root, "release", "VERSION"), "1.2.3\n");
-        Assert.Equal("1.2.3", TatlExport.VersionAt(app));
+        Assert.Equal("1.2.3", ReleaseFolder.VersionAt(app));
     }
 }

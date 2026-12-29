@@ -59,6 +59,7 @@ builder.AddTatlAccessRequests();
 builder.AddTatlAvatars();
 builder.AddTatlOneDrive();
 builder.AddTatlImport();
+builder.AddTatlUpdate();
 var app = builder.Build();
 
 // Database:MigrateOnStart defaults to true in Development only. Production applies the migrations with dotnet ef before start.
@@ -108,6 +109,7 @@ app.MapTatlAvatars();
 app.MapTatlExport();
 app.MapTatlOneDrive();
 app.MapTatlImport();
+app.MapTatlUpdate();
 
 // Every /api/* endpoint requires the Allowed policy.
 var api = app.MapGroup("/api").RequireAuthorization(TatlAuth.AllowedPolicy);
