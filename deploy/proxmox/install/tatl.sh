@@ -21,6 +21,8 @@
 #                               Default 500 seconds, 0: one check. update runs it before and after the backup.
 #   tatl.sh os-upgrade          (tatl-os-upgrade) apk upgrade, restarts the services when a package changed
 #   tatl.sh tools <release-dir> installs the scripts and services of a release folder
+#   tatl.sh requests            (the service tatl-requests) runs update when the web host leaves the empty file
+#                               /var/lib/tatl/requests/update. It runs until it is stopped.
 #   tatl.sh otel <endpoint|off>  (tatl-otel) sets or clears the OTLP endpoint in both env files, then restarts. The headers
 #                               come from TATL_OTLP_HEADERS (never an argument); without it the current headers stay.
 #   tatl.sh otel-firewall       writes the nftables rule that lets the services reach a private OTLP endpoint (no reload)
@@ -58,6 +60,8 @@ UPDATE_LOG=/var/log/tatl/update.log
 UPDATE_LOCK=/run/tatl-update.lock
 UPDATE_STATE=/var/lib/tatl/update-state.json
 UPDATE_ERROR=""
+REQUESTS=/var/lib/tatl/requests
+REQUEST_MAX_AGE=120 # the web host gives up after 2 minutes too
 COMMANDS="update rollback status backup wait-quiet os-upgrade otel setup"
 SERVICES="tatl-web tatl-worker"
 # The ASP.NET Core runtime of this release, from the Alpine stable repositories. The only place that names it.
@@ -213,6 +217,18 @@ setup_console() {
         && rc-update add tatl-console default >/dev/null \
         && rc-service tatl-console restart; } \
         || echo "warning: the console of the container still asks for a login. Everything else goes on" >&2
+}
+
+# The folder of the web host for its requests, and the service that acts on them.
+setup_requests() {
+    local source="$1/deploy/proxmox/install"
+    { mkdir -p "$REQUESTS" \
+        && chown root:tatl "$REQUESTS" \
+        && chmod 0770 "$REQUESTS" \
+        && install -m 0755 "$source/tatl-requests.initd" /etc/init.d/tatl-requests \
+        && rc-update add tatl-requests default >/dev/null \
+        && rc-service tatl-requests restart; } \
+        || echo "warning: an update cannot be started from the app. Everything else goes on" >&2
 }
 
 switch_to() { ln -sfn "releases/$1" "$ROOT/current"; }
@@ -673,6 +689,64 @@ cmd_restart() {
     wait_healthy || die "tatl-web or tatl-worker is not healthy. Logs: /var/log/tatl/web.log, /var/log/tatl/worker.log"
 }
 
+# The web host writes into the folder: nothing in it is read or followed, only the name, the kind and the time count.
+drop_request() {
+    if [ -d "$1" ] && [ ! -L "$1" ]; then
+        # As tatl: root must not walk a tree that the web host can change meanwhile.
+        su -s /bin/sh tatl -c "chmod -R u+rwx -- \"\$1\"; rm -rf -- \"\$1\"" sh "$1" || true
+    else
+        rm -f -- "$1" || true
+    fi
+}
+
+# True when the update with process id <pid> has written a state. <before> is the state from before its start.
+update_reported() {
+    local now
+    now="$(cat "$UPDATE_STATE" 2>/dev/null)" || return 1
+    [ "$now" != "$2" ] && [[ "$now" == *"\"pid\":$1,"* ]]
+}
+
+# run_request update: starts it in its own session, so that it survives a stop of this service. The request file goes
+# away when the first state is there or the command has ended: the web host always sees one of the two.
+run_request() {
+    local before pid
+    before="$(cat "$UPDATE_STATE" 2>/dev/null || true)"
+    # A shell without job control ignores SIGINT and SIGQUIT in the background: the update must not inherit that.
+    (
+        trap - INT QUIT
+        cd /
+        exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root setsid "/usr/bin/$1"
+    ) </dev/null &
+    pid=$!
+    until update_reported "$pid" "$before" || ! kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    drop_request "$REQUESTS/$1"
+}
+
+handle_requests() {
+    local entry info
+    for entry in "$REQUESTS"/*; do
+        info="$(stat -c '%Y %F' "$entry" 2>/dev/null)" || continue
+        if [ "${entry##*/}" != update ] || [ "${info#* }" != "regular empty file" ]; then
+            printf '==> Removing %q: it is not a request\n' "${entry##*/}"
+            drop_request "$entry"
+        elif [ $(($(date +%s) - ${info%% *})) -gt "$REQUEST_MAX_AGE" ]; then
+            log "Removing an update request that is too old"
+            drop_request "$entry"
+        else
+            log "$(date -u +%Y-%m-%dT%H:%M:%SZ) the web host asks for an update"
+            run_request update
+        fi
+    done
+}
+
+cmd_requests() {
+    shopt -s nullglob dotglob
+    while true; do
+        handle_requests
+        sleep 2
+    done
+}
+
 # The first IPv4 address of the container, or nothing.
 container_address() {
     ip -4 -o addr show scope global 2>/dev/null | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n 1
@@ -780,7 +854,9 @@ main() {
         tools)
             install_tools "${1:?usage: tatl.sh tools <release-dir>}"
             setup_console "$1"
+            setup_requests "$1"
             ;;
+        requests) cmd_requests ;;
         rollback) cmd_rollback ;;
         backup) cmd_backup ;;
         wait-quiet) cmd_wait_quiet "$@" ;;
@@ -790,7 +866,7 @@ main() {
         otel-firewall) cmd_otel_firewall ;;
         status) cmd_status ;;
         setup) cmd_setup "$@" ;;
-        *) die "usage: tatl.sh <check|runtime|release|update|tools|rollback|backup|wait-quiet|os-upgrade|otel|otel-firewall|restart|status|setup> [args] (--skip-provenance only on check, release and update)" ;;
+        *) die "usage: tatl.sh <check|runtime|release|update|tools|requests|rollback|backup|wait-quiet|os-upgrade|otel|otel-firewall|restart|status|setup> [args] (--skip-provenance only on check, release and update)" ;;
     esac
 }
 main "$@"

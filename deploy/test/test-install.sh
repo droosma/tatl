@@ -238,6 +238,13 @@ check "after the install the three lines of /etc/inittab have no login" login_fr
 for terminal in tty1 tty2 console; do check "$terminal is a root shell" root_shell "$terminal"; done
 check "root keeps its locked password" root_locked
 
+REQUESTS=/var/lib/tatl/requests
+requests_ready() {
+    lxc "rc-service tatl-requests status && rc-update show default | grep -qw tatl-requests" \
+        && modes "$REQUESTS" 'root:tatl 770' && modes /var/lib/tatl 'root:root 755'
+}
+check "after the install tatl-requests runs, is in the runlevel default and its folder is root:tatl 0770" requests_ready
+
 # A second start: the same file, the same shells, and no signal (init would start the marker line after one).
 second_start() {
     local before out
@@ -372,12 +379,14 @@ update_ok() {
 }
 # The installed release has no console step: its tatl.sh only calls the tools command of the new one.
 lxc "sed -i '/^ *setup_console \"\$1\"\$/d' /usr/local/lib/tatl/tatl.sh && rc-update del tatl-console default >/dev/null && rm /etc/init.d/tatl-console /usr/local/lib/tatl/console-login"
+lxc "sed -i '/^ *setup_requests \"\$1\"\$/d' /usr/local/lib/tatl/tatl.sh && rc-service tatl-requests stop >/dev/null && rc-update del tatl-requests default >/dev/null && rm -r /etc/init.d/tatl-requests $REQUESTS"
 proxmox_inittab
 lxc "kill -HUP 1; sleep 2"
 check "update from $V1 to $V2: tatl-status shows $V2, /health is 200, the recording row is kept" update_ok
 check "after an update from a release without it, tatl-console is in the runlevel default" in_default_runlevel
 check "after that update the three lines have no login" login_free
 check "after that update tty1 is a root shell" root_shell tty1
+check "after an update from a release without it, tatl-requests runs and has its folder" requests_ready
 
 update_unhealthy() {
     local status=0
@@ -828,6 +837,123 @@ unwritable_state() {
         || { echo "exit $update_status: $update_out"; return 1; }
 }
 check "a state that cannot be written gives a warning, and the update ends well" unwritable_state
+
+echo "== Requests of the web host (tatl-requests)"
+# as_tatl <command>: as the web host, in the request folder.
+as_tatl() { lxc "su -s /bin/sh tatl -c 'cd $REQUESTS && $1'"; }
+ask_update() { as_tatl "touch update"; }
+# wrap_update: an update request runs /usr/bin/update without arguments. This stand-in notes how it was started, then
+# takes the local release server and the test tarballs. The release step puts the link back.
+wrap_update() {
+    lxc "rm -f /tmp/request.runs /usr/bin/update && printf '%s\n' '#!/bin/sh' 'echo \"args=\$#\" >> /tmp/request.runs' \
+        'tr \"\\000\" \"\\n\" < /proc/\$\$/environ > /tmp/request.env' \
+        'TATL_RELEASE_URL=$RELEASES exec bash /usr/local/lib/tatl/tatl.sh update --skip-provenance' > /usr/bin/update && chmod 0755 /usr/bin/update"
+}
+unwrap_update() { lxc "ln -sfn /usr/local/lib/tatl/tatl.sh /usr/bin/update"; }
+# The folder is empty within 30 s.
+requests_taken() { lxc "for i in \$(seq 150); do [ -z \"\$(ls -A $REQUESTS)\" ] && exit 0; sleep 0.2; done; ls -lA $REQUESTS; tail -n 20 /var/log/tatl/requests.log; exit 1"; }
+# No update runs any more, and the state is <state> to <version>.
+request_ended() {
+    lxc "for i in \$(seq 600); do grep -q '\"state\":\"$1\".*\"to\":\"$2\"' $STATE 2>/dev/null && flock -n /run/tatl-update.lock true && exit 0; sleep 0.5; done; cat $STATE; tail -n 20 /var/log/tatl/requests.log; exit 1"
+}
+service_pid() { lxc "pgrep -f '^/bin/bash /usr/local/lib/tatl/tatl.sh requests'"; }
+
+latest "v$W2"
+request_updates() {
+    local before
+    [ "$(current)" = "$W1" ] || { echo "current is $(current)"; return 1; }
+    before="$(service_pid)"
+    wrap_update && lxc "rm -f $STATE" && ask_update || return 1
+    # The first moment without the request: the state is there.
+    lxc "for i in \$(seq 600); do [ ! -e $REQUESTS/update ] && break; sleep 0.05; done; [ ! -e $REQUESTS/update ] && [ -s $STATE ]" || { echo "no state when the request went"; return 1; }
+    request_ended "done" "$W2" && [ "$(current)" = "$W2" ] && healthy && no_download_left || return 1
+    [ "$(lxc "cat /tmp/request.runs")" = args=0 ] || { lxc "cat /tmp/request.runs"; return 1; }
+    [ "$(lxc "sed 's/=.*//' /tmp/request.env | sort | tr '\n' ' '")" = "HOME PATH " ] || { lxc "cat /tmp/request.env"; return 1; }
+    requests_ready && [ -n "$(service_pid)" ] && [ "$(service_pid)" != "$before" ] \
+        && lxc "cmp /usr/local/lib/tatl/tatl.sh /opt/tatl/current/deploy/proxmox/install/tatl.sh"
+}
+check "an empty file update from tatl installs the newest release, and tatl-requests runs from it" request_updates
+check "the services that a requested update restarted do not ignore SIGINT and SIGTERM" services_take_signals
+
+# stopped_during <rc-service action> <version>: the service stops or restarts while the update waits.
+stopped_during() {
+    latest "v$2"
+    busy Transcribing
+    wrap_update && lxc "rm -f $STATE" && ask_update && requests_taken || return 1
+    lxc "for i in \$(seq 120); do grep -q '\"step\":\"waiting\"' $STATE 2>/dev/null && exit 0; sleep 0.5; done; exit 1" || return 1
+    if ! { lxc "rc-service tatl-requests $1" && sleep 3 && alive; }; then echo "the update is gone: $(state_file)"; busy Done; return 1; fi
+    busy Done
+    request_ended "done" "$2" && [ "$(current)" = "$2" ] && healthy && requests_ready
+}
+check "rc-service tatl-requests stop in the middle of an update: the update goes to its end" stopped_during stop "$W1"
+check "rc-service tatl-requests restart in the middle of an update: the update goes to its end" stopped_during restart "$W2"
+
+request_during_console_update() {
+    local written
+    latest "v$W1"
+    busy Transcribing
+    start_update --skip-provenance
+    wait_out "Still busy" && wrap_update || return 1
+    written="$(state_file)"
+    ask_update && requests_taken || return 1
+    if ! { [ "$(lxc "cat /tmp/request.runs")" = args=0 ] && [ "$(state_file)" = "$written" ] \
+        && lxc "grep -q 'another update runs already' /var/log/tatl/requests.log"; }; then state_file; lxc "cat /var/log/tatl/requests.log"; return 1; fi
+    busy Done
+    update_ended 0 && [ "$(current)" = "$W1" ] && healthy
+}
+check "a request while an update runs from the console starts no second update" request_during_console_update
+
+not_requests() {
+    local shadow release
+    latest "v$W2"
+    shadow="$(lxc "stat -c '%a %U:%G %s %Y' /etc/shadow; sha256sum /etc/shadow")"
+    release="$(current)"
+    wrap_update && lxc "rm -f /tmp/pwned" || return 1
+    # Each one is made outside the folder and moved in, so that the service never sees half of it.
+    as_tatl "echo touch /tmp/pwned > /tmp/r.other && mv /tmp/r.other other" && requests_taken || return 1
+    as_tatl "echo touch /tmp/pwned > /tmp/r.text && chmod 0755 /tmp/r.text && mv /tmp/r.text update" && requests_taken || return 1
+    as_tatl "ln -s /etc/shadow update" && requests_taken || return 1
+    as_tatl "ln -s /etc/shadow .hidden" && requests_taken || return 1
+    as_tatl "mkdir /tmp/r.dir && ln -s /etc/shadow /tmp/r.dir/link && mkdir /tmp/r.dir/sub && echo x > /tmp/r.dir/sub/update && chmod 0 /tmp/r.dir/sub && mv /tmp/r.dir update" && requests_taken || return 1
+    lxc "[ ! -e /tmp/request.runs ] && [ ! -e /tmp/pwned ]" || { echo "something ran"; return 1; }
+    [ "$(lxc "stat -c '%a %U:%G %s %Y' /etc/shadow; sha256sum /etc/shadow")" = "$shadow" ] || { echo "/etc/shadow changed"; return 1; }
+    [ "$(current)" = "$release" ] && lxc "[ \$(grep -c 'it is not a request' /var/log/tatl/requests.log) -ge 5 ]"
+}
+check "another name, text, a link and a folder start nothing, are removed with a log line and change nothing outside" not_requests
+
+old_request() {
+    lxc "rm -f /tmp/request.runs" && wrap_update || return 1
+    as_tatl "touch -d \"2020-01-01 00:00\" /tmp/r.old && mv /tmp/r.old update" && requests_taken || return 1
+    lxc "[ ! -e /tmp/request.runs ] && grep -q 'too old' /var/log/tatl/requests.log"
+}
+check "a request with an old time is removed without an update" old_request
+unwrap_update
+
+folder_is_closed() {
+    lxc "! su -s /bin/sh tatl-worker -c 'touch $REQUESTS/update' && ! su -s /bin/sh tatl-worker -c 'ls $REQUESTS' \
+        && ! su -s /bin/sh tatl -c 'mv $REQUESTS /var/lib/tatl/other' && ! su -s /bin/sh tatl -c 'rmdir $REQUESTS' \
+        && ! su -s /bin/sh tatl -c 'chmod 0777 $REQUESTS'" && modes "$REQUESTS" 'root:tatl 770'
+}
+check "tatl-worker cannot use the folder, and tatl cannot rename or replace it" folder_is_closed
+
+# requests_warns <release-dir>: the step fails, tools still exits 0 and says so.
+requests_warns() {
+    local out
+    out="$(lxc "bash /usr/local/lib/tatl/tatl.sh tools $1" 2>&1)" || { echo "$out"; return 1; }
+    [[ "$out" == *"warning: an update cannot be started from the app"* ]] || { echo "$out"; return 1; }
+}
+lxc "rm -rf /root/norequests && cp -R /opt/tatl/current/. /root/norequests && rm /root/norequests/deploy/proxmox/install/tatl-requests.initd"
+check "a release without the service file warns and goes on" requests_warns /root/norequests
+lxc "rm -rf /root/norequests"
+update_with_broken_requests() {
+    latest "v$W2"
+    lxc "rc-service tatl-requests stop >/dev/null && rmdir $REQUESTS && touch $REQUESTS" || return 1
+    run_update "update --skip-provenance"
+    lxc "rm $REQUESTS"
+    { [ "$update_status" = 0 ] && [[ "$update_out" == *"warning: an update cannot be started from the app"* ]] \
+        && [ "$(current)" = "$W2" ] && healthy; } || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "a setup of the service that fails gives a warning, and the update ends well" update_with_broken_requests
 
 echo "== Install without values: set up in the browser"
 LXC="$SETUP_LXC"
