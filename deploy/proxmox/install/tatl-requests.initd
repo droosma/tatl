@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034 # openrc-run reads these variables
+# Starts update when the web host asks for it. Installed as /etc/init.d/tatl-requests by tatl.sh. Runs as root.
+
+name="tatl-requests"
+description="Starts update when the web host asks for it"
+supervisor="supervise-daemon"
+command="/bin/bash"
+command_args="/usr/local/lib/tatl/tatl.sh requests"
+output_log="/var/log/tatl/requests.log"
+error_log="/var/log/tatl/requests.log"
+respawn_delay=5
+# A stop must not end an update: the update itself installs and restarts this service. Also when rc.conf says YES.
+rc_cgroup_cleanup="NO"
+
+start_pre() {
+	checkpath -d -m 0755 -o root:root /var/log/tatl
+	checkpath -f -m 0600 -o root:root /var/log/tatl/requests.log
+}
