@@ -97,7 +97,7 @@
       <ul class="cards">
         <li class="card"><h3>Several files, one recording</h3><p>Join the parts of one meeting, when you add them or later in the list.</p></li>
         <li class="card"><h3>People and tags</h3><p>Note who was there and add tags. Then find and filter your recordings by them.</p></li>
-        <li class="card"><h3>One Tatl for several people</h3><p>A new person asks for access and an admin answers. Nobody sees the recordings of another person.</p></li>
+        <li class="card"><h3>One Tatl for several people</h3><p>A new person asks for access and an admin answers. Nobody sees the recordings of another person. An admin updates Tatl in the app.</p></li>
         <li class="card"><h3>Your own types of text</h3><p>Describe what you want in your own words. Try it on a finished recording before you save.</p></li>
         <li class="card"><h3>The text is yours</h3><p>Edit the finished text. Tatl asks first before anything would replace your words.</p></li>
         <li class="card"><h3>Save to OneDrive</h3><p>Send a finished text as a note for Obsidian to your own OneDrive. Tatl can use only its own folder there.</p></li>
@@ -129,7 +129,7 @@
       <p>Paste one line in the shell of the Proxmox host:</p>
       <pre><code>bash -c "$(curl -fsSL https://raw.githubusercontent.com/droosma/tatl/main/deploy/proxmox/ct/tatl.sh)"</code></pre>
       <p>Answer four questions there. Then open the link that the install prints, on your home network, and do the setup in the browser. The link works for 24 hours.</p>
-      <p>For a new version, run <code>update</code> in the container. The way back is <code>tatl-rollback</code>. Releases are signed, and the signature is checked before the install.</p>
+      <p>An admin updates Tatl in the app: Settings, Version, “Update now”. <code>update</code> in the container does the same. When the new version does not start well, Tatl goes back to the old one by itself; <code>tatl-rollback</code> is the way back by hand. Releases are signed, and the signature is checked before the install.</p>
       <div class="buttons"><a class="btn primary" href="https://github.com/droosma/tatl/blob/main/deploy/proxmox/README.md">Read the install guide</a></div>
       <p class="muted">Tatl is an early build.</p>
     </div>
