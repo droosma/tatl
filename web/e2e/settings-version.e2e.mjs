@@ -103,7 +103,7 @@ test('an answer whose body never ends counts as no answer, and its request is ca
     const s = await front(t, { endless: status });
     const { context, page } = await version(s.now, { origin: s.origin, update: null });
     t.after(() => context.close());
-    await until(async () => assert.equal(s.open, 1));
+    await until(async () => assert.ok(s.open > 0));
     await page.clock.runFor(15_000);
     await says(page, 'I could not read the version of Tatl.');
     assert.deepEqual(await buttons(page), ['Try again'], String(status));

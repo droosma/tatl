@@ -39,13 +39,18 @@ export function updateText(view) {
 }
 
 const isView = (body) => typeof body?.supported === 'boolean' && typeof body.state === 'string';
-function call(method) {
-  let limit;
-  const late = new Promise((done) => { limit = setTimeout(done, ANSWER_LIMIT, null); });
-  const answer = json(method, API)
-    .then(async (r) => ({ status: r.status, ok: r.ok, body: await r.json().catch(() => null) }))
-    .catch(() => null);
-  return Promise.race([answer, late]).finally(() => clearTimeout(limit));
+const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
+async function call(method) {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), ANSWER_LIMIT);
+  try {
+    const r = await json(method, API, undefined, stop.signal);
+    return { status: r.status, ok: r.ok, body: parsed(await r.text()) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(limit);
+  }
 }
 
 export function versionCard() {
