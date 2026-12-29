@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
-import { sleep, until } from './harness.mjs';
+import { base, sleep, until } from './harness.mjs';
 import { open, ADMIN, PHONE, RELEASE, link, hash, shot, visible } from './settings-open.mjs';
 
 const NOW = new Date('2026-12-29T10:00:00Z');
@@ -46,6 +47,89 @@ const poll = async (page, s, ms = 3000) => {
   await page.clock.runFor(ms);
   await until(async () => assert.ok(s.gets > before, 'the page asks again'));
 };
+
+async function front(now) {
+  const s = { now, post: 'never', gets: 0, posts: 0, open: 0 };
+  const listener = http.createServer((req, res) => {
+    if (req.url !== '/api/update') {
+      const up = http.request(new URL(req.url, base), { method: req.method, headers: req.headers }, (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      });
+      up.on('error', () => res.destroy());
+      res.on('close', () => up.destroy());
+      return req.pipe(up);
+    }
+    const posted = req.method === 'POST';
+    s[posted ? 'posts' : 'gets']++;
+    const answer = posted ? s.post : s.now;
+    if (answer === 'never' || answer.endless) {
+      s.open++;
+      res.on('close', () => s.open--);
+      if (answer !== 'never') res.writeHead(answer.endless, { 'Content-Type': 'application/json' }).write('{"supported":');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
+  });
+  await new Promise((done) => listener.listen(0, '127.0.0.1', done));
+  s.origin = `http://127.0.0.1:${listener.address().port}`;
+  s.close = () => { listener.closeAllConnections(); listener.close(); };
+  return s;
+}
+const passLimit = async (page) => {
+  await page.clock.runFor(15_000);
+  await sleep(100);
+  await page.clock.runFor(3000);
+  await sleep(100);
+};
+
+test('8 requests without an answer during an update are cancelled, and the page shows the end of the update', async () => {
+  const s = await front(running('installing'));
+  const { context, page } = await version(s.now, { origin: s.origin, update: null });
+  await says(page, INSTALLING);
+  s.now = 'never';
+  await page.clock.runFor(3000);
+  await sleep(100);
+  for (let held = 0; held < 8; held++) await passLimit(page);
+  s.now = DONE;
+  await passLimit(page);
+  await says(page, 'Tatl 0.6.0 runs now.');
+  await until(async () => assert.equal(s.open, 0, 'no request stays open'));
+  await context.close();
+  s.close();
+});
+
+test('an answer whose body never ends counts as no answer, and its request is cancelled', async () => {
+  for (const status of [200, 401, 403]) {
+    const s = await front({ endless: status });
+    const { context, page } = await version(s.now, { origin: s.origin, update: null });
+    await until(async () => assert.equal(s.open, 1));
+    await page.clock.runFor(15_000);
+    await says(page, 'I could not read the version of Tatl.');
+    assert.deepEqual(await buttons(page), ['Try again'], String(status));
+    await until(async () => assert.equal(s.open, 0, `${status}`));
+    await context.close();
+    s.close();
+  }
+});
+
+test('a POST without a full answer is cancelled, and the page reads the state again', async () => {
+  for (const post of ['never', { endless: 202 }]) {
+    const s = await front(NEWER);
+    s.post = post;
+    const { context, page } = await version(s.now, { origin: s.origin, update: null });
+    await says(page, 'Tatl 0.6.0 is ready.');
+    await startUpdate(page);
+    await until(async () => assert.equal(s.open, 1));
+    const gets = s.gets;
+    await page.clock.runFor(15_000);
+    await until(async () => assert.equal(await note(page).textContent(), 'The update did not start.'));
+    assert.equal(s.gets, gets + 1);
+    await until(async () => assert.equal(s.open, 0, 'the POST is cancelled'));
+    await context.close();
+    s.close();
+  }
+});
 
 test('a person who is no admin has no row, and the page makes no call to /api/update', async () => {
   const { context, page, s } = await version(NEWER, { me: { ...ADMIN, role: 'User' }, ready: '#speech' });

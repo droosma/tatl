@@ -20,7 +20,8 @@ export async function open(o = {}) {
   const context = await browser.newContext({ viewport: o.viewport ?? { width: 1440, height: 1000 }, colorScheme: o.scheme ?? 'light' });
   const page = await context.newPage();
   await page.route('**/api/avatars/**', (route) => route.fulfill({ status: 404 })); // no real picture in a screenshot
-  await page.goto(`${base}/.auth/login/github?post_login_redirect_uri=/`);
+  const origin = o.origin ?? base;
+  await page.goto(`${origin}/.auth/login/github?post_login_redirect_uri=/`);
   const calls = [];
   const state = { speech: o.speech === undefined ? SPEECH : o.speech, claude: o.claude === undefined ? { tokenLast4: '9876', expiresAbout: days(60) } : o.claude,
     steps: structuredClone(STEPS), attendees: o.attendees ?? [{ value: 'Mara', count: 8 }, { value: 'Ines', count: 5 }, { value: 'Inez', count: 3 }, { value: 'Bram', count: 2 }],
@@ -74,12 +75,12 @@ export async function open(o = {}) {
     if (r.method() === 'POST') { calls.push(['POST', 'try', body(r)]); state.started = true; return route.fulfill({ status: 202, json: { recordingId: 'r1', title: 'Roadmap review', trial: true } }); }
     return o.tryAnswer ? o.tryAnswer(state, route) : route.fulfill(state.trial ? { json: state.trial } : { status: 404 });
   });
-  await page.route('**/api/update', o.update ?? ((route) => route.fulfill({ json: RELEASE })));
+  if (o.update !== null) await page.route('**/api/update', o.update ?? ((route) => route.fulfill({ json: RELEASE })));
   if (o.clock) await page.clock.install({ time: o.clock });
   if (o.me) await page.route('**/api/me', (route) => route.fulfill({ json: o.me }));
   await page.route('**/api/users', (route) => route.fulfill({ json: USERS }));
   await page.route('**/api/access-requests', (route) => route.fulfill({ json: o.requests ?? [] }));
-  await page.goto(`${base}/settings.html${o.hash ?? ''}`);
+  await page.goto(`${origin}/settings.html${o.hash ?? ''}`);
   const phone = (o.viewport?.width ?? 1440) < 700;
   await page.locator(o.ready ?? READY[o.hash ?? (phone ? 'list' : '')]).first().waitFor();
   return { context, page, calls, state };
