@@ -25,7 +25,7 @@ public static class TatlExport
     public static void MapTatlExport(this WebApplication app)
     {
         var running = new ConcurrentDictionary<TenantId, byte>();
-        var version = VersionAt(AppContext.BaseDirectory);
+        var version = ReleaseFolder.VersionAt(AppContext.BaseDirectory);
         var group = app.MapGroup("/api/export").RequireAuthorization(TatlAuth.AllowedPolicy);
 
         group.MapGet("/size", async (HttpContext context, [FromServices] IRecordingRepository repository, [FromServices] IArtifactStore artifacts) =>
@@ -54,12 +54,6 @@ public static class TatlExport
                 running.TryRemove(tenant, out _);
             }
         });
-    }
-
-    internal static string VersionAt(string appDirectory)
-    {
-        var file = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(appDirectory))!, "VERSION");
-        return File.Exists(file) ? File.ReadAllText(file).Trim() : "dev";
     }
 
     private static async Task Send(HttpContext context, TenantId tenant, Stores stores, string version, DateTimeOffset now, ILogger logger)
