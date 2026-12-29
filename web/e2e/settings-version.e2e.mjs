@@ -48,7 +48,7 @@ const poll = async (page, s, ms = 3000) => {
   await until(async () => assert.ok(s.gets > before, 'the page asks again'));
 };
 
-async function front(now) {
+async function front(t, now) {
   const s = { now, post: 'never', gets: 0, posts: 0, open: 0 };
   const listener = http.createServer((req, res) => {
     if (req.url !== '/api/update') {
@@ -73,7 +73,7 @@ async function front(now) {
   });
   await new Promise((done) => listener.listen(0, '127.0.0.1', done));
   s.origin = `http://127.0.0.1:${listener.address().port}`;
-  s.close = () => { listener.closeAllConnections(); listener.close(); };
+  t.after(() => { listener.closeAllConnections(); listener.close(); });
   return s;
 }
 const passLimit = async (page) => {
@@ -83,9 +83,10 @@ const passLimit = async (page) => {
   await sleep(100);
 };
 
-test('8 requests without an answer during an update are cancelled, and the page shows the end of the update', async () => {
-  const s = await front(running('installing'));
+test('8 requests without an answer during an update are cancelled, and the page shows the end of the update', async (t) => {
+  const s = await front(t, running('installing'));
   const { context, page } = await version(s.now, { origin: s.origin, update: null });
+  t.after(() => context.close());
   await says(page, INSTALLING);
   s.now = 'never';
   await page.clock.runFor(3000);
@@ -95,29 +96,27 @@ test('8 requests without an answer during an update are cancelled, and the page 
   await passLimit(page);
   await says(page, 'Tatl 0.6.0 runs now.');
   await until(async () => assert.equal(s.open, 0, 'no request stays open'));
-  await context.close();
-  s.close();
 });
 
-test('an answer whose body never ends counts as no answer, and its request is cancelled', async () => {
+test('an answer whose body never ends counts as no answer, and its request is cancelled', async (t) => {
   for (const status of [200, 401, 403]) {
-    const s = await front({ endless: status });
+    const s = await front(t, { endless: status });
     const { context, page } = await version(s.now, { origin: s.origin, update: null });
+    t.after(() => context.close());
     await until(async () => assert.equal(s.open, 1));
     await page.clock.runFor(15_000);
     await says(page, 'I could not read the version of Tatl.');
     assert.deepEqual(await buttons(page), ['Try again'], String(status));
     await until(async () => assert.equal(s.open, 0, `${status}`));
-    await context.close();
-    s.close();
   }
 });
 
-test('a POST without a full answer is cancelled, and the page reads the state again', async () => {
+test('a POST without a full answer is cancelled, and the page reads the state again', async (t) => {
   for (const post of ['never', { endless: 202 }]) {
-    const s = await front(NEWER);
+    const s = await front(t, NEWER);
     s.post = post;
     const { context, page } = await version(s.now, { origin: s.origin, update: null });
+    t.after(() => context.close());
     await says(page, 'Tatl 0.6.0 is ready.');
     await startUpdate(page);
     await until(async () => assert.equal(s.open, 1));
@@ -126,8 +125,6 @@ test('a POST without a full answer is cancelled, and the page reads the state ag
     await until(async () => assert.equal(await note(page).textContent(), 'The update did not start.'));
     assert.equal(s.gets, gets + 1);
     await until(async () => assert.equal(s.open, 0, 'the POST is cancelled'));
-    await context.close();
-    s.close();
   }
 });
 
