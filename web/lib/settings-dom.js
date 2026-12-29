@@ -10,4 +10,4 @@ export const field = (id, label, input, help) => {
   return box;
 };
 export const recordings = (n) => `${n} ${n === 1 ? 'recording' : 'recordings'}`;
-export const json = (method, path, body) => fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+export const json = (method, path, body, signal) => fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
