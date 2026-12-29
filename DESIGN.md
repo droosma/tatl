@@ -429,6 +429,7 @@ person remove the rows in Tatl, not the notes in OneDrive.
 | People, Tags (#656) | Each value as a chip with its count, and a filter. One chosen chip opens Rename (Merge when the name exists) and Remove. Two chosen chips offer to make them one. The form opens under the row of chips. |
 | Export and import (#804, #805) | The Export card and the Import card. See "Export and import". |
 | Users | See "Login". |
+| Version (#928), admin only | The release that runs, and a newer one with "What is new" and "Update now". The button asks once. The page then shows how far the update is and how it ends. A server that cannot update itself says so. |
 
 **Decided (owner, 2026-12-17, #457).** `types.html` only redirects to `/settings.html#types`, and Settings guards the login. Delete of a connection sits in its Replace form. "Try it" on an output type writes a finished recording with the text in the field, saved or not (`POST /api/types/try`, side request `type-try`). The trial runs on the server, so leaving the page does not stop it.
 
@@ -689,6 +690,8 @@ Policies (`TatlAuth.cs`): `Allowed` needs an active user, `Admin` an active admi
 | `GET`, `POST /api/access-request` | `SignedIn` | The caller's own request (5 calls a minute) |
 | `GET /api/access-requests` | `Admin` | The open requests |
 | `POST /api/access-requests/{provider}/{userId}` | `Admin` | `{"add": true}` adds the person, `false` declines |
+| `GET /api/update` | `Admin` | The release that runs, a newer one, and how an update goes (`TatlUpdate.cs`) |
+| `POST /api/update` | `Admin` | Asks the server to update: 202, 409 `update-running` or `already-current`, 503 `not-supported` or `not-started` |
 | `GET /api/avatars/github/{userId}` | `Allowed` | The GitHub picture |
 
 Built (#569): the host decides access from the stored users (`UserAccess`), not from the setting. `Auth:AllowedUsers` only fills a table without active or blocked people (first entry admin). Access requests do not count, so a request that comes first cannot keep the listed people out (audit #578). The host reads the users again every 5 seconds. A database that cannot be read lets nobody in.
@@ -827,6 +830,8 @@ Decided (owner, 2026-12-04): the deployment target is a Proxmox Alpine LXC, as S
 Decided (owner, 2026-12-21, #507): install with one pasted line on the Proxmox host. The host script downloads the newest release itself from the public repository and checks it; the release workflow signs every tarball with a build provenance attestation, and the container checks the bundle with `cosign` before anything runs. This replaces the download rule of 2026-12-04 (#96, when the repository was private): install from a release tarball copied to the host. The `--tarball` route stays for an offline install; releases up to v0.2.2 carry no bundle and need `--skip-provenance`.
 
 Decided (owner, 2026-12-26, #798): install on the host, update in the container. The pasted host line only installs and never changes a container that exists. The command `update` in the container installs a new release, and the host makes no snapshot. This replaces the update part of the decision of 2026-12-21 (#507).
+
+Decided (owner, 2026-12-29, #924): an admin, and only an admin, can also start the update from the app (Settings, Version). The command `update` of the decision of 2026-12-26 (#798) stays, with the same behavior. The web host gets no root rights: it leaves only the empty file `update` in `/var/lib/tatl/requests`, and the root service `tatl-requests` then runs `update` without an argument. No release, address or command goes from the web to root, so a broken-into web host can only start the update to the newest signed release. `update` writes how far it is to `/var/lib/tatl/update-state.json`, which the web host reads. See [`deploy/proxmox/README.md`](deploy/proxmox/README.md), "Update and rollback".
 
 Decided (owner, 2026-12-26, #808): the host script asks only what the host needs, and the rest of a new install is set up in the browser (see "Setup in the browser"). An install with all the values stays possible without a browser.
 
