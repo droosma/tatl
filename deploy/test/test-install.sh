@@ -532,6 +532,14 @@ failed_state() {
 }
 last_error() { sed -n 's/^error: //p' <<<"$update_out" | tail -n 1; }
 
+# said <error line>: the failed state gives that line, as a sentence.
+said() {
+    local message
+    message="$(state_field message)"
+    { [ "$(state_field state)" = failed ] && [[ "$message" == [A-Z]* && "${message,,}" == *"${1,,}" ]]; } \
+        || { echo "expected failed with '$1': $(state_file)"; return 1; }
+}
+
 # refused <message> <command>: exit 1 with the message; no new release folder, no backup, no restart, no download left.
 refused() {
     local before after
@@ -543,7 +551,7 @@ refused() {
         echo "exit $update_status, before '$before', after '$after': $update_out"
         return 1
     fi
-    if [[ "$1" == "usage: "* ]]; then lxc "[ ! -e $STATE ]"; else failed_state "$(last_error)"; fi
+    if [[ "$1" == "usage: "* ]]; then lxc "[ ! -e $STATE ]"; else said "$(last_error)"; fi
 }
 
 latest "v$W1"
@@ -706,7 +714,7 @@ hangup_before() {
     start_update --skip-provenance
     wait_out "Still busy" && hang_up && update_ended 1 && [ "$before" = "$(state)" ] && no_download_left \
         && lxc "grep -q 'the terminal closed' /var/log/tatl/update.log" \
-        && failed_state "the terminal closed: the update stops, nothing changed"
+        && failed_state "The terminal closed: the update stops, nothing changed"
 }
 check "SIGHUP before the release step: nothing changes" hangup_before
 
@@ -731,7 +739,7 @@ terminated_before() {
     start_update --skip-provenance
     wait_out "Still busy" && lxc "kill -TERM -\$(cat /tmp/update.pgid)" && wait_for "[ -s /tmp/update.status ]" \
         && [ "$before" = "$(state)" ] && no_download_left \
-        && failed_state "the update stopped before its end. Log: /var/log/tatl/update.log"
+        && failed_state "The update stopped before its end. Log: /var/log/tatl/update.log"
 }
 check "SIGTERM before the release step: failed, nothing changes" terminated_before
 
@@ -760,7 +768,7 @@ check "SIGHUP during the release step of a release that is not healthy: it switc
 interrupt_during() {
     start_update --skip-provenance
     { wait_out "From here on" && interrupt && update_ended 1 && [ "$(current)" = "$W2" ] && healthy && no_download_left \
-        && lxc "grep -q 'the update to $WSICK failed' /tmp/update.out"; } \
+        && lxc "grep -q 'Tatl $WSICK did not start well' /tmp/update.out"; } \
         || { echo "status $(lxc "cat /tmp/update.status"), current $(current)"; lxc "cat /tmp/update.out"; return 1; }
 }
 check "SIGINT during the release step of a release that is not healthy: it switches back" interrupt_during
@@ -775,20 +783,49 @@ services_take_signals() {
 }
 check "the services that the update restarted do not ignore SIGINT and SIGTERM" services_take_signals
 
+SICK_LINE="Tatl $WSICK did not start well, so I went back to $W2. The log is /var/log/tatl/update.log on the server."
 unhealthy_newest() {
     run_update "update --skip-provenance"
-    { [ "$update_status" = 1 ] && [[ "$update_out" == *"the update to $WSICK failed. Tatl $W2 is the current release"* ]] \
+    { [ "$update_status" = 1 ] && [[ "$update_out" == *"error: $SICK_LINE"* ]] \
         && [ "$(current)" = "$W2" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
-    failed_state "the update to $WSICK failed. Tatl $W2 is the current release. Release $WSICK is not healthy. Log: /var/log/tatl/update.log" \
-        && state_is failed null "$W2" "$WSICK"
+    failed_state "$SICK_LINE" && state_is failed null "$W2" "$WSICK"
 }
 check "a newest release that is not healthy: exit 1, the old release runs" unhealthy_newest
 echo "      state after a failed update: $(state_file)"
 
+failed_before_switch() {
+    local status=0
+    lxc "cp -p /etc/tatl/migrate.env /root/migrate.env.kept && : > /etc/tatl/migrate.env" || return 1
+    run_update "update --skip-provenance"
+    lxc "cp -p /root/migrate.env.kept /etc/tatl/migrate.env" || status=1
+    { [ "$status" = 0 ] && [ "$update_status" = 1 ] && [ "$(current)" = "$W2" ] && healthy && no_download_left; } \
+        || { echo "exit $update_status: $update_out"; return 1; }
+    failed_state "The update failed: /etc/tatl/migrate.env has no ConnectionStrings__Tatl_Owner. The log is /var/log/tatl/update.log on the server."
+}
+check "a release command that fails before the switch gives its own reason" failed_before_switch
+
+# A release whose health check never passes: the new release and the one before it both count as not healthy.
+WBOTH=0.1.3
+repack "$WBOTH"
+both="$(mktemp -d)"
+tar -xzf "$(tarball "$WBOTH")" -C "$both"
+sed -i 's/^wait_healthy() {$/wait_healthy() { return 1;/' "$both/deploy/proxmox/install/tatl.sh"
+tar -C "$both" -czf "$(tarball "$WBOTH")" VERSION app worker efbundle deploy
+printf '%s  %s\n' "$(sha256sum < "$(tarball "$WBOTH")" | cut -d ' ' -f 1)" "$(basename "$(tarball "$WBOTH")")" > "$(tarball "$WBOTH").sha256"
+rm -rf "$both"
+publish "$WBOTH"
+both_unhealthy() {
+    run_update "update --version v$WBOTH --skip-provenance"
+    lxc "bash /usr/local/lib/tatl/tatl.sh tools /opt/tatl/current && bash /usr/local/lib/tatl/tatl.sh restart" >/dev/null || return 1
+    { [ "$update_status" = 1 ] && [ "$(current)" = "$W2" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
+    failed_state "Tatl $WBOTH did not start well. I went back to $W2, but it did not start well either. The log is /var/log/tatl/update.log on the server."
+}
+check "a release that is not healthy, and a way back that is not healthy either: the line says both" both_unhealthy
+
 printf 'v1"a\\b\tc\001d' | docker exec -i "$LXC" sh -c 'cat > /root/odd-tag'
 escaped_message() {
     run_update "update --version \"\$(cat /root/odd-tag)\""
-    [ "$update_status" = 1 ] && failed_state "$(printf "'v1\"a\\\\b\tcd' is not a release tag vMAJOR.MINOR.PATCH. Nothing changed")"
+    [ "$update_status" = 1 ] && failed_state "$(printf "The update failed: 'v1\"a\\\\b\tcd' is not a release tag vMAJOR.MINOR.PATCH. Nothing changed")"
 }
 check "a quote, a backslash and a tab in the error leave valid JSON" escaped_message
 
@@ -827,15 +864,19 @@ without_bundle() {
 }
 check "--skip-provenance installs a release that has no .sigstore.json" without_bundle
 
-unwritable_state() {
-    local before
-    before="$(state_file)"
+# The writes of the state fail as on a full disk; to remove the old file still works.
+fail_state_writes() {
     lxc "rm /bin/mktemp && printf '%s\n' '#!/bin/sh' 'case \"\$*\" in $STATE*) echo \"mktemp: Read-only file system\" >&2; exit 1 ;; esac' \
         'exec /bin/busybox mktemp \"\$@\"' > /bin/mktemp && chmod 0755 /bin/mktemp"
+}
+allow_state_writes() { lxc "ln -sfn /bin/busybox /bin/mktemp"; }
+unwritable_state() {
+    lxc "[ -s $STATE ]" || { echo "no older state"; return 1; }
+    fail_state_writes
     run_update "update --version v$W1 --skip-provenance"
-    lxc "ln -sfn /bin/busybox /bin/mktemp"
+    allow_state_writes
     { [ "$update_status" = 0 ] && [[ "$update_out" == *"warning: the state of the update could not be written to $STATE"* ]] \
-        && [ "$(current)" = "$W1" ] && healthy && [ "$(state_file)" = "$before" ] && no_download_left; } \
+        && [ "$(current)" = "$W1" ] && healthy && lxc "[ ! -e $STATE ]" && no_download_left; } \
         || { echo "exit $update_status: $update_out"; return 1; }
 }
 check "a state that cannot be written gives a warning, and the update ends well" unwritable_state
@@ -929,6 +970,22 @@ old_request() {
     lxc "[ ! -e /tmp/request.runs ] && grep -q 'too old' /var/log/tatl/requests.log"
 }
 check "a request with an old time is removed without an update" old_request
+
+request_without_state() {
+    local status=0
+    latest "v$WNOBUNDLE"
+    busy Transcribing
+    wrap_update && fail_state_writes || return 1
+    # The older state says done: it must not stay while this update runs without one.
+    lxc "[ -s $STATE ]" || { echo "no older state"; return 1; }
+    ask_update && lxc "for i in \$(seq 100); do [ ! -e $REQUESTS/update ] && exit 0; sleep 0.2; done; exit 1" || status=1
+    lxc "[ ! -e $STATE ] && ! flock -n /run/tatl-update.lock true" || status=1
+    busy Done
+    lxc "for i in \$(seq 600); do flock -n /run/tatl-update.lock true && exit 0; sleep 0.5; done; exit 1" || status=1
+    allow_state_writes
+    { [ "$status" = 0 ] && [ "$(current)" = "$WNOBUNDLE" ] && healthy; } || { lxc "tail -n 20 /var/log/tatl/requests.log"; return 1; }
+}
+check "a requested update that cannot write its state: the request is gone within 20 s, and the update goes to its end" request_without_state
 unwrap_update
 
 folder_is_closed() {

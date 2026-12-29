@@ -218,7 +218,7 @@ public static partial class TatlUpdate
                 file = ReadStateFile();
                 if (file is { State: Running, Pid: { } last, Start: { } since } && !IsAlive(last, since))
                 {
-                    return new Progress(Failed, From: file.From, To: file.To, Message: "The update stopped before its end.");
+                    return Unfinished(file, "The update stopped before its end.");
                 }
             }
 
@@ -226,10 +226,14 @@ public static partial class TatlUpdate
             {
                 { State: Running, Pid: not null, Start: not null } => new Progress(Running, file.Step, file.From, file.To),
                 { State: Done } when file.To == release.Version => new Progress(Done, From: file.From, To: file.To),
-                { State: Failed } => new Progress(Failed, From: file.From, To: file.To, Message: file.Message),
+                { State: Failed } => Unfinished(file, file.Message),
                 _ => new Progress(Idle),
             };
         }
+
+        private Progress Unfinished(StateFile file, string? message) => file.To == release.Version && file.From != file.To
+            ? new Progress(Done, From: file.From, To: file.To)
+            : new Progress(Failed, From: file.From, To: file.To, Message: message);
 
         private StateFile? ReadStateFile()
         {
