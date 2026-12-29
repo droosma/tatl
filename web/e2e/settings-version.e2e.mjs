@@ -1,4 +1,3 @@
-// Run: node web/e2e/settings-version.e2e.mjs. The Version section of an admin, with /api/update answered by the test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
@@ -12,8 +11,6 @@ const DONE = { ...RELEASE, current: '0.6.0', latest: '0.6.0', state: 'done', fro
 const FAILED = { ...NEWER, state: 'failed', from: '0.5.0', to: '0.6.0', message: 'The checksum of <b>the release</b> is wrong.' };
 const INSTALLING = 'I install it. Tatl is away for a moment.';
 const QUESTION = 'Update to Tatl 0.6.0?';
-
-// The server of the test. `now` answers GET, `post` answers POST: a view, { status, body }, 'away' (no answer) or 'never'.
 function server(now, post = { status: 202, body: running(null) }) {
   const s = { now, post, gets: 0, posts: 0 };
   s.route = (route) => {
@@ -44,7 +41,6 @@ const startUpdate = async (page) => {
   await page.getByRole('button', { name: 'Update now' }).click();
   await dialog(page).getByRole('button', { name: 'Update', exact: true }).click();
 };
-// The clock of the page runs the pause, then the next call gets its answer.
 const poll = async (page, s, ms = 3000) => {
   const before = s.gets;
   await page.clock.runFor(ms);
@@ -257,7 +253,7 @@ test('403: the role was taken away, so no button; 401 goes to the sign-in', asyn
     const { context, page, s } = await version(NEWER);
     await says(page, 'Tatl 0.6.0 is ready.');
     s[when] = { status: 401 };
-    const loaded = page.waitForEvent('load'); // the reload: the guard of the page sends a person without a session to the sign-in
+    const loaded = page.waitForEvent('load');
     if (when === 'post') await startUpdate(page);
     else {
       await link(page, 'Tags').click();
