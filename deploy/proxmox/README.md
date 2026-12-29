@@ -288,6 +288,8 @@ It asks no question. It does these steps:
 4. It runs the `release` command of the `tatl.sh` in the new release. That command switches back when the new release is not healthy.
 5. It shows the release that runs. To go back, run `/usr/local/bin/tatl-rollback`.
 
+While it runs, `update` writes how far it is to `/var/lib/tatl/update-state.json`: the state (`running`, `done` or `failed`), the step (`checking`, `waiting`, `saving` or `installing`), the two releases and, after a failure, one line that says why. A state that stays `running` while its process is gone (`pid` and `start`) is an update that died. `update --from` and `tatl-rollback` write no state.
+
 A failed step before step 4 changes nothing. When you close the terminal before step 4, the update stops. From step 4 on it goes to its end, also after Ctrl-C. The output is also in `/var/log/tatl/update.log`. Only root can run it. A second `update` in the container stops while one runs.
 
 `update --version v1.2.3` installs that release instead of the newest one. Releases up to v0.2.2 carry no `.sigstore.json`: add `--skip-provenance` for them. A release from before the `update` command has a script that does not know it: after such a step back, use the line below to come back.

@@ -498,24 +498,76 @@ service_pids() { lxc "pgrep -f '^/usr/bin/dotnet /opt/tatl/current/' | sort | tr
 state() { echo "$(current) $(releases) $(backups) $(service_pids)"; }
 no_download_left() { lxc "! ls -d /tmp/tmp.* 2>/dev/null"; }
 
+STATE=/var/lib/tatl/update-state.json
+state_file() { lxc "cat $STATE"; }
+state_field() {
+    state_file | python3 -I -c '
+import json, re, sys
+d = json.load(sys.stdin)
+assert sorted(d) == sorted("state step from to message at pid start".split()), sorted(d)
+assert isinstance(d["pid"], int) and isinstance(d["start"], int), d
+assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", d["at"]), d["at"]
+v = d[sys.argv[1]]
+print("null" if v is None else v)' "$1"
+}
+state_is() {
+    local got
+    got="$(state_field state) $(state_field step) $(state_field from) $(state_field to)"
+    [ "$got" = "$*" ] || { echo "state '$got', expected '$*': $(state_file)"; return 1; }
+}
+failed_state() {
+    if [ "$(state_field state) $(state_field step)" != "failed null" ] || [ "$(state_field message)" != "$1" ]; then
+        echo "expected failed with '$1': $(state_file)"
+        return 1
+    fi
+}
+last_error() { sed -n 's/^error: //p' <<<"$update_out" | tail -n 1; }
+
 # refused <message> <command>: exit 1 with the message; no new release folder, no backup, no restart, no download left.
 refused() {
     local before after
     before="$(state)"
+    lxc "rm -f $STATE"
     run_update "$2"
     after="$(state)"
     if [ "$update_status" != 1 ] || [[ "$update_out" != *"$1"* ]] || [ "$before" != "$after" ] || ! no_download_left; then
         echo "exit $update_status, before '$before', after '$after': $update_out"
         return 1
     fi
+    if [[ "$1" == "usage: "* ]]; then lxc "[ ! -e $STATE ]"; else failed_state "$(last_error)"; fi
 }
 
 latest "v$W1"
+record_states() {
+    lxc "rm -f /tmp/states /bin/mv && printf '%s\n' '#!/bin/sh' 'for last; do :; done' \
+        'if [ \"\$last\" = $STATE ]; then eval \"source=\\\${\$((\$# - 1))}\"; cat \"\$source\" >> /tmp/states; fi' \
+        'exec /bin/busybox mv \"\$@\"' > /bin/mv && chmod 0755 /bin/mv"
+}
+stop_recording_states() { lxc "/bin/busybox ln -sfn /bin/busybox /bin/mv"; }
+states_of_success() {
+    lxc "cat /tmp/states" | python3 -I -c '
+import json, sys
+states = [json.loads(line) for line in sys.stdin]
+got = [(s["state"], s["step"], s["from"], s["to"], s["message"]) for s in states]
+old, new = sys.argv[1:]
+expected = [("running", "checking", old, None, None)]
+expected += [("running", step, old, new, None) for step in ("waiting", "saving", "installing")]
+expected += [("done", None, old, new, None)]
+assert got == expected, got
+assert len({(s["pid"], s["start"]) for s in states}) == 1, states' "$@"
+}
+state_is_protected() {
+    modes "$STATE" 'root:root 644' && lxc "[ \"\$(stat -c %U /var/lib/tatl)\" = root ] && su -s /bin/sh tatl -c 'cat $STATE' >/dev/null \
+        && ! su -s /bin/sh tatl -c 'echo x >> $STATE' && ! su -s /bin/sh tatl -c 'rm $STATE' \
+        && ! su -s /bin/sh tatl -c 'touch /var/lib/tatl/x'"
+}
 update_newest() {
     local before
     psql_tatl "INSERT INTO recordings (id, attendees, content_type, file_name, locales, provider, size_bytes, state, tags, title, uploaded_at, user_id) VALUES (gen_random_uuid(), '{}', 'audio/mpeg', 'a.mp3', 'en-US', 'github', 1, 'Done', '{}', 'before-newest', now(), '42')" >/dev/null
     before="$(backups)"
+    record_states
     run_update "update --skip-provenance"
+    stop_recording_states
     echo "$update_out"
     [ "$update_status" = 0 ] && [[ "$update_out" == *"release: 0.0.8-test8 -> $W1"* && "$update_out" == *"Tatl $W1 runs. Go back to 0.0.8-test8 with: /usr/local/bin/tatl-rollback"* ]] \
         && [ "$(current)" = "$W1" ] && healthy && [ "$(backups)" != "$before" ] && no_download_left \
@@ -525,6 +577,9 @@ update_newest() {
 }
 if update_newest > /tmp/update_newest.log 2>&1; then pass "update installs the newest release after a backup"; else fail "update installs the newest release after a backup"; fi
 sed 's/^/      /' /tmp/update_newest.log
+check "a good update writes checking, waiting, saving, installing and done" states_of_success 0.0.8-test8 "$W1"
+echo "      state after a good update: $(state_file)"
+check "the state file is root's, 0644: tatl reads it and cannot write it" state_is_protected
 check "update is /usr/bin/update, found with the PATH of pct exec" lxc "[ \"\$(command -v update)\" = /usr/bin/update ]"
 
 already_current() {
@@ -532,7 +587,7 @@ already_current() {
     before="$(state)"
     run_update "update"
     echo "$update_out"
-    [ "$update_status" = 0 ] && [[ "$update_out" == *"Tatl $W1 is already the current release"* && "$update_out" != *"Downloading"* ]] && [ "$before" = "$(state)" ]
+    [ "$update_status" = 0 ] && [[ "$update_out" == *"Tatl $W1 is already the current release"* && "$update_out" != *"Downloading"* ]] && [ "$before" = "$(state)" ] && state_is "done" null "$W1" "$W1"
 }
 check "update on the newest release says so: exit 0, no backup, no restart" already_current
 check "tatl-update without arguments does the same" lxc "env $UPDATE_ENV /usr/local/bin/tatl-update | grep -q 'already the current release'"
@@ -639,14 +694,44 @@ hangup_before() {
     before="$(state)"
     start_update --skip-provenance
     wait_out "Still busy" && hang_up && update_ended 1 && [ "$before" = "$(state)" ] && no_download_left \
-        && lxc "grep -q 'the terminal closed' /var/log/tatl/update.log"
+        && lxc "grep -q 'the terminal closed' /var/log/tatl/update.log" \
+        && failed_state "the terminal closed: the update stops, nothing changed"
 }
 check "SIGHUP before the release step: nothing changes" hangup_before
 
+alive() { lxc "[ \"\$(sed 's/.*) //' /proc/$(state_field pid)/stat 2>/dev/null | cut -d ' ' -f 20)\" = $(state_field start) ]"; }
+killed_update() {
+    local from written
+    from="$(current)"
+    busy Transcribing
+    start_update --skip-provenance
+    wait_out "Still busy" && state_is running waiting "$from" "$W2" && alive || return 1
+    written="$(state_file)"
+    lxc "kill -9 -\$(cat /tmp/update.pgid)" && sleep 1
+    if [ "$(state_file)" != "$written" ] || alive; then state_file; return 1; fi
+    lxc "rm -rf /tmp/tmp.*"
+}
+check "an update that is killed with kill -9 stays running, and its process is gone" killed_update
+
+terminated_before() {
+    local before
+    busy Transcribing
+    before="$(state)"
+    start_update --skip-provenance
+    wait_out "Still busy" && lxc "kill -TERM -\$(cat /tmp/update.pgid)" && wait_for "[ -s /tmp/update.status ]" \
+        && [ "$before" = "$(state)" ] && no_download_left \
+        && failed_state "the update stopped before its end. Log: /var/log/tatl/update.log"
+}
+check "SIGTERM before the release step: failed, nothing changes" terminated_before
+
 two_at_once() {
+    local written
+    busy Transcribing
     start_update --skip-provenance
     wait_out "Still busy" || return 1
+    written="$(state_file)"
     run_update "update --skip-provenance"
+    [ "$(state_file)" = "$written" ] || { echo "the second update changed the state: $(state_file)"; return 1; }
     if [ "$update_status" != 1 ] || [[ "$update_out" != *"another update runs already"* ]]; then echo "exit $update_status: $update_out"; return 1; fi
     busy Done
     update_ended 0 && [ "$(current)" = "$W2" ] && healthy
@@ -683,8 +768,18 @@ unhealthy_newest() {
     run_update "update --skip-provenance"
     { [ "$update_status" = 1 ] && [[ "$update_out" == *"the update to $WSICK failed. Tatl $W2 is the current release"* ]] \
         && [ "$(current)" = "$W2" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
+    failed_state "the update to $WSICK failed. Tatl $W2 is the current release. Release $WSICK is not healthy. Log: /var/log/tatl/update.log" \
+        && state_is failed null "$W2" "$WSICK"
 }
 check "a newest release that is not healthy: exit 1, the old release runs" unhealthy_newest
+echo "      state after a failed update: $(state_file)"
+
+printf 'v1"a\\b\tc\001d' | docker exec -i "$LXC" sh -c 'cat > /root/odd-tag'
+escaped_message() {
+    run_update "update --version \"\$(cat /root/odd-tag)\""
+    [ "$update_status" = 1 ] && failed_state "$(printf "'v1\"a\\\\b\tcd' is not a release tag vMAJOR.MINOR.PATCH. Nothing changed")"
+}
+check "a quote, a backslash and a tab in the error leave valid JSON" escaped_message
 
 # The pasted line of README.md on a container that has no update command yet.
 lxc "rm /usr/bin/update"
@@ -720,6 +815,19 @@ without_bundle() {
         && [ "$(current)" = "$WNOBUNDLE" ] && healthy && no_download_left; } || { echo "exit $update_status: $update_out"; return 1; }
 }
 check "--skip-provenance installs a release that has no .sigstore.json" without_bundle
+
+unwritable_state() {
+    local before
+    before="$(state_file)"
+    lxc "rm /bin/mktemp && printf '%s\n' '#!/bin/sh' 'case \"\$*\" in $STATE*) echo \"mktemp: Read-only file system\" >&2; exit 1 ;; esac' \
+        'exec /bin/busybox mktemp \"\$@\"' > /bin/mktemp && chmod 0755 /bin/mktemp"
+    run_update "update --version v$W1 --skip-provenance"
+    lxc "ln -sfn /bin/busybox /bin/mktemp"
+    { [ "$update_status" = 0 ] && [[ "$update_out" == *"warning: the state of the update could not be written to $STATE"* ]] \
+        && [ "$(current)" = "$W1" ] && healthy && [ "$(state_file)" = "$before" ] && no_download_left; } \
+        || { echo "exit $update_status: $update_out"; return 1; }
+}
+check "a state that cannot be written gives a warning, and the update ends well" unwritable_state
 
 echo "== Install without values: set up in the browser"
 LXC="$SETUP_LXC"
