@@ -13,6 +13,8 @@ const STEPS = [
 ];
 const DONE = [{ id: 'r1', title: 'Roadmap review', state: 'Done', uploadedAt: '2026-12-02T10:00:00Z' }, { id: 'r2', title: 'Budget call', state: 'Done', uploadedAt: '2026-12-01T10:00:00Z' }, { id: 'r3', title: 'Busy', state: 'Writing', uploadedAt: '2026-12-03T10:00:00Z' }];
 
+export const RELEASE = { current: '0.5.0', latest: '0.5.0', available: false, notesUrl: 'https://github.com/droosma/tatl/releases/tag/v0.5.0', supported: true, state: 'idle', step: null, from: null, to: null, message: null };
+
 // Opens Settings with invented data. `o` overrides a part of it. `calls` collects every write.
 export async function open(o = {}) {
   const context = await browser.newContext({ viewport: o.viewport ?? { width: 1440, height: 1000 }, colorScheme: o.scheme ?? 'light' });
@@ -72,6 +74,8 @@ export async function open(o = {}) {
     if (r.method() === 'POST') { calls.push(['POST', 'try', body(r)]); state.started = true; return route.fulfill({ status: 202, json: { recordingId: 'r1', title: 'Roadmap review', trial: true } }); }
     return o.tryAnswer ? o.tryAnswer(state, route) : route.fulfill(state.trial ? { json: state.trial } : { status: 404 });
   });
+  await page.route('**/api/update', o.update ?? ((route) => route.fulfill({ json: RELEASE })));
+  if (o.clock) await page.clock.install({ time: o.clock });
   if (o.me) await page.route('**/api/me', (route) => route.fulfill({ json: o.me }));
   await page.route('**/api/users', (route) => route.fulfill({ json: USERS }));
   await page.route('**/api/access-requests', (route) => route.fulfill({ json: o.requests ?? [] }));
@@ -80,7 +84,7 @@ export async function open(o = {}) {
   await page.locator(o.ready ?? READY[o.hash ?? (phone ? 'list' : '')]).first().waitFor();
   return { context, page, calls, state };
 }
-const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .type-row', '#types/t1': '#types .set-type', '#types/t2': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#data': '#export', '#users': '#user-list .user' };
+const READY = { '': '#speech', list: '#sections a', '#connections': '#speech', '#care': '#steps .set-step', '#types': '#types .type-row', '#types/t1': '#types .set-type', '#types/t2': '#types .set-type', '#people': '#people .set-chip', '#tags': '#tags .set-chip', '#data': '#export', '#users': '#user-list .user', '#version': '#version-state' };
 export const USERS = [{ provider: 'github', id: '1', login: 'mara', name: 'Mara', role: 'Admin', status: 'active', isMe: true }, { provider: 'github', id: '2', login: 'bram', name: 'Bram', role: 'User', status: 'active', isMe: false }];
 export const ADMIN = { userId: '1', provider: 'github', role: 'Admin', displayName: 'Mara' };
 export const PHONE = { width: 390, height: 844 };
