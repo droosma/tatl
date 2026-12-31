@@ -1,0 +1,2 @@
+# A build stops its MSBuild workers at the end. Without this they stay behind and collect open sockets.
+-nodeReuse:false
