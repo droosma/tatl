@@ -1,7 +1,10 @@
 // Shared e2e harness: starts postgres (docker) and Tatl.Host, and launches Chromium.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
@@ -39,6 +42,18 @@ const environment = (env) => ({
   ...env,
 });
 
+async function stopHost(child) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const ended = new Promise((resolve) => child.once('exit', resolve));
+  child.kill();
+  const timer = setTimeout(() => {
+    spawnSync('pkill', ['-KILL', '-P', String(child.pid)]);
+    child.kill('SIGKILL');
+  }, 10000);
+  await ended;
+  clearTimeout(timer);
+}
+
 /** A Tatl.Host with `env` on top of the shared settings, once it is healthy. The caller kills `host`. */
 export async function startHost(env) {
   const host = spawn('dotnet', ['run', '--project', 'src/Tatl.Host', '--no-launch-profile'], {
@@ -57,7 +72,7 @@ export async function startHost(env) {
       await sleep(500);
     }
   } catch (error) {
-    host.kill();
+    await stopHost(host);
     throw error;
   }
 }
@@ -73,7 +88,7 @@ before(async () => {
     postgres = await startPostgres();
     connection = postgres.connection;
   }
-  dataDir = execFileSync('mktemp', ['-d']).toString().trim();
+  dataDir = mkdtempSync(join(tmpdir(), 'tatl-e2e-data-'));
   database = connection;
   ({ host, address: base } = await startHost({
     'Auth:FakeLogin:Enabled': 'true', 'Auth:AllowedUsers': 'github:1',
@@ -83,8 +98,15 @@ before(async () => {
 });
 
 after(async () => {
-  await browser?.close();
-  host?.kill();
-  await postgres?.stop();
+  try {
+    await browser?.close();
+  } finally {
+    await stopHost(host);
+    try {
+      await postgres?.stop();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
 });
 

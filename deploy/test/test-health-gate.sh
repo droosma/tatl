@@ -6,6 +6,8 @@
 set -u
 cd "$(dirname "$0")/../proxmox/install" || exit 1
 fail=0
+work="$(mktemp -d)" || exit 1
+trap 'rm -rf "$work"' EXIT
 
 # Load only the function; stub curl, rc-service, sleep and seq so a failing gate returns at once.
 eval "$(sed -n '/^wait_healthy() {/,/^}/p' tatl.sh)"
@@ -25,7 +27,7 @@ gate_case "worker not started" 0 1 1
 
 update_case() { # name, gate result (0|1), expected current release, expected previous ("" = none)
     local t gate="$2"
-    t="$(mktemp -d)"
+    t="$(mktemp -d "$work/XXXXXX")"
     mkdir -p "$t/new/deploy/proxmox/install" "$t/root/releases/1.0.0" "$t/lib" "$t/data"
     echo 2.0.0 > "$t/new/VERSION"
     : > "$t/new/efbundle"
@@ -53,7 +55,6 @@ EOT
     [ "$(cat "$t/root/previous" 2>/dev/null)" = "$4" ] || { echo "FAIL update: $1 (previous is not '$4')"; fail=1; return; }
     [ -e "$t/lib/extra.sh" ] || { echo "FAIL update: $1 (tool of the new release missing)"; fail=1; return; }
     echo "ok   update: $1"
-    rm -rf "$t"
 }
 update_case "not healthy: switches back, exit 1, no previous" 1 1.0.0 ""
 update_case "healthy: stays on the new release, previous written" 0 2.0.0 1.0.0

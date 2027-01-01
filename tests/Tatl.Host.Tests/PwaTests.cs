@@ -8,6 +8,9 @@ public sealed class PwaTests : IDisposable
 {
     private readonly string web = Directory.CreateTempSubdirectory("tatl-pwa").FullName;
 
+    private readonly string data = Directory.CreateTempSubdirectory("tatl-test-pwa-").FullName;
+    private WebApplicationFactory<Program>? host;
+
     public PwaTests()
     {
         File.WriteAllText(Path.Combine(web, "sw.js"), "const VERSION = '__TATL_VERSION__';");
@@ -15,14 +18,19 @@ public sealed class PwaTests : IDisposable
         File.WriteAllText(Path.Combine(web, "manifest.webmanifest"), """{"id":"/"}""");
     }
 
-    public void Dispose() => Directory.Delete(web, true);
+    public void Dispose()
+    {
+        host?.Dispose();
+        Directory.Delete(data, true);
+        Directory.Delete(web, true);
+    }
 
-    private HttpClient Client() => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+    private HttpClient Client() => (host = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
     {
         b.UseEnvironment("Development");
-        b.UseSetting("Storage:DataRoot", Path.Combine(Path.GetTempPath(), "tatl-test-pwa"));
+        b.UseSetting("Storage:DataRoot", data);
         b.UseSetting("Web:Dir", web);
-    }).CreateClient();
+    })).CreateClient();
 
     [Fact]
     public async Task Service_worker_is_stamped_and_not_cached()

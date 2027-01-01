@@ -6,6 +6,16 @@ namespace Tatl.Host.Tests;
 static class DefaultDataRoot
 {
     [ModuleInitializer]
-    internal static void Init() =>
-        Environment.SetEnvironmentVariable("Storage__DataRoot", Path.Combine(Path.GetTempPath(), "tatl-test-default"));
+    internal static void Init()
+    {
+        var root = Directory.CreateTempSubdirectory("tatl-test-default-").FullName;
+        Environment.SetEnvironmentVariable("Storage__DataRoot", root);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Remove(root);
+    }
+
+    internal static void Remove(string root)
+    {
+        try { Directory.Delete(root, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 }
