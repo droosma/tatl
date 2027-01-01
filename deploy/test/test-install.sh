@@ -33,13 +33,15 @@ lxc() { timeout 300 "${lxc_exec[@]}" "$LXC" sh -c "$*"; }
 from_nginx() { timeout 60 docker exec "$NGINX" sh -c "$*"; }
 psql_tatl() { lxc "su -s /bin/sh postgres -c \"psql -tA -d tatl -c \\\"$1\\\"\""; }
 cleanup() { docker rm -f "$LXC" "$SETUP_LXC" "$NGINX" "$OTHER" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
-if [ "${KEEP:-0}" != 1 ]; then trap cleanup EXIT; fi
+work="$(mktemp -d)" || exit 1
+finish() { rm -rf "$work"; if [ "${KEEP:-0}" != 1 ]; then cleanup; fi; }
+trap finish EXIT
 
 # One build like CI (reused when it exists), repacked with the current deploy/ scripts.
 BASE=0.0.0-testbase
 tarball() { echo "dist/tatl-$1-$rid.tar.gz"; }
 repack() {
-    local version="$1" drop="${2:-}" tmp; tmp="$(mktemp -d)"
+    local version="$1" drop="${2:-}" tmp; tmp="$(mktemp -d "$work/XXXXXX")"
     tar -xzf "$(tarball "$BASE")" -C "$tmp"
     # A stand-in while web/ has no setup page, so that the install takes the browser path.
     [ -f "$tmp/app/web/setup.html" ] || echo '<!doctype html><title>Tatl setup</title>' > "$tmp/app/web/setup.html"
@@ -486,7 +488,7 @@ lxc "printf '%064d  %s\n' 0 $(basename "$(tarball "$WBADSUM")") > /srv/download/
 repack "$WNOBUNDLE"; publish "$WNOBUNDLE"
 lxc "rm /srv/download/v$WNOBUNDLE/*.sigstore.json"
 repack "$WNOSCRIPT"
-noscript="$(mktemp -d)"
+noscript="$(mktemp -d "$work/XXXXXX")"
 tar -xzf "$(tarball "$WNOSCRIPT")" -C "$noscript"
 rm "$noscript/deploy/proxmox/install/tatl.sh"
 tar -C "$noscript" -czf "$(tarball "$WNOSCRIPT")" VERSION app worker efbundle deploy
@@ -594,8 +596,8 @@ update_newest() {
         && lxc "grep -q 'release: 0.0.8-test8 -> $W1' /var/log/tatl/update.log && grep -q 'Tatl $W1 runs' /var/log/tatl/update.log" \
         && modes /var/log/tatl/update.log 'root:root 600'
 }
-if update_newest > /tmp/update_newest.log 2>&1; then pass "update installs the newest release after a backup"; else fail "update installs the newest release after a backup"; fi
-sed 's/^/      /' /tmp/update_newest.log
+if update_newest > "$work/update_newest.log" 2>&1; then pass "update installs the newest release after a backup"; else fail "update installs the newest release after a backup"; fi
+sed 's/^/      /' "$work/update_newest.log"
 check "a good update writes checking, waiting, saving, installing and done" states_of_success 0.0.8-test8 "$W1"
 echo "      state after a good update: $(state_file)"
 check "the state file is root's, 0644: tatl reads it, and tatl and tatl-worker cannot change it" state_is_protected
@@ -807,7 +809,7 @@ check "a release command that fails before the switch gives its own reason" fail
 # A release whose health check never passes: the new release and the one before it both count as not healthy.
 WBOTH=0.1.3
 repack "$WBOTH"
-both="$(mktemp -d)"
+both="$(mktemp -d "$work/XXXXXX")"
 tar -xzf "$(tarball "$WBOTH")" -C "$both"
 sed -i 's/^wait_healthy() {$/wait_healthy() { return 1;/' "$both/deploy/proxmox/install/tatl.sh"
 tar -C "$both" -czf "$(tarball "$WBOTH")" VERSION app worker efbundle deploy

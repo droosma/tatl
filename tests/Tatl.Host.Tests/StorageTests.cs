@@ -8,8 +8,12 @@ using Tatl.Adapters;
 
 namespace Tatl.Host.Tests;
 
-public class StorageTests
+public sealed class StorageTests : IDisposable
 {
+    private readonly string root = Directory.CreateTempSubdirectory("tatl-test-web-").FullName;
+
+    public void Dispose() => Directory.Delete(root, true);
+
     private static WebApplicationFactory<Program> Host(string? dataRoot) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -20,8 +24,8 @@ public class StorageTests
     [Fact]
     public void Host_uses_the_configured_data_root()
     {
-        using var host = Host("/tmp/x");
-        Assert.Equal("/tmp/x", host.Services.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot);
+        using var host = Host(root);
+        Assert.Equal(root, host.Services.GetRequiredService<IOptions<TatlStorageOptions>>().Value.DataRoot);
     }
 
     [Theory]
@@ -33,7 +37,7 @@ public class StorageTests
     [Fact]
     public async Task Root_serves_the_pwa_in_Development()
     {
-        using var host = Host(Path.Combine(Path.GetTempPath(), "tatl-test-web"));
+        using var host = Host(root);
         var response = await host.CreateClient().GetAsync("/");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -48,7 +52,7 @@ public class StorageTests
         await postgres.StartAsync();
         using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseEnvironment("Development")
-            .UseSetting("Storage:DataRoot", Path.Combine(Path.GetTempPath(), "tatl-test-migrate"))
+            .UseSetting("Storage:DataRoot", root)
             .UseSetting("ConnectionStrings:Tatl", postgres.GetConnectionString())
             .UseSetting("Database:MigrateOnStart", "true"));
         host.CreateClient();
